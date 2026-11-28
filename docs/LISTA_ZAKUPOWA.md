@@ -182,13 +182,13 @@ Dwa kosze stalowe wg [`mechanika/kosze_HR1221W_4+3.pdf`](mechanika/kosze_HR1221W
   czujnik w baku analogowo i nie wystawiają poziomu na K-Line (MES też go nie
   pokazuje). Odczyt idzie z **przewodu czujnika** (pływak ok. 10–20 Ω pełny …
   ok. 300–340 Ω pusty — zmierz swój) do **Nano #2, wejście A7**:
-  - **docelowo — zegary wylatują, w ich miejscu ekran BCM:** czujnik zasila
-    Nano przez **330 Ω z D13, tylko na czas pomiaru** (`FEATURE_FUEL_DRIVE`),
-    odczyt przez 1 kΩ + 100 nF. Kontrolki z zegarów (olej, ładowanie,
-    hamulce, ABS, airbag, świece) muszą wtedy trafić gdzie indziej;
-  - **przejściowo — zegary jeszcze są:** tylko podgląd napięcia przez
-    dzielnik 100k/47k; **nie** podawaj zasilania z Arduino, bo wskazówka
-    zaczęłaby kłamać.
+  - **docelowo — wskaźniki paliwa i temperatury na konsoli wylatują,
+    w ich miejscu ekran BCM** (główne zegary zostają): czujnik zasila Nano
+    przez **330 Ω z D13, tylko na czas pomiaru** (`FEATURE_FUEL_DRIVE`),
+    odczyt przez 1 kΩ + 100 nF; temperatura płynu z ECU po K-Line;
+  - **przejściowo — wskaźnik paliwa jeszcze jest:** tylko podgląd napięcia
+    przez dzielnik 100k/47k; **nie** podawaj zasilania z Arduino, bo
+    wskazówka zaczęłaby kłamać.
 
   Schematy obu wariantów: `SCHEMATY_POLACZEN.md` §4.4.3 (PR z firmware).
 
