@@ -67,7 +67,7 @@
                                // FUEL:<0-1023> co 2 s → BCM fuel_sender.
                                // Bez FUEL_DRIVE: zegary zasilają czujnik,
                                // Nano tylko podgląda (dzielnik 100k/47k).
-// #define FEATURE_FUEL_DRIVE  // + zegarów NIE MA (ekran BCM w ich miejscu):
+// #define FEATURE_FUEL_DRIVE  // + wskaźnika paliwa NIE MA (ekran BCM):
                                // Nano zasila czujnik sam — pull-up 330 Ω
                                // z D13, podawany tylko na czas pomiaru
                                // (~0,2 mA średnio). Wymaga FEATURE_FUEL_ADC,

@@ -541,7 +541,7 @@ ok. 300–340 Ω przy pustym — **zmierz swój** między przewodem sygnałowym
 a masą czujnika, kostka pod tylną kanapą). Są dwa warianty — zależnie od
 tego, czy w aucie są jeszcze fabryczne zegary.
 
-**Wariant docelowy — zegarów nie ma, w ich miejscu ekran BCM
+**Wariant docelowy — wskaźnika paliwa nie ma, w jego miejscu ekran BCM
 (`FEATURE_FUEL_ADC` + `FEATURE_FUEL_DRIVE`).** Czujnika nikt już nie
 zasila, więc robi to Nano: przez rezystor 330 Ω z pinu D13, ale **tylko na
 czas pomiaru** (20 ms co 2 s). Stały prąd ~15 mA brałby z banku 0,36 Ah na
@@ -568,14 +568,18 @@ dobę postoju; impulsowo średnio ~0,2 mA.
   firmware odmówi kompilacji.
 - Lampka rezerwy, którą dawały zegary, jest teraz w BCM: rezerwa od 8 l
   (`fuel_sender.reserve_litres`), komunikat głosowy i pasek na A1.
-- **Uwaga przy usuwaniu zegarów:** zegary dają też kontrolki (ciśnienie
-  oleju, ładowanie, hamulce, ABS, airbag, świece żarowe) i prędkościomierz.
-  Te sygnały muszą trafić do BCM (K-Line z ECU, wejścia Nano #2) albo zostać
-  jako osobne kontrolki — inaczej auto nie przejdzie przeglądu, a o
-  awarii nie będziesz wiedzieć.
+- **Co znika, a co zostaje:** wylatują tylko dwa wskaźniki na konsoli
+  środkowej — poziom paliwa i temperatura płynu; w ich miejscu jest ekran
+  BCM. Temperatura płynu przychodzi z ECU silnika po K-Line (pin 7), paliwo
+  z tego wejścia. Główne zegary (prędkościomierz, obrotomierz, kontrolki)
+  zostają bez zmian. Po wyjęciu wskaźników sprawdź, czy lampka rezerwy
+  w głównych zegarach dalej działa — jeśli brała sygnał ze wskaźnika
+  paliwa, rezerwę i tak pokazuje i ogłasza BCM. Czujnik temperatury
+  wskaźnika (osobny, przy termostacie) zostaje nieużywany — nie odłączaj
+  czujnika ECU.
 
-**Wariant przejściowy — zegary jeszcze są (`FEATURE_FUEL_ADC` bez
-`FUEL_DRIVE`).** Czujnik zasilają zegary, Arduino tylko podgląda napięcie
+**Wariant przejściowy — wskaźnik paliwa jeszcze jest (`FEATURE_FUEL_ADC` bez
+`FUEL_DRIVE`).** Czujnik zasila wskaźnik, Arduino tylko podgląda napięcie
 na jego przewodzie przez dzielnik o dużej rezystancji:
 
 ```
