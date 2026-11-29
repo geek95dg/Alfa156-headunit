@@ -83,8 +83,9 @@ Uzasadnienia i nastawy toru zasilania: [`ZASILANIE_BUFOROWANE.md`](ZASILANIE_BUF
 
 > **Prawdziwe przykręcane MIDI (Littelfuse 498, MTA MIDIVAL) zaczynają się od
 > 30 A** — 15 i 20 A w tej klasie nie istnieją, a na Allegro „bezpiecznik MIDI
-> 20 A” to zwykle zwykła wkładka nożowa ATO. Dlatego F1, F7 i F12 to **MIDI 30 A**
-> (zdolność wyłączania 2 kA przy 32 V wg karty Littelfuse/MTA): 30 A nadal chroni
+> 20 A” to zwykle zwykła wkładka nożowa ATO. Dlatego F1, F7, F12 i F14 (E4) to **MIDI 30 A**
+> (zdolność wyłączania 2 kA przy 32 V wg karty Littelfuse/MTA — dlaczego to
+> przyjęte i alternatywa ANL: ZB §7.4): 30 A nadal chroni
 > przewód 6 mm² — to wariant przewidziany w ZB §8.1. Przewód przy F12 zrób wtedy
 > też z **6 mm²** (to tylko krótki odcinek w bagażniku).
 
@@ -232,7 +233,7 @@ Schemat, wzór ADC, kalibracja (`CAL2`) i sprawdzenie (`ADC2`):
 | Element | Rozwiązanie |
 |---------|-------------|
 | Głośniki (są w drzwiach, 4 szt.) | **Kenwood KFC-S1756** — 16,5/17 cm, dwudrożne koaksjalne, 30 W RMS / 250 W szczyt, 4 Ω, 89 dB/W/m, 35–18 000 Hz, głębokość montażu ok. 44 mm |
-| Wzmacniacz | **płytka 4-kanałowa na TDA7850** (ST, wyjście MOSFET; zapas: TDA7388). Przy 13,8–14,4 V daje ok. 20–26 W czysto na kanał — dobrze pasuje do 30 W RMS, głośników nie przesteruje. Prąd spoczynkowy ok. 190 mA. Montaż w bagażniku przy koszach banku |
+| Wzmacniacz | **płytka 4-kanałowa na TDA7850** (ST, wyjście MOSFET; zapas: TDA7388). Przy 13,8–14,4 V daje ok. 20–26 W czysto na kanał — dobrze pasuje do 30 W RMS: czysta moc nie przekracza 30 W RMS głośników (nie graj na przesterowanym wzmacniaczu — clipping szkodzi wysokotonowym). Prąd spoczynkowy ok. 190 mA. Montaż w bagażniku przy koszach banku |
 | DAC | **USB DAC ES9038Q2M z wyjściem RCA** (USB Audio Class 2, bez sterowników) zamiast mini-jacka Realteka. Konfiguracja już jest: `audio.dac: ES9038Q2M`, `audio.sink: alsa_output.usb-` — bez zmian w kodzie |
 | Sygnał | DAC (stereo RCA) → kabel 2 × RCA ok. 4–5 m → rozgałęźniki Y → 4 wejścia wzmacniacza (przód i tył dostają to samo stereo; balans L/P w programie, bez fadera) |
 | Zasilanie | **z banku**: blok L+ → **F14 MIDI 30 A** → przekaźnik **KA** (Bosch 30 A) → +12 V wzmacniacza, 6 mm²; masa 6 mm² krótko do **jednego punktu masy banku** (P− / gwiazda) — nie do osobnej masy „lokalnej” |
@@ -266,7 +267,8 @@ ok. 2–4 A z banku, szczyty 8–10 A. W czasie jazdy dwie XY-SK120 dają ok. 10
 brutto, odbiorniki biorą PC 4–6 A + wzmacniacz 2–4 A → na ładowanie zostaje
 ok. 0–4 A; **głośna muzyka w czasie jazdy może bank powoli rozładowywać**.
 Na postoju z muzyką wzmacniacz rozładowuje bank do LVD 11,0 V — wtedy gaśnie
-M910q, a z nim wzmacniacz. W S3 i po wyłączeniu gałąź wzmacniacza bierze 0
+M910q, a z nim wzmacniacz (docelowo BCM usypia M910q wcześniej, przy
+`CRITICAL_V` 11,20 V — ZB §9.1, §13.4). W S3 i po wyłączeniu gałąź wzmacniacza bierze 0
 (KA rozwarty); cewka KA (ok. 150 mA) pobiera prąd tylko, gdy BCM pracuje.
 
 ### E.2 Lista
@@ -275,9 +277,9 @@ M910q, a z nim wzmacniacz. W S3 i po wyłączeniu gałąź wzmacniacza bierze 0
 |---|---------|----------------------|------|-----------|-------|
 | E1 | **Płytka wzmacniacza 4-kanałowego TDA7850** („4 × 50 W”; najlepiej z wejściowym stopniem BA3121 tłumiącym zakłócenia z masy) | karta ST: 4 × 30 W / 4 Ω przy 14,4 V i 10 % THD (≈ 4 × 50 W „max”), obsługuje 2 Ω; wyjście MOSFET | 1 | 40–80 | 🔎 [Allegro](https://allegro.pl/listing?string=TDA7850%20wzmacniacz%204x50W) · 🔎 [AliExpress](https://www.aliexpress.com/w/wholesale-TDA7850-4x50W-amplifier-board.html) |
 | E1z | *(zapas)* **Płytka TDA7388** („4 × 41 W” to moc maksymalna) | karta ST: 26 W typ. przy 10 % THD, 14,4 V, 4 Ω — też wystarcza na KFC-S1756 | 0–1 | 15–40 | 🔎 [Allegro](https://allegro.pl/listing?string=TDA7388%20wzmacniacz) · 🔎 [AliExpress](https://www.aliexpress.com/w/wholesale-TDA7388-amplifier-board.html) |
-| E2 | **Radiator** ok. 1 °C/W lub lepszy (płyta / obudowa aluminiowa) + pasta termoprzewodząca; *(opcjonalnie)* mały wentylator 12 V z linii za KA | w bagażniku przy koszach, z przewiewem, z dala od podłogi nad zbiornikiem — **podłogi bagażnika nie wierć** | 1 kpl. | 20–50 | 🔎 [Allegro](https://allegro.pl/listing?string=radiator%20aluminiowy%20wzmacniacz) |
+| E2 | **Radiator** ok. 1 °C/W lub lepszy (płyta / obudowa aluminiowa) + pasta termoprzewodząca; *(opcjonalnie)* mały wentylator 12 V z linii za KA **przez własną wkładkę 1 A ATO w oprawce inline przy odczepie** (cienkich przewodów F14 30 A nie chroni) | w bagażniku przy koszach, z przewiewem, z dala od podłogi nad zbiornikiem — **podłogi bagażnika nie wierć** | 1 kpl. | 20–50 | 🔎 [Allegro](https://allegro.pl/listing?string=radiator%20aluminiowy%20wzmacniacz) |
 | E3 | **Przekaźnik Bosch 0 332 209 150** (12 V / 30 A, 5 pinów) **+ podstawka 5-pin** (jak A4) | **KA** — F14 → COM → NO → +12 V wzmacniacza. 30 A z zapasem na przyszły subwoofer (E.3) | 1 | 25–45 | 🔎 [przekaźnik](https://allegro.pl/listing?string=przeka%C5%BAnik%20bosch%200%20332%20209%20150) · 🔎 [podstawka](https://allegro.pl/listing?string=podstawka%20przeka%C5%BAnika%20samochodowego%205%20pin) |
-| E4 | **MTA MIDIVAL 30 A** (albo Littelfuse MIDI 498 30 A) **+ oprawka MIDIVAL** (jak A9/A10) | **F14** przy bloku L+ banku. Ta sama klasa co F7, bo stoi **przed LVD**: zwarcie banku to ok. 2,2 kA, a ATO wyłącza ok. 1 kA; MIDI — 2 kA przy 32 V | 1 | 30–55 | 🔗 [bezpiecznik](https://allegro.pl/oferta/bezpiecznik-midival-midi-val-mta-30a-7066883537) · 🔗 [oprawka](https://allegro.pl/gniazdo-obudowa-oprawa-bezpiecznika-midival-midi-i5997422487.html) |
+| E4 | **MTA MIDIVAL 30 A** (albo Littelfuse MIDI 498 30 A) **+ oprawka MIDIVAL** (jak A9/A10) | **F14** przy bloku L+ banku. Ta sama klasa co F7, bo stoi **przed LVD**: zwarcie banku to ok. 2,2 kA, a ATO wyłącza ok. 1 kA; MIDI — 2 kA przy 32 V (przy ≤ 14,4 V przyjęte świadomie, ZB §7.4; z większym zapasem ANL 30–35 A) | 1 | 30–55 | 🔗 [bezpiecznik](https://allegro.pl/oferta/bezpiecznik-midival-midi-val-mta-30a-7066883537) · 🔗 [oprawka](https://allegro.pl/gniazdo-obudowa-oprawa-bezpiecznika-midival-midi-i5997422487.html) |
 | E5 | **Wkładka ATO 1 A** (Littelfuse/MTA) **+ oprawka inline ATO hermetyczna** na 0,75 mm² | **F15** — zasilanie cewki KA z dystrybucji za LVD | 1 | 5–12 | 🔎 [Allegro](https://allegro.pl/listing?string=oprawka%20bezpiecznika%20ATO%20hermetyczna) |
 | E6 | **1N4007** | równolegle do cewki KA (katoda do +) | 1–2 | 1–2 | 🔎 [TME](https://www.tme.eu/pl/katalog/?search=1N4007) |
 | E7 | **Moduł przekaźnika 1-kanałowy 5 V z optoizolacją** (SRD-05VDC, jak A6) + kabel USB-A do przecięcia + przewód 0,75 mm² | zasilany **bezpośrednio z portu USB M910q** (nie z hubu); styk NO szeregowo w zasilaniu cewki KA | 1 kpl. | 10–25 | 🔗 [przekaźnik](https://allegro.pl/produkt/013-1-kanalowy-modul-przekaznika-5v-10a-1ch-avr-arduino-optoizolacja-4cf1d074-85ae-4309-9620-b445c09777d9?offerId=9431454240) |
@@ -298,12 +300,13 @@ M910q, a z nim wzmacniacz. W S3 i po wyłączeniu gałąź wzmacniacza bierze 0
 
 | # | Element | Specyfikacja / po co | Szt. | Cena (PLN) | Gdzie |
 |---|---------|----------------------|------|-----------|-------|
-| E13 | **Płytka TPA3116D2 mono z filtrem dolnoprzepustowym NE5532** | zasilanie z tej samej linii za KA przez **własny bezpiecznik ATO 15 A** w miejscu rozgałęzienia; sygnał z tego samego DAC przez Y | 0–1 | 30–60 | 🔎 [Allegro](https://allegro.pl/listing?string=TPA3116%20subwoofer%20NE5532) |
+| E13 | **Płytka TPA3116D2 mono z filtrem dolnoprzepustowym NE5532** | zasilanie z tej samej linii za KA przez **własny bezpiecznik ATO 15 A** w miejscu rozgałęzienia (za F14 + KA + 6 mm² prąd zwarciowy ~0,7–0,9 kA — w granicach ATO; oprawka hermetyczna na 6 mm²); sygnał z tego samego DAC przez Y | 0–1 | 30–60 | 🔎 [Allegro](https://allegro.pl/listing?string=TPA3116%20subwoofer%20NE5532) |
 
 > **Uczciwie o mocy.** Przy 14 V TPA3116D2 daje ok. 25 W na 4 Ω (PBTL) albo
 > ok. 45 W na 2 Ω. Reklamowane „100 W” wymaga ok. 24 V (przetwornica
-> 12 → 24 V ≥ 150 W) — do decyzji później. KA 30 A jest dobrany na wzmacniacz
-> razem z subwooferem.
+> 12 → 24 V ≥ 150 W) — do decyzji później. KA/F14 30 A wystarczają dla
+> wzmacniacza + subwoofera 14 V (bez step-upu); wariant 24 V / ≥ 150 W wymaga
+> ponownego przeliczenia (F14, KA, 6 mm², bezpiecznik suba 20 A — ZB §8.1).
 
 ### E.4 Sprawdzenia przed pierwszą jazdą
 
@@ -311,6 +314,7 @@ M910q, a z nim wzmacniacz. W S3 i po wyłączeniu gałąź wzmacniacza bierze 0
 |----|-----|
 | USB w uśpieniu | w BIOS M910q wyłącz ładowanie USB w S3/S5 |
 | Wybrany port w S3 | multimetr: **0 V** na porcie z modułem E7 w S3 (i po wyłączeniu) |
+| Brak 0 V w S3 | jeśli żaden port M910q nie ma 0 V w S3 — nie montuj; zasil moduł E7 z innego sygnału „BCM pracuje” (np. Nano #2 / S0 z płyty) albo zgłoś blokadę (inaczej ~8 Ah na dobę z banku w S3) |
 | KA | klika przy starcie BCM, puszcza przy S3 (także po długim PLAY na panelu) i przy wyłączeniu |
 | DAC | `aplay -l` widzi kartę USB; `cat /proc/asound/cardX/stream0` pokazuje tryb pracy (X = numer karty) |
 | Wzmocnienie | pierwsze uruchomienie z gainem płytki i głośnością w BCM **nisko**, podnoś stopniowo |

@@ -292,7 +292,7 @@
             <tr>
               <td><strong>F7</strong></td>
               <td>Bank block L+ to the LVD</td>
-              <td>20 A, MIDI/AMI or ANL class (bank short-circuit current ~2.2 kA)</td>
+              <td>20 A nominal (in practice MIDI 30 A &mdash; ZB &sect;8.1), MIDI/AMI or ANL class (bank short-circuit current ~2.2 kA)</td>
             </tr>
             <tr>
               <td><strong>XH-M609 LVD</strong></td>
@@ -592,7 +592,7 @@
 
       <ul>
         <li>A TPA3116D2 mono board with an NE5532 low-pass filter takes the same RCA signal from the DAC (Y-splitter).</li>
-        <li>Power it from the same KA-switched line as the main amplifier, through its own 15 A ATO fuse at the split; KA 30 A is sized for amp + sub.</li>
+        <li>Power it from the same KA-switched line as the main amplifier, through its own 15 A ATO fuse at the split; KA/F14 30 A cover the amp plus a 14 V sub; a 24 V / &ge;150 W sub variant needs recalculating (F14, KA, 6 mm&sup2;, 20 A sub fuse).</li>
         <li>Honest numbers: at 14 V it gives ~25 W into 4 &Omega; (PBTL) or ~45 W into 2 &Omega;; the advertised 100 W needs ~24 V (a &ge; 150 W 12&rarr;24 V boost) &mdash; decide later.</li>
         <li>Output drives a single 8 &Omega; or 4 &Omega; subwoofer driver.</li>
       </ul>

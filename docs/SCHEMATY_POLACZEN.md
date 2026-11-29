@@ -98,7 +98,7 @@ z własnym rozłącznikiem nadnapięciowym **XH-M603** — ZB §5.2–§5.4, §6
 | 6a | **K1** zacisk **87** | XY-SK120 #2 **IN+** | 2,5 mm², ≤ 1 m | — |
 | 7 / 7a | XY-SK120 #1 / #2 **OUT+** | XH-M603 #1 / #2 **DC-IN+** | 2,5 mm², ≤ 0,5 m | — |
 | 8 / 8a | XH-M603 #1 / #2 **OUT+** | złączenie gałęzi | 2,5 mm², obie gałęzie tej samej długości | **FC1 / FC2 7,5 A** ATO, tuż przy OUT+ |
-| 9 | złączenie gałęzi | **blok L+** banku | **4 mm²**, ≤ 1 m | **F12 15 A**, MIDI/AMI lub ANL, przy bloku L+ |
+| 9 | złączenie gałęzi | **blok L+** banku | **4 mm²**, ≤ 1 m | **F12**: MIDI 30 A (nominalnie 15 A — ZB §8.1 Stan rynku), przy bloku L+ |
 | 10 | IN− / OUT− obu XY-SK120, DC-IN− obu XH-M603, „−” TVS i C1 | punkt masy przy banku | 2,5 mm² | — |
 
 > **Bez diody blokującej i bez izolacji.** XY-SK120 robi 14,40 V z dowolnego
@@ -171,7 +171,7 @@ z szynką, **4 kołki M6 i pokrywa** (ZB §4.3).
 
 | # | Skąd | Dokąd | Przewód | Zabezpieczenie |
 |---|------|-------|---------|----------------|
-| 19 | blok **L+** | XH-M609 **VIN+** | **6 mm²**, ≤ 0,5 m | **F7 20 A**, klasa **MIDI/AMI lub ANL** (≥ 2,5 kA wg karty), przy bloku L+ |
+| 19 | blok **L+** | XH-M609 **VIN+** | **6 mm²**, ≤ 0,5 m | **F7**: MIDI 30 A (nominalnie 20 A — ZB §8.1 Stan rynku), klasa **MIDI/AMI lub ANL** (MIDI 2 kA @ 32 V, ZB §7.4), przy bloku L+ |
 | 20 | XH-M609 **VIN−** | punkt masy | 0,75 mm² | — |
 | 21 | XH-M609 **VOUT+** | dystrybucja — listwa ATO z pokrywą albo płytka B (X8.1) | 4 mm², ≤ 0,5 m | — |
 | 22 | dystrybucja, masa (X8.2) | punkt masy | 2,5 mm² | — |
@@ -244,7 +244,8 @@ Wzmacniacz to **płytka DIY na samochodowym układzie ST**: podstawowo
 4-kanałowa **TDA7850** (wyjście MOSFET, często ze stopniem wejściowym BA3121
 izolującym szum masy), zapasowo **TDA7388**. Obie dają ok. 20–26 W czystej
 mocy na kanał przy 13,8–14,4 V — w sam raz na głośniki Kenwood KFC-S1756
-(30 W RMS, 4 Ω), których nie da się nimi przesterować. Zasilanie idzie
+(30 W RMS, 4 Ω): czysta moc nie przekracza 30 W RMS głośników; nie graj
+na przesterowanym wzmacniaczu (clipping szkodzi wysokotonowym). Zasilanie idzie
 **z banku buforowego**, a wzmacniacz włącza się i wyłącza **razem z BCM**
 (także w S3 po długim PLAY na panelu). „Niezależna” znaczy tu: **omija
 przekaźnik LVD**, ale logicznie dalej jest przez niego chroniona.
@@ -274,7 +275,8 @@ moduł przycisku zasilania M910q.
 > prąd układu ok. 190 mA typowo nie płynie z banku w S3).
 
 > **Dlaczego KA omija LVD.** Przekaźnik XH-M609 ma 20 A, a szczyty
-> wzmacniacza (~8–10 A) doszłyby do ~6,6 A M910q przy 11 V. **F14** stoi
+> wzmacniacza (~8–10 A) dodałyby się do ~6,6 A M910q przy 11 V (razem
+> ~15–17 A, a z resztą odbiorników ~18,5–20,5 A — ZB §7.4). **F14** stoi
 > przed LVD, więc widzi pełne ok. 2,2 kA zwarciowe banku — ta sama klasa
 > co F7 (ATO ma zdolność wyłączania ok. 1 kA, ZB §7.4, §8.1).
 
@@ -290,7 +292,10 @@ moduł przycisku zasilania M910q.
 > **USB bezpośrednio w M910q i BIOS.** Hub jest zasilany z bufora
 > i trzymałby 5 V w S3 — moduł musi siedzieć w porcie M910q. Wyłącz w BIOS
 > ładowanie USB w S3/S5 i **sprawdź multimetrem, że wybrany port ma 0 V
-> w S3**. Wejście IN modułu: w wersji „aktywne H” połącz z VCC, w wersji
+> w S3**. Jeśli żaden port nie ma 0 V w S3 — nie montuj; zasil moduł z innego
+> sygnału „BCM pracuje” (np. wyjście Nano #2 albo sygnał S0 z płyty) albo zgłoś
+> blokadę — inaczej wzmacniacz w S3 drenuje bank (~0,35 A, ok. 8 Ah na dobę).
+> Wejście IN modułu: w wersji „aktywne H” połącz z VCC, w wersji
 > „aktywne L” z GND.
 
 > **Wspólny punkt masy.** Masa wzmacniacza idzie do **tego samego punktu
@@ -300,7 +305,8 @@ moduł przycisku zasilania M910q.
 > zasilania z akumulatora rozruchowego i już nie obowiązuje.
 
 > **Montaż.** Płytka na radiatorze ok. 1 °C/W lub lepszym (płyta albo
-> obudowa aluminiowa), opcjonalnie mały wentylator 12 V; w bagażniku obok
+> obudowa aluminiowa), opcjonalnie mały wentylator 12 V (z linii za KA przez
+> własną wkładkę 1 A ATO przy odczepie, §6); w bagażniku obok
 > koszy banku, z wentylacją, z dala od podłogi nad zbiornikiem paliwa —
 > **podłogi nie wiercisz** (ZB §4.7).
 
@@ -314,8 +320,11 @@ moduł przycisku zasilania M910q.
 > własny bezpiecznik **15 A ATO** w miejscu rozgałęzienia, sygnał z tego
 > samego DAC-a przez rozgałęźnik Y. Przy 14 V daje ok. 25 W na 4 Ω (PBTL)
 > albo ok. 45 W na 2 Ω; reklamowane „100 W” wymaga ok. 24 V (step-up
-> 12 → 24 V ≥ 150 W) — decyzja później. KA 30 A jest dobrany na wzmacniacz
-> razem z subwooferem.
+> 12 → 24 V ≥ 150 W) — decyzja później. ATO wystarcza, bo za F14, KA
+> i 6 mm² prąd zwarciowy to ok. 0,7–0,9 kA (ZB §8.1); oprawka hermetyczna
+> na przewód 6 mm². KA/F14 30 A wystarczają dla wzmacniacza + subwoofera
+> 14 V; wariant 24 V / ≥ 150 W wymaga ponownego przeliczenia (F14, KA,
+> 6 mm², bezpiecznik suba 20 A).
 
 Bilans energii (muzyka ~2–4 A średnio z banku, szczyty ~8–10 A; w jeździe
 ładowanie netto ~0–4 A, przy głośnej muzyce bank może się powoli
@@ -769,9 +778,9 @@ Pełna tabela z uzasadnieniem: ZB §8.1. Skrót:
 | **F1** | 20 A, MIDI/AMI lub ANL | przy klemie „+”, ≤ 30 cm | ~5 m przewodu 6 mm² do ładowarek (biorą 11,9–13,0 A) |
 | **FK** | 1 A ATO | z przodu, w miejscu wpięcia w zapłon / D+ | przewód 0,75 mm² do cewki K1 |
 | **FC1, FC2** | 7,5 A ATO | przy OUT+ każdego XH-M603, przed złączeniem | płytki XH-M603 (≤ 8 A) od strony banku |
-| **F12** | 15 A, MIDI/AMI lub ANL | przy bloku L+ | przewód ładowania 4 mm² od strony banku |
+| **F12** | MIDI 30 A (nominalnie 15 A — ZB §8.1 Stan rynku), MIDI/AMI lub ANL | przy bloku L+ | przewód ładowania 4 mm² od strony banku |
 | **FB1…FB7** | 10 A ATO / mini | na „+” każdego pakietu, 5–10 cm od zacisku | zwarcie pojedynczego pakietu |
-| **F7** | 20 A, MIDI/AMI lub ANL | przy bloku L+, przed XH-M609 VIN+ | moduł LVD i cała szyna za nim (~2,2 kA zwarciowo) |
+| **F7** | MIDI 30 A (nominalnie 20 A — ZB §8.1 Stan rynku), MIDI/AMI lub ANL | przy bloku L+, przed XH-M609 VIN+ | moduł LVD i cała szyna za nim (~2,2 kA zwarciowo) |
 | **F8** | 10 A | dystrybucja | wejście step-upu (do 6,6 A przy 11 V) |
 | — | 5 A | wyjście step-upu, w bagażniku | przewód 20 V do M910q |
 | **F9** | 2 A | dystrybucja | LM2596 — wyświetlacze |
@@ -781,13 +790,15 @@ Pełna tabela z uzasadnieniem: ZB §8.1. Skrót:
 | — | 1 A | przy banku | przewód pomiaru napięcia banku |
 | — | 2 A | odgałęzienie +15 → buck 5 V wyświetlacza ESP32 | moduł wyświetlacza 1,8" (§ 11.3) |
 | **F14** | 30 A, MTA MIDIVAL / Littelfuse MIDI (2 kA @ 32 V) | przy bloku L+, przed KA | gałąź wzmacniacza 6 mm² (omija LVD, §2.6) |
-| **F15** | 1 A ATO | dystrybucja | cewka KA przez moduł przekaźnika 5 V na USB M910q |
+| **F15** | 1 A ATO | oprawka inline przy odczepie z dystrybucji (za LVD) | cewka KA przez moduł przekaźnika 5 V na USB M910q |
 | — | 15 A ATO (przyszłość) | rozgałęzienie za KA | subwoofer TPA3116D2 |
+| — | 1 A ATO (opcja) | odczep z linii za KA, oprawka inline | wentylator wzmacniacza (cienkich przewodów F14 nie chroni) |
 
 Wkładki za LVD (F8–F11, F13, F15) i FC1/FC2 mogą być zwykłymi ATO — prąd
 zwarciowy ogranicza tam rezystancja przewodów i przekaźnika LVD (ZB §8.1).
-**F7, F12 i F14 widzą pełne ~2,2 kA banku** i muszą mieć zdolność
-wyłączania ≥ 2,5 kA wg karty — klasa MIDI/AMI lub ANL. **F1** przy klemie rozruchowego
+**F7, F12 i F14 widzą pełne ~2,2 kA banku** — klasa MIDI/AMI (2 kA @ 32 V
+wg kart; przy ≤ 14,4 V i z rezystancją oprawek przyjęte świadomie, ZB §7.4)
+albo, z większym zapasem, ANL (≥ 2,7 kA). **F1** przy klemie rozruchowego
 widzi szacunkowo 1,2–2,5 kA — ta sama klasa (ZB §8.1). Wszystkie odgałęzienia biegnące do przodu mają wkładki
 **w bagażniku**, na początku trasy; wyjątek to FK, bo jego przewód biegnie
 w drugą stronę.
@@ -821,10 +832,8 @@ Wzmacniacz jest zasilany z banku, więc jego masa **nie jest** wyjątkiem —
 idzie krótko do tego samego punktu masy (§2.6). Jeden punkt gwiazdy to
 najmniejsza pętla masy z komputerem i DAC-iem.
 
-**Jeden wyjątek:**
-
-1. **Masa pojazdu po stronie PC817** — celowo odizolowana od masy Arduino.
-   To sens optoizolacji.
+**Jeden wyjątek: masa pojazdu po stronie PC817** — celowo odizolowana od
+masy Arduino. To sens optoizolacji.
 
 ---
 
@@ -871,12 +880,14 @@ To samo dotyczy Arduino: wgraj firmware i sprawdź każdą płytkę przez
 [ ] Buck logiki MP1584: 5,0 V na wyjściu (zmierzone, nie „powinno być”)
 [ ] Buck wyświetlaczy LM2596: napięcie wg panelu
 [ ] Dioda 1N4007 na cewce K1 — katoda do 86
-[ ] Gałąź wzmacniacza: F14 30 A (MIDI) przy L+, F15 1 A na dystrybucji,
+[ ] Gałąź wzmacniacza: F14 30 A (MIDI) przy L+, F15 1 A przy odczepie z dystrybucji,
     1N4007 na cewce KA — katoda do 86, masa wzmacniacza w punkcie masy
 [ ] Moduł 5 V cewki KA i DAC w portach M910q (nie w hubie); wybrany port
-    ma 0 V w S3 (ładowanie USB w S3/S5 wyłączone w BIOS)
+    ma 0 V w S3 (ładowanie USB w S3/S5 wyłączone w BIOS); bez 0 V w S3
+    nie montuj — wzmacniacz drenowałby bank na postoju (§2.6)
 [ ] TVS SMCJ20CA i kondensator 470 µF przed K1 zamontowane
-[ ] FC1/FC2 7,5 A przy OUT+ XH-M603; F12 15 A i F7 20 A (MIDI/ANL) przy L+
+[ ] FC1/FC2 7,5 A przy OUT+ XH-M603; F7 / F12: MIDI 30 A
+    (nominalnie 20 / 15 A — ZB §8.1 Stan rynku) przy L+
 [ ] Wszystkie siedem pakietów zmierzone osobno, rozrzut < 0,2 V
 [ ] Bezpieczniki FB1…FB7 10 A na każdym pakiecie, 5–10 cm od zacisku
 [ ] Odbiór po przekątnej: „+” z bloku L+, „−” z bloku P−
@@ -944,7 +955,7 @@ rozbieżności obowiązują tabele
 | 5a | **K1** zacisk **87** | **XY-SK120 #2** (M1b) **IN+** | 2,5 mm² | — |
 | 6 / 6a | M1a / M1b **OUT+** | **XH-M603 #1 / #2** (M2a / M2b) **DC-IN+** | 2,5 mm² | — |
 | 7 / 7a | M2a / M2b **OUT+** | złączenie gałęzi | 2,5 mm², obie równe | **FC1 / FC2 7,5 A** przy OUT+ |
-| **B** | złączenie | **blok L+** banku | **4 mm²** | **F12 15 A** (MIDI/ANL) przy bloku |
+| **B** | złączenie | **blok L+** banku | **4 mm²** | **F12** MIDI 30 A (nominalnie 15 A) przy bloku |
 
 Nastawy i powody: §2.1 wyżej i ZB §5. Masy tego toru (K1 zacisk 85, „−”
 TVS/C1, IN−/OUT− obu XY-SK120, DC-IN− obu XH-M603) idą do punktu masy przy

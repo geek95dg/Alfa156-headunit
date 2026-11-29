@@ -63,7 +63,7 @@ X1 (+AKU za F1 20 A) → D5 (TVS) + C1 → K1 (styk 30 → 87)
 |--------|-------------|-----------------|
 | X1.1 / X1.2 | „+" z F1 20 A (6 mm²) · masa (opcjonalna — główna masa idzie śrubą M4) | 2 |
 | X2.1 / X2.2 | IN+ XY-SK120 #1 / IN+ XY-SK120 #2 (2,5 mm², ≤ 1 m każdy) | 5 / 5a |
-| X6.1 / X6.2 | zapłon albo D+ przez FK 1 A (cewka K1) · przelot sygnału dalej — **tylko gdy X6.1 = zapłon/ACC**; przy D+ X6.2 zostaje wolny, a PC817 (przewód 15, §10.4) i REM biorą zapłon/ACC osobno z przodu | 4 |
+| X6.1 / X6.2 | zapłon albo D+ przez FK 1 A (cewka K1) · przelot sygnału dalej — **tylko gdy X6.1 = zapłon/ACC**; przy D+ X6.2 zostaje wolny, a PC817 (przewód 15, §10.4) bierze zapłon/ACC osobno z przodu | 4 |
 | GND M4 | oczko 6 mm² → punkt masy przy banku | — |
 
 Na płytce **nie ma** ładowarek, XH-M603, wkładek FC1/FC2 ani F12. Przez
@@ -197,7 +197,7 @@ prądu z banku — to **przyjęcie**, które potwierdza test ZB §6.4 pkt 6.
 | **Kondensator na szynie za LVD** | bank 35,7 Ah o rezystancji ok. 5,75 mΩ (ZB §4.4) to kondensator, jakiego nie kupisz |
 | **470 µF na wyjściu step-upu (bez NTC)** | tylko przy „czkawce” (ZB §3.2b) — wtedy w linii, poza płytką |
 | **Kompensacja temperaturowa ładowania** | XY-SK120 nie ma wejścia NTC (w dostępnych materiałach) — CV przestawiasz sezonowo (ZB §5.5) |
-| **REM wzmacniacza na płytce** | wzmacniacz ma własną gałąź z akumulatora rozruchowego; REM bierz z linii zapłonu |
+| **Sterowanie wzmacniacza (KA) na płytce** | gałąź F14 → KA idzie z bloku L+ przy banku, a cewka KA przez F15 1 A z dystrybucji i moduł 5 V z USB M910q (ZB §2, SCHEMATY §2.6); płytka wzmacniacza nie ma REM |
 | **Woltomierz z bocznikiem 50 A** | dzielnik R5/R6 + ADC sensor-huba pokazuje napięcie banku w BCM |
 | **Metalizacja otworów, druga warstwa, soldermaska** | jednostronna, THT (poza D5), ścieżki mocy 4–8 mm, sygnałowe ≥ 1,5 mm, prześwity ≥ 0,65 mm (pilnuje ich generator) — projekt od początku pod trawienie w domu |
 

@@ -124,9 +124,9 @@ wspornik. Wszystkie kable spinaj opaskami, bo na dziurach będzie grzechotać.
 | 5 | Wyświetlacz drugi *(opcjonalny)* | **6,86" widescreen 1280×480**, bez dotyku | 0–1 | 150–300 |
 | 6 | Przejściówki DP → HDMI | pasywne, kablowe | 2 | 20–30 |
 | 7 | DAC USB | pudełko **ES9038Q2M** z wyjściem RCA (USB Audio Class 2, bez sterowników) — [AliExpress](https://www.aliexpress.com/w/wholesale-ES9038Q2M-USB-DAC-RCA.html), [Allegro](https://allegro.pl/listing?string=DAC%20ES9038Q2M%20USB%20RCA); zapas budżetowy: [Behringer UCA202](https://www.thomann.pl/behringer_ucontrol_uca_202.htm) (75–115 zł) | 1 | 120–200 |
-| 8 | Wzmacniacz | płytka **TDA7850** 4-kanałowa (4 × 30 W / 4 Ω przy 14,4 V, 10 % THD; często z BA3121) — [Allegro](https://allegro.pl/listing?string=TDA7850%20wzmacniacz%204x50W), [AliExpress](https://www.aliexpress.com/w/wholesale-TDA7850-4x50W-amplifier-board.html); zapas: płytka **TDA7388** (15–40 zł, [Allegro](https://allegro.pl/listing?string=TDA7388%20wzmacniacz), [AliExpress](https://www.aliexpress.com/w/wholesale-TDA7388-amplifier-board.html)); radiator ~1 °C/W | 1 | 40–80 |
-| 9 | Zasilanie i sterowanie wzmacniacza | **F14** MIDI 30 A (MTA MIDIVAL / Littelfuse MIDI) przy bloku L+, 6 mm² OFC ~1–1,5 m, przekaźnik **KA** Bosch 0 332 209 150 (12 V / 30 A) z podstawką 5-pin i 1N4007, **F15** 1 A ATO, moduł przekaźnika 5 V SRD-05VDC z transoptorem (zasilany z USB M910q) | kpl. | 60–120 |
-| 9a | Okablowanie audio | 2 × RCA ekranowany ~4–5 m, rozgałęźniki Y, przewód głośnikowy 2 × 1,5 mm² (4 odcinki do drzwi); w razie przydźwięku izolator masy RCA 1:1 ([Allegro](https://allegro.pl/listing?string=izolator%20masy%20RCA%20separator), 20–40 zł) | kpl. | 60–120 |
+| 8 | Wzmacniacz | płytka **TDA7850** 4-kanałowa (4 × 30 W / 4 Ω przy 14,4 V, 10 % THD; często z BA3121) — [Allegro](https://allegro.pl/listing?string=TDA7850%20wzmacniacz%204x50W), [AliExpress](https://www.aliexpress.com/w/wholesale-TDA7850-4x50W-amplifier-board.html); zapas: płytka **TDA7388** (15–40 zł, [Allegro](https://allegro.pl/listing?string=TDA7388%20wzmacniacz), [AliExpress](https://www.aliexpress.com/w/wholesale-TDA7388-amplifier-board.html)); radiator ~1 °C/W (w cenie) | 1 | 60–130 |
+| 9 | Zasilanie i sterowanie wzmacniacza | **F14** MIDI 30 A (MTA MIDIVAL / Littelfuse MIDI) przy bloku L+, 6 mm² OFC ~1–1,5 m, przekaźnik **KA** Bosch 0 332 209 150 (12 V / 30 A) z podstawką 5-pin i 1N4007, **F15** 1 A ATO, moduł przekaźnika 5 V SRD-05VDC z transoptorem (zasilany z USB M910q) | kpl. | 100–200 |
+| 9a | Okablowanie audio | 2 × RCA ekranowany ~4–5 m, rozgałęźniki Y, przewód głośnikowy 2 × 1,5 mm² (4 odcinki do drzwi); w razie przydźwięku izolator masy RCA 1:1 ([Allegro](https://allegro.pl/listing?string=izolator%20masy%20RCA%20separator), 20–40 zł) | kpl. | 70–140 |
 | 10 | Interfejs K-Line | FT232RL albo CP2102 (USB-UART) + L9637D (SO-8) + rezystor 510 Ω | 1 | 30–60 |
 | 11 | Hub USB | 7-portowy USB 3.0 **z własnym zasilaniem** | 1 | 40–60 |
 | 12 | Kable | 2× DP-HDMI, USB-A, zasilanie, RCA | — | 50–80 |
@@ -179,10 +179,13 @@ odbiornika — jest sygnałem, który Arduino zamienia na impuls na styki
 | Stan | Pobór z banku | Postój (7 pakietów, 35,7 Ah) |
 |------|---------------|------------------------------|
 | Praca | ≈ 50–75 W, czyli ≈ 4–6 A z banku (przyjęte 5 A) | ~3,6 h przy zgaszonym silniku |
+| Praca + muzyka | ≈ 7–9 A (5 A + 2–4 A wzmacniacz) | ~2,0–2,6 h, potem LVD gasi M910q i KA |
 | **S3** (kluczyk OFF) | 200–460 mA + prąd jałowy step-upu | ~1,6–3,7 dnia (bez prądu jałowego) |
 | **Wyłączony** (impuls 5 s po 2 h) | 50–150 mA + prąd jałowy step-upu | ~5,0–14,9 dnia (bez prądu jałowego) |
 
-Jedyny przekaźnik w torze mocy siedzi w **ładowaniu**, nie w odbiornikach.
+Przekaźnik zapłonu przed odbiornikami nie istnieje: w torze mocy są K1
+(ładowanie), przekaźnik LVD i KA (gałąź wzmacniacza, załączany pracą BCM,
+nie zapłonem — §14).
 Uzasadnienie i porównanie z porzuconym dawniej modelem z przekaźnikiem
 odcinającym komputer: [`ZASILANIE_BUFOROWANE.md`](ZASILANIE_BUFOROWANE.md) §2.2.
 
@@ -224,7 +227,7 @@ Wejście: **F1** przy starcie.
 | **USB Legacy** | USB Setup | Disabled | skraca POST |
 | **Wake on USB** | Power | **Disabled** | M910q w S3 odcina zasilanie portów USB, więc nic na USB (klawisze HID z Arduino, telefon w aucie) go nie obudzi — zostają tylko fałszywe wybudzenia. Budzi przekaźnik Nano #2 na przycisku zasilania |
 | **Wake on LAN** | Power | **Disabled** | port Ethernet nie jest używany |
-| **Ładowanie USB w S3/S5** (np. „USB Charging” / „Always On USB”) | Power / USB Setup | **Disabled** | port z modułem przekaźnika KA musi mieć 0 V w S3, inaczej wzmacniacz gra dalej — sprawdź multimetrem ([`SCHEMATY_POLACZEN.md`](SCHEMATY_POLACZEN.md) §2.6) |
+| **Ładowanie USB w S3/S5** (np. „USB Charging” / „Always On USB”) | Power / USB Setup | **Disabled** | port z modułem przekaźnika KA musi mieć 0 V w S3, inaczej wzmacniacz gra dalej — sprawdź multimetrem ([`SCHEMATY_POLACZEN.md`](SCHEMATY_POLACZEN.md) §2.6); jeśli żaden port nie ma 0 V — nie montuj, patrz [`ZASILANIE_BUFOROWANE.md`](ZASILANIE_BUFOROWANE.md) §2.2 |
 
 > ⚠ **After Power Loss = Power On to ustawienie krytyczne.** Przy „Last
 > State" albo „Power Off" M910q nie wstanie po chwilowym zaniku napięcia
@@ -815,9 +818,12 @@ Schemat: [`../schematics/audio_system.svg`](../schematics/audio_system.svg).
 | DAC — zapas budżetowy | **Behringer UCA202** | 16 bit / 48 kHz, UAC1 full-speed; słabsza odporność na przydźwięk wg recenzji |
 
 Obie płytki dają ok. **20–26 W czystej mocy na kanał** przy 13,8–14,4 V —
-dobre dopasowanie do głośników 30 W RMS, których nie da się przesterować.
+dobre dopasowanie do głośników 30 W RMS: czysta moc nie przekracza ich
+30 W RMS. Nie graj na przesterowanym wzmacniaczu — clipping szkodzi
+wysokotonowym.
 Prąd spoczynkowy układu ok. 190 mA typowo. Płytka na radiatorze ~1 °C/W lub
-lepszym (płyta albo obudowa aluminiowa), opcjonalnie mały wentylator 12 V;
+lepszym (płyta albo obudowa aluminiowa), opcjonalnie mały wentylator 12 V
+(z linii za KA przez własną wkładkę 1 A ATO przy odczepie);
 w bagażniku obok koszy banku, z wentylacją, z dala od podłogi nad zbiornikiem
 paliwa — **podłogi nie wiercisz**.
 
@@ -842,7 +848,8 @@ z parowaniem telefonów.
 > **Zasilanie wzmacniacza idzie z banku buforowego** przez **F14** (MIDI
 > 30 A przy bloku L+, przewód 6 mm² OFC) i styk przekaźnika **KA** (Bosch
 > 0 332 209 150, 30 A). Gałąź mocy **omija przekaźnik LVD** — XH-M609 ma
-> 20 A, a szczyty wzmacniacza ~8–10 A doszłyby do ~6,6 A M910q przy 11 V
+> 20 A, a szczyty wzmacniacza ~8–10 A dodałyby się do ~6,6 A M910q przy 11 V
+> (razem ~15–17 A, a z resztą odbiorników ~18,5–20,5 A — ZB §7.4)
 > ([`ZASILANIE_BUFOROWANE.md`](ZASILANIE_BUFOROWANE.md) §2.2).
 
 > **Włączanie razem z BCM, bez REM.** Płytki TDA nie mają wejścia REM —
