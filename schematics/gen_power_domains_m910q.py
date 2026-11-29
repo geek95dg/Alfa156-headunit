@@ -4,13 +4,15 @@
 Rysuje jeden arkusz: co wisi na szynie buforowanej za LVD, wkładki
 odgałęzień F8–F11 i F13, budżet poboru w trzech stanach maszyny
 (praca / S3 / wyłączony) ze stratami step-upu 20 V, tabelę czasu postoju
-dla banku 35,7 Ah i osobną gałąź wzmacniacza.
+dla banku 35,7 Ah i gałąź wzmacniacza (F14 → KA, przed LVD). Układ:
+bagażnik (bank, ładowanie, F7 MIDI 40 A) — jedna para 10 mm² — skrzynka
+pod deską (LVD, płytka B, step-up, F14/KA, gwiazda masy przodu).
 
 Uruchomienie (z katalogu głównego repo):
     python3 schematics/gen_power_domains_m910q.py
 
 Źródło liczb: docs/ZASILANIE_BUFOROWANE.md (§2.1, §2.2, §3.2, §7, §8.1,
-§8.2, §9.1–§9.3, §13.5) oraz docs/SCHEMATY_POLACZEN.md §2.4–§2.6 i §6.
+§8.2, §8.3, §8a, §9.1–§9.3, §13.5) oraz docs/SCHEMATY_POLACZEN.md §2.4–§2.6 i §6.
 Po zmianie liczb w dokumentach popraw ten plik i wygeneruj SVG ponownie —
 nie edytuj SVG ręcznie.
 
@@ -37,7 +39,7 @@ DEJAVU = {
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                    "power_domains_m910q.svg")
 
-W, H = 1400, 1330
+W, H = 1400, 1510
 
 STYLE = '''<style>
  .bg{fill:#ffffff}
@@ -54,6 +56,7 @@ STYLE = '''<style>
  .wA{stroke:#2d6a2d;stroke-width:2.5;fill:none}
  .wB{stroke:#2b4a8a;stroke-width:2.5;fill:none}
  .wC{stroke:#97324a;stroke-width:2.5;fill:none}
+ .wG{stroke:#222b33;stroke-width:3;fill:none}
  .wO{stroke:#8a6d2b;stroke-width:2.5;fill:none;stroke-dasharray:7 4}
  .fs{fill:#ffffff;stroke:#a8321a;stroke-width:2}
  .ttl{font-size:20px;font-weight:bold;fill:#10202b}
@@ -70,6 +73,7 @@ STYLE = '''<style>
  .fuse{font-size:11px;font-weight:bold;fill:#a8321a}
  .fusec{font-size:10.5px;font-weight:bold;fill:#a8321a;text-anchor:middle}
  .zl{font-size:11px;font-weight:bold;fill:#5a6b78;text-anchor:end}
+ .zls{font-size:11px;font-weight:bold;fill:#5a6b78}
  .secA{font-size:13px;font-weight:bold;fill:#2d6a2d}
  .secC{font-size:13px;font-weight:bold;fill:#97324a;text-anchor:middle}
 </style>'''
@@ -275,20 +279,20 @@ s.txt(24, 52, "Jedna szyna buforowana za LVD — zapłon niczego nie odcina, zmi
       "Wg docs/ZASILANIE_BUFOROWANE.md (22.11.2026).", "sub")
 s.line(24, 62, W - 24, 62)
 
-# ---- źródło: ładowanie → bank → F7 → LVD -----------------------------------
+# ---- bagażnik: ładowanie → bank → F7; punkt masy banku ---------------------
 TOP, TH = 84, 88
 s.box(40, TOP, 280, TH)
 s.lines(180, TOP + 22, [
     ("Ładowanie — osobny rysunek", "h"),
-    ("F1 20 A → TVS + C1 → K1 30 A (zapłon / D+)", "t"),
+    ("F1 → TVS + C1 → K1 30 A (zapłon / D+)", "t"),
     ("→ 2 × XY-SK120 → 2 × XH-M603 → FC1/FC2", "t"),
     ("charging_lvd.svg · power_buffered_m910q.svg", "notec")], step=19)
 
 s.wire([(320, 128), (400, 128)])
 s.fuse_h(348, 128)
-s.txt(360, 104, "MIDI/ANL", "fusec")
-s.txt(360, 116, "F12 15 A", "fusec")
-s.txt(344, 150, "4 mm²", "note")
+s.txt(360, 104, "MIDI", "fusec")
+s.txt(360, 116, "F12", "fusec")
+s.txt(344, 150, "6 mm²", "note")
 
 s.box(400, TOP, 300, TH)
 s.lines(550, TOP + 22, [
@@ -297,88 +301,141 @@ s.lines(550, TOP + 22, [
     ("FB1…FB7 10 A · łącznik L↔P 6 mm² OFC", "t"),
     ("odbiór po przekątnej: „+” z L+, „−” z P−", "t")], step=19)
 
-s.wire([(700, 128), (790, 128)])
-s.fuse_h(733, 128)
-s.txt(745, 104, "MIDI/ANL", "fusec")
-s.txt(745, 116, "F7 20 A", "fusec")
-s.txt(729, 150, "6 mm²", "note")
-
 s.box(790, TOP, 300, TH)
 s.lines(940, TOP + 22, [
-    ("XH-M609 — LVD", "h"),
-    ("odcięcie 11,00 V · powrót 12,60 V", "t"),
-    ("przekaźnik 20 A (szczyt odbiorników 10,5 A)", "t"),
-    ("pobór własny 20–125 mA — zmierz (§7.3)", "t")], step=19)
+    ("Wiązka do przodu, ~4,5–5 m", "h"),
+    ("10 mm² OFC: czerwony (F7) + czarny (masa)", "t"),
+    ("0,75 mm² cewka K1 (FK 1 A z przodu)", "t"),
+    ("0,5 mm² pomiar banku (1 A) → J1 płytki B", "t")], step=19)
 
 s.box(1110, TOP, 250, TH)
 s.lines(1235, TOP + 22, [
-    ("Masa — blok masowy (gwiazda)", "h"),
+    ("Punkt masy banku", "h"),
     ("blok P− → S1 100 A → blok masowy", "t"),
-    ("→ nadwozie 6 mm² · audio osobno", "t"),
-    ("masy z bagażnika i powrót 2,5 mm² z przodu", "notec"),
-    ("na bloku masowym, nie na P− (ZB §8.3)", "notec")], step=15)
+    ("→ nadwozie 6 mm² — jedyne", "t"),
+    ("odniesienie systemu do karoserii", "notec"),
+    ("(ZB §8.3)", "notec")], step=15)
 
-# ---- szyna i odgałęzienia ---------------------------------------------------
-BUS = 204
+# granica bagażnik / przód
+ZY = 214
+s.line(24, ZY, 1376, ZY, "zone")
+s.txt(40, ZY - 8, "▲ BAGAŻNIK — bank i ładowanie", "zls")
+s.txt(40, ZY + 16, "▼ PRZÓD — skrzynka pod deską (pasażer)", "zls")
+
+# para 10 mm² (czerwony z F7, czarny do punktu masy)
+RX, GX = 500, 1235
+FRY, FRH = 238, 80
+FMID = FRY + 40
+s.wire([(RX, TOP + TH), (RX, FRY)])
+s.fuse_v(RX, TOP + TH + 6)
+s.txt(RX + 14, TOP + TH + 17, "F7 MIDI 40 A", "fuse")
+s.txt(RX + 14, TOP + TH + 31, "przy bloku L+", "note")
+s.txt(RX + 14, ZY + 16, "10 mm² OFC czerwony", "note")
+s.wire([(GX, TOP + TH), (GX, FRY)], "wG")
+s.txt(GX + 10, TOP + TH + 24, "czarny", "note")
+s.txt(GX + 10, ZY + 16, "10 mm² OFC", "note")
+
+# ---- przód: blok wejściowy, LVD, gałąź wzmacniacza, gwiazda masy ----------
+s.box(40, FRY, 290, FRH)
+s.lines(185, FRY + 20, [
+    ("XH-M609 — LVD", "h"),
+    ("odcięcie 11,00 V · powrót 12,60 V", "t"),
+    ("przekaźnik 20 A (szczyt 10,5 A)", "t"),
+    ("widzi bank − spadek pary (≤ 0,31 V)", "notec")], step=17)
+
+s.box(400, FRY, 200, FRH)
+s.lines(500, FRY + 26, [
+    ("Blok wejściowy", "h"),
+    ("kołek M8 · oczko 10 mm²", "t"),
+    ("przed LVD", "notec")], step=18)
+s.wire([(400, FMID), (330, FMID)])
+
+# gałąź wzmacniacza — przed LVD, obok jego styków
+s.wire([(600, FMID), (670, FMID)], "wC")
+s.fuse_h(623, FMID)
+s.txt(635, FMID - 22, "ATO", "fusec")
+s.txt(635, FMID - 10, "F14 20 A", "fusec")
+s.txt(635, FMID + 22, "4–6 mm²", "notec")
+s.box(670, FRY, 180, FRH, "boxC")
+s.lines(760, FRY + 22, [
+    ("KA — przekaźnik", "h"),
+    ("Bosch 0 332 209 150", "t"),
+    ("30 A · cewka z F15", "t")], step=17)
+s.wire([(850, FMID), (900, FMID)], "wC")
+s.txt(875, FMID + 22, "≤ 1 m", "notec")
+s.box(900, FRY, 190, FRH, "boxC")
+s.lines(995, FRY + 20, [
+    ("Wzmacniacz TDA7850", "h"),
+    ("4 × 30 W / 4 Ω (zapas TDA7388)", "t"),
+    ("→ adapter ISO → ISO B", "t"),
+    ("4 × KFC-S1756 w drzwiach", "notec")], step=17)
+
+s.box(1110, FRY, 250, FRH)
+s.lines(1235, FRY + 20, [
+    ("Gwiazda masy przodu", "h"),
+    ("masy PC, DAC, wzmacniacza, bucków", "t"),
+    ("do banku tylko czarny 10 mm²", "t"),
+    ("bez masy do karoserii z przodu", "notec")], step=17)
+
+# ---- szyna i odgałęzienia (płytka B pod deską) -----------------------------
+BUS = 360
 COLX = [40, 307, 574, 841, 1108]
 CW = 252
 DX = [x + 30 for x in COLX]           # x przewodu odgałęzienia w kolumnie
 
-s.wire([(940, TOP + TH), (940, BUS)])
-s.txt(948, 192, "4 mm²", "note")
+s.wire([(185, FRY + FRH), (185, BUS)])
 s.wire([(DX[0], BUS), (DX[-1], BUS)])
 for x in DX:
     s.dot(x, BUS)
-s.dot(940, BUS)
-s.txt(84, 194, "SZYNA BUFOROWANA 12 V za LVD (11,0–14,4 V) — dystrybucja "
-      "w bagażniku · F8–F11, F13: ATO przy źródle", "tb")
-s.txt(1000, 194, "F7, F12: MIDI/ANL, ≥ 2,5 kA (ZB §7.4)", "note")
+s.dot(185, BUS)
+s.dot(760, BUS)
+s.txt(200, BUS - 8, "SZYNA 12 V za LVD (11,0–14,4 V) — płytka B pod deską", "tb")
+s.txt(800, BUS - 8, "F8–F11, F13, F15: ATO; F7 przy banku — MIDI (ZB §8.1)", "note")
+
+# F15 — cewka KA, z szyny za LVD w górę do KA
+s.wire([(760, BUS), (760, FRY + FRH)], "wC")
+s.fuse_v(760, FRY + FRH + 6)
+s.txt(774, FRY + FRH + 22, "F15 1 A", "fuse")
 
 FUSES = [
-    ("F8 10 A", "4 mm², ≤ 1 m · do 6,6 A", "wB"),
-    ("F9 2 A", "1,0 mm², ~4 m · ~1,5 A", "wB"),
-    ("F10 3 A", "0,75 mm², ~4 m · < 1 A", "wA"),
+    ("F8 10 A", "4 mm², ≤ 0,5 m · do 6,6 A", "wB"),
+    ("F9 2 A", "1,0 mm², ≤ 1,5 m · ~1,5 A", "wB"),
+    ("F10 3 A", "0,75 mm², ≤ 1,5 m · < 1 A", "wA"),
     ("F11 5 A", "1,5 mm² · do ~2 A", "wA"),
-    ("F13 2 A (opcja)", "0,75 mm², ~4 m · < 1 A", "wO"),
+    ("F13 2 A (opcja)", "0,75 mm², ≤ 1,5 m · < 1 A", "wO"),
 ]
-FY = 218
+FY = BUS + 14
 for x, (ref, spec, wc) in zip(DX, FUSES):
     s.fuse_v(x, FY)
     s.txt(x + 14, FY + 11, ref, "fuse")
     s.txt(x + 14, FY + 27, spec, "note")
 
-# kolumna 1 — step-up w bagażniku
-SU_Y, SU_H = 262, 92
+# kolumna 1 — step-up w skrzynce, krótko do M910q
+SU_Y, SU_H = FY + 44, 92
 s.wire([(DX[0], BUS), (DX[0], FY)], "wire")
 s.wire([(DX[0], FY + 24), (DX[0], SU_Y)], "wB")
 s.box(COLX[0], SU_Y, CW, SU_H)
 s.lines(COLX[0] + CW / 2, SU_Y + 22, [
     ("Step-up 12 → 20 V", "h"),
-    ("1200 W / 20 A → 20 V, w bagażniku", "t"),
+    ("1200 W / 20 A → 20,0 V, pod deską", "t"),
     ("sprawność 90 % (do rachunku)", "t"),
     ("straty 3,3 / 5,0 / 7,2 W", "t"),
     ], step=18)
-s.wire([(DX[0], SU_Y + SU_H), (DX[0], 430)], "wB")
-s.fuse_v(DX[0], 362)
-s.txt(DX[0] + 14, 373, "5 A — wyjście step-upu", "fuse")
-s.txt(DX[0] + 14, 389, "4 mm² „+” i „−”, ~4 m · 3,3 A", "note")
+CONV_Y, CONV_H = SU_Y + SU_H + 76, 64
+s.wire([(DX[0], SU_Y + SU_H), (DX[0], CONV_Y)], "wB")
+s.fuse_v(DX[0], SU_Y + SU_H + 8)
+s.txt(DX[0] + 14, SU_Y + SU_H + 19, "5 A — wyjście step-upu", "fuse")
+s.txt(DX[0] + 14, SU_Y + SU_H + 35, "4 mm² „+” i „−”, ~0,5–1 m · 3,3 A", "note")
 
-# pozostałe kolumny: przewód od szyny przez wkładkę do przetwornicy z przodu
-CONV_Y, CONV_H = 430, 64
-LOAD_Y, LOAD_H = 520, 172
+# pozostałe kolumny: przewód od szyny przez wkładkę do przetwornicy
+LOAD_Y, LOAD_H = CONV_Y + 90, 172
 for i in range(1, 5):
     wc = FUSES[i][2]
     s.wire([(DX[i], BUS), (DX[i], FY)], "wire")
     s.wire([(DX[i], FY + 24), (DX[i], CONV_Y)], wc)
     s.wire([(DX[i], CONV_Y + CONV_H), (DX[i], LOAD_Y)], wc)
 
-# granica bagażnik / przód
-ZY = 408
-s.line(24, ZY, 1376, ZY, "zone")
-s.txt(1360, ZY - 8, "▲ BAGAŻNIK", "zl")
-s.txt(1360, ZY + 16, "▼ PRZÓD — deska, ~4 m wiązki", "zl")
-
-# kolumna 1 z przodu — M910q
+# kolumna 1 — M910q
 s.box(COLX[0], CONV_Y, CW, LOAD_Y + LOAD_H - CONV_Y, "boxB")
 cx = COLX[0] + CW / 2
 s.txt(cx, CONV_Y + 22, "Lenovo M910q — 20 V", "h")
@@ -399,7 +456,7 @@ s.lines(COLX[0] + 18, CONV_Y + 66, [
 
 COLS = [
     # (klasa przetwornicy, nagłówek, podpis, klasa odbiorników, wiersze)
-    ("box", "Buck LM2596", "z przodu · napięcie wg panelu", "boxB", [
+    ("box", "Buck LM2596", "pod deską · napięcie wg panelu", "boxB", [
         ("Wyświetlacze", "h"),
         "panel 10,1\" — podświetlenie",
         "  PWM z Nano #1 przez MOSFET",
@@ -409,7 +466,7 @@ COLS = [
         "",
         ("Praca: ~0,8 A · szczyt 1,5 A", "tb"),
     ]),
-    ("box", "Buck MP1584 → 5,0 V", "z przodu · wprost na pin 5V", "boxA", [
+    ("box", "Buck MP1584 → 5,0 V", "pod deską · wprost na pin 5V", "boxA", [
         ("Logika — zawsze żywa", "h"),
         "Arduino Nano #1 (wyjścia, PWM)",
         "Arduino Nano #2 (czujniki, zapłon)",
@@ -420,7 +477,7 @@ COLS = [
         ("Praca: ~0,2 A · szczyt 0,5 A", "tb"),
         ("(logika razem z cewkami z F11)", "note"),
     ]),
-    ("box", "AUX 12 V", "wprost z szyny", "boxA", [
+    ("box", "AUX 12 V", "z płytki B (X12)", "boxA", [
         ("Odbiorniki 12 V", "h"),
         "moduł 9 przekaźników: 4 szyby",
         "  × 2 kierunki, zamek bagażnika",
@@ -460,12 +517,15 @@ for i, (cc, head, sub, lc, rows) in enumerate(COLS, start=1):
             s.txt(x + 46, y, t, c)
         y += 16
 
-s.txt(24, 718, "Praca typowo: 2,65 + 0,8 + 0,7 + 0,2 + 0,5 = 4,85 A ≈ 5 A "
-      "(≈ 61 W) przy 12,6 V · szczyt ≈ 9,6 A, przy 11,0 V ≈ 10,5 A "
-      "(F7 20 A = 1,5 × szczyt, zaokrąglone w górę) — ZB §2.1, §7.4", "tb")
+s.txt(24, LOAD_Y + LOAD_H + 26, "Za LVD typowo: 2,65 + 0,8 + 0,7 + 0,2 + 0,5 = 4,85 A ≈ 5 A "
+      "(≈ 61 W) przy 12,6 V · szczyt ≈ 9,6 A, przy 11,0 V ≈ 10,5 A (styk LVD 20 A) "
+      "— ZB §2.1, §7.4", "tb")
+s.txt(24, LOAD_Y + LOAD_H + 44, "Przez F7 i parę 10 mm²: to plus wzmacniacz (2–4 A, szczyty "
+      "~8–10 A) — do ~20 A w szczytach, połowa F7 40 A. Spadek na pętli 15,5 mΩ: "
+      "≈ 5 mV w S3, ≈ 0,1 V sam PC, ≈ 0,31 V przy 20 A (ZB §8a.1).", "note")
 
 # ---- tabela trzech stanów ---------------------------------------------------
-T1Y = 748
+T1Y = LOAD_Y + LOAD_H + 80
 s.txt(40, T1Y, "Trzy stany maszyny — pobór z banku (ZB §2.1, straty step-upu §3.2)",
       "hl")
 end1 = s.table(40, T1Y + 12, [128, 232, 196, 160, 144],
@@ -520,7 +580,7 @@ s.lines(T2X, end2 + 20, [
 ], step=16)
 
 # ---- dolny rząd: pobór stały, wzmacniacz, uwagi ----------------------------
-BY = 1064
+BY = T1Y + 316
 s.txt(40, BY, "Pobór stały bez komputera (ZB §9.1)", "hl")
 s.table(40, BY + 12, [266, 154],
         [["Element"], ["Pobór"]],
@@ -539,26 +599,20 @@ s.table(40, BY + 12, [266, 154],
 
 AX, AW = 480, 420
 s.box(AX, BY - 16, AW, 250, "boxC")
-s.txt(AX + AW / 2, BY + 6, "GAŁĄŹ NIEZALEŻNA — wzmacniacz", "secC")
-s.box(AX + 20, BY + 22, 140, 50)
-s.txt(AX + 90, BY + 42, "Akumulator", "tbc")
-s.txt(AX + 90, BY + 60, "rozruchowy 12 V", "t")
-s.wire([(AX + 160, BY + 47), (AX + 260, BY + 47)], "wC")
-s.fuse_h(AX + 198, BY + 47)
-s.txt(AX + 210, BY + 36, "20–30 A", "fusec")
-s.txt(AX + 194, BY + 66, "6 mm²", "note")
-s.box(AX + 260, BY + 22, 140, 50, "box")
-s.txt(AX + 330, BY + 42, "Wzmacniacz", "tbc")
-s.txt(AX + 330, BY + 60, "4 × 50 W RMS", "t")
-s.lines(AX + 20, BY + 98, [
-    "• gotowy moduł samochodowy, podłączany jak radio",
-    "• bezpiecznik przy klemie „+” wg karty modułu",
-    "   (zwykle 20–30 A), klasa jak F1 (MIDI/ANL)",
-    "• przewód 6 mm², ~4 m · własna masa lokalna",
-    "• REM wprost z linii zapłonu (zacisk 87) —",
-    "   gra w jeździe, nie w S3",
-    "• z buforem łączy go tylko REM i ekran kabla RCA",
-    ("Szczyty 20–30 A przekroczyłyby przekaźnik LVD (20 A).", "note"),
+s.txt(AX + AW / 2, BY + 6, "GAŁĄŹ WZMACNIACZA — przed LVD, pod deską", "secC")
+s.lines(AX + 20, BY + 32, [
+    "• TDA7850 4 × 30 W / 4 Ω (zapas TDA7388), na radiatorze",
+    "   ~1 °C/W, w nogach pasażera — nie na wykładzinie",
+    "• blok wejściowy → F14 ATO 20 A → KA 30 A → +12 V,",
+    "   4–6 mm², ≤ 1 m; masa 4–6 mm² do gwiazdy przodu",
+    "• cewka KA: F15 1 A za LVD + styk modułu 5 V z USB",
+    "   M910q → gra tylko, gdy BCM pracuje i bank > LVD",
+    "• RCA z DAC 0,5–1 m → rozgałęźniki Y → 4 wejścia",
+    "• głośniki: adapter ISO → ISO B (fabryczna wiązka);",
+    "   ISO A7 = zapłon dla PC817, A4 nie zasila niczego",
+    "• ATO wystarcza: zwarcie na końcu pary ≈ 500–650 A",
+    "   (szacunek, ZB §8.1) — poniżej ~1 kA ATO",
+    ("Szczyty ~8–10 A omijają styk LVD 20 A (ZB §2.2, §7.4).", "note"),
 ], step=16)
 
 NX, NW = 920, 440
@@ -567,11 +621,11 @@ s.txt(NX + 20, BY + 6, "Zasady", "hl")
 s.lines(NX + 20, BY + 30, [
     "• Przekaźnika zapłonu przed odbiornikami nie ma. W torze",
     "   ładowania: K1 (§5.4) i przekaźniki obu XH-M603 (§6.3);",
-    "   po stronie odbiorników jedyny przekaźnik to LVD (§7).",
-    "• Wkładki odgałęzień (F8–F11, F13, wyjście step-upu) siedzą",
-    "   w bagażniku, przy źródle — zwarcie w połowie trasy ma",
-    "   przepalić wkładkę, a nie przewód (§8.1).",
-    "• Poniżej 11,00 V LVD odcina całą szynę, także logikę.",
+    "   po stronie odbiorników: LVD (§7) i KA wzmacniacza (§2.2).",
+    "• Wkładki przy źródle (§8.1): F7 przy bloku L+ chroni parę",
+    "   10 mm²; F8–F11, F13, F15 i wyjście step-upu — na płytce B",
+    "   pod deską, na początku krótkich odcinków.",
+    "• Poniżej 11,00 V LVD odcina szynę — też logikę i cewkę KA.",
     "• Wyłącznik główny S1 to jedyne prawdziwe zero poboru —",
     "   na dłuższy postój rozłącz bank (bez obciążenia).",
     "• Wyświetlacz 1,8\" ESP32: w wariancie testowym z +15;",

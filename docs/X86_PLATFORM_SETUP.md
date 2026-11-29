@@ -80,7 +80,8 @@ M910q USB ports
   │     ├── USB GPS (NEO-M8N)
   │     ├── USB LTE modem (Huawei E3372)
   │     └── USB microphone
-  ├── USB DAC (ES9038Q2M, direct port) → RCA → DIY TDA7850 4-ch amplifier board
+  ├── USB DAC (ES9038Q2M, direct port) → short RCA (0.5–1 m) → DIY TDA7850 4-ch amp (under the dash)
+  │                                         → ISO adapter (ISO B) → factory door speakers
   └── USB 4-ch AHD grabber (cameras)
 ```
 
@@ -106,10 +107,19 @@ through a PC817 and pulses the M910q power button (S3 on key-off, wake on
 key-on, a 5 s pulse for a hard power-off after 2 h parked). Relays in the
 power path: the charge relay K1, the LVD's own relay and relay KA on the
 amplifier branch (switched by BCM running, not by the key); nothing cuts
-the PC when the key turns. The amplifier (a DIY TDA7850 board)
-is also fed from the bank, on its own branch that bypasses the LVD contacts:
-F14 MIDI 30 A at the bank's L+ block → relay KA (Bosch 30 A) → amp +12 V,
-6 mm², ground to the bank's single star point. The KA coil is fed after the
+the PC when the key turns. Layout: only the bank, the charging path,
+the ground disconnect S1 and the main fuse **F7 = MIDI 40 A** stay in the
+trunk; **one 10 mm² OFC pair** (red + black, ~4.5–5 m) runs to a ventilated
+under-dash box on the passenger side, next to the M910q. The box holds the
+LVD (XH-M609), distribution board B (F8–F11, F13, F15), the 20 V step-up
+and the front star ground point, which connects back **only** through the
+black 10 mm² to the bank ground point (no extra chassis bond). The
+amplifier (a DIY TDA7850 board) sits under the dash too and is fed on its
+own branch that bypasses the LVD contacts: box input block → F14 ATO 20 A
+(inline) → relay KA (Bosch 30 A) → amp +12 V, 4–6 mm², short; ground to
+the front star point. Speakers are driven through an ISO adapter on the
+factory radio harness (ISO B); ISO A7 (ignition) is used only as a sense
+signal via a PC817 input. The KA coil is fed after the
 LVD (F15 1 A) through a 5 V relay module powered from an M910q USB port, so
 the amp has power only while BCM runs and the bank is above the LVD
 threshold (S3, power-off and LVD cut all open KA). Details and why: ZB §2.
@@ -123,9 +133,9 @@ threshold (S3, power-off and LVD cut all open KA). Details and why: ZB §2.
 | Charge relay K1 | 30 A, coil from ignition or alternator D+ | disconnects charging with the engine off (ZB §5.4) |
 | Chargers | **2 × XY-SK120** buck-boost CC-CV modules in parallel | CV 14.40 V, CC 5.0 A each — ≈ 10 A total, ≈ 5 A net into the bank; no float stage, no temperature input, so CV is changed seasonally (ZB §5.2–§5.5) |
 | Overcharge cut-off | **2 × XH-M603**, one per charger | opens at 15.30 V, closes at 14.00 V (ZB §6) |
-| LVD | XH-M609 | 11.00 V cut-off, 12.60 V reconnect (ZB §7) |
-| PC supply | step-up **1200 W / 20 A set to 20.0 V**, in the trunk next to the baskets | 4 mm² run of ~4 m to the M910q; no CPU power cap needed (ZB §3) |
-| Fuses | F1 20 A at the starter battery, 10 A per pack, F7 20 A and F12 15 A (MIDI/ANL class; in practice MIDI 30 A — ZB §8.1) at the bank; amplifier: F14 MIDI 30 A at the bank's L+ block, F15 1 A (KA coil) after the LVD | full table: ZB §8.1 |
+| LVD | XH-M609, in the under-dash box | 11.00 V cut-off, 12.60 V reconnect (ZB §7); it sees the bank voltage minus the 10 mm² pair drop (≈ 0.1 V with the PC alone), so it cuts slightly early — the safe side (ZB §8a) |
+| PC supply | step-up **1200 W / 20 A set to 20.0 V**, in the under-dash box next to the M910q | 4 mm² run of ~0.5–1 m to the M910q; no CPU power cap needed (ZB §3) |
+| Fuses | F1 20 A at the starter battery, 10 A per pack, F7 MIDI 40 A (10 mm² pair to the front) and F12 (charging) at the bank, 1 A on the bank-sense wire; under the dash: F8–F11, F13 and F15 1 A (KA coil) on board B after the LVD, amplifier F14 ATO 20 A before the LVD | full table: ZB §8.1 |
 
 The charge voltages above (14.40 V absorption; 13.5–13.8 V is the
 catalogue float range) are correct for this AGM series. The catalogue

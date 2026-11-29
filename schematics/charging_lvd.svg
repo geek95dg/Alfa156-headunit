@@ -130,28 +130,29 @@
   <text class="warc" x="1471" y="317">odbiór: „+” z L+, „−” z P−</text>
   <path class="wire" d="M1471 354 L1471 410"/>
   <rect class="fuse" x="1464" y="362" width="14" height="40" rx="3"/>
-  <text class="tb" x="1485" y="379">F7 20 A</text>
-  <text class="note" x="1485" y="394">6 mm²</text>
+  <text class="tb" x="1485" y="379">F7 MIDI 40 A</text>
+  <text class="note" x="1485" y="394">10 mm² → deska</text>
   <rect class="boxW" x="1366" y="410" width="210" height="100"/>
   <text class="h" x="1471" y="432">WARSTWA 3 — LVD</text>
-  <text class="t" x="1471" y="451">XH-M609, przekaźnik 20 A</text>
-  <text class="t" x="1471" y="469">odcięcie 11,00 V</text>
-  <text class="t" x="1471" y="487">powrót 12,60 V</text>
+  <text class="t" x="1471" y="451">XH-M609 pod deską</text>
+  <text class="t" x="1471" y="469">przekaźnik 20 A</text>
+  <text class="t" x="1471" y="487">11,00 V / 12,60 V</text>
   <path class="wire" d="M1471 510 L1471 540"/>
-  <text class="note" x="1481" y="529">4 mm²</text>
-  <rect class="box" x="1366" y="540" width="210" height="142"/>
-  <text class="h" x="1471" y="562">Szyna buforowana</text>
+  <text class="note" x="1481" y="529">≤ 0,5 m</text>
+  <rect class="box" x="1366" y="540" width="210" height="159"/>
+  <text class="h" x="1471" y="562">Płytka B (pod deską)</text>
   <text class="tl" x="1378" y="581">F8 10 A — step-up 12 → 20 V</text>
   <text class="tl" x="1378" y="598">F9 2 A — LM2596 (ekrany)</text>
   <text class="tl" x="1378" y="615">F10 3 A — MP1584 (logika)</text>
   <text class="tl" x="1378" y="632">F11 5 A — AUX 12 V</text>
   <text class="tl" x="1378" y="649">F13 2 A — telefon (opcja)</text>
-  <text class="note" x="1378" y="672">szczyt ~10,5 A (§7.4)</text>
+  <text class="tl" x="1378" y="666">F15 1 A — cewka KA</text>
+  <text class="note" x="1378" y="689">szczyt ~10,5 A (§7.4)</text>
   <rect class="pan" x="24" y="366" width="1316" height="80"/>
   <text class="tl" x="36" y="382">Masa (§5.6, §8.3, §8.4): XY-SK120 nie jest izolowana — IN− = OUT−. Masy obu ładowarek, obu XH-M603,</text>
   <text class="tl" x="36" y="397">TVS, C1 i cewki K1 (zacisk 85) idą do JEDNEGO punktu masy przy banku (osobny blok, z P− przez S1),</text>
   <text class="tl" x="36" y="412">a z niego jeden przewód 6 mm² do nadwozia. Bez osobnej masy do klemy „−” rozruchowego (to byłaby pętla).</text>
-  <text class="warn" x="36" y="427">S1 rozłączaj tylko bez obciążenia. Wzmacniacz: osobna gałąź z rozruchowego, poza LVD.</text>
+  <text class="warn" x="36" y="427">S1 rozłączaj tylko bez obciążenia. Masy z przodu: gwiazda pod deską → czarny 10 mm².</text>
   <rect class="boxA" x="866" y="388" width="70" height="36"/>
   <text class="tbc" x="901" y="410">blok P−</text>
   <path class="gnd" d="M936 406 L982 406"/>
@@ -210,6 +211,8 @@
   <text class="tl" x="1038" y="558">Przekaźnik 20 A wobec szczytu 10,5 A.</text>
   <text class="tl" x="1038" y="575">Niepewny przy 11 V → próg 11,5 V.</text>
   <text class="tl" x="1038" y="592">Pobór własny: do zmierzenia (&lt; 1,5 W).</text>
+  <text class="tl" x="1038" y="609">Pod deską widzi bank minus spadek na</text>
+  <text class="tl" x="1038" y="626">parze 10 mm² (≤ 0,31 V) — tnie wcześniej.</text>
   <rect class="pan" x="24" y="660" width="1316" height="80"/>
   <text class="warn" x="36" y="680">Float a XY-SK120: moduł nie ma osobnego stopnia float ani końca ładowania prądem — trzyma CV przez całą jazdę (§5.5).</text>
   <text class="tl" x="36" y="698">ZB to obchodzi: napięcie jest podawane tylko podczas jazdy (K1, LVP), CV przestawiasz sezonowo (tabela 3c), OVP modułu 15,0 V to warstwa wewnętrzna,</text>
@@ -291,7 +294,7 @@
   <text class="tl" x="470" y="1126">—</text>
   <text class="tl" x="544" y="1126">§8.1</text>
   <text class="tl" x="44" y="1147">F12 / F7 / FB1…FB7</text>
-  <text class="tl" x="300" y="1147">15 A / 20 A / 10 A</text>
+  <text class="tl" x="300" y="1147">15 A / 40 A / 10 A</text>
   <text class="tl" x="470" y="1147">—</text>
   <text class="tl" x="544" y="1147">§8.1</text>
   <line class="rule" x1="38" y1="1153" x2="650" y2="1153"/>

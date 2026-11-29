@@ -396,24 +396,25 @@ def build():
     ], "boxA")
 
     sh.path([(1471, 354), (1471, 410)])
-    sh.fuse_v(1471, 362, "F7 20 A", "6 mm²")
+    sh.fuse_v(1471, 362, "F7 MIDI 40 A", "10 mm² → deska")
     sh.block(1366, 410, 210, 100, "WARSTWA 3 — LVD", [
-        "XH-M609, przekaźnik 20 A",
-        "odcięcie 11,00 V",
-        "powrót 12,60 V",
+        "XH-M609 pod deską",
+        "przekaźnik 20 A",
+        "11,00 V / 12,60 V",
     ], "boxW")
     sh.path([(1471, 510), (1471, 540)])
-    sh.txt(1481, 529, "4 mm²", "note")
-    sh.frame(1366, 540, 210, 142, "box")
-    sh.txt(1471, 562, "Szyna buforowana", "h")
+    sh.txt(1481, 529, "≤ 0,5 m", "note")
+    sh.frame(1366, 540, 210, 159, "box")
+    sh.txt(1471, 562, "Płytka B (pod deską)", "h")
     sh.lines(1378, 581, [
         "F8 10 A — step-up 12 → 20 V",
         "F9 2 A — LM2596 (ekrany)",
         "F10 3 A — MP1584 (logika)",
         "F11 5 A — AUX 12 V",
         "F13 2 A — telefon (opcja)",
+        "F15 1 A — cewka KA",
     ], "tl", 17)
-    sh.txt(1378, 672, "szczyt ~10,5 A (§7.4)", "note")
+    sh.txt(1378, 689, "szczyt ~10,5 A (§7.4)", "note")
 
     # masa — jeden punkt przy banku, P− dochodzi do niego tylko przez S1
     sh.frame(24, 366, 1316, 80, "pan")
@@ -424,8 +425,8 @@ def build():
         "(osobny blok, z P− przez S1),",
         "a z niego jeden przewód 6 mm² do nadwozia. Bez osobnej masy do klemy "
         "„−” rozruchowego (to byłaby pętla).",
-        ("S1 rozłączaj tylko bez obciążenia. Wzmacniacz: osobna gałąź "
-         "z rozruchowego, poza LVD.", "warn"),
+        ("S1 rozłączaj tylko bez obciążenia. Masy z przodu: gwiazda pod deską → "
+         "czarny 10 mm².", "warn"),
     ], "tl", 15)
     gy = 406                                  # oś łańcucha masy
     sh.frame(866, 388, 70, 36, "boxA")
@@ -487,6 +488,8 @@ def build():
             "Przekaźnik 20 A wobec szczytu 10,5 A.",
             "Niepewny przy 11 V → próg 11,5 V.",
             "Pobór własny: do zmierzenia (< 1,5 W).",
+            "Pod deską widzi bank minus spadek na",
+            "parze 10 mm² (≤ 0,31 V) — tnie wcześniej.",
         ]),
     ]
     cw, gap = 314, 20
@@ -533,7 +536,7 @@ def build():
         ["Kompensacja absorpcji", "−30 mV/°C", "ręczna", "§4.5"],
         ["Kompensacja float", "−18 mV/°C", "ręczna", "§4.5"],
         ["F1 / FK / FC1, FC2", "20 A / 1 A / 7,5 A", "—", "§8.1"],
-        ["F12 / F7 / FB1…FB7", "15 A / 20 A / 10 A", "—", "§8.1"],
+        ["F12 / F7 / FB1…FB7", "15 A / 40 A / 10 A", "—", "§8.1"],
     ]
     y = table(sh, x0 + 14, y0 + 36, w0 - 28, [6, 262, 432, 506],
               ["Parametr", "Wartość", "Warstwa", "ZB"], rows, row_h=21)

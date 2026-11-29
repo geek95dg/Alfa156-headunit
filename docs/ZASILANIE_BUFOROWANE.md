@@ -2,8 +2,10 @@
 
 Kompletny opis układu zasilania head unitu BCM v8.5: bufor z akumulatorów
 CSB HR1221W (AGM) w dwóch koszach w bagażniku, ładowanie z dwóch modułów
-XY-SK120, blokada przeładowania, ochrona przed głębokim rozładowaniem,
-sterowanie stanem komputera i zalewana przetwornica step-up 12 → 20 V.
+XY-SK120, blokada przeładowania, jedna para przewodów 10 mm² do skrzynki pod
+deską (LVD, dystrybucja, przetwornica step-up 12 → 20 V, gałąź
+wzmacniacza), ochrona przed głębokim rozładowaniem i sterowanie stanem
+komputera.
 
 **Schematy blokowe:** [`../schematics/power_buffered_m910q.svg`](../schematics/power_buffered_m910q.svg) ·
 [`../schematics/charging_lvd.svg`](../schematics/charging_lvd.svg) ·
@@ -74,11 +76,33 @@ głównym. Zapłon nie odcina już żadnego odbiornika — jest wyłącznie
 **sygnałem**, który Arduino zamienia na „naciśnięcie" przycisku zasilania
 M910q.
 
+**Rozmieszczenie (decyzja 11.2026): bagażnik i skrzynka pod deską, między
+nimi jedna para 10 mm².** W bagażniku zostaje tylko to, co musi stać przy
+banku; wszystko, co zasila odbiorniki, stoi z przodu, przy M910q:
+
+| Miejsce | Co tam stoi |
+|---------|-------------|
+| **Bagażnik** | bank (7 pakietów, FB1…FB7, bloki L+/L−/P+/P−), tor ładowania (F1 przy akumulatorze rozruchowym, K1, 2 × XY-SK120, 2 × XH-M603, FC1/FC2, F12, płytka A), rozłącznik masy S1, punkt masy banku i **F7 = MIDI 40 A** na przewodzie zasilającym |
+| **Trasa bagażnik → deska (~4,5–5 m)** | **10 mm² OFC czerwony** (z F7) i **10 mm² OFC czarny** (masa) — jedyne przewody mocy; do tego cienkie sygnały: cewka K1 (0,75 mm², FK 1 A z przodu) i pomiar napięcia banku (0,5 mm², 1 A przy banku) — §8a.2 |
+| **Skrzynka pod deską** (strona pasażera, przy M910q) | blok wejściowy 10 mm², **XH-M609 (LVD)**, płytka B / dystrybucja ATO (F8, F9, F10, F11, F13, F15), **przetwornica step-up 20 V** (20 V do M910q ~0,5–1 m), **gałąź wzmacniacza przed LVD: F14 ATO 20 A → KA**, gwiazda masy przodu |
+| **Obok skrzynki** | M910q, DAC USB ES9038Q2M (w porcie M910q), **wzmacniacz TDA7850** (wyjścia przez adapter ISO na fabryczną wiązkę głośników — ISO B) |
+
+```
+ BAGAŻNIK                          ~4,5–5 m                POD DESKĄ (strona pasażera)
+ bank L+ ─ F7 MIDI 40 A ═══ 10 mm² OFC czerwony ═══► blok wejściowy ─┬─ F14 ATO 20 A ─ KA ─► wzmacniacz ─► ISO B
+                                                                     └─ XH-M609 (LVD) ─ płytka B ─ F8 ─ step-up 20 V ─► M910q
+                                                                                                ├ F9 LM2596, F10 MP1584, F11 AUX
+                                                                                                └ F13 telefon, F15 cewka KA
+ punkt masy banku (P− / S1) ◄══ 10 mm² OFC czarny ════ gwiazda masy przodu ◄─ masy wszystkich odbiorników z przodu
+ K1 (cewka) ◄──── 0,75 mm² ──── FK 1 A ◄─ zapłon / D+
+ bank (1 A) ───── 0,5 mm² pomiar ─────► J1 płytki B → sensor hub
+```
+
 | | |
 |---|---|
 | **Odbiorniki stale zasilane** | M910q (przez step-up 20 V), hub USB, oba wyświetlacze, Arduino Pro Micro, Nano #1, Nano #2, HM-10 BLE, RXB6 433 MHz, moduł 9 przekaźników, DAC USB (z portu M910q — gaśnie w S3 razem z BCM), graber AHD; opcjonalnie telefon w aucie (Redmi) przez wstrzykiwacz 5 V (§9.1, §14.6) |
-| **Przekaźniki w torze mocy** | **K1 w ładowaniu** — rozłącza tor ładowania od instalacji auta przy zgaszonym silniku (§5.4) — przekaźnik samego LVD (§7) oraz **KA w gałęzi wzmacniacza** — załączany pracą BCM, nie zapłonem (niżej w §2). **Przekaźnika zapłonu przed odbiornikami nie ma** |
-| **Rola zapłonu** | sygnał do Arduino → impuls na styki przycisku zasilania → S3 albo wybudzenie; ten sam sygnał (albo D+ alternatora) steruje cewką K1 |
+| **Przekaźniki w torze mocy** | **K1 w ładowaniu** (bagażnik) — rozłącza tor ładowania od instalacji auta przy zgaszonym silniku (§5.4) — przekaźnik samego LVD (pod deską, §7) oraz **KA w gałęzi wzmacniacza** (pod deską) — załączany pracą BCM, nie zapłonem (niżej w §2). **Przekaźnika zapłonu przed odbiornikami nie ma** |
+| **Rola zapłonu** | sygnał do Arduino → impuls na styki przycisku zasilania → S3 albo wybudzenie; ten sam sygnał (albo D+ alternatora) steruje cewką K1. Najprościej brać go z **ISO A7** (+12 V ACC/zapłon fabrycznej wtyczki radia) przez wejście PC817 Nano #2 (§2.2) |
 
 ### 2.1 Trzy stany i trzy poziomy poboru
 
@@ -88,7 +112,7 @@ użytecznych, a w reżimie rutynowym 30 % DoD — **10,71 Ah**.
 | Stan | Co pobiera | Pobór z banku | 7 pakietów (35,7 Ah), do 50 % DoD |
 |------|-----------|---------------|----------------------|
 | **Praca** | wszystko poza wzmacniaczem; cewka KA (~0,15 A, tylko gdy BCM pracuje) mieści się w widełkach | **≈ 50–75 W, czyli ≈ 4–6 A** przy 12,6 V; przyjmujemy **5 A** | **~3,6 h** przy zgaszonym silniku (17,85 Ah / 5 A) |
-| **Praca + muzyka** | jak wyżej + wzmacniacz TDA7850 (F14 → KA, z pominięciem styków LVD) | **≈ 7–9 A** (5 A + **2–4 A średnio** przy umiarkowanej głośności; szczyty wzmacniacza ~8–10 A) | **~2,0–2,6 h** — potem LVD odcina M910q, a z nim KA i wzmacniacz (§9.1) |
+| **Praca + muzyka** | jak wyżej + wzmacniacz TDA7850 (pod deską: F14 ATO 20 A → KA, z pominięciem styków LVD) | **≈ 7–9 A** (5 A + **2–4 A średnio** przy umiarkowanej głośności; szczyty wzmacniacza ~8–10 A) | **~2,0–2,6 h** — potem LVD odcina M910q, a z nim KA i wzmacniacz (§9.1) |
 | **S3** | M910q w S3 + Arduino + LVD + jałowy step-upu; **wzmacniacz 0 A** (KA otwarty) | **200–460 mA** (zmierzone z poprzednią przetwornicą XL6019) **+ I_jał** | **1,6–3,7 dnia** bez I_jał |
 | **Wyłączony** (impuls 5 s) | przetwornice + Arduino + LVD; **wzmacniacz 0 A** | **50–150 mA** (oszacowane z poprzednią przetwornicą XL6019) **+ I_jał** | **5,0–14,9 dnia** bez I_jał |
 
@@ -176,16 +200,51 @@ wpiąć w zasilanie logiki panelu idące po USB. Drugi powód: z portów USB
 M910q i tak nie wyciągniesz prądu dla dwóch paneli z zapasem, a osobny buck
 na 12 V nie obciąża toru 20 V komputera.
 
-**Wzmacniacz idzie z banku osobną gałęzią, z pominięciem styków LVD** —
-płytka DIY na układzie ST **TDA7850** (4 kanały, zapas: TDA7388), zasilana
-z bloku L+ banku: **F14 (MIDI 30 A) → przekaźnik KA (Bosch 0 332 209 150,
-12 V / 30 A) → +12 V wzmacniacza**, przewód 6 mm² OFC, krótki (~1–1,5 m,
-wszystko w bagażniku). Masa wzmacniacza — 6 mm² do **tego samego punktu masy**
-co reszta systemu (§8.3). Tania płytka nie ma wejścia REM (ST-BY/MUTE są na
-niej zwykle spięte z VCC przez RC — gra, gdy tylko ma zasilanie), więc
-włącza się ją **zasilaniem**: KA otwarty = zero poboru.
+**Wzmacniacz ma osobną gałąź, z pominięciem styków LVD** — płytka DIY na
+układzie ST **TDA7850** (4 kanały, zapas: TDA7388), stoi **pod deską /
+w nogach pasażera, obok skrzynki** i bierze prąd z bloku wejściowego
+skrzynki, **przed LVD**: **F14 (ATO 20 A, hermetyczna oprawka inline na
+4–6 mm²) → przekaźnik KA (Bosch 0 332 209 150, 12 V / 30 A) → +12 V
+wzmacniacza**, przewód 4–6 mm², krótki (≤ 1 m). Masa wzmacniacza — 4–6 mm²
+do **gwiazdy masy przodu** w skrzynce (§8.3). Tania płytka nie ma wejścia
+REM (ST-BY/MUTE są na niej zwykle spięte z VCC przez RC — gra, gdy tylko ma
+zasilanie), więc włącza się ją **zasilaniem**: KA otwarty = zero poboru.
 
-Cewka KA jest zasilana **za LVD**, z dystrybucji przez **F15 1 A**,
+**Sygnał i głośniki.** RCA z DAC przy M910q jest krótkie (0,5–1 m) →
+rozgałęźniki Y → 4 wejścia wzmacniacza; długiego RCA przez auto już nie ma.
+Wyjścia wzmacniacza idą krótkim 1,5 mm² do **adaptera ISO** (męska wtyczka
+ISO A+B z przewodami albo przejściówka męsko-żeńska) wpiętego w
+fabryczną wtyczkę radia; cztery głośniki Kenwood KFC-S1756 w drzwiach
+(30 W RMS, 4 Ω) dostają sygnał fabryczną wiązką — bez nowych przewodów
+przez przelotki drzwi. Złącze **ISO B** wg ISO 10487:
+
+| Pin ISO B | Głośnik |
+|-----------|---------|
+| B1 / B2 | tylny prawy + / − |
+| B3 / B4 | przedni prawy + / − |
+| B5 / B6 | przedni lewy + / − |
+| B7 / B8 | tylny lewy + / − |
+
+To standardowy rozkład — **polaryzację i kolory sprawdź w swoim aucie**
+baterią 1,5 V na parze przewodów: przy „+” na plusie membrana wychodzi
+do przodu (słychać klik). Złącze **ISO A** (zasilanie radia): A4 = +12 V
+stałe (bezpiecznik radia, zwykle 7,5–15 A — wartość sprawdź w skrzynce
+bezpieczników 156), A5 = wyjście „antena / remote” z radia (tu nieużywane),
+A6 = podświetlenie (światła włączone), A7 = +12 V ACC / zapłon, A8 = masa.
+Wykorzystanie:
+
+- **A7 → sygnał zapłonu** dla Nano #2 przez istniejące wejście PC817 —
+  zamiast szukać zapłonu gdzie indziej,
+- **A6 → opcjonalny sygnał „światła włączone”** przez wolny kanał PC817
+  (np. tryb nocny) — na przyszłość,
+- **A8 = masa auta wyłącznie jako odniesienie strony LED transoptorów
+  PC817** (i tak izolowanych) — nie łącz jej z gwiazdą masy przodu,
+- **A4 nie zasila wzmacniacza** (bezpiecznik radia przepali się na
+  szczytach) i w ogóle nie zasila niczego z systemu buforowanego — wszystko
+  buforowane idzie z banku.
+
+Cewka KA jest zasilana **za LVD**, z płytki B pod deską (wyjście X14) przez
+**F15 1 A**,
 a w szereg z nią wchodzi styk NO jednokanałowego modułu przekaźnika 5 V
 (SRD-05VDC z transoptorem — ten sam typ co moduł przycisku zasilania
 M910q). Moduł bierze 5 V **wprost z portu USB M910q** (nie z huba — hub jest
@@ -221,9 +280,12 @@ Wzmacniacz dokłada w szczytach **~8–10 A** — razem za blisko granicy
 przekaźnika. Dlatego prąd mocy wzmacniacza omija styki LVD, a **logicznie
 LVD go nadal chroni**: przy 11,0 V gaśnie M910q i zasilanie cewki KA, KA
 puszcza i wzmacniacz traci zasilanie — bank nie zejdzie przez muzykę
-poniżej progu. F14 stoi **przed** LVD, więc widzi pełny prąd zwarciowy banku
-(~2,2 kA) i musi być tej samej klasy co F7 (§8.1). Jedna gwiazda masy
-(bank, komputer, DAC, wzmacniacz) daje najmniejszą pętlę masy w torze audio.
+poniżej progu. F14 stoi **przed** LVD, ale już **na końcu pary 10 mm²**:
+prąd zwarciowy ogranicza tam pętla przewodu (~15 mΩ), bank (~5 mΩ)
+i styki, więc wynosi ok. 500–650 A (szacunek, §8.1) — poniżej ~1 kA
+zdolności wyłączania ATO; stąd ATO 20 A zamiast dawnej MIDI. Jedna gwiazda
+masy przodu (komputer, DAC, wzmacniacz) połączona z bankiem jednym czarnym
+10 mm² daje najmniejszą pętlę masy w torze audio, a RCA ma 0,5–1 m.
 
 Dawny wariant — gotowy wzmacniacz z akumulatora rozruchowego, z REM
 i osobną masą lokalną — jest **nieaktualny** (§13.5).
@@ -263,20 +325,24 @@ Oryginalny zasilacz M910q to **20 V / 65 W**. Dokumentacja produkcyjna w tym
 repozytorium (`docs/x86-production/02-assembly.html`) podaje, że **M910q
 pracuje w zakresie 19–21 V i nie wystartuje poza nim**.
 
-Przetwornica stoi w bagażniku przy koszach (§8a.1), a M910q przy nogach
-pasażera — **ok. 4 m przewodu**. Spadek na tej trasie liczymy na pętli
-(„+" i „−"), miedź ρ = 0,0172 Ω·mm²/m:
+Przetwornica stoi **w skrzynce pod deską, tuż przy M910q** (§3.5, §8a) —
+przewód 20 V ma tylko **ok. 0,5–1 m**. Spadek liczymy na pętli („+" i „−"),
+miedź ρ = 0,0172 Ω·mm²/m, przyjmujemy dłuższy wariant 1 m:
 
 | Wielkość | Wartość |
 |----------|---------|
-| Rezystancja pętli 2 × 4 m, 4 mm² | 0,0172 × 8 / 4 = **34,4 mΩ** |
-| Spadek przy 45 W (2,26 A) | **0,078 V** |
-| Spadek przy 65 W (3,27 A) | **0,112 V** |
+| Rezystancja pętli 2 × 1 m, 4 mm² | 0,0172 × 2 / 4 = **8,6 mΩ** (przy 0,5 m: 4,3 mΩ) |
+| Spadek przy 45 W (2,26 A) | **0,019 V** |
+| Spadek przy 65 W (3,27 A) | **0,028 V** |
 | Odcinek oryginalnego kabla z wtykiem (0,3–0,4 m, przekrój nieznany) | kilkadziesiąt mV — zmierzyć |
 
-Przy 20,0 V na wyjściu modułu zostaje na wtyku **ok. 19,9 V** (19,8 V
-w najgorszym razie) — pewnie w oknie 19–21 V. Moduł 19 V zszedłby w tym
-samym rachunku do 18,8–18,9 V, **poniżej dolnej granicy** — dlatego 20 V.
+Przy 20,0 V na wyjściu modułu zostaje na wtyku **ok. 19,9–20,0 V** —
+pewnie w oknie 19–21 V. **20 V zostaje**, choć przy krótkim odcinku
+spadek na przewodzie przestał być argumentem: 19 V stałoby na samej dolnej
+granicy okna i każde kilkadziesiąt mV na cienkim kablu z wtykiem albo
+na złączce wyprowadziłoby wtyk poza okno; 20 V ma po 1 V zapasu w obie
+strony. (Poprzednie wydanie miało przetwornicę w bagażniku i 4 m przewodu
+4 mm² — 34,4 mΩ, 0,11 V przy 65 W; tam 19 V zeszłoby do 18,8–18,9 V.)
 
 > Zalewane moduły 20 V są zwykle **nieregulowane** (brak potencjometru).
 > Nie ma czego „podkręcać" — sprawdzasz tylko, czy dana sztuka trzyma
@@ -320,10 +386,11 @@ nadal **ok. 45 %** jego realnej mocy, a typowe 30–45 W to 20–30 %. Stąd:
 - **nie łącz dwóch przetwornic równolegle** „dla mocy" — nie ma po co, a moduły
   bez podziału obciążenia i tak by się o nią biły.
 
-**Wejście:** z szyny za LVD przez bezpiecznik **F8 10 A** (6,57 A przy 11 V
-i 65 W to 66 % wkładki), przewód **4 mm²**. **Wyjście:** 4 mm² do M910q
-(3,3 A), bezpiecznik **5 A** przy wyjściu przetwornicy, wtyk z uciętego
-oryginalnego kabla (§3.3).
+**Wejście:** z szyny za LVD (płytka B pod deską, wyjście X9) przez
+bezpiecznik **F8 10 A** (6,57 A przy 11 V i 65 W to 66 % wkładki), przewód
+**4 mm²**, ≤ 0,5 m. **Wyjście:** 4 mm², ~0,5–1 m do M910q (3,3 A),
+bezpiecznik **5 A** przy wyjściu przetwornicy, wtyk z uciętego oryginalnego
+kabla (§3.3). „−” wyjścia idzie do gwiazdy masy przodu (§8.3).
 
 ### 3.2a Zachowanie przy braku sterowania
 
@@ -426,15 +493,20 @@ tego „docisnąć" w aucie.
 ### 3.5 Chłodzenie i montaż
 
 Przetwornica przy typowych 30–45 W i sprawności 90 % rozprasza **3–5 W**,
-przy pełnych 65 W ok. **7 W**. Zalewany moduł oddaje to ciepło całą obudową:
+przy pełnych 65 W ok. **7 W**. Wybrany moduł (otwarta płytka z dwoma
+radiatorami) oddaje to ciepło radiatorami, więc potrzebuje powietrza:
 
-- przykręć go płasko do blachy (grodź bagażnika obok kosza albo własny
-  wspornik), żeby obudowa miała kontakt z metalem,
-- **nie** kładź go na koszu z akumulatorami ani na wykładzinie i nie owijaj
-  niczym — §4.6: każde +10 °C przy akumulatorach skraca ich życie,
-- zostaw ≥ 5 cm wolnego miejsca wokół; wentylator nie jest potrzebny,
-- przewody odciąż opaską przy obudowie — wyprowadzenia zalanego modułu są
-  na stałe i nie da się ich wymienić.
+- stoi **w skrzynce pod deską** po stronie pasażera, obok M910q (§8a) —
+  skrzynka **wentylowana** (otwory albo kratka), przykręcona do metalu
+  (wspornik deski / tunel), z dala od poduszki powietrznej pasażera
+  i pedałów, nie na wykładzinie,
+- płytkę montuj na dystansach w skrzynce, radiatorami w górę albo w bok,
+  z ≥ 3–5 cm wolnego miejsca nad radiatorami; wentylator nie jest
+  potrzebny (powyżej 15 A wejścia — tak, §3),
+- latem pod deską bywa 50–60 °C — test z §3.4 rób z marginesem, a w aucie
+  sprawdź temperaturę radiatorów po dłuższej jeździe w słońcu,
+- przewody odciąż opaską przy zaciskach; potencjometry po nastawieniu
+  zabezpiecz lakierem (drgania).
 
 ### 3.5a Ograniczenie poboru M910q — opcjonalne
 
@@ -652,9 +724,9 @@ Skala odniesienia:
 | **Łącznik kosz L ↔ kosz P** („+" i „−" osobno) | **6 mm² (10 AWG), czysta miedź OFC — nie CCA**, linka klasy 5/6 (drobnodrutowa), izolacja 105 °C, np. **FLRY-B 6 mm²** albo przewód car-audio OFC 6 mm² | długość 0,4–0,6 m, **obie żyły tej samej długości**; trasa wzdłuż dolnej krawędzi grodzi pod osłoną (bagaż i narty nie mogą po nim jeździć), mocowanie co 15 cm |
 | **Odcinek pakiet → blok** (14 szt.) | **FLRY-B 2,5 mm²** (ISO 6722) | **równa długość ±30 mm** (ok. 0,25 m; nadmiar w pętlę, nie przycinać krócej niż najdłuższy); na pakiecie **w pełni izolowana nasuwka żeńska 6,3 × 0,8 mm** na 1,5–2,5 mm², zaciskana zaciskarką zapadkową; na bloku oczko M6 |
 | **Bezpiecznik pakietu FB1…FB7** | oprawka inline na 2,5 mm² | **10 A ATO albo mini**, na „+", **5–10 cm od zacisku** pakietu |
-| **Odbiór „+" do LVD** | 6 mm² (jak łącznik) | z bloku L+ przez **F7** (§7.4) |
+| **Odbiór „+" do przodu** | **10 mm² OFC** (~4,5–5 m do skrzynki pod deską) | z bloku L+ przez **F7 = MIDI 40 A**, oprawka przykręcona przy bloku (§8.1, §8a) |
 | **Doprowadzenie ładowania** | 4 mm² | do bloku L+ przez **F12** (§5.4) |
-| **Masa banku** | 6 mm² | z bloku P− do **jednego** punktu masy (§8.3) |
+| **Masa banku** | 6 mm² | z bloku P− do **jednego** punktu masy (§8.3); z tego punktu wraca z przodu czarny 10 mm² |
 
 Pakiety numerujemy od zewnętrznego końca kosza lewego: **#1–#4 w koszu L,
 #5–#7 w koszu P** (#7 przy zewnętrznym końcu kosza P).
@@ -696,7 +768,7 @@ przeszły nad belką.
         [L+]════════ łącznik 6 mm², 0,4–0,6 m ════════[P+]
          ║ ║
          ║ ╚═ F12 ← ładowanie (2 × XY-SK120 → 2 × XH-M603)
-         ╚═══ F7 → LVD → szyna odbiorników
+         ╚═══ F7 MIDI 40 A → 10 mm² → skrzynka pod deską (LVD, odbiorniki)
    ┌───┬─┴─┬───┐                                    ┌─┴─┬───┐
    │−  │−  │−  │−                                   │−  │−  │−
         [L−]════════ łącznik 6 mm², ta sama długość ══[P−]
@@ -845,7 +917,8 @@ w bagażniku, z wolnym otworem na narty. Żeby nie tracić więcej niż trzeba:
 
 - kosze otwarte od góry — **nie przykrywaj ich szczelną pokrywą** i nie
   zastawiaj bagażem, latem otwórz bagażnik po postoju w słońcu,
-- źródła ciepła (przetwornica, dwie XY-SK120 po ~10 W strat, §5.2) **obok
+- źródła ciepła (dwie XY-SK120 po ~10 W strat, §5.2; przetwornica step-up
+  stoi już pod deską) **obok
   koszy, nie nad akumulatorami** i nie w kontakcie z nimi,
 - latem obniż CV (§5.5) — w gorącym bagażniku 14,40 V to przeładowanie.
 
@@ -972,13 +1045,14 @@ Jak te siły działają na grodź:
 **Wentylacja i ciepło.** AGM jest szczelny (VRLA, rekombinacja gazów),
 ale przy awarii ładowania zawór bezpieczeństwa wypuszcza wodór. Kosze są
 otwarte od góry i tak ma zostać: **żadnej szczelnej pokrywy nad pakietami**,
-a elementy, które iskrzą (przekaźnik K1, przekaźniki XH-M603 i XH-M609,
+a elementy, które iskrzą (przekaźnik K1, przekaźniki XH-M603,
 bezpieczniki), montuj **obok koszy, nie bezpośrednio nad nimi** — wodór
 idzie do góry. Bagażnik sedana nie jest hermetyczny, a XH-M603 (§6) odcina
 ładowanie, zanim AGM zacznie intensywnie gazować.
 
-**Trasa do przodu.** Z bagażnika do M910q przy nogach pasażera jest
-**ok. 4 m**: przez grodź istniejącą przelotką (albo nową, zawsze z gumową
+**Trasa do przodu.** Z bagażnika do skrzynki pod deską (strona pasażera,
+przy M910q) jest **ok. 4,5–5 m** — idzie nią jedna para 10 mm² i dwa cienkie
+sygnały: przez grodź istniejącą przelotką (albo nową, zawsze z gumową
 przelotką), wzdłuż progu pod listwami, w peszlu, z dala od mechanizmów
 foteli i pasów. Przewody i przekroje tej trasy — §8a.2.
 
@@ -1235,15 +1309,17 @@ wariancie B:
    (§8.3). Wejściowa masa modułów **nie dostaje osobnego przewodu do klemy
    „−" rozruchowego** — prąd wejściowy wraca przez ten jeden punkt i nadwozie.
    Drugi przewód masowy to pętla.
-2. **Wszystkie masy head unitu schodzą się w tym punkcie**: bank, moduły,
-   LVD, dystrybucja, powrót 20 V z M910q i powrót 12 V z przodu (§8a.2).
-3. **Wzmacniacz też jest zasilany z banku i ma masę w tym samym punkcie**
-   (§2) — 6 mm² krótko do bloku masy, bez osobnej masy lokalnej. Komputer,
-   DAC i wzmacniacz mają wtedy jedną gwiazdę, a ekran kabla RCA nie łączy
-   dwóch różnych mas. Jeżeli mimo to pojawi się przydźwięk, rozstrzyga się to
-   pasywnym izolatorem pętli masy (transformator 1:1) na RCA przed
-   wzmacniaczem albo płytką z wejściem BA3121 — nie kolejnym przewodem
-   masowym.
+2. **Wszystkie masy head unitu schodzą się w tym punkcie**: bank, moduły
+   ładowania i **czarny 10 mm² z gwiazdy masy przodu** (§8.3, §8a.2) — przez
+   niego wraca cały prąd odbiorników z przodu (LVD, dystrybucja, step-up,
+   M910q, wzmacniacz).
+3. **Wzmacniacz ma masę w gwieździe przodu** (§2.2) — 4–6 mm² krótko do
+   bloku masy w skrzynce pod deską, bez osobnej masy do karoserii. Komputer,
+   DAC i wzmacniacz mają wtedy jedną gwiazdę, a krótki (0,5–1 m) kabel RCA
+   nie łączy dwóch różnych mas. Jeżeli mimo to pojawi się przydźwięk,
+   rozstrzyga się to pasywnym izolatorem pętli masy (transformator 1:1) na
+   RCA przed wzmacniaczem albo płytką z wejściem BA3121 — nie kolejnym
+   przewodem masowym.
 
 ### 5.7 Alternatywa: izolowana ładowarka B2B (droższa)
 
@@ -1489,6 +1565,17 @@ Tę rolę pełni posiadany **XH-M609**.
 kilku Hz i w krótkim czasie spali styki. Próg powrotu 12,60 V oznacza, że
 szyna wróci dopiero po realnym doładowaniu z alternatora.
 
+**LVD stoi pod deską i mierzy na końcu pary 10 mm².** Widzi napięcie banku
+pomniejszone o spadek na pętli (2 × 4,5 m, 10 mm² ≈ 15,5 mΩ, §8a.1): przy
+samym komputerze (~6–7 A przy 11 V) ok. **0,1 V**, przy szczytach PC
+i wzmacniacza (~20 A) ok. **0,31 V**, w S3 (~0,3 A) ok. **5 mV**. Pod
+obciążeniem moduł odcina więc **odrobinę wcześniej** niż przy samym banku
+— błąd jest po bezpiecznej stronie (bank nie zejdzie niżej niż 11,0 V),
+a próg powrotu mierzy się w S3, praktycznie bez błędu. **Nastaw zostają
+11,00 / 12,60 V** — nie podnosimy progu o 0,1 V, bo to tylko przesunęłoby
+odcięcie jeszcze wyżej. Dokładne napięcie banku daje sensor hubowi osobny
+przewód pomiarowy 0,5 mm² (bez prądu, §8a.2, §13.4).
+
 Procedura: krótkie naciśnięcie przycisku pokazuje bieżący próg, długie
 przytrzymanie wprowadza w tryb edycji (wartość zaczyna migać), przyciskami
 „+" i „−" ustawiasz wartość. Drugi przycisk ustawia histerezę (próg powrotu).
@@ -1533,36 +1620,38 @@ Tak, z prawie dwukrotnym zapasem. Przez LVD przechodzi cały prąd odbiorników
 | Telefon przez wstrzykiwacz 5 V (opcja) | ~0,9 A |
 | **Razem** | **~10,5 A** |
 
-Typowo płynie ≈ 5 A (§2.1). Kluczowe jest to, że **prąd wzmacniacza nie
-płynie przez styki LVD**: idzie z bloku L+ przez F14 i przekaźnik KA (§2).
-Gdyby szedł przez LVD, jego szczyty ~8–10 A na wierzchu ~10,5 A
-odbiorników dobiłyby przekaźnik 20 A do samej granicy. LVD wyłącza
-wzmacniacz pośrednio — odcinając M910q i zasilanie cewki KA (F15 jest za
-LVD).
+Typowo płynie ≈ 5 A (§2.1). Przez styk LVD idzie tylko **komputer i małe
+odbiorniki** (płytka B: F8–F11, F13, F15). Kluczowe jest to, że **prąd
+wzmacniacza nie płynie przez styki LVD**: odchodzi z bloku wejściowego
+skrzynki pod deską, przed LVD, przez F14 i przekaźnik KA (§2.2). Gdyby
+szedł przez LVD, jego szczyty ~8–10 A na wierzchu ~10,5 A odbiorników
+dobiłyby przekaźnik 20 A do samej granicy. LVD wyłącza wzmacniacz
+pośrednio — odcinając M910q i zasilanie cewki KA (F15 jest za LVD).
 
-Bezpiecznik **F7** między blokiem L+ banku a VIN+: **20 A**. Reguła
-producenta modułu to 1,5 × prąd szczytowy, czyli 1,5 × 10,5 = 15,75 A —
-najbliższa większa wkładka to 20 A. (Poprzednie wydanie miało 15 A przy
-szczycie 7,5 A z XL6019; z pełnymi 65 W i telefonem 15 A schodzi poniżej
-reguły.) Przewód odbioru 6 mm² jest wkładką 20 A chroniony z dużym zapasem.
-Wartość **nie zależy od liczby pakietów**: przez F7 płynie wyłącznie prąd
-odbiorników, a prąd ładowania wchodzi do bloku L+ obok niego (przez F12).
+**Bez osobnej wkładki przed VIN+.** LVD siedzi pod deską za blokiem
+wejściowym; przewód 10 mm² od banku chroni **F7 = MIDI 40 A** przy bloku
+L+ (§8.1, §8a.3), a odcinek blok wejściowy → VIN+ → płytka B jest krótki
+(≤ 0,3–0,5 m, 6 mm² albo 4 mm² w skrzynce). Przeciążeniem przekaźnika LVD
+zajmują się wkładki odgałęzień F8–F11, F13, F15 — ich suma (10 + 2 + 3 + 5
++ 2 + 1 = 23 A) jest blisko 20 A styku, ale realny szczyt to ~10,5 A
+(tabela wyżej). (Poprzednie wydanie miało F7 20 A / MIDI 30 A między
+blokiem L+ a VIN+ LVD w bagażniku.)
 
-> **Wymagana klasa wkładki.** Prąd zwarciowy na zaciskach odbioru banku to
-> ok. **2,2 kA** (§4.4), a wkładka ATO/ATC ma katalogową zdolność wyłączania
-> ok. **1 kA @ 32 V DC** (ISO 8820 / SAE J1888). Poza tą wartością
-> bezpiecznik zamiast przerwać obwód może zapalić łuk. Na F7, F12 i F14 użyj
-> wkładki **MIDI/AMI** (2 kA @ 32 V wg kart) albo — z większym zapasem —
-> **ANL** (≥ 2,7 kA wg karty). 2 kA MIDI to wartość katalogowa przy 32 V,
-> formalnie poniżej ~2,2 kA; przyjmujemy ją świadomie, bo instalacja ma
-> ≤ 14,4 V, a oprawka, końcówki i przewód dokładają rezystancję i obniżają
-> rzeczywisty prąd zwarciowy na wkładce (§13.7 #8). Kto chce zapasu, bierze
-> ANL 30–35 A (także na F14).
-> Uwaga praktyczna: typoszeregi MIDI/ANL bywają dostępne dopiero od ok.
-> 30 A — jeżeli 15 / 20 A w tej klasie nie da się kupić, opisz to w §13.7
-> i zdecyduj świadomie (30 A nadal chroni przewód 6 mm², ale nie przekaźnik
-> LVD przed przeciążeniem; przed tym chronią go wkładki odgałęzień F8–F13).
-> Repozytorium nie zawiera kart tych wkładek — potwierdź przed zakupem.
+> **Wymagana klasa wkładki przy banku.** Prąd zwarciowy na zaciskach
+> odbioru banku to ok. **2,2 kA** (§4.4), a wkładka ATO/ATC ma katalogową
+> zdolność wyłączania ok. **1 kA @ 32 V DC** (ISO 8820 / SAE J1888). Poza
+> tą wartością bezpiecznik zamiast przerwać obwód może zapalić łuk. Na F7
+> i F12 (oraz F1 przy akumulatorze rozruchowym) użyj wkładki **MIDI/AMI**
+> (2 kA @ 32 V wg kart) albo — z większym zapasem — **ANL** (≥ 2,7 kA wg
+> karty). 2 kA MIDI to wartość katalogowa przy 32 V, formalnie poniżej
+> ~2,2 kA; przyjmujemy ją świadomie, bo instalacja ma ≤ 14,4 V, a oprawka,
+> końcówki i przewód dokładają rezystancję i obniżają rzeczywisty prąd
+> zwarciowy na wkładce (§13.7 #8). Kto chce zapasu, bierze ANL 40 A na F7.
+> **F14 tej klasy nie potrzebuje**: stoi na końcu pary 10 mm², gdzie prąd
+> zwarciowy to szacunkowo 500–650 A (§8.1).
+> Typoszeregi MIDI/ANL zaczynają się od ok. 30 A — stąd F12 = MIDI 30 A
+> (§8.1). Repozytorium nie zawiera kart tych wkładek — potwierdź przed
+> zakupem.
 
 ### 7.5 Co odcina LVD
 
@@ -1573,8 +1662,13 @@ bagażnika nie odpowiadają), ale to celowe: bank przetrwa i naładuje się przy
 następnym uruchomieniu silnika. Alternatywa — pozwolić Nano dojechać bank
 do 9 V — kończy się wymianą kompletu pakietów.
 
-Moduł montuj **w bagażniku, za bankiem, przed rozgałęzieniem odbiorników**
-— patrz [`power_buffered_m910q.svg`](../schematics/power_buffered_m910q.svg).
+Moduł montuj **w skrzynce pod deską, za blokiem wejściowym pary 10 mm²,
+przed płytką B** (rozgałęzieniem odbiorników); gałąź wzmacniacza
+(F14 → KA) odchodzi z bloku wejściowego obok niego — patrz
+[`power_buffered_m910q.svg`](../schematics/power_buffered_m910q.svg) (tor
+główny; przy rozbieżności obowiązuje ten akapit). Wyświetlacz LVD warto
+mieć w zasięgu wzroku po zdjęciu osłony — nastawy sprawdzasz bez wchodzenia
+do bagażnika.
 
 > **XH-M609 nie zastąpi blokady przeładowania z §6.** To moduł ochrony
 > **podnapięciowej** — rozłącza *poniżej* progu. Warstwa 2 potrzebuje logiki
@@ -1590,38 +1684,52 @@ Moduł montuj **w bagażniku, za bankiem, przed rozgałęzieniem odbiorników**
 |-------------|---------|----------------|
 | Tor ładowania (**F1**) | **20 A** (w praktyce **MIDI 30 A** — patrz uwaga niżej), klasa jak F7 (**MIDI/AMI lub ANL**, zdolność wyłączania wg karty — MIDI 2 kA @ 32 V przyjęte świadomie, z zapasem ANL; §7.4) | **maks. 30 cm od klemy „+"** akumulatora rozruchowego — jedyne połączenie zestawu z rozruchowym |
 | Na pakiet banku (**FB1…FB7**) | 10 A ATO / mini × 7 | na „+" każdego pakietu, **5–10 cm od zacisku** |
-| Blok L+ → XH-M609 VIN+ (**F7**) | 20 A nominalnie (w praktyce **MIDI 30 A**), **MIDI/AMI lub ANL** | przy bloku L+ — klasa w §7.4 |
+| Przewód zasilający do przodu (**F7**) | **MIDI 40 A** (MTA MIDIVAL / Littelfuse MIDI 498, przykręcana, 2 kA @ 32 V wg kart) | **przy bloku L+**, pierwsza rzecz na bloku (≤ 30 cm); chroni 10 mm² OFC ~4,5–5 m do skrzynki pod deską (§8a) |
 | Przewód ładowania → blok L+ (**F12**) | 15 A nominalnie (w praktyce **MIDI 30 A**), klasa jak F7 | przy bloku L+ (§5.4) |
 | Gałęzie ładowarek (**FC1**, **FC2**) | 7,5 A ATO × 2 | przy zacisku OUT+ każdego XH-M603, przed złączeniem gałęzi (§5.4) |
-| Cewka K1 (**FK**) | 1 A ATO | w miejscu wpięcia w obwód zapłonu / D+ (§5.4) |
-| Wejście step-up (**F8**) | 10 A | na dystrybucji za LVD |
-| Buck LM2596 — wyświetlacze (**F9**) | 2 A | na dystrybucji za LVD |
-| Buck MP1584 — logika, Arduino (**F10**) | 3 A | na dystrybucji za LVD |
-| AUX 12 V — moduł przekaźników, wentylator (**F11**) | 5 A | na dystrybucji za LVD |
-| Wstrzykiwacz 5 V telefonu (**F13**, opcja) | 2 A | na dystrybucji za LVD |
-| Wyjście step-up | 5 A | przy wyjściu przetwornicy, w bagażniku |
-| Przewód pomiarowy banku (`FEATURE_BATT_ADC`, §13.4) | 1 A | przy banku |
-| Gałąź wzmacniacza — zasilanie (**F14**) | **30 A, MIDI/AMI** (MTA MIDIVAL / Littelfuse MIDI, przykręcana, 2 kA @ 32 V) — klasa jak F7, bo stoi **przed** LVD | przy bloku L+, ≤ 30 cm; dalej przekaźnik KA i +12 V wzmacniacza (§2) |
-| Cewka przekaźnika KA (**F15**) | 1 A ATO | w oprawce inline przy odczepie z dystrybucji za LVD; w szereg styk NO modułu 5 V z USB M910q (§2) |
-| Wentylator wzmacniacza (opcja) | 1 A ATO | w oprawce inline przy odczepie z linii za KA — cienkich przewodów wentylatora F14 30 A nie chroni (§8a) |
-| Subwoofer (przyszłość) | 15 A ATO (wariant 14 V) | w miejscu rozgałęzienia za KA (§13.5) |
+| Cewka K1 (**FK**) | 1 A ATO | z przodu, w miejscu wpięcia w obwód zapłonu / D+ (§5.4) |
+| Wejście step-up (**F8**) | 10 A | płytka B pod deską, za LVD (X9) |
+| Buck LM2596 — wyświetlacze (**F9**) | 2 A | płytka B pod deską, za LVD (X10) |
+| Buck MP1584 — logika, Arduino (**F10**) | 3 A | płytka B pod deską, za LVD (X11) |
+| AUX 12 V — moduł przekaźników, wentylator (**F11**) | 5 A | płytka B pod deską, za LVD (X12) |
+| Wstrzykiwacz 5 V telefonu (**F13**, opcja) | 2 A | **na płytce B** pod deską, za LVD (X13) |
+| Cewka przekaźnika KA (**F15**) | 1 A ATO | **na płytce B** pod deską, za LVD (X14); w szereg styk NO modułu 5 V z USB M910q (§2.2) |
+| Wyjście step-up | 5 A | przy wyjściu przetwornicy, pod deską |
+| Przewód pomiarowy banku (`FEATURE_BATT_ADC`, §13.4) | 1 A | **przy banku** (początek przewodu 0,5 mm² do J1 płytki B) |
+| Gałąź wzmacniacza — zasilanie (**F14**) | **ATO 20 A** w hermetycznej oprawce inline na 4–6 mm² | pod deską, na bloku wejściowym pary 10 mm², **przed** LVD; dalej przekaźnik KA i +12 V wzmacniacza (§2.2) |
+| Wentylator wzmacniacza (opcja) | 1 A ATO | w oprawce inline przy odczepie z linii za KA — cienkich przewodów wentylatora F14 20 A nie chroni |
+| Subwoofer (przyszłość) | 15 A ATO (wariant 14 V) | w miejscu rozgałęzienia za KA — wymaga przeliczenia F14 (§13.5) |
 
 > **Stan rynku (11.2026):** przykręcane MIDI / AMI (Littelfuse 498, MTA
 > MIDIVAL) produkuje się **od 30 A** — 15 i 20 A w tej klasie nie istnieją,
 > a „MIDI 20 A” na Allegro to zwykle wkładka ATO. Lista zakupowa przyjmuje
-> więc **F1, F7, F12 i F14 = MIDI 30 A** (2 kA przy 32 V wg kart producentów — dlaczego to przyjęte i alternatywa ANL:
-> §7.4),
+> więc **F1 i F12 = MIDI 30 A** oraz **F7 = MIDI 40 A** (2 kA przy 32 V wg
+> kart producentów — dlaczego to przyjęte i alternatywa ANL: §7.4),
 > a przewód przy F12 — 6 mm² zamiast 4 mm². 30 A chroni przewody 6 mm²
 > (to wariant opisany niżej przy F1); traci się tylko zapas wkładki nad
-> poborem ładowarek (§13.7 #8).
+> poborem ładowarek (§13.7 #8). **Dawna F14 = MIDI 30 A przy banku
+> odpada** — gałąź wzmacniacza jest teraz z przodu, za F7 (niżej).
+
+**F7 = MIDI 40 A na przewodzie 10 mm².** Przez F7 płynie cały prąd
+z przodu: odbiorniki za LVD (typowo ≈ 5 A, szczyt ~10,5 A przy 11 V, §7.4)
+plus wzmacniacz (2–4 A średnio, szczyty ~8–10 A) — razem do ok. **20 A
+w szczytach**, czyli połowa wkładki. 40 A chroni przewód 10 mm² OFC
+(FLRY-B 10 mm² albo car-audio OFC 10 mm² / 8 AWG) z zapasem; przewodu
+o mniejszym przekroju za F7 nie wolno prowadzić bez własnej wkładki
+(odgałęzienia z przodu mają ją na płytce B albo inline). Wartość **nie
+zależy od liczby pakietów**: przez F7 płynie wyłącznie prąd odbiorników,
+a prąd ładowania wchodzi do bloku L+ obok niego (przez F12). F7 widzi pełne
+~2,2 kA zwarcia banku — klasa MIDI/ANL, §7.4.
 
 Bezpiecznik **przy źródle**, nie przy urządzeniu — zwarcie przewodu
 o karoserię w połowie trasy ma być przerwane przy źródle, inaczej cały
-przewód staje się grzałką. Dlatego wszystkie odgałęzienia biegnące do przodu
-(F9, F10, F11, F13, wyjście step-up) mają wkładki **w bagażniku**, na
-początku trasy, a przewód cewki K1, który biegnie w drugą stronę — **FK
-z przodu**, tam, gdzie wpinasz się w zapłon / D+: bezpiecznik obwodu auta
-(15–20 A) nie chroni 4–5 m przewodu 0,75 mm².
+przewód staje się grzałką. Dlatego przewód zasilający do przodu ma F7
+**w bagażniku, przy bloku L+**, przewód pomiarowy — 1 A przy banku,
+a wszystkie odgałęzienia z przodu (F8–F11, F13, F15, wyjście step-up, F14)
+mają wkładki **na początku swoich odcinków, w skrzynce pod deską**.
+Przewód cewki K1, który biegnie w drugą stronę, ma **FK z przodu**, tam,
+gdzie wpinasz się w zapłon / D+: bezpiecznik obwodu auta (15–20 A) nie
+chroni 4–5 m przewodu 0,75 mm².
 
 **FC1/FC2 przy OUT, a nie przy DC-IN XH-M603.** Groźny prąd w gałęzi
 przychodzi od banku (przez zwarty przekaźnik płytki do uszkodzonej
@@ -1635,27 +1743,33 @@ wkładka przerywa też nadprąd w przód z uszkodzonego regulatora CC.
 komorze silnika — to przepis na przepalenie bez usterki. 20 A daje 60–65 %,
 a przewód 6 mm² jest nią chroniony z zapasem.
 
-**Wkładki za LVD (F8–F11, F13, F15) i w gałęziach ładowarek (FC1, FC2) mogą być
-zwykłymi ATO** — dla FC rachunek ~480–590 A jest w §5.4. Zwarcie za LVD zasila
-bank przez F7, przekaźnik LVD, przewody i samą wkładkę odgałęzienia; ich
-rezystancje (kilkanaście mΩ razem — oszacowanie) ograniczają prąd do
-kilkuset amperów, czyli poniżej ~1 kA zdolności wyłączania ATO. Wkładki
-**przed** LVD (F7, F12, F14) widzą pełne ~2,2 kA i muszą być wyższej klasy.
+**Wszystkie wkładki z przodu (F8–F11, F13, F14, F15) i w gałęziach
+ładowarek (FC1, FC2) mogą być zwykłymi ATO** — dla FC rachunek ~480–590 A
+jest w §5.4. Zwarcie w skrzynce pod deską zasila bank przez F7 i całą parę
+10 mm²; prąd zwarciowy na bloku wejściowym to **szacunkowo**
 
-**F14 — MIDI jak F7, nie ATO.** Gałąź wzmacniacza odchodzi z bloku L+
-obok F7, czyli przed LVD: zwarcie przewodu 6 mm² albo płytki wzmacniacza
-zasila bank bez żadnej rezystancji LVD i dystrybucji po drodze — pełne
-~2,2 kA, ponad dwa razy więcej niż ~1 kA zdolności wyłączania ATO (MIDI
-ma 2 kA @ 32 V — uzasadnienie i alternatywa ANL w §7.4). 30 A chroni przewód
-6 mm² i wystarcza na wzmacniacz (szczyty muzyki ~8–10 A, do ~15–20 A przy
-pełnym wysterowaniu) oraz subwoofer w wariancie 14 V (TPA3116D2 bez
-step-upu); wariant 24 V / ≥ 150 W wymaga ponownego przeliczenia (F14, KA,
-6 mm², bezpiecznik suba 20 A) — §13.5. Cewka KA (F15) jest za LVD, więc tam
-wystarcza zwykła ATO. Wkładki **za KA** (subwoofer, wentylator) też mogą być
-ATO: po drodze są F14, styki KA i ~0,5–1 m przewodu 6 mm² (razem ok.
-15–17 mΩ w pętli — szacunek), co ogranicza prąd zwarciowy do ok.
-0,7–0,9 kA, jeszcze w granicach ATO. Użyj hermetycznej oprawki na przewód
-6 mm².
+> I_zw ≈ 12,8 V / (≈ 15,5 mΩ pętla 2 × 4,5 m 10 mm² + ≈ 5,75 mΩ bank
+> (§4.4) + styki, oczka i wkładka F7, kilka mΩ) ≈ **500–650 A**,
+
+czyli poniżej ~1 kA zdolności wyłączania ATO. Za LVD dochodzą jeszcze
+przekaźnik LVD i ścieżki płytki B — prąd jest jeszcze mniejszy. To
+oszacowanie, nie pomiar: rezystancji banku i połączeń nie mierzyliśmy;
+gdyby ktoś skrócił parę albo dał grubszy przewód, rachunek trzeba
+powtórzyć. Wkładki **przy banku** (F7, F12) i przy akumulatorze
+rozruchowym (F1) widzą pełne ~1,2–2,2 kA i muszą być wyższej klasy.
+
+**F14 — ATO 20 A, z przodu, przed LVD.** Gałąź wzmacniacza odchodzi
+z bloku wejściowego w skrzynce pod deską, obok LVD, a nie przez jego styki
+(§7.4). Na końcu pary 10 mm² wystarcza zwykła ATO (rachunek wyżej);
+**hermetyczna oprawka inline na 4–6 mm²** (płaskie wkładki, uszczelka,
+przewód tego przekroju — nie oprawka na 1,5 mm²). 20 A chroni przewód
+4–6 mm² do KA i wzmacniacza i wystarcza na szczyty muzyki (~8–10 A,
+do ~15–20 A w krótkich szczytach przy pełnym wysterowaniu TDA7850 —
+szacunek; średni prąd przy muzyce to 2–4 A, więc wkładka nie pracuje
+na granicy). Subwoofer
+w wariancie 14 V albo 24 V wymaga przeliczenia F14, KA i przekroju
+(§13.5). Cewka KA (F15) jest za LVD, na płytce B. Wkładki **za KA**
+(subwoofer, wentylator) też mogą być ATO.
 
 **F1 — ta sama klasa co F7.** Akumulator rozruchowy
 60–70 Ah ma rezystancję wewnętrzną rzędu kilku mΩ, a 30 cm przewodu 6 mm²
@@ -1681,11 +1795,12 @@ Dla zwartej pojedynczej celi (ΔU 2,1 V) wychodzi 2,1 V / (34,4 + 5,7) mΩ ≈
 **52 A**, czyli ok. 5 × prąd znamionowy wkładki — też zadziała.
 
 > **Oznaczenia: FB1…FB7, a nie F2…F8.** Proste rozciągnięcie dawnego ciągu
-> F2…F5 na siedem pakietów weszłoby w kolizję z **F7** (bank → LVD)
+> F2…F5 na siedem pakietów weszłoby w kolizję z **F7** (bank → przewód 10 mm² do przodu)
 > i **F8** (wejście przetwornicy na płytce B,
 > [`PCB_ZASILANIE.md`](PCB_ZASILANIE.md) §1). Bezpieczniki gałęziowe banku
 > mają więc własną serię **FB**; F12 (przewód ładowania przy banku), F13
-> (telefon), F14 (zasilanie wzmacniacza) i F15 (cewka KA) to nowe pozycje.
+> (telefon), F14 (zasilanie wzmacniacza) i F15 (cewka KA) to nowe pozycje;
+> F13 i F15 siedzą na płytce B (X13, X14).
 
 ### 8.2 Przekroje przewodów
 
@@ -1701,26 +1816,31 @@ znosi zaciskanie). Spadek liczony na pętli, ρ = 0,0172 Ω·mm²/m.
 | Złączenie → F12 → blok L+ | ≤ 1 m | 10 A | **4 mm²** | 0,09 V pętli przy 10 A — CV nastawiaj bez banku, na banku sprawdzaj przy < 1 A (§5.3) |
 | Pakiet → blok (14 szt.) | 0,25 m ±30 mm | ≤ 1,5 A | **FLRY-B 2,5 mm²** | §4.3 |
 | Łącznik L ↔ P („+" i „−") | 0,4–0,6 m | ≤ ~6 A | **6 mm² OFC** | §4.3 |
-| Blok L+ → F7 → LVD | ≤ 0,5 m | do 10,5 A | **6 mm²** | pomijalny |
-| Masa banku P− → punkt masy | ≤ 0,5 m | do ~13 A (powrót ładowania) | **6 mm²** | pomijalny |
-| LVD → dystrybucja | ≤ 0,5 m | do 10,5 A | 4 mm² | pomijalny |
-| F8 → step-up | ≤ 1 m | do 6,6 A | 4 mm² | pomijalny |
-| **Step-up → M910q** („+" i „−") | **~4 m** | 3,3 A @ 20 V | **4 mm²** | **0,11 V** (§3.1) |
-| F9 → LM2596 wyświetlaczy (przód) | ~4 m | ~1,5 A | 1,0 mm² | 0,10 V na „+" |
-| F10 → MP1584 logiki (przód) | ~4 m | < 1 A | 0,75 mm² | < 0,1 V |
-| F13 → wstrzykiwacz telefonu (przód) | ~4 m | < 1 A | 0,75 mm² | < 0,1 V |
+| Masa banku P− → S1 → punkt masy | ≤ 0,5 m | do ~20 A (powrót z przodu) / ~13 A (ładowanie) | **6 mm²** | pomijalny |
+| **Blok L+ → F7 → skrzynka pod deską** („+", czerwony) | **~4,5–5 m** | typowo ~5 A, z muzyką do ~20 A w szczytach | **10 mm² OFC** (FLRY-B albo car-audio 8 AWG) | razem z powrotem: pętla ≈ 15,5 mΩ → 0,1 V przy 6–7 A, 0,31 V przy 20 A (§8a.1) |
+| **Gwiazda masy przodu → punkt masy banku** (czarny) | **~4,5–5 m** | jak „+" | **10 mm² OFC** | w pętli wyżej |
+| Blok wejściowy → XH-M609 → płytka B (skrzynka) | ≤ 0,3–0,5 m | do 10,5 A | 6 mm² (min. 4 mm²) | pomijalny |
+| F8 → step-up | ≤ 0,5 m | do 6,6 A | 4 mm² | pomijalny |
+| **Step-up → M910q** („+" i „−") | **~0,5–1 m** | 3,3 A @ 20 V | **4 mm²** | **0,03 V** (§3.1) |
+| F9 → LM2596 wyświetlaczy | ≤ 1–1,5 m | ~1,5 A | 1,0 mm² | pomijalny |
+| F10 → MP1584 logiki | ≤ 1–1,5 m | < 1 A | 0,75 mm² | pomijalny |
+| F13 → wstrzykiwacz telefonu | ≤ 1,5 m | < 1 A | 0,75 mm² | pomijalny |
 | F11 → AUX (moduł przekaźników) | wg miejsca | do ~2 A | 1,5 mm² | — |
-| **Wspólny powrót 12 V z przodu** → punkt masy | ~4 m | do ~4 A | **2,5 mm²** | 0,11 V |
-| K1 cewka ← FK 1 A ← zapłon / D+ | ~4–5 m | ~0,15 A | 0,75 mm² | — |
-| Blok L+ → F14 → KA → wzmacniacz | ~1–1,5 m (w bagażniku) | 2–4 A średnio, ~8–10 A szczyt | **6 mm² OFC** | pomijalny |
-| Masa wzmacniacza → punkt masy | ≤ 1 m | jak „+" | **6 mm² OFC** | pomijalny |
+| Masy odbiorników z przodu → gwiazda masy przodu | ≤ 1–1,5 m | wg odbiornika | jak „+" danego odbiornika | — |
+| Pomiar napięcia banku → J1 płytki B (1 A przy banku) | ~4,5–5 m | ~0 A | 0,5 mm² | brak (bez prądu) |
+| K1 cewka ← FK 1 A ← zapłon / D+ (ISO A7) | ~4–5 m | ~0,15 A | 0,75 mm² | — |
+| Blok wejściowy → F14 → KA → wzmacniacz | ≤ 1 m (pod deską) | 2–4 A średnio, ~8–10 A szczyt | **4–6 mm²** | pomijalny |
+| Masa wzmacniacza → gwiazda masy przodu | ≤ 1 m | jak „+" | **4–6 mm²** | pomijalny |
 | F15 → moduł 5 V → cewka KA | ≤ 1 m | ~0,15 A | 0,75 mm² | — |
+| Wzmacniacz → adapter ISO (ISO B, 4 pary) | ≤ 1 m | do ~3 A na kanał | 1,5 mm² | — |
+| DAC → wzmacniacz (RCA + rozgałęźniki Y) | 0,5–1 m | sygnał | ekranowany RCA | — |
 
-**Dlaczego bucki stoją z przodu, a do przodu idzie 12 V.** 5 V z bucka przy
-1,5 A na 4 m spadłoby o kilka procent i pływało z obciążeniem; 12 V na tej
-samej trasie traci < 1 %, a buck przy odbiorniku i tak stabilizuje. Każde
-odgałęzienie ma własną wkładkę w bagażniku i własny przewód „+"; powrót jest
-wspólny (2,5 mm²) do punktu masy przy banku — nie przez karoserię z przodu.
+**Dlaczego do przodu idzie 12 V jedną grubą parą.** Bucki, step-up i LVD
+stoją przy odbiornikach, a z bagażnika idzie jedna para 10 mm² — straty
+w trasie są pomijalne (§8a.1), każde odgałęzienie ma własną wkładkę
+w skrzynce pod deską i krótki przewód, a wszystkie masy przodu mają
+**jeden wspólny powrót** (czarny 10 mm²) do punktu masy przy banku — nie
+przez karoserię z przodu (§8.3).
 
 **Ładowarki tuż przy banku.** Moduły XY-SK120 i XH-M603 stoją w bagażniku
 obok koszy, więc przewód ładowania do banku ma ≤ 1 m i spadek w pętli CV
@@ -1733,22 +1853,36 @@ jest pomijalny (dawniej 3 m i dyskusja 2,5 vs 4 mm²).
   z P− **wyłącznie przez rozłącznik S1** (przewód 17, 6 mm²) — bez
   bezpośredniego mostka P− → blok i bez mas wylądowanych na P−, bo każda
   taka droga omija S1 (tak samo SCHEMATY_POLACZEN.md, rozdz. 7 — „Masy”);
-  z bloku **jeden** przewód 6 mm² do karoserii,
+  z bloku **jeden** przewód 6 mm² do karoserii — to jedyne miejsce, w którym
+  system buforowany jest odniesiony do nadwozia,
 - śruba do gołego metalu nadwozia, powierzchnia oczyszczona ze szpachli
   i lakieru, po dokręceniu zabezpieczona wazeliną techniczną — **nie** w
   podłodze nad zbiornikiem (§4.7); użyj istniejącego punktu masy w bagażniku
   albo śruby w grodzi / nadkolu,
-- w tym punkcie schodzą się: bank, masy XY-SK120 (wejście i wyjście),
-  XH-M603, LVD, dystrybucja, step-up, powrót 20 V z M910q, wspólny powrót
-  12 V z przodu, masa wzmacniacza (6 mm², krótko) i masa audio,
-- M910q, panele i moduły z przodu **nie dostają własnej masy do karoserii**;
-  jeżeli obudowa M910q dotyka metalu, to jest druga droga masy — przy
-  przydźwięku sprawdź to pierwsze,
-- wzmacniacz **nie dostaje osobnej masy lokalnej** — jest zasilany z banku,
-  więc jego masa idzie krótkim 6 mm² do tego samego punktu gwiazdy. Dawna
-  reguła „masa wzmacniacza osobno” dotyczyła gałęzi z akumulatora
-  rozruchowego (§13.5); jedna gwiazda dla komputera, DAC i wzmacniacza daje
-  najmniejszą pętlę masy.
+- w tym punkcie schodzą się: bank (przez S1), masy XY-SK120 (wejście
+  i wyjście), XH-M603 i **czarny 10 mm² z gwiazdy masy przodu**,
+- **gwiazda masy przodu** — blok masowy w skrzynce pod deską. Schodzą się
+  w niej wszystkie masy z przodu: XH-M609 (VIN− / VOUT−), płytka B,
+  „−” step-upu (a przez niego M910q), LM2596, MP1584, Arduino, moduły
+  przekaźników, DAC (przez USB M910q) i wzmacniacz (4–6 mm², krótko).
+  Z bankiem łączy ją **wyłącznie czarny 10 mm²** (§8a.2),
+- **gwiazdy przodu nie łącz z karoserią** — ani przewodem, ani przez
+  przykręcenie bloku do blachy (blok na izolowanej podstawie, skrzynka
+  może być metalowa, ale blok masowy jest od niej odizolowany). Drugie
+  połączenie z nadwoziem z przodu zamknęłoby pętlę masy przez karoserię:
+  prądy rozrusznika i alternatora popłynęłyby częściowo czarnym 10 mm²,
+  a w audio pojawiłby się przydźwięk,
+- M910q, panele, wzmacniacz i moduły z przodu **nie dostają własnej masy
+  do karoserii**; jeżeli obudowa M910q albo radiator wzmacniacza dotyka
+  metalu, to jest druga droga masy — przy przydźwięku sprawdź to pierwsze
+  (podkładki izolacyjne, tulejki),
+- **masa auta z ISO A8** służy wyłącznie jako odniesienie strony LED
+  transoptorów PC817 (zapłon z A7, światła z A6, §2.2) — transoptory są
+  izolowane, więc ta masa nie dotyka gwiazdy przodu,
+- wzmacniacz **nie dostaje osobnej masy lokalnej** — dawna reguła „masa
+  wzmacniacza osobno” dotyczyła gałęzi z akumulatora rozruchowego (§13.5);
+  jedna gwiazda dla komputera, DAC i wzmacniacza daje najmniejszą pętlę
+  masy.
 
 ### 8.4 Praktyka montażowa
 
@@ -1775,62 +1909,102 @@ jest pomijalny (dawniej 3 m i dyskusja 2,5 vs 4 mm²).
 
 ## 8a. Bagażnik i trasa do przodu
 
-Rozmieszczenie przyjęte do dalszych prac: **bank w dwóch koszach w bagażniku**
-(§4.7), obok nich **ładowarki, LVD, dystrybucja i przetwornica step-up**;
-**M910q przy nogach pasażera**, ok. 4 m dalej.
+Rozmieszczenie przyjęte do dalszych prac (decyzja właściciela, 11.2026):
+**w bagażniku tylko bank i ładowanie**, z przodu wszystko, co zasila
+odbiorniki, a między nimi **jedna para 10 mm²** (§2):
 
-**Wzmacniacz też stoi w bagażniku, obok koszy** — tak, żeby F14 → KA →
-wzmacniacz i masa do punktu gwiazdy były krótkimi odcinkami 6 mm²
-(~1–1,5 m). Płytka TDA potrzebuje radiatora (~1 °C/W albo lepszego —
-płyta aluminiowa lub aluminiowa obudowa), opcjonalnie mały wentylator 12 V
-(z linii za KA przez własną wkładkę 1 A ATO przy odczepie — jego cienkich
-przewodów F14 30 A nie chroni, §8.1);
-miejsce przewiewne, z dala od podłogi nad zbiornikiem paliwa — **podłogi
-bagażnika nie wiercimy** (§4.7). Do przodu z tej gałęzi nie idzie żaden
-przewód mocy: z przodu przychodzi tylko sygnał RCA z DAC przy M910q,
-a od wzmacniacza do drzwi idą przewody głośnikowe 2 × 1,5 mm².
+- **bagażnik:** bank w dwóch koszach (§4.7, FB1…FB7, bloki L+/L−/P+/P−),
+  tor ładowania (K1, 2 × XY-SK120, 2 × XH-M603, FC1/FC2, F12, płytka A),
+  rozłącznik masy S1, punkt masy banku i **F7 = MIDI 40 A** przy bloku L+;
+  F1 siedzi przy akumulatorze rozruchowym,
+- **trasa:** 10 mm² OFC czerwony + 10 mm² OFC czarny (~4,5–5 m) oraz dwa
+  cienkie sygnały (§8a.2),
+- **skrzynka pod deską** po stronie pasażera, przy M910q: wentylowana
+  (ABS albo aluminium, otwory / kratka), przykręcona do metalu (wspornik
+  deski, tunel), **z dala od modułu poduszki powietrznej pasażera
+  i od pedałów**, nie na wykładzinie. W środku: blok wejściowy (kołek /
+  blok rozdzielczy na oczko 10 mm²), **XH-M609**, płytka B (F8, F9, F10,
+  F11, F13, F15), **przetwornica step-up 20 V**, oprawka **F14 ATO 20 A**
+  i przekaźnik **KA**, gwiazda masy przodu (blok na izolowanej podstawie,
+  §8.3),
+- **obok skrzynki:** M910q, DAC USB w porcie M910q i **wzmacniacz TDA7850**
+  — w nogach pasażera albo pod deską, na radiatorze (~1 °C/W albo lepszym
+  — płyta aluminiowa lub aluminiowa obudowa), w miejscu przewiewnym, nie na
+  wykładzinie, z dala od poduszki i pedałów; opcjonalnie mały wentylator
+  12 V z linii za KA przez własną wkładkę 1 A ATO (§8.1). RCA z DAC
+  0,5–1 m, wyjścia głośnikowe krótkim 1,5 mm² do adaptera ISO (ISO B, §2.2).
 
-### 8a.1 Gdzie postawić przetwornicę — to nie jest obojętne
+### 8a.1 Dlaczego teraz jedna para 12 V
 
-Przez długą trasę do przodu opłaca się przesyłać **20 V, nie 12 V**. Ta sama
-moc przy wyższym napięciu to mniejszy prąd, a straty spadają z kwadratem
-prądu (M910q 45 W, 4 mm², pętla 2 × 4 m = 34,4 mΩ):
+Poprzednie wydanie przesyłało do przodu **20 V** (step-up w bagażniku)
+i kilka osobnych odgałęzień 12 V, a wzmacniacz stał w bagażniku. Argumentem
+były straty i to, że LVD miało mierzyć przy banku. Przy 10 mm² oba argumenty
+tracą wagę:
 
-| Wariant | Prąd w trasie | Spadek | Straty w przewodzie |
-|---------|---------------|--------|---------------------|
-| step-up z przodu, 12 V do przodu | 4,0 A | 0,14 V (1,1 %) | 0,55 W |
-| **step-up w bagażniku, 20 V do przodu** | **2,26 A** | **0,08 V (0,4 %)** | **0,18 W** |
+| Wielkość (pętla 2 × 4,5 m, 10 mm², ρ = 0,0172) | Wartość |
+|------------------------------------------------|---------|
+| Rezystancja pętli | 2 × 4,5 × 0,0172 / 10 = **≈ 15,5 mΩ** |
+| S3 (~0,3 A) | spadek **≈ 5 mV**, straty pomijalne |
+| sam dashboard (~4 A z szyny) | spadek ≈ 0,06 V, straty **≈ 0,25 W** |
+| sam komputer przy 11 V i 65 W (~6–7 A) | spadek **≈ 0,1 V**, straty ≈ 0,7 W |
+| PC + szczyty wzmacniacza (~20 A) | spadek **≈ 0,31 V**, straty ≈ 6 W — tylko w szczytach |
 
-Drugi powód jest ważniejszy od strat: **LVD musi mierzyć napięcie banku,
-a nie napięcie po czterech metrach przewodu**. Trzymając LVD i przetwornicę
-przy banku, mierzysz to, co trzeba.
+Dla porównania dawny wariant (45 W przez 2 × 4 m 4 mm², 20 V) tracił
+0,18 W — różnica rzędu dziesiątych części wata przy typowym obciążeniu
+nie ma znaczenia. W zamian:
+
+- **jedna para zamiast siedmiu–ośmiu żył** (20 V, cztery odgałęzienia 12 V,
+  wspólny powrót, RCA, przewody głośnikowe) — mniej połączeń, mniej
+  wkładek w bagażniku, prostsza przelotka przez grodź,
+- **jedna gwiazda masy z przodu** i jeden powrót do banku (§8.3) — komputer,
+  DAC i wzmacniacz mają wspólną masę na kilkudziesięciu centymetrach, RCA
+  ma 0,5–1 m,
+- **wzmacniacz przy fabrycznej wiązce** — głośniki przez ISO B, bez nowych
+  przewodów w drzwiach,
+- **LVD mierzy z błędem po bezpiecznej stronie**: widzi napięcie banku
+  minus spadek na parze, więc pod obciążeniem odcina odrobinę wcześniej,
+  a powrót (12,60 V) mierzy w S3 prawie dokładnie. Nastaw nie
+  zmieniamy (§7.2). Dokładne napięcie banku dla sensor huba daje osobny
+  przewód pomiarowy 0,5 mm², przez który nie płynie prąd (§8a.2).
 
 ### 8a.2 Wiązka bagażnik → deska
 
-Do przodu idzie jedna wiązka w peszlu (przekroje w §8.2):
+Do przodu idą **dwa przewody mocy i dwa sygnały**, w peszlu, wzdłuż progu
+(przekroje w §8.2):
 
-| Żyła | Przekrój | Wkładka (w bagażniku) |
-|------|----------|-----------------------|
-| 20 V „+" i „−" do M910q | 2 × 4 mm² | 5 A na wyjściu przetwornicy |
-| 12 V do LM2596 (wyświetlacze) | 1,0 mm² | F9 2 A |
-| 12 V do MP1584 (logika, Arduino) | 0,75 mm² | F10 3 A |
-| 12 V do wstrzykiwacza telefonu (opcja) | 0,75 mm² | F13 2 A |
-| 12 V AUX (jeśli moduł przekaźników jest z przodu) | 1,5 mm² | F11 5 A |
-| wspólny powrót 12 V | 2,5 mm² | — |
-| sygnał zapłonu / D+ do cewki K1 (w drugą stronę) | 0,75 mm² | **FK 1 A z przodu**, przy wpięciu w zapłon / D+ |
+| Żyła | Przekrój | Wkładka |
+|------|----------|---------|
+| **„+” zasilanie przodu** (blok L+ → blok wejściowy skrzynki) | **10 mm² OFC, czerwony**, ~4,5–5 m | **F7 = MIDI 40 A przy banku** (§8.1, §8a.3) |
+| **masa** (gwiazda masy przodu → punkt masy banku) | **10 mm² OFC, czarny**, ~4,5–5 m | — |
+| sygnał zapłonu / D+ do cewki K1 (w drugą stronę) | 0,75 mm² | **FK 1 A z przodu**, przy wpięciu w zapłon / D+ (np. ISO A7) |
+| pomiar napięcia banku → J1 płytki B → sensor hub (§13.4) | 0,5 mm² | **1 A przy banku** |
 
-| pomiar napięcia banku do sensor huba (opcja, §13.4) | 0,5 mm² | 1 A przy banku |
+Teraz przewód pomiarowy jest ważniejszy niż przedtem: LVD stoi z przodu
+i widzi spadek na parze 10 mm², a sensor hub ma dostać **prawdziwe
+napięcie banku** — bierze je z tego przewodu, nie z lokalnej szyny.
+Przewód pomiarowy podłącz do bloku L+ (przez wkładkę 1 A), a jego masą
+odniesienia jest gwiazda przodu.
 
-Sygnał audio idzie osobno: **2 × RCA ekranowany, ~4–5 m**, od DAC USB przy
-M910q do wzmacniacza w bagażniku. Prowadź go **po drugiej stronie auta** niż
-tę wiązkę i przewód F1 — z dala od przewodów mocy.
+**Czego już nie ma w wiązce:** 20 V do M910q (step-up jest z przodu),
+osobnych odgałęzień F9 / F10 / F11 / F13 (wkładki są na płytce B pod
+deską), wspólnego powrotu 2,5 mm² (zastępuje go czarny 10 mm²), gałęzi
+wzmacniacza z bagażnika, **kabla RCA 4–5 m** (wzmacniacz jest z przodu)
+i przewodów głośnikowych do drzwi (fabryczna wiązka przez ISO B).
+
+Końcówki: oczka zaciskane M8 / M6 na 10 mm², zaciskarką do dużych
+przekrojów (młotkowa albo hydrauliczna), koszulka z klejem; przez blachę
+— przelotka gumowa (§8.4).
 
 ### 8a.3 Bezpiecznik przy banku — bezwzględnie
 
 Każdy przewód wychodzący z bloku L+ **musi mieć bezpiecznik w odległości do
-30 cm od bloku**: F7 (odbiorniki), F12 (ładowanie) i F14 (wzmacniacz). Bank daje prąd
-zwarciowy prospektywny ok. **2,2 kA**; niezabezpieczony przewód to przy
-zwarciu palnik. Klasa wkładek w §7.4.
+30 cm od bloku**: **F7 = MIDI 40 A** (przewód 10 mm² do przodu), F12
+(ładowanie) i 1 A (pomiar). F7 przykręcasz **jako pierwszą rzecz na bloku
+L+**, przed czymkolwiek innym. Bank daje prąd zwarciowy prospektywny ok.
+**2,2 kA**; niezabezpieczony przewód to przy zwarciu palnik — a czerwony
+10 mm² biegnie 4,5–5 m przez całe auto. Klasa wkładek w §7.4. Do czasu
+przykręcenia F7 drugi koniec czerwonego przewodu ma być zaizolowany
+i nigdzie niepodłączony.
 
 ---
 
@@ -1895,6 +2069,17 @@ zwarciu palnik. Klasa wkładek w §7.4.
 > i mogą wyzwolić LVD wcześniej, niż wynika z napięcia spoczynkowego.
 > Dopóki §13.4 nie jest zrobione, długie słuchanie na postoju kończy się
 > twardym odcięciem zasilania M910q.
+>
+> Do tego spadek na parze 10 mm² (§8a.1): przy szczytach ~20 A LVD pod
+> deską widzi ok. 0,31 V mniej niż bank, więc długie głośne słuchanie
+> na postoju skończy się odcięciem odrobinę wcześniej — po bezpiecznej
+> stronie. Energii to nie zmienia.
+
+**Straty w przewodach do przodu** (pętla ≈ 15,5 mΩ, §8a.1) są poniżej
+dokładności tego budżetu: w S3 ~0,3 A → ok. 1,4 mW, w pracy ~4–6 A →
+0,25–0,6 W (≈ 0,02–0,05 A z banku), w szczytach muzyki ~6 W tylko przez
+ułamki sekundy. Bilans wzmacniacza (2–4 A średnio przy muzyce) zostaje
+bez zmian.
 
 ### 9.2 Czas postoju
 
@@ -2090,33 +2275,41 @@ w garażu przestaje być opcją i staje się częścią układu** (§10.3).
 | 2 | **Ładowarka CC-CV** | **XY-SK120** (albo XY-SK120X), buck-boost 6–36 V, 6 A / 120 W — §5.2 | **2** | 120–180 |
 | 3 | **Rozłącznik nadnapięciowy** | **XH-M603** (albo XH-M604), 15,30 / 14,00 V — **po jednym na ładowarkę**, §6.3 | **2** | 80–160 |
 | 4 | **Przekaźnik ładowania K1** | 12 V / 30 A SPDT + podstawka (drugi przekaźnik mocy, KA wzmacniacza, jest w torze audio niżej) | 1 | 15–25 |
-| 5 | **Dystrybucja za LVD** | listwa bezpiecznikowa 6–8 obwodów ATO z pokrywą albo płytka B ([`PCB_ZASILANIE.md`](PCB_ZASILANIE.md)) | 1 | 40–70 |
+| 5 | **Dystrybucja za LVD** (pod deską) | płytka B ([`PCB_ZASILANIE.md`](PCB_ZASILANIE.md); F8, F9, F10, F11, F13, F15) albo listwa bezpiecznikowa 6–8 obwodów ATO z pokrywą | 1 | 40–70 |
+| 5a | **Skrzynka pod deską + blok wejściowy** | mała obudowa ABS albo aluminiowa, **wentylowana**, do przykręcenia do metalu; w środku blok rozdzielczy na oczko 10 mm² (np. „blok rozdzielczy 4 × M6” albo blok 2 wejścia / 4 wyjścia) i osobny, izolowany blok gwiazdy masy (§8.3, §8a) | 1 + 2 bloki | do wyceny |
 | 6 | **F1 + oprawka** | **MIDI 30 A** (20 A w tej klasie nie jest produkowane — §8.1), **MIDI/AMI lub ANL**, zdolność wyłączania 2 kA @ 32 V wg karty (dlaczego wystarcza — §7.4; zapas: ANL), do montażu przy klemie (§8.1) | 1 | do wyceny |
 | 7 | **FB1…FB7, FC1, FC2, FK + oprawki inline** | ATO / mini, oprawki na 2,5 mm² (FK na 0,75 mm²); wkładki: FB 10 A, FC 7,5 A, FK 1 A (§5.4) | 10 | 35–57 |
-| 8 | **F7 i F12 + oprawki** | **MIDI 30 A** obie (15 / 20 A w tej klasie nie są produkowane — §8.1), **MIDI/AMI lub ANL**, zdolność wyłączania 2 kA @ 32 V wg karty (§7.4; zapas: ANL) | 2 | do wyceny |
-| 9 | **Wkładki nożowe** | 10 A (F8), 2 A (F9), 3 A (F10), 5 A (F11), 2 A (F13), 1 A (F15), 5 A (wyjście step-up), 1 A (pomiar), zapas FB 10 A / FC 7,5 A / FK 1 A | kpl. | 10–15 |
-| 9a | **Oprawki inline ATO × 2** do wkładek z poz. 9 | jedna na przewód **4 mm²** (5 A, wyjście step-upu — oprawki z poz. 7 są na 2,5 / 0,75 mm²), jedna na **0,5 mm²** (1 A, pomiar banku) | 2 | 10–20 |
+| 8 | **F7 i F12 + oprawki** | **F7 = MIDI 40 A** (MTA MIDIVAL / Littelfuse MIDI 498, przykręcana — [Allegro: bezpiecznik midival 40A](https://allegro.pl/listing?string=bezpiecznik%20midival%2040A)), **F12 = MIDI 30 A** (15 A w tej klasie nie jest produkowane — §8.1); **MIDI/AMI lub ANL**, zdolność wyłączania 2 kA @ 32 V wg karty (§7.4; zapas: ANL); oprawka F7 na oczko 10 mm² | 2 | do wyceny |
+| 9 | **Wkładki nożowe** | 10 A (F8), 2 A (F9), 3 A (F10), 5 A (F11), 2 A (F13), 1 A (F15) — na płytce B; 5 A (wyjście step-up), 1 A (pomiar przy banku), zapas FB 10 A / FC 7,5 A / FK 1 A; F14 20 A — w torze audio niżej | kpl. | 10–15 |
+| 9a | **Oprawki inline ATO × 2** do wkładek z poz. 9 | jedna na przewód **4 mm²** (5 A, wyjście step-upu, pod deską — oprawki z poz. 7 są na 2,5 / 0,75 mm²), jedna na **0,5 mm²** (1 A, pomiar banku, w bagażniku) | 2 | 10–20 |
 | 10 | **Buck 12 → 5 V** (logika, Arduino) | **MP1584**, min. 1 A | 1 | 5–10 |
 | 11 | **Buck 12 → 5 V** (wyświetlacze) | **LM2596**, moduł 3 A (realnie ≤ 2 A ciągle) — potrzebny przez **PWM podświetlenia** (§2.2) | 1 | 5–15 |
 | 12 | **Dioda TVS** | **SMCJ20CA** (§5.8) | 2 | 5–10 |
 | 13 | **Kondensator elektrolityczny** | 470 µF / 35 V, low-ESR, 105 °C | 2 | 5–10 |
 | 14 | **Dioda gaszeniowa** | 1N4007 (cewki K1 i KA) | 5 | 2–5 |
-| 15 | **Przewód 6 mm²** | **OFC, nie CCA**, FLRY-B albo car-audio, 105 °C: czerwony ~7 m (F1 do bagażnika, łącznik „+", odbiór) + czarny ~2 m (łącznik „−", masa) — §4.3, §8.2 | — | 90–135 |
-| 16 | **Przewód 4 mm²** | FLRY: czerwony ~7,5 m + czarny ~5,5 m (20 V do M910q, wejście step-up, LVD, ładowanie) | — | 65–110 |
-| 17 | **Przewód 2,5 mm²** | **FLRY-B**: 14 odcinków pakietów (~0,25 m) + gałęzie ładowarek + wspólny powrót z przodu — ok. 12 m razem | — | 50–80 |
-| 18 | **Przewody 0,5–1,5 mm²** | FLRY, kilka kolorów: odgałęzienia do przodu, cewka K1, pomiar (§8a.2) — ok. 25–30 m | — | do wyceny |
+| 15 | **Przewód 6 mm²** | **OFC, nie CCA**, FLRY-B albo car-audio, 105 °C: czerwony ~7 m (F1 do bagażnika, łącznik „+", F12, blok wejściowy → LVD → płytka B pod deską) + czarny ~2 m (łącznik „−", masa banku, S1, karoseria) — §4.3, §8.2 | — | 90–135 |
+| 15a | **Przewód 10 mm² OFC** (FLRY-B 10 mm² albo car-audio 8 AWG, **nie CCA**) | **czerwony ~5 m + czarny ~5 m** — para bagażnik → skrzynka pod deską (§8a.2); [Allegro: przewód 10mm2 OFC miedziany](https://allegro.pl/listing?string=przew%C3%B3d%2010mm2%20OFC%20miedziany) | — | do wyceny |
+| 16 | **Przewód 4 mm²** | FLRY: czerwony ~3 m + czarny ~2 m (20 V do M910q ~0,5–1 m, wejście step-up, ładowanie) — długa trasa 20 V odpadła (§3.1) | — | 25–45 |
+| 17 | **Przewód 2,5 mm²** | **FLRY-B**: 14 odcinków pakietów (~0,25 m) + gałęzie ładowarek — ok. 8 m razem (wspólny powrót z przodu odpadł — zastępuje go czarny 10 mm²) | — | 35–55 |
+| 18 | **Przewody 0,5–1,5 mm²** | FLRY, kilka kolorów: cewka K1 i pomiar banku (~5 m każdy, §8a.2), krótkie odgałęzienia w skrzynce pod deską — ok. 15–20 m | — | do wyceny |
 | 19 | **Bloki zbiorcze banku** | izolowane, **4 kołki M6 + pokrywa** (L+, L−, P+, P−) — §4.3 | 4 | do wyceny |
 | 20 | **Oczka zaciskane M6** | izolowane, na 2,5 mm² (14+) i 6 mm² (8+) | ~30 | 45–75 |
+| 20a | **Oczka M8 / M6 na 10 mm²** | miedziane cynowane, do F7, bloku wejściowego, gwiazdy masy przodu i punktu masy banku | ~6 | do wyceny |
 | 21 | **Nasuwki, tulejki, koszulki** | 14 **w pełni izolowanych** nasuwek żeńskich 6,3 × 0,8 mm na 1,5–2,5 mm², koszulki z klejem | kpl. | 30–50 |
 | 22 | **Peszel / oplot + przelotki gumowe** | ~8 m peszla + komplet przelotek + osłona łącznika między koszami | kpl. | 25–40 |
 | 23 | **Kosze na bank** | stal, złącza M8, EPDM, kapturki, chemia — BOM w [`mechanika/kosze_HR1221W_4+3.pdf`](mechanika/kosze_HR1221W_4+3.pdf) §3, streszczenie §4.7 | 2 | do wyceny |
 | 24 | **Rozłącznik masy** | 100 A, kluczykowy lub pokrętło | 1 | 40–70 |
-| | | | **Razem (bez pozycji „do wyceny")** | **~735–1265 PLN** |
+| 24a | **Zaciskarka do 10 mm²** | młotkowa albo hydrauliczna, do oczek na 10 mm² (typowa zapadkowa z §10.3 kończy się na ~6 mm²) | 1 | do wyceny |
+| | | | **Razem (bez pozycji „do wyceny")** | **~680–1175 PLN** |
 
-Ceny poz. 15–17 to ceny z poprzedniego wydania przeliczone na nowe długości,
+Ceny poz. 15–17 to ceny z poprzedniego wydania przeliczone na nowe długości
+(poz. 16–17 — na krótsze odcinki po przeniesieniu przetwornicy pod deskę),
 a poz. 7 — cena siedmiu oprawek przeliczona na dziesięć — sprawdź w sklepie. **Wypadły** wobec poprzedniego wydania: boost CC-CV
 z diodą MBR2545CT i radiatorem, przekaźnik zapłonu, przekaźnik mocy K2,
-skrzynka z pasami, płaskowniki miedziane, radiator i wentylator do XL6019.
+skrzynka z pasami, płaskowniki miedziane, radiator i wentylator do XL6019;
+przy przejściu na parę 10 mm² wypadły długa trasa 4 mm² z 20 V, osobne
+odgałęzienia F9 / F10 / F11 / F13 do przodu, wspólny powrót 2,5 mm²,
+przewód 6 mm² gałęzi wzmacniacza w bagażniku i kabel RCA 4–5 m.
 
 **Tor audio — osobno, poza sumą.** Pełna lista z linkami i cenami:
 [`LISTA_ZAKUPOWA.md`](LISTA_ZAKUPOWA.md), sekcja E. Od strony zasilania
@@ -2125,14 +2318,15 @@ buforowanego dochodzą:
 | Element | Specyfikacja | Szt. |
 |---------|--------------|------|
 | **Płytka wzmacniacza** | **TDA7850** 4 × 30 W / 4 Ω @ 14,4 V (zapas: TDA7388), najlepiej z wejściem BA3121; radiator ~1 °C/W, opcjonalnie wentylator 12 V | 1 |
-| **F14 + oprawka** | **MIDI 30 A** (MTA MIDIVAL / Littelfuse MIDI), przykręcana, 2 kA @ 32 V — §8.1 | 1 |
+| **F14 + oprawka** | **ATO 20 A** w **hermetycznej oprawce inline na 4–6 mm²**, pod deską przed LVD — §8.1 (dawna MIDI 30 A przy banku odpada) | 1 |
 | **Przekaźnik KA + podstawka** | Bosch 0 332 209 150, 12 V / 30 A, 5-pin; 1N4007 na cewce | 1 |
 | **Moduł przekaźnika 5 V** | 1 kanał, SRD-05VDC z transoptorem, zasilany z portu USB M910q | 1 |
-| **F15 + oprawka** | 1 A ATO, za LVD | 1 |
-| **Przewód 6 mm² OFC** | czerwony ~1,5 m + czarny ~1 m (F14 → KA → wzmacniacz; masa ≤ 1 m — §8.2) | — |
+| **F15** | 1 A ATO, na płytce B za LVD (X14; przy listwie — z oprawką inline) | 1 |
+| **Przewód 4–6 mm² OFC** | czerwony ~1 m + czarny ~1 m (blok wejściowy → F14 → KA → wzmacniacz; masa do gwiazdy przodu ≤ 1 m — §8.2) | — |
 | **DAC USB** | ES9038Q2M z wyjściem RCA (UAC2); zapas budżetowy Behringer UCA202 | 1 |
-| **Kabel 2 × RCA** | ekranowany, ~4–5 m; rozgałęźniki Y; opcjonalnie izolator pętli masy RCA (transformator 1:1) | kpl. |
-| **Przewód głośnikowy** | 2 × 1,5 mm², cztery odcinki do drzwi (albo adapter ISO do fabrycznej wiązki) | — |
+| **Kabel 2 × RCA** | ekranowany, **krótki 0,5–1 m** (DAC i wzmacniacz obok siebie); rozgałęźniki Y na 4 wejścia; opcjonalnie izolator pętli masy RCA (transformator 1:1) | kpl. |
+| **Adapter ISO** | męska wtyczka ISO A+B z przewodami albo przejściówka ISO męsko-żeńska („wiązka ISO do radia”), ~15–30 zł — [Allegro: przejściówka ISO radio męska](https://allegro.pl/listing?string=przej%C5%9Bci%C3%B3wka%20ISO%20radio%20m%C4%99ska); głośniki przez ISO B, zapłon z A7 (§2.2) | 1 |
+| **Przewód głośnikowy** | 1,5 mm², **krótko** od wyjść wzmacniacza do adaptera ISO (4 pary, ≤ 1 m) — nowych przewodów do drzwi nie ma | — |
 
 ### 10.3 Do dokupienia — zalecane
 
@@ -2153,7 +2347,7 @@ Alternatywa izolowana: VEVOR B2B zamiast poz. 2 (2 × XY-SK120) to
 | Element | Dlaczego |
 |---------|----------|
 | Moduł buck XL4016 jako ładowarka (z dawnych notatek) | nie podniesie napięcia do absorpcji — patrz §5.1 |
-| Przetwornica step-up 19 V | na wtyku po 4 m zejdzie poniżej 19 V — §3.1 |
+| Przetwornica step-up 19 V | stoi na samej dolnej granicy okna M910q, bez zapasu na kabel z wtykiem — §3.1 |
 | Kolejna zalewana „12 → 20 V 10 A” | kupiona okazała się za słaba — §3 |
 | Moduł XL6019 zamiast przetwornicy 200 W | wcześniej użyty, daje ok. 45 W — §3 |
 | Przewód CCA („miedziowane aluminium") | większa rezystancja, gorzej znosi zaciskanie — §8.2 |
@@ -2254,7 +2448,21 @@ Pozostałe
     zacisków ani nasuwek
 [ ] Nad koszami nic szczelnego; przekaźniki i ładowarki obok koszy, nie nad nimi
 [ ] Punkt masy przygotowany w bagażniku (goły metal, śruba, wazelina)
-[ ] Wiązka do przodu przepięta, przelotki w blachach, RCA po drugiej stronie
+[ ] Para 10 mm² (czerwony + czarny) i dwa sygnały (cewka K1, pomiar banku)
+    przeciągnięte bagażnik → deska wzdłuż progu, w peszlu, przelotki
+    w blachach (§8a.2); czerwony NA RAZIE niepodłączony do F7, koniec
+    zaizolowany
+[ ] Skrzynka pod deską (strona pasażera) przykręcona do metalu, wentylowana,
+    z dala od poduszki pasażera i pedałów; w niej blok wejściowy, XH-M609,
+    płytka B, step-up, F14 ATO 20 A + KA, gwiazda masy przodu na izolowanej
+    podstawie (§8a)
+[ ] Omomierzem: gwiazda masy przodu NIE ma połączenia z karoserią, dopóki
+    czarny 10 mm² nie jest wpięty w punkt masy banku (§8.3)
+[ ] Wzmacniacz na radiatorze obok skrzynki, nie na wykładzinie; RCA z DAC
+    0,5–1 m; wyjścia przez adapter ISO do fabrycznej wtyczki (ISO B)
+[ ] Pary głośnikowe ISO B sprawdzone baterią 1,5 V (klik, membrana do
+    przodu przy „+” na plusie) i opisane (§2.2); zapłon z ISO A7 przez
+    PC817, A4 nieużywane
 [ ] Łącznik między koszami pod osłoną, mocowany co 15 cm
 [ ] Rozłącznik masy banku w pozycji ROZWARTY
 [ ] Wszystkie połączenia sprawdzone wizualnie i pociągnięciem
@@ -2263,10 +2471,15 @@ Pozostałe
 ### Etap 4 — pierwsze załączenie
 
 ```
-[ ] F1 20 A WYJĘTY
+[ ] F1 20 A WYJĘTY, F7 40 A WYJĘTY
 [ ] Podłączenie przewodu F1 do klemy „+" akumulatora rozruchowego
 [ ] Rozłącznik masy banku ZWARTY
-[ ] Pomiar: napięcie banku = napięcie szyny za LVD (silnik zgaszony)
+[ ] Włożenie F7 — pod deską LVD się włącza; F14 i wzmacniacz bez napięcia
+    za KA (M910q nie pracuje)
+[ ] Pomiar: napięcie banku (przy L+/punkcie masy) = napięcie na bloku
+    wejściowym pod deską = szyna za LVD, w granicach kilku mV przy małym
+    poborze (§8a.1); przewód pomiarowy na J1 daje to samo co multimetr
+    na banku
 [ ] Pomiar prądu spoczynkowego logiki → oczekiwane ~60 mA + LVD + I_jał
     z Etapu 1 (rozbieżność > 100 mA = szukaj upływu, NIE jedź dalej)
 [ ] Włożenie F1 — obserwuj, czy nic nie iskrzy/grzeje; przy zgaszonym
@@ -2307,7 +2520,13 @@ Pozostałe
 [ ] Rozruch silnika przy działającym BCM → komputer NIE resetuje się
     (to jest test, dla którego cały ten bufor powstał)
 [ ] Pod obciążeniem (Android Auto + wideo) na wtyku ≥ 19,5 V
-[ ] Wyłączenie zapłonu → Arduino daje impuls, M910q schodzi do S3
+[ ] Spadek na parze 10 mm²: napięcie banku minus napięcie na bloku
+    wejściowym przy ~6 A ≈ 0,1 V (§8a.1); wyraźnie więcej = złe oczko
+    albo luźna nakrętka — szukaj ciepłego połączenia
+[ ] KA zwiera, gdy BCM pracuje; wzmacniacz gra na wszystkich czterech
+    głośnikach przez ISO B, polaryzacja zgodna (bas nie „znika”)
+[ ] Wyłączenie zapłonu → Arduino daje impuls, M910q schodzi do S3;
+    KA puszcza, wzmacniacz bez zasilania (§2.2)
 [ ] Pomiar poboru w S3 — oczekiwane 200–460 mA + I_jał z Etapu 1 (§2.1,
     + telefon, jeśli jest)
 [ ] Po 2 h → impuls 5 s, maszyna gaśnie, pobór spada do 50–150 mA + I_jał
@@ -2504,22 +2723,27 @@ z listy zalecanych zakupów (poz. 25).
 
 ---
 
-### 13.5 Gałąź audio — płytka TDA7850 z banku
+### 13.5 Gałąź audio — płytka TDA7850 z banku, pod deską
 
 Historia w skrócie: najpierw tor DIY TDA7388 + TDA2050 (historyczny), potem
 **gotowy używany wzmacniacz 4-kanałowy z akumulatora rozruchowego**,
 wyzwalany REM-em z przekaźnika 5 V na USB M910q. Ten drugi wariant jest
 **nieaktualny**. Projekt wraca do płytki TDA, ale zasilanej **z banku**
-i włączanej **przekaźnikiem KA razem z BCM** (§2):
+i włączanej **przekaźnikiem KA razem z BCM** (§2). W pierwszej wersji tego
+wariantu wzmacniacz stał w bagażniku (F14 MIDI 30 A przy bloku L+, 6 mm²,
+RCA 4–5 m, nowe przewody do drzwi); po przejściu na jedną parę 10 mm²
+(§8a) stoi **z przodu, przy M910q**:
 
 | | Poprzednio (gotowy wzmacniacz) | Teraz (płytka TDA7850) |
 |---|---|---|
 | Wzmacniacz | używany 4-kanałowy moduł samochodowy | **DIY TDA7850** 4 × 30 W / 4 Ω @ 14,4 V, 10 % THD (≈ 4 × 50 W „max”); zapas **TDA7388** (26 W typ.); czysto ~20–26 W na kanał przy 13,8–14,4 V — pasuje do głośników Kenwood KFC-S1756 (30 W RMS, 4 Ω): czysta moc nie przekracza ich 30 W RMS; nie graj na przesterowanym wzmacniaczu (clipping szkodzi wysokotonowym) |
-| Źródło zasilania | akumulator rozruchowy | **bank**, blok L+, z pominięciem styków LVD |
-| Bezpiecznik | MIDI 40 A / wg karty, przy klemie rozruchowego | **F14 MIDI 30 A** przy bloku L+ + **F15 1 A** (cewka KA, za LVD) — §8.1 |
-| Przewód | 10 mm² (6 mm² minimum), ~4–5 m | **6 mm² OFC, ~1–1,5 m** (wszystko w bagażniku) — §8.2 |
+| Źródło zasilania | akumulator rozruchowy | **bank** przez F7 i parę 10 mm², blok wejściowy skrzynki pod deską, z pominięciem styków LVD |
+| Bezpiecznik | MIDI 40 A / wg karty, przy klemie rozruchowego | **F14 ATO 20 A** (hermetyczna oprawka inline) na bloku wejściowym pod deską + **F15 1 A** (cewka KA, płytka B za LVD) — §8.1 |
+| Przewód | 10 mm² (6 mm² minimum), ~4–5 m | **4–6 mm², ≤ 1 m** (wszystko pod deską) — §8.2 |
 | Załączanie | REM z przekaźnika 5 V na USB M910q | **zasilanie przez KA** (Bosch 0 332 209 150, 30 A); cewka przez F15 i styk modułu 5 V z USB M910q — płytka nie ma REM |
-| Masa | osobna masa lokalna przy wzmacniaczu | **ten sam punkt gwiazdy** co bank i komputer — §8.3 |
+| Masa | osobna masa lokalna przy wzmacniaczu | **gwiazda masy przodu** razem z komputerem i DAC, z bankiem tylko przez czarny 10 mm² — §8.3 |
+| Sygnał | RCA z DAC przy M910q | **RCA 0,5–1 m** + rozgałęźniki Y → 4 wejścia |
+| Głośniki | przewody do drzwi | **fabryczna wiązka przez adapter ISO (ISO B)** — 4 × Kenwood KFC-S1756; zapłon dla Nano #2 z ISO A7, A4 nieużywane — §2.2 |
 | Ochrona banku | gałąź nie dotykała banku | LVD logicznie: przy 11,0 V gaśnie M910q i cewka KA — §2 |
 | Pobór w S3 / po wyłączeniu | 0 (REM) | **0** (KA otwarty) — §9.1 |
 | DAC | ES9038Q2M (moduł, zasilanie i miejsce wpięcia nieokreślone) | **pudełko USB DAC ES9038Q2M z RCA** (UAC2, bez sterowników), wprost w port M910q — gaśnie razem z BCM; zapas Behringer UCA202. Konfiguracja (`audio.dac: ES9038Q2M`, `audio.sink: alsa_output.usb-`) bez zmian |
@@ -2528,11 +2752,14 @@ i włączanej **przekaźnikiem KA razem z BCM** (§2):
 z filtrem NE5532, zasilana z tej samej linii za KA przez własną wkładkę
 15 A ATO w miejscu rozgałęzienia, sygnał z tego samego DAC przez rozgałęźnik
 Y. Uczciwie: przy 14 V daje ~25 W / 4 Ω (PBTL) albo ~45 W / 2 Ω; „100 W”
-wymaga ~24 V (boost 12 → 24 V ≥ 150 W) — decyzja później. KA 30 A i F14 30 A
-wystarczają dla wzmacniacza + subwoofera 14 V (TPA3116D2 bez step-upu);
-wariant 24 V / ≥ 150 W (ok. 13–15 A przy 11–12 V, a wzmacniacz przy pełnym
-wysterowaniu do ~15–20 A) wymaga ponownego przeliczenia: F14, KA, 6 mm²
-i bezpiecznik suba 20 A.
+wymaga ~24 V (boost 12 → 24 V ≥ 150 W) — decyzja później. **F14 20 A nie
+wystarcza na wzmacniacz + subwoofer** w szczytach: przy subwooferze trzeba
+przeliczyć F14 (ATO 25–30 A na końcu pary 10 mm² nadal mieści się
+w zdolności wyłączania ATO — szacunek z §8.1), przekrój gałęzi (6 mm²)
+i F7 (wzmacniacz ~15–20 A + sub 14 V ~5–8 A + komputer ~6–10 A to już
+blisko 40 A w szczytach). Wariant 24 V / ≥ 150 W (ok. 13–15 A przy
+11–12 V) wymaga osobnego rachunku: F14, KA, przekrój, F7 i bezpiecznik
+suba 20 A.
 
 Połączenia, sygnał RCA i głośniki: [`SCHEMATY_POLACZEN.md`](SCHEMATY_POLACZEN.md)
 rozdz. 2.6 i 5.4; zakupy: [`LISTA_ZAKUPOWA.md`](LISTA_ZAKUPOWA.md), sekcja E.
@@ -2541,7 +2768,8 @@ Dokumenty HTML (`x86-production/*.html`, `bcm_v85_docs.html`) oraz rysunki
 [`../schematics/power_domains_m910q.svg`](../schematics/power_domains_m910q.svg)
 i [`../schematics/power_buffered_m910q.svg`](../schematics/power_buffered_m910q.svg)
 mogą jeszcze opisywać gotowy wzmacniacz z akumulatora rozruchowego (REM
-z zapłonu, osobna masa lokalna) — przy rozbieżności obowiązuje ten dokument.
+z zapłonu, osobna masa lokalna) albo wzmacniacz, LVD i przetwornicę
+w bagażniku — przy rozbieżności obowiązuje ten dokument (§2, §8a).
 
 ### 13.6 Ograniczenia wynikające z wybranych modułów
 
@@ -2575,7 +2803,7 @@ albo decyzji właściciela.
 | 5 | **LVP modułów a wolne obroty** | Próg 12,8 V ma odcinać ładowanie z niepracującego rozruchowego; na wolnych obrotach z obciążeniem instalacji trzeba sprawdzić, czy moduły nie klapkują | §5.4 |
 | 6 | **Przepływ wsteczny przez XY-SK120 i zasilanie XH-M603** | Schematu modułu brak; barierą są K1 i rozwarte bez zasilania XH-M603. To, że XH-M603 nie zasila się od strony banku (OUT), jest przyjęciem — test §6.4 pkt 6 na stole, potem prąd < 1 mA przy zgaszonym silniku w aucie | §5.4, §6.4, §11 Etap 1, Etap 5 |
 | 7 | **Obciążalność płytki XH-M603 (~8–10 A)** | Liczba z oględzin, nie z karty; przy 5 A na moduł zapas jest, ale zmierz temperaturę zacisków | §6.3 |
-| 8 | **Dostępność wkładek MIDI/ANL 15–20 A (F1, F7, F12) i zdolność wyłączania MIDI (także F14)** | Typoszeregi tej klasy często zaczynają się od ok. 30 A; dla F1 30 A nadal chroni 6 mm², tylko zmniejsza zapas nad 11,9–13,0 A poboru ładowarek; zdolności wyłączania (ATO ~1 kA, MIDI/AMI ≥ 2 kA, ANL ≥ 2,7 kA @ 32 V DC) pochodzą z typowych kart, nie z repozytorium. MIDI 2 kA @ 32 V to wartość katalogowa przy 32 V — poniżej ~2,2 kA zwarcia banku; przy ≤ 14,4 V i z rezystancją oprawek przyjęta świadomie dla F1, F7, F12 i F14, alternatywa z zapasem: ANL | §7.4, §8.1 |
+| 8 | **Dostępność wkładek MIDI/ANL 15–20 A (F1, F12) i zdolność wyłączania MIDI (F1, F7, F12) oraz ATO na końcu pary 10 mm² (F14 i płytka B)** | Typoszeregi tej klasy często zaczynają się od ok. 30 A; dla F1 30 A nadal chroni 6 mm², tylko zmniejsza zapas nad 11,9–13,0 A poboru ładowarek; zdolności wyłączania (ATO ~1 kA, MIDI/AMI ≥ 2 kA, ANL ≥ 2,7 kA @ 32 V DC) pochodzą z typowych kart, nie z repozytorium. MIDI 2 kA @ 32 V to wartość katalogowa przy 32 V — poniżej ~2,2 kA zwarcia banku; przy ≤ 14,4 V i z rezystancją oprawek przyjęta świadomie dla F1, F7 (MIDI 40 A) i F12, alternatywa z zapasem: ANL. Prąd zwarciowy pod deską ~500–650 A (dla ATO) to szacunek z rezystancji przewodu, banku i styków — niezmierzony | §7.4, §8.1 |
 | 9 | **Pobór własny XH-M609 — wciąż niezmierzony** | Przy 185 mA łącznie nawet 35,7 Ah daje tylko 4,0 dnia do 50 % DoD | §7.3, §9.2 |
 | 10 | **Pobór telefonu na buforze** | 30–100 mA naładowany to szacunek; telefon, który się doładowuje, bierze do ~0,9 A. Zmierz w S3 i po wyłączeniu | §9.1 |
 | 11 | **Obciążenie szyny podczas jazdy (≈ 5 A)** | Wyprowadzone z poboru odbiorników (§2.1), nie zmierzone. Czas ładowania jest odwrotnie proporcjonalny do prądu netto: przy 6 A obciążenia faza CC z progu LVD to 6,7 h zamiast 5,4 h | §2.1, §9.4 |

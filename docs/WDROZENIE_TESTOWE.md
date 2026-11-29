@@ -153,9 +153,12 @@ BANK AGM 7 × HR1221W — dwa kosze w bagażniku: L (4) + P (3), bloki zbiorcze,
 FB1…FB7 10 A na „+" każdego pakietu, łącznik L ↔ P 6 mm², odbiór „+" z L, „−" z P
    │
    ▼
-F7 20 A (MIDI/ANL) → XH-M609 (LVD)  — odcięcie 11,00 V · powrót 12,60 V
-   │                                     (masa banku P− → S1 rozłącznik masy → punkt masy)
-   ├── F8 10 A → step-up 1200 W / 20 A → 20 V → 4 mm², ~4 m → M910q   ← ZASILANY STALE
+F7 40 A (MIDI) przy bloku L+ ══ 10 mm² OFC czerwony + czarny, ~4,5–5 m ══► skrzynka pod deską
+   │                                     (masa: gwiazda przodu → czarny 10 mm² → P− → S1 → punkt masy banku)
+   ▼
+XH-M609 (LVD, pod deską)  — odcięcie 11,00 V · powrót 12,60 V
+   │
+   ├── F8 10 A → step-up 1200 W / 20 A → 20 V → 4 mm², ~0,5–1 m → M910q   ← ZASILANY STALE
    │                                                    └── USB: panel 7", dotyk,
    │                                                        Pro Micro, modem LTE
    ├── F9 2 A → LM2596 12 → 5 V → podświetlenie panelu (§3.1b)
@@ -179,9 +182,11 @@ Pięć rzeczy warto tu zauważyć:
   z posiadanego XL6019 (realnie ok. 45 W) i wymagał limitu RAPL. Zalewany
   moduł 20 V / 10 A daje pełne 65 W z zapasem; F8 to 10 A, bo przy 65 W
   i banku tuż nad progiem LVD wejście bierze ok. 6,6 A (ZB §3.2).
-- **Wszystko oprócz komputera i panelu stoi w bagażniku** — bank, ładowarki,
-  LVD, dystrybucja i step-up; do przodu idą 20 V (4 mm²) i dwie żyły 12 V
-  dla bucków, z wkładkami w bagażniku na początku trasy (ZB §8a).
+- **W bagażniku zostaje tylko bank i ładowanie** (plus S1 i F7 40 A przy
+  bloku L+); do przodu idzie jedna para 10 mm² OFC (czerwony + czarny),
+  a LVD, płytka B z wkładkami F8–F11, F13, F15 i step-up siedzą w skrzynce
+  pod deską przy M910q (ZB §8a). Wszystkie masy przodu idą do jednej
+  gwiazdy w skrzynce, a ta — tylko czarnym 10 mm² — do punktu masy banku.
 
 ### 3.1a Stałe zasilanie i S3 — co to kosztuje
 
@@ -562,7 +567,7 @@ w osobnym dokumencie: **[`LISTA_ZAKUPOWA.md`](LISTA_ZAKUPOWA.md)**.
 | | |
 |---|---|
 | **Razem do kupienia** | **~790–1380 PLN** bez pozycji „do wyceny” (wkładki MIDI/ANL, bloki zbiorcze, stal na kosze) |
-| Największe pozycje | 2 × XY-SK120 (120–180), 2 × XH-M603 (80–160), przetwornica step-up 20 V (60–130), przewód 6 mm² OFC (90–135), przewód 4 mm² (65–110) |
+| Największe pozycje | 2 × XY-SK120 (120–180), 2 × XH-M603 (80–160), przetwornica step-up 20 V (60–130), przewód 6 mm² OFC (90–135), para 10 mm² OFC do przodu (100–180) |
 | Czego **nie** kupujesz | boost z diodą, przetwornica 19 V, przewód CCA, płaskowniki na szyny, VSR, karta WiFi — pełna lista z powodami tamże; DAC USB i wzmacniacz (sekcja E listy) dochodzą dopiero w kroku 2–3 §9 |
 | Warto dołożyć | multimetr z pomiarem prądu DC 10 A — bez niego nie odbierzesz instalacji |
 
@@ -2224,7 +2229,7 @@ docelową — §7–§8 [`WDROZENIE_M910Q.md`](WDROZENIE_M910Q.md).
     ZB §11 Etap 1
  3. Kosze przykręcone, bezpieczniki na pakietach założone, bank złożony
     na blokach i zmierzony (odbiór L+ / P−)
- 4. Bank → XH-M609 (F7 20 A MIDI/ANL)
+ 4. Bank → F7 40 A (MIDI) → para 10 mm² → XH-M609 w skrzynce pod deską
  5. Pomiar napięcia na wyjściu step-upu BEZ podłączonego M910q → 19,9–20,5 V
  6. Dopiero teraz M910q
  7. Tor ładowania podłączany JAKO OSTATNI, przy zgaszonym silniku
@@ -2307,7 +2312,7 @@ razem pamiętać o wyłączniku głównym (§3.1a).
 | Drugiego ekranu | panelu 6,86" — hot-plug, ale **nie na USB M910q**: dwa panele nie zmieszczą się w budżecie portu USB (§3.1b) |
 | OBD / K-Line | CP2102 + L9637D |
 | Kamer, parkowania, czujników | grabera, HC-SR04, DS18B20, obu Nano |
-| Wzmacniacza (głośniki Kenwood KFC-S1756 są już w drzwiach) | płytce TDA7850 zasilanej z banku przez F14 + przekaźnik KA, włączanej razem z BCM (ZB §2, [`LISTA_ZAKUPOWA.md`](LISTA_ZAKUPOWA.md) sekcja E) |
+| Wzmacniacza (głośniki Kenwood KFC-S1756 są już w drzwiach) | płytce TDA7850 pod deską, zasilanej z bloku wejściowego skrzynki (przed LVD) przez F14 ATO 20 A + przekaźnik KA, włączanej razem z BCM; głośniki przez adapter ISO (ISO B) (ZB §2.2, [`LISTA_ZAKUPOWA.md`](LISTA_ZAKUPOWA.md) sekcja E) |
 | Współdzielenia internetu (ALFA-NET) | osobnym dongle'u WiFi — §5.6 |
 
 ---
@@ -2320,8 +2325,8 @@ i weryfikowalny osobno:
 | Krok | Co dochodzi | Co włączyć w configu |
 |------|-------------|---------------------|
 | 1 | ekran 10,1" 1280×800 | `display.dashboard` → 1280×800 (czyli `bcm_config.yaml`) — sprawdź pobór, 10,1" częściej wychodzi poza budżet USB niż 7" |
-| 2 | wzmacniacz TDA7850 (głośniki już są): F14 MIDI 30 A → KA → +12 V, cewka KA przez F15 1 A za LVD i moduł 5 V z portu USB M910q (ZB §2, §8.1) | bez zmian w configu — wzmacniacz ma zasilanie tylko, gdy M910q pracuje (S3, wyłączenie i LVD go gaszą); w BIOS wyłącz ładowanie USB w S3/S5 i sprawdź multimetrem 0 V na porcie w S3 |
-| 3 | DAC USB ES9038Q2M (RCA, UAC2) wprost w port M910q, nie w hub | bez zmian w kodzie — `bcm_config.yaml` ma już `audio.dac: ES9038Q2M` i `audio.sink: alsa_output.usb-`; w configu testowym (`audio.sink: auto`) wystarczy ustawić DAC jako domyślny sink PipeWire; sprawdź `aplay -l` i `cat /proc/asound/cardX/stream0` |
+| 2 | wzmacniacz TDA7850 pod deską (głośniki już są): blok wejściowy skrzynki → F14 ATO 20 A → KA → +12 V, cewka KA przez F15 1 A za LVD i moduł 5 V z portu USB M910q; wyjścia przez adapter ISO na fabryczną wiązkę (ISO B), RCA z DAC 0,5–1 m (ZB §2.2, §8.1) | bez zmian w configu — wzmacniacz ma zasilanie tylko, gdy M910q pracuje (S3, wyłączenie i LVD go gaszą); w BIOS wyłącz ładowanie USB w S3/S5 i sprawdź multimetrem 0 V na porcie w S3 |
+| 3 | DAC USB ES9038Q2M (RCA, UAC2) wprost w port M910q, nie w hub; krótkie RCA + rozgałęźniki Y do 4 wejść wzmacniacza | bez zmian w kodzie — `bcm_config.yaml` ma już `audio.dac: ES9038Q2M` i `audio.sink: alsa_output.usb-`; w configu testowym (`audio.sink: auto`) wystarczy ustawić DAC jako domyślny sink PipeWire; sprawdź `aplay -l` i `cat /proc/asound/cardX/stream0` |
 | 4 | CP2102 + L9637D | `obd`, `obd.use_real_hardware: true` |
 | 5 | Nano #2 (sensor hub) | `environment`, `rain_sensor`, `blinker_monitor` |
 | 6 | Nano #1 + przekaźniki + MP1584 domeny A | `central_lock`, `lighting` — wtedy dopina się też **regulacja jasności** z §3.1c |
