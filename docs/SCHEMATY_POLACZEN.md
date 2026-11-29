@@ -43,7 +43,7 @@ Dobór podzespołów i nastawy: [`ZASILANIE_BUFOROWANE.md`](ZASILANIE_BUFOROWANE
 | Pomarańczowy | zasilanie 5 V |
 | Czarny | masa |
 | Niebieski | sygnał logiczny |
-| Niebieski przerywany | sygnał sterujący (ACC, NTC, REM) |
+| Niebieski przerywany | sygnał sterujący (ACC, NTC, cewka KA) |
 | Zielony | USB |
 | Fioletowy | obraz (DisplayPort / HDMI / AHD) |
 | Bordowy | audio analogowe |
@@ -240,42 +240,86 @@ zwarcie w połowie czterech metrów ma się przepalić w bagażniku (ZB §8.1).
 
 ### 2.6 Gałąź wzmacniacza (niezależna)
 
-Wzmacniacz to **gotowy moduł samochodowy** z wejściami RCA, nie układ DIY.
-Podłącza się go jak radio samochodowe: zasilanie wprost z akumulatora, własna
-masa, wyzwalanie sygnałem REM.
+Wzmacniacz to **płytka DIY na samochodowym układzie ST**: podstawowo
+4-kanałowa **TDA7850** (wyjście MOSFET, często ze stopniem wejściowym BA3121
+izolującym szum masy), zapasowo **TDA7388**. Obie dają ok. 20–26 W czystej
+mocy na kanał przy 13,8–14,4 V — w sam raz na głośniki Kenwood KFC-S1756
+(30 W RMS, 4 Ω), których nie da się nimi przesterować. Zasilanie idzie
+**z banku buforowego**, a wzmacniacz włącza się i wyłącza **razem z BCM**
+(także w S3 po długim PLAY na panelu). „Niezależna” znaczy tu: **omija
+przekaźnik LVD**, ale logicznie dalej jest przez niego chroniona.
 
 | # | Skąd | Dokąd | Przewód | Zabezpieczenie |
 |---|------|-------|---------|----------------|
-| 44 | Akumulator „+” | Wzmacniacz **+12V** | **10 mm²** OFC (6 mm² minimum) | MIDI 40 A (albo wg karty modułu), ≤ 30 cm od klemy |
-| 45 | Wzmacniacz **GND** | masa lokalna, przy wzmacniaczu | jak „+” | — |
-| 46a | gałąź wzmacniacza „+” (za bezpiecznikiem głównym) | przekaźnik REM **COM** | 0,75 mm² | 1 A, przy odczepie |
-| 46b | przekaźnik REM **NO** | Wzmacniacz **REM** | 0,75 mm² | — |
-| 46c | port USB **M910q** (bezpośrednio, nie hub) | moduł przekaźnika 5 V: VCC, IN (aktywne), GND | kabel USB | — |
+| 44 | blok **L+** banku | **KA** (przekaźnik wzmacniacza) **COM** / 30 | **6 mm² OFC**, krótko (~1–1,5 m w bagażniku łącznie z 45) | **F14 30 A**, MTA MIDIVAL / Littelfuse MIDI (2 kA @ 32 V), przy bloku L+ |
+| 45 | **KA NO** / 87 | wzmacniacz **+12V** | 6 mm² OFC | — |
+| 46 | wzmacniacz **GND** | punkt masy przy banku | 6 mm² OFC, krótko | — |
+| 46a | dystrybucja (za LVD) | moduł przekaźnika 5 V **COM** | 0,75 mm² | **F15 1 A** ATO |
+| 46b | moduł przekaźnika 5 V **NO** | **KA** cewka **86** | 0,75 mm² | — |
+| 46c | **KA** cewka **85** | punkt masy przy banku | 0,75 mm² | — |
+| 46d | port USB **M910q** (bezpośrednio, nie hub) | moduł przekaźnika 5 V: **VCC, IN, GND** | kabel USB | — |
+| 47 | DAC USB (ES9038Q2M) | port USB **M910q** (bezpośrednio, nie hub) | kabel USB | — |
+| 48 | DAC **RCA L/R** | rozgałęźniki Y → wzmacniacz, 4 wejścia (przód i tył) | 2 × RCA ekranowany, ~4–5 m | — |
+| 49 | wzmacniacz **CH1…CH4** | 4 głośniki w drzwiach | 2 × 1,5 mm² na kanał | — |
 
-> **Bezpiecznik dobierz wg karty wzmacniacza**, nie „na oko". Typowy moduł
-> 4 × 50 W RMS ma na płytce bezpiecznik 20–30 A i tyle samo powinien mieć
-> przy klemie. Przewód 6 mm² wynika ze spadku napięcia na trasie do bagażnika
-> (~4 m), nie z samego prądu.
+KA: **Bosch 0 332 209 150** (12 V / 30 A, 5-pin) w podstawce 5-pin; dioda
+**1N4007** równolegle do cewki — **katoda do 86**, anoda do 85. Moduł
+przekaźnika 5 V: 1-kanałowy **SRD-05VDC z transoptorem**, ten sam typ co
+moduł przycisku zasilania M910q.
 
-> **Dlaczego nie z banku.** Szczyty 20–30 A przekroczyłyby przekaźnik LVD
-> (20 A) — ZB §2.2.
+> **Przekaźnik na zasilaniu, nie REM.** Płytki TDA7850/TDA7388 nie mają
+> wejścia REM — ST-BY i MUTE są zwykle podciągnięte do VCC przez RC na
+> płytce, więc płytka gra, gdy tylko ma zasilanie. Dlatego włącznikiem jest
+> KA na „+” zasilania: rozwarty KA to zerowy pobór w czuwaniu (spoczynkowy
+> prąd układu ok. 190 mA typowo nie płynie z banku w S3).
 
-> **REM z pracy BCM, nie ze stacyjki.** Moduł przekaźnika 5 V zasilany
-> z portu USB M910q zwiera 12 V na REM tylko wtedy, gdy komputer działa —
-> w S3 i po wyłączeniu USB nie ma 5 V, przekaźnik puszcza, wzmacniacz gaśnie.
-> Port musi być **bezpośrednio w M910q** (hub jest zasilany z bufora) i musi
-> mieć 0 V w S3 — wyłącz w BIOS ładowanie USB w uśpieniu i sprawdź multimetrem.
-> Zwykły moduł z Arduino ma wejście IN: w wersji „aktywne H” połącz IN z VCC,
-> w wersji „aktywne L” z GND.
+> **Dlaczego KA omija LVD.** Przekaźnik XH-M609 ma 20 A, a szczyty
+> wzmacniacza (~8–10 A) doszłyby do ~6,6 A M910q przy 11 V. **F14** stoi
+> przed LVD, więc widzi pełne ok. 2,2 kA zwarciowe banku — ta sama klasa
+> co F7 (ATO ma zdolność wyłączania ok. 1 kA, ZB §7.4, §8.1).
 
-> **Masa wzmacniacza osobno.** To jedyny obwód mocy, który **nie** idzie do
-> punktu masy przy banku — wspólna masa z komputerem daje pętlę i przydźwięk
-> alternatora. Masa krótka (do 1 m), do gołego metalu, tym samym przekrojem
-> co „+”.
+> **Ochrona LVD logicznie.** Cewka KA jest zasilana **z dystrybucji za LVD**
+> (F15) i kluczowana stykiem NO modułu 5 V zasilanego z portu USB M910q.
+> 5 V na USB jest tylko, gdy M910q pracuje: w S3 (zapłon wyłączony, długi
+> PLAY na panelu, bezczynność), po wyłączeniu i po odcięciu przez LVD
+> (11,0 V — gasną naraz M910q i zasilanie cewki) KA puszcza i wzmacniacz
+> traci zasilanie. Wzmacniacz gra więc **dokładnie wtedy, gdy działa BCM
+> i bank jest powyżej progu LVD**. Cewka KA (~150 mA) bierze prąd tylko
+> przy działającym BCM.
 
-> **REM bez rezystora szeregowego.** Wejście REM gotowego wzmacniacza jest
-> wysokoomowe (10–20 kΩ) i ma własne wyciszanie startu — rezystor 1 kΩ był
-> potrzebny tylko przy płytce DIY.
+> **USB bezpośrednio w M910q i BIOS.** Hub jest zasilany z bufora
+> i trzymałby 5 V w S3 — moduł musi siedzieć w porcie M910q. Wyłącz w BIOS
+> ładowanie USB w S3/S5 i **sprawdź multimetrem, że wybrany port ma 0 V
+> w S3**. Wejście IN modułu: w wersji „aktywne H” połącz z VCC, w wersji
+> „aktywne L” z GND.
+
+> **Wspólny punkt masy.** Masa wzmacniacza idzie do **tego samego punktu
+> masy przy banku** co reszta systemu buforowanego (§7, ZB §8.3) — nie do
+> osobnej masy lokalnej. Jeden punkt gwiazdy to najmniejsza pętla masy
+> z komputerem i DAC-iem. Dawna reguła „masa wzmacniacza osobno” dotyczyła
+> zasilania z akumulatora rozruchowego i już nie obowiązuje.
+
+> **Montaż.** Płytka na radiatorze ok. 1 °C/W lub lepszym (płyta albo
+> obudowa aluminiowa), opcjonalnie mały wentylator 12 V; w bagażniku obok
+> koszy banku, z wentylacją, z dala od podłogi nad zbiornikiem paliwa —
+> **podłogi nie wiercisz** (ZB §4.7).
+
+> **Trzaski.** Układy TDA mają miękkie wyciszenie przy włączeniu. Przy
+> usypianiu `bcm-power-toggle.sh` najpierw zatrzymuje `bcm-headunit`
+> (dźwięk milknie), dopiero potem znika 5 V z USB. Jeżeli trzask mimo to
+> zostaje — opcjonalnie sterowanie MUTE (pin 22) przez RC.
+
+> **Subwoofer w przyszłości (osobny obwód).** Płytka mono **TPA3116D2**
+> z filtrem dolnoprzepustowym NE5532, zasilana z tej samej linii za KA przez
+> własny bezpiecznik **15 A ATO** w miejscu rozgałęzienia, sygnał z tego
+> samego DAC-a przez rozgałęźnik Y. Przy 14 V daje ok. 25 W na 4 Ω (PBTL)
+> albo ok. 45 W na 2 Ω; reklamowane „100 W” wymaga ok. 24 V (step-up
+> 12 → 24 V ≥ 150 W) — decyzja później. KA 30 A jest dobrany na wzmacniacz
+> razem z subwooferem.
+
+Bilans energii (muzyka ~2–4 A średnio z banku, szczyty ~8–10 A; w jeździe
+ładowanie netto ~0–4 A, przy głośnej muzyce bank może się powoli
+rozładowywać) — ZB §9.
 
 ---
 
@@ -629,7 +673,8 @@ z wykryciem ekranu.
 
 | Urządzenie | Dlaczego bezpośrednio |
 |------------|----------------------|
-| DAC ES9038Q2M | USB Audio Class 2 — hub dokłada opóźnienie i rywalizację o pasmo |
+| DAC ES9038Q2M | USB Audio Class 2 — hub dokłada opóźnienie i rywalizację o pasmo; zasilany z USB M910q, więc gaśnie razem z BCM |
+| Moduł przekaźnika 5 V (cewka KA wzmacniacza) | musi mieć 0 V w S3 — hub jest zasilany z bufora i trzymałby wzmacniacz włączony (§2.6) |
 | Graber AHD 4-kanałowy | cztery strumienie 720p naraz potrzebują stałego pasma |
 
 ### 5.3 USB — przez hub (zasilany, 7 portów)
@@ -656,28 +701,50 @@ z wykryciem ekranu.
 
 | Skąd | Dokąd | Kabel |
 |------|-------|-------|
-| DAC **RCA L/R** | Wzmacniacz, wejścia RCA przód | RCA ekranowany |
-| DAC **RCA L/R** | Wzmacniacz, wejścia RCA tył (rozgałęźnik Y) | RCA ekranowany |
-| Wzmacniacz **CH1** | głośnik przód lewy (4 Ω) | 1,5 mm² |
-| Wzmacniacz **CH2** | głośnik przód prawy | 1,5 mm² |
-| Wzmacniacz **CH3** | głośnik tył lewy | 1,5 mm² |
-| Wzmacniacz **CH4** | głośnik tył prawy | 1,5 mm² |
+| DAC **RCA L/R** | rozgałęźniki Y w bagażniku | 2 × RCA ekranowany, ~4–5 m |
+| rozgałęźnik Y | wzmacniacz TDA7850, wejścia przód L/R | RCA |
+| rozgałęźnik Y | wzmacniacz TDA7850, wejścia tył L/R | RCA |
+| Wzmacniacz **CH1** | głośnik przód lewy (Kenwood KFC-S1756, 4 Ω) | 2 × 1,5 mm² |
+| Wzmacniacz **CH2** | głośnik przód prawy | 2 × 1,5 mm² |
+| Wzmacniacz **CH3** | głośnik tył lewy | 2 × 1,5 mm² |
+| Wzmacniacz **CH4** | głośnik tył prawy | 2 × 1,5 mm² |
 
-Zasilanie i REM — §2.6.
+Zasilanie i włączanie (F14, KA, F15, moduł 5 V na USB M910q) — §2.6.
 
-> **Kabel RCA prowadź po przeciwnej stronie auta niż kabel zasilania
-> wzmacniacza.** Równoległy przebieg to najprostszy sposób na przydźwięk.
+> **DAC.** Podstawowo pudełko USB z **ES9038Q2M** i wyjściem RCA (USB Audio
+> Class 2, bez sterowników w Linuksie); w `config` jest już
+> `audio.dac: ES9038Q2M` i `audio.sink: alsa_output.usb-` — kod bez zmian.
+> Wpięty **bezpośrednio w port M910q**, zasilany z USB, więc włącza się
+> i gaśnie razem z BCM. Sprawdzenie: `aplay -l` i
+> `cat /proc/asound/cardX/stream0`. Zapas budżetowy: **Behringer UCA202**
+> (16 bit / 48 kHz, UAC1) — recenzenci zgłaszają słabszą odporność na
+> przydźwięk. **Nie wstawiaj izolatora USB ADuM3160** przed ES9038Q2M —
+> izolator jest tylko full-speed, a DAC to urządzenie high-speed UAC2.
+
+> **Przód i tył dostają ten sam sygnał stereo.** Balans L/P w software, bez
+> fadera przód/tył. Karta USB 7.1 (CM6206) ma sens tylko wtedy, gdy kiedyś
+> naprawdę będzie potrzebny fader.
+
+> **Kabel RCA prowadź z dala od przewodów zasilania** (po przeciwnej
+> stronie auta niż wiązka do przodu). Równoległy przebieg to najprostszy
+> sposób na przydźwięk.
 
 > **Pętla masy.** DAC ma masę przez USB i M910q (powrót 20 V idzie do punktu
-> masy przy banku), wzmacniacz ma własną masę lokalną, a ekran RCA łączy oba
-> punkty.
-> Jeżeli słychać buczenie zmieniające się z obrotami silnika: najpierw popraw
-> masę wzmacniacza, potem przetrasuj RCA, i dopiero na końcu sięgaj po
-> izolator pętli masy — pogarsza pasmo.
+> masy przy banku), wzmacniacz ma masę w **tym samym punkcie** — pętla przez
+> ekran RCA jest więc mała. Jeżeli mimo to słychać buczenie zmieniające się
+> z obrotami silnika: najpierw sprawdź połączenie masy wzmacniacza z punktem
+> masy, potem przetrasuj RCA, a na końcu wstaw przed wzmacniaczem pasywny
+> izolator masy RCA 1:1 (transformatorowy). Płytka TDA7850 ze stopniem
+> BA3121 też pomaga.
+
+> **Głośniki.** Przewody 2 × 1,5 mm², ~4 odcinki do drzwi przez gumowe
+> przepusty drzwiowe, albo przez adapter ISO do fabrycznej instalacji
+> głośnikowej.
 
 **Ustawienie wzmocnienia:** głośność systemu ~75 %, EQ płasko, gain
-wzmacniacza na minimum; podnoś do pierwszych zniekształceń i cofnij o krok.
-Bez subwoofera włącz filtr górnoprzepustowy ok. 80 Hz na wszystkich kanałach.
+wzmacniacza (jeśli płytka go ma) na minimum; podnoś do pierwszych
+zniekształceń i cofnij o krok. Bez subwoofera włącz filtr górnoprzepustowy
+ok. 80 Hz na wszystkich kanałach.
 
 ### 5.5 Kamery
 
@@ -713,12 +780,14 @@ Pełna tabela z uzasadnieniem: ZB §8.1. Skrót:
 | **F13** | 2 A (opcja) | dystrybucja | wstrzykiwacz 5 V telefonu |
 | — | 1 A | przy banku | przewód pomiaru napięcia banku |
 | — | 2 A | odgałęzienie +15 → buck 5 V wyświetlacza ESP32 | moduł wyświetlacza 1,8" (§ 11.3) |
-| — | wg karty modułu (20–30 A), klasa jak F1 | przy klemie „+”, osobno | gałąź wzmacniacza |
+| **F14** | 30 A, MTA MIDIVAL / Littelfuse MIDI (2 kA @ 32 V) | przy bloku L+, przed KA | gałąź wzmacniacza 6 mm² (omija LVD, §2.6) |
+| **F15** | 1 A ATO | dystrybucja | cewka KA przez moduł przekaźnika 5 V na USB M910q |
+| — | 15 A ATO (przyszłość) | rozgałęzienie za KA | subwoofer TPA3116D2 |
 
-Wkładki za LVD (F8–F11, F13) i FC1/FC2 mogą być zwykłymi ATO — prąd
+Wkładki za LVD (F8–F11, F13, F15) i FC1/FC2 mogą być zwykłymi ATO — prąd
 zwarciowy ogranicza tam rezystancja przewodów i przekaźnika LVD (ZB §8.1).
-**F7 i F12 widzą pełne ~2,2 kA banku** i muszą mieć zdolność wyłączania
-≥ 2,5 kA wg karty. **F1** (i gałąź wzmacniacza) przy klemie rozruchowego
+**F7, F12 i F14 widzą pełne ~2,2 kA banku** i muszą mieć zdolność
+wyłączania ≥ 2,5 kA wg karty — klasa MIDI/AMI lub ANL. **F1** przy klemie rozruchowego
 widzi szacunkowo 1,2–2,5 kA — ta sama klasa (ZB §8.1). Wszystkie odgałęzienia biegnące do przodu mają wkładki
 **w bagażniku**, na początku trasy; wyjątek to FK, bo jego przewód biegnie
 w drugą stronę.
@@ -743,16 +812,18 @@ w drugą stronę.
 - schodzą się w nim: masa banku (z P− przez S1), masy obu
   XY-SK120 (wejście i wyjście to jeden zacisk) i obu XH-M603, LVD,
   dystrybucja, step-up, powrót 20 V z M910q, wspólny powrót 12 V z przodu
-  (2,5 mm²) i masa audio,
+  (2,5 mm²), masa wzmacniacza (6 mm²) i masa cewki KA,
 - M910q, panele i moduły z przodu **nie dostają własnej masy do
   karoserii**; jeżeli obudowa M910q dotyka metalu, to druga droga masy —
   przy przydźwięku sprawdź to pierwsze.
 
-**Dwa wyjątki:**
+Wzmacniacz jest zasilany z banku, więc jego masa **nie jest** wyjątkiem —
+idzie krótko do tego samego punktu masy (§2.6). Jeden punkt gwiazdy to
+najmniejsza pętla masy z komputerem i DAC-iem.
 
-1. **Masa wzmacniacza** — osobno, blisko wzmacniacza. Wspólna z komputerem
-   daje pętlę masy i przydźwięk alternatora.
-2. **Masa pojazdu po stronie PC817** — celowo odizolowana od masy Arduino.
+**Jeden wyjątek:**
+
+1. **Masa pojazdu po stronie PC817** — celowo odizolowana od masy Arduino.
    To sens optoizolacji.
 
 ---
@@ -800,6 +871,10 @@ To samo dotyczy Arduino: wgraj firmware i sprawdź każdą płytkę przez
 [ ] Buck logiki MP1584: 5,0 V na wyjściu (zmierzone, nie „powinno być”)
 [ ] Buck wyświetlaczy LM2596: napięcie wg panelu
 [ ] Dioda 1N4007 na cewce K1 — katoda do 86
+[ ] Gałąź wzmacniacza: F14 30 A (MIDI) przy L+, F15 1 A na dystrybucji,
+    1N4007 na cewce KA — katoda do 86, masa wzmacniacza w punkcie masy
+[ ] Moduł 5 V cewki KA i DAC w portach M910q (nie w hubie); wybrany port
+    ma 0 V w S3 (ładowanie USB w S3/S5 wyłączone w BIOS)
 [ ] TVS SMCJ20CA i kondensator 470 µF przed K1 zamontowane
 [ ] FC1/FC2 7,5 A przy OUT+ XH-M603; F12 15 A i F7 20 A (MIDI/ANL) przy L+
 [ ] Wszystkie siedem pakietów zmierzone osobno, rozrzut < 0,2 V

@@ -15,6 +15,15 @@ wraz ze schematami zasilania buforowanego.
 > w dwóch koszach w bagażniku. §3.1, §3.1a, §3.2, §4 i §5 niżej są
 > zaktualizowane do tego stanu (22.11.2026); reszta raportu to zapis
 > z chwili konsolidacji.
+>
+> **Audio też się zmieniło.** Wzmianki niżej o „osobnej gałęzi wzmacniaczy”
+> dotyczą dawnego wariantu (gotowy wzmacniacz z akumulatora rozruchowego,
+> REM ze stacyjki, osobna masa lokalna). Obowiązuje: płytka DIY na TDA7850
+> (zapas: TDA7388) **zasilana z banku** przez F14 MIDI 30 A i przekaźnik KA,
+> masa do jednego punktu masy banku, włączana razem z BCM (cewka KA przez
+> F15 1 A za LVD i moduł 5 V z portu USB M910q), oraz DAC USB ES9038Q2M
+> wpięty wprost w M910q — ZB §2 i [`LISTA_ZAKUPOWA.md`](LISTA_ZAKUPOWA.md)
+> sekcja E.
 
 ---
 

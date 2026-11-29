@@ -80,7 +80,7 @@ M910q USB ports
   │     ├── USB GPS (NEO-M8N)
   │     ├── USB LTE modem (Huawei E3372)
   │     └── USB microphone
-  ├── USB DAC (ES9038Q2M) → RCA → off-the-shelf 4-channel car amplifier
+  ├── USB DAC (ES9038Q2M, direct port) → RCA → DIY TDA7850 4-ch amplifier board
   └── USB 4-ch AHD grabber (cameras)
 ```
 
@@ -105,8 +105,13 @@ low-voltage disconnect. **Ignition is only a signal:** an Arduino sees it
 through a PC817 and pulses the M910q power button (S3 on key-off, wake on
 key-on, a 5 s pulse for a hard power-off after 2 h parked). The only relay
 in the power path is the **charge relay K1** (plus the LVD's own relay);
-nothing cuts the PC when the key turns. The amplifier is a separate branch
-straight from the starter battery. Details and why: ZB §2.
+nothing cuts the PC when the key turns. The amplifier (a DIY TDA7850 board)
+is also fed from the bank, on its own branch that bypasses the LVD contacts:
+F14 MIDI 30 A at the bank's L+ block → relay KA (Bosch 30 A) → amp +12 V,
+6 mm², ground to the bank's single star point. The KA coil is fed after the
+LVD (F15 1 A) through a 5 V relay module powered from an M910q USB port, so
+the amp has power only while BCM runs and the bank is above the LVD
+threshold (S3, power-off and LVD cut all open KA). Details and why: ZB §2.
 
 ### 2.2 Battery bank and charging
 
@@ -119,7 +124,7 @@ straight from the starter battery. Details and why: ZB §2.
 | Overcharge cut-off | **2 × XH-M603**, one per charger | opens at 15.30 V, closes at 14.00 V (ZB §6) |
 | LVD | XH-M609 | 11.00 V cut-off, 12.60 V reconnect (ZB §7) |
 | PC supply | step-up **1200 W / 20 A set to 20.0 V**, in the trunk next to the baskets | 4 mm² run of ~4 m to the M910q; no CPU power cap needed (ZB §3) |
-| Fuses | F1 20 A at the starter battery, 10 A per pack, F7 20 A and F12 15 A (MIDI/ANL class) at the bank | full table: ZB §8.1 |
+| Fuses | F1 20 A at the starter battery, 10 A per pack, F7 20 A and F12 15 A (MIDI/ANL class) at the bank; amplifier: F14 MIDI 30 A at the bank's L+ block, F15 1 A (KA coil) after the LVD | full table: ZB §8.1 |
 
 The charge voltages above (14.40 V absorption; 13.5–13.8 V is the
 catalogue float range) are correct for this AGM series. The catalogue
@@ -875,7 +880,7 @@ RF input:  D12 ← RXB6 433MHz receiver
 [ ] Splash stops when dashboard appears
 [ ] Power button → suspend to S3
 [ ] Power button again → wake ~3s, dashboard appears
-[ ] Audio plays through USB DAC / speakers
+[ ] Audio plays through USB DAC / speakers; amp goes silent (0 V on its USB relay port) in S3
 [ ] WiFi AP visible on phone (ALFA_AA)
 [ ] Android Auto connects (if compiled)
 [ ] No kernel messages during boot (black → splash → dashboard)

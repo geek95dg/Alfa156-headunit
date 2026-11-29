@@ -110,9 +110,15 @@
                   <td>~3.6 h with the engine off</td>
                 </tr>
                 <tr>
+                  <td>Running + music</td>
+                  <td>As above, amplifier on (relay KA closed while BCM runs)</td>
+                  <td>&asymp; 7&ndash;9 A (5 A + 2&ndash;4 A average for the amplifier at moderate volume; peaks ~8&ndash;10 A)</td>
+                  <td>~2.0&ndash;2.6 h &mdash; then the LVD cuts the M910q, and with it KA and the amplifier</td>
+                </tr>
+                <tr>
                   <td>S3</td>
                   <td>Ignition OFF &rarr; short pulse &rarr; suspend</td>
-                  <td>200&ndash;460 mA + idle current of the step-up</td>
+                  <td>200&ndash;460 mA + idle current of the step-up; amplifier 0 A (KA open)</td>
                   <td>1.6&ndash;3.7 days (without the step-up idle current)</td>
                 </tr>
                 <tr>
@@ -157,41 +163,45 @@
 
           <pre><code>Starter battery +12 V
  │
- ├─[F1 20 A, ≤ 30 cm from the terminal]── 6 mm² OFC, ~5 m to the trunk
- │     │
- │     ▼  TVS SMCJ20CA + 470 µF ── K1 charge relay 30 A (coil: ignition / D+ via FK 1 A)
- │                                  │ open with the engine off: the starter battery
- │                                  │ never feeds the head unit while parked
- │                     ┌────────────┴────────────┐
- │                XY-SK120 #1               XY-SK120 #2      buck-boost CC-CV,
- │                     │                         │           CV 14.40 V, CC 5.0 A each
- │                XH-M603 #1                XH-M603 #2       open above 15.30 V
- │                 [FC1 7.5 A]              [FC2 7.5 A]
- │                     └────────────┬────────────┘
- │                             [F12 15 A]
- │                                  ▼
- │   ┌───────────────────────────────────────────────────────────┐
- │   │ Bank: 7 × CSB HR1221W AGM in parallel = 35.7 Ah           │
- │   │ steel baskets 4 + 3 in the trunk, linked by 6 mm² cable   │
- │   │ FB1…FB7 10 A on every pack                                │
- │   └───────────────────────────┬───────────────────────────────┘
- │                          L+ [F7 20 A]
- │                               ▼
- │                 XH-M609 LVD  11.00 V off / 12.60 V on
- │                               │  buffered bus (always on)
- │     ┌────────────┬────────────┼────────────┬─────────────┐
- │ [F8 10 A]    [F9 2 A]    [F10 3 A]    [F11 5 A]    [F13 2 A] (option)
- │ step-up      LM2596      MP1584       AUX 12 V     phone 5 V
- │ 12 → 20 V    5 V         5 V          relay        injector
- │ 20 A boost   displays    Nano #1/#2,  module
- │ [5 A out]                HM-10, RXB6
- │   │ 2 × 4 mm², ~4 m
- │   ▼
- │ M910q — powered all the time; ignition is only a signal:
- │ Nano #2 (sensor hub) pulses the power button → S3 / wake
- │
- └─[fuse per amplifier datasheet, at the terminal]── 6 mm² ── amplifier
-       own branch, local ground, REM from terminal 87 — never through the bank or the LVD</code></pre>
+ └─[F1 20 A, ≤ 30 cm from the terminal]── 6 mm² OFC, ~5 m to the trunk
+       │
+       ▼  TVS SMCJ20CA + 470 µF ── K1 charge relay 30 A (coil: ignition / D+ via FK 1 A)
+                                    │ open with the engine off: the starter battery
+                                    │ never feeds the head unit while parked
+                       ┌────────────┴────────────┐
+                  XY-SK120 #1               XY-SK120 #2      buck-boost CC-CV,
+                       │                         │           CV 14.40 V, CC 5.0 A each
+                  XH-M603 #1                XH-M603 #2       open above 15.30 V
+                   [FC1 7.5 A]              [FC2 7.5 A]
+                       └────────────┬────────────┘
+                               [F12 15 A]
+                                    ▼
+     ┌───────────────────────────────────────────────────────────┐
+     │ Bank: 7 × CSB HR1221W AGM in parallel = 35.7 Ah           │
+     │ steel baskets 4 + 3 in the trunk, linked by 6 mm² cable   │
+     │ FB1…FB7 10 A on every pack                                │
+     └───────────────────────────┬───────────────────────────────┘
+                        L+ block ├──[F14 MIDI 30 A]── 6 mm² ── KA 30 A ── TDA7850 amp
+                                 │   bypasses the LVD contacts; KA coil: [F15 1 A] after
+                                 │   the LVD + 5 V relay on an M910q USB port;
+                                 │   amp GND 6 mm² → bank star point
+                            [F7 20 A]
+                                 ▼
+                   XH-M609 LVD  11.00 V off / 12.60 V on
+                                 │  buffered bus (always on)
+       ┌────────────┬────────────┼────────────┬─────────────┐
+   [F8 10 A]    [F9 2 A]    [F10 3 A]    [F11 5 A]    [F13 2 A] (option)
+   step-up      LM2596      MP1584       AUX 12 V     phone 5 V
+   12 → 20 V    5 V         5 V          relay        injector
+   20 A boost   displays    Nano #1/#2,  module
+   [5 A out]                HM-10, RXB6
+     │ 2 × 4 mm², ~4 m
+     ▼
+   M910q — powered all the time; ignition is only a signal:
+   Nano #2 (sensor hub) pulses the power button → S3 / wake
+
+ Amplifier: on only while BCM runs and the bank is above the LVD threshold
+ (S3, power-off and an LVD cut all drop USB 5 V → KA opens → 0 A).</code></pre>
 
           <h3>Key Design Points</h3>
           <ul>
@@ -214,7 +224,7 @@
             <li>
               <strong>Fuses at the source:</strong> F1 20 A within 30 cm of the starter battery, FB1&hellip;FB7
               10 A on every pack, F7 20 A and F12 15 A at the bank block in MIDI/AMI or ANL class (the bank can
-              deliver ~2.2 kA into a short), branch fuses F8&ndash;F13 in the trunk at the start of each wire
+              deliver ~2.2 kA into a short) &mdash; F14 30 A for the amplifier is MIDI class too, branch fuses F8&ndash;F13 and F15 in the trunk at the start of each wire
               running forward.
             </li>
             <li>
@@ -223,9 +233,14 @@
               than the end of a long wire.
             </li>
             <li>
-              <strong>Amplifier on its own branch:</strong> straight from the starter battery with its own
-              fuse and local ground. Its peaks would exceed the 20 A LVD relay; it shares only the REM signal
-              and the RCA screen with the head unit.
+              <strong>Amplifier from the bank, switched with BCM:</strong> a DIY TDA7850 board fed from the
+              bank&#39;s L+ block through F14 (MIDI 30 A) and relay KA (Bosch 30 A), bypassing the LVD
+              contacts &mdash; its ~8&ndash;10 A peaks on top of the M910q would crowd the 20 A LVD relay.
+              The KA coil is fed <em>after</em> the LVD (F15 1 A) through a 5 V relay module powered from an
+              M910q USB port (not the hub), so the amp has power only while BCM runs: S3 (key off, long PLAY
+              on the panel, idle), power-off and an LVD cut at 11.0 V all open KA and the branch draws 0 A.
+              Ground goes to the bank&#39;s star point. Budget: ~2&ndash;4 A average with music, peaks
+              ~8&ndash;10 A; loud music while driving can slowly net-discharge the bank (ZB &sect;2, &sect;9).
             </li>
           </ul>
 
@@ -292,14 +307,14 @@
                 <tr>
                   <td>Charging feed fuse F1</td>
                   <td>20 A</td>
-                  <td>&le; 30 cm from the starter battery terminal &mdash; the only link to it (besides the amplifier branch)</td>
+                  <td>&le; 30 cm from the starter battery terminal &mdash; the only link to it</td>
                   <td>15&ndash;25</td>
                 </tr>
                 <tr>
-                  <td>Amplifier branch</td>
-                  <td>Fuse per the amplifier datasheet (typically 20&ndash;30 A), 6 mm&sup2;</td>
-                  <td>Straight from the starter battery, local ground &mdash; not through the bank or the LVD</td>
-                  <td>40&ndash;80</td>
+                  <td>Amplifier branch (F14 + KA + F15)</td>
+                  <td>F14 MIDI 30 A, relay Bosch 0 332 209 150 (12 V / 30 A) + socket, F15 1 A ATO, 5 V relay module, 6 mm&sup2;</td>
+                  <td>From the bank&#39;s L+ block, bypassing the LVD contacts; KA coil after the LVD via the 5 V module on M910q USB; ground to the bank star point</td>
+                  <td>100&ndash;200</td>
                 </tr>
               </tbody>
             </table>

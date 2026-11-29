@@ -69,7 +69,9 @@ hardware'u produkuje tylko szum w logach.
 **Dźwięk nie wymaga DAC-a USB.** `src/audio/pipewire_ctrl.py` na x86 używa
 **domyślnego sinka PipeWire** — czyli tego, co ustawisz w systemie. Wyjście
 analogowe M910q (mini-jack) działa bez żadnych zmian w kodzie. DAC USB
-ES9038Q2M to podniesienie jakości, nie warunek uruchomienia.
+(w wersji docelowej pudełko ES9038Q2M z wyjściem RCA, zapas: Behringer
+UCA202 — [`LISTA_ZAKUPOWA.md`](LISTA_ZAKUPOWA.md) sekcja E) to podniesienie
+jakości, nie warunek uruchomienia.
 
 **Modem LTE nie wymaga konfiguracji w BCM.** `src/network/lte.py` na x86
 tylko **raportuje** stan łącza (`lte.connected`, `lte.signal`, `lte.ip`);
@@ -561,7 +563,7 @@ w osobnym dokumencie: **[`LISTA_ZAKUPOWA.md`](LISTA_ZAKUPOWA.md)**.
 |---|---|
 | **Razem do kupienia** | **~790–1380 PLN** bez pozycji „do wyceny” (wkładki MIDI/ANL, bloki zbiorcze, stal na kosze) |
 | Największe pozycje | 2 × XY-SK120 (120–180), 2 × XH-M603 (80–160), przetwornica step-up 20 V (60–130), przewód 6 mm² OFC (90–135), przewód 4 mm² (65–110) |
-| Czego **nie** kupujesz | boost z diodą, przetwornica 19 V, przewód CCA, płaskowniki na szyny, VSR, DAC USB, karta WiFi — pełna lista z powodami tamże |
+| Czego **nie** kupujesz | boost z diodą, przetwornica 19 V, przewód CCA, płaskowniki na szyny, VSR, karta WiFi — pełna lista z powodami tamże; DAC USB i wzmacniacz (sekcja E listy) dochodzą dopiero w kroku 2–3 §9 |
 | Warto dołożyć | multimetr z pomiarem prądu DC 10 A — bez niego nie odbierzesz instalacji |
 
 Masz już: M910q, ekran 7", MT7921, pody SWC, modem LTE, 8 × HR1221W
@@ -2305,7 +2307,7 @@ razem pamiętać o wyłączniku głównym (§3.1a).
 | Drugiego ekranu | panelu 6,86" — hot-plug, ale **nie na USB M910q**: dwa panele nie zmieszczą się w budżecie portu USB (§3.1b) |
 | OBD / K-Line | CP2102 + L9637D |
 | Kamer, parkowania, czujników | grabera, HC-SR04, DS18B20, obu Nano |
-| Wzmacniacza i głośników | zakupie gotowego modułu (osobna gałąź) |
+| Wzmacniacza (głośniki Kenwood KFC-S1756 są już w drzwiach) | płytce TDA7850 zasilanej z banku przez F14 + przekaźnik KA, włączanej razem z BCM (ZB §2, [`LISTA_ZAKUPOWA.md`](LISTA_ZAKUPOWA.md) sekcja E) |
 | Współdzielenia internetu (ALFA-NET) | osobnym dongle'u WiFi — §5.6 |
 
 ---
@@ -2318,8 +2320,8 @@ i weryfikowalny osobno:
 | Krok | Co dochodzi | Co włączyć w configu |
 |------|-------------|---------------------|
 | 1 | ekran 10,1" 1280×800 | `display.dashboard` → 1280×800 (czyli `bcm_config.yaml`) — sprawdź pobór, 10,1" częściej wychodzi poza budżet USB niż 7" |
-| 2 | wzmacniacz + głośniki | bez zmian w configu — osobna gałąź zasilania |
-| 3 | DAC USB ES9038Q2M | bez zmian — zmiana domyślnego sinka PipeWire |
+| 2 | wzmacniacz TDA7850 (głośniki już są): F14 MIDI 30 A → KA → +12 V, cewka KA przez F15 1 A za LVD i moduł 5 V z portu USB M910q (ZB §2, §8.1) | bez zmian w configu — wzmacniacz ma zasilanie tylko, gdy M910q pracuje (S3, wyłączenie i LVD go gaszą); w BIOS wyłącz ładowanie USB w S3/S5 i sprawdź multimetrem 0 V na porcie w S3 |
+| 3 | DAC USB ES9038Q2M (RCA, UAC2) wprost w port M910q, nie w hub | bez zmian w kodzie — `bcm_config.yaml` ma już `audio.dac: ES9038Q2M` i `audio.sink: alsa_output.usb-`; w configu testowym (`audio.sink: auto`) wystarczy ustawić DAC jako domyślny sink PipeWire; sprawdź `aplay -l` i `cat /proc/asound/cardX/stream0` |
 | 4 | CP2102 + L9637D | `obd`, `obd.use_real_hardware: true` |
 | 5 | Nano #2 (sensor hub) | `environment`, `rain_sensor`, `blinker_monitor` |
 | 6 | Nano #1 + przekaźniki + MP1584 domeny A | `central_lock`, `lighting` — wtedy dopina się też **regulacja jasności** z §3.1c |
