@@ -5,7 +5,8 @@ BCM v8.5 — custom head unit for Alfa Romeo 156 1.9 JTD 8V, built on a
 
 - Body computer functions (fuel consumption, fuel level, temperatures, weather, service notifications)
 - 4-channel audio with 10-band EQ and spectrum visualizer — ES9038Q2M USB DAC
-  into an off-the-shelf car amplifier fed straight from the starter battery
+  into a DIY TDA7850 4-channel board, both powered from the buffer bank and
+  switched on/off with BCM (relay KA under the dash, speakers via the ISO harness)
 - Dual DVR (front + rear) + 4-camera auto-switching (reverse, blinkers)
 - Ultrasonic parking sensors with buzzer
 - Android Auto (kiosk mode, integrated in dashboard)
