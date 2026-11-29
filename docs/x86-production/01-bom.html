@@ -113,10 +113,10 @@
             <tr>
               <td>P1</td>
               <td>Step-up converter (M910q supply)</td>
-              <td>Potted IP67/IP68 boost, <strong>12 V &rarr; 20 V, 10 A (200 W)</strong>, input ~9&ndash;18 V</td>
+              <td>Open-frame boost module, <strong>1200 W / 20 A, set to 20.0 V</strong> (two heatsinks, potentiometers; the earlier 200 W potted module proved too weak &mdash; ZB &sect;3)</td>
               <td>1</td>
               <td>60-130</td>
-              <td>Unbranded module family, not a specific model: seller figures only, no datasheet. Bench-test every unit after purchase (no-load voltage &le; 20.5 V, temperature at load, behaviour at 11 V) &mdash; ZB &sect;3.2, &sect;3.4. Lives in the trunk next to the bank</td>
+              <td>Unbranded module family, not a specific model: seller figures only, no datasheet. Bench-test every unit after purchase (no-load voltage &le; 20.5 V, temperature at load, behaviour at 11 V) &mdash; ZB &sect;3.2, &sect;3.4. Lives in the under-dash box next to the M910q; 20 V run of only 0.5&ndash;1 m, 4 mm&sup2;</td>
             </tr>
             <tr>
               <td>P2</td>
@@ -140,7 +140,7 @@
               <td><strong>XH-M609</strong>, cut-off 11.00 V / reconnect 12.60 V, 20 A relay</td>
               <td>1</td>
               <td>owned</td>
-              <td>Check on the bench that it works at 11 V and switches the positive line; measure its own draw (ZB &sect;7.3)</td>
+              <td>Check on the bench that it works at 11 V and switches the positive line; measure its own draw (ZB &sect;7.3). Mounted in the under-dash box; it sees the bank voltage minus the 10 mm&sup2; pair drop, so it cuts slightly early (safe side, settings unchanged &mdash; ZB &sect;8a)</td>
             </tr>
             <tr>
               <td>P5</td>
@@ -188,7 +188,15 @@
               <td>Fuses and holders (F1 20 A at the starter battery, FB1&hellip;FB7 10 A per pack, FC1/FC2 7.5 A, FK 1 A, branch blades), fuse distribution, TVS SMCJ20CA, 470 &micro;F / 35 V, 1N4007, OFC 6 mm&sup2; / 4 mm&sup2; / FLRY-B 2.5 mm&sup2; wire, M6 lugs, insulated 6.3 mm receptacles, conduit, 100 A ground disconnect</td>
               <td>kit</td>
               <td>457-752</td>
-              <td>Itemised in ZB &sect;10.2. F7 (20 A) and F12 (15 A) must be MIDI/AMI or ANL class (&ge; 2.5 kA breaking capacity per datasheet) &mdash; to be quoted, not in this price</td>
+              <td>Itemised in ZB &sect;10.2. F12 at the bank must be MIDI/AMI or ANL class (&ge; 2 kA breaking capacity per datasheet); F8&ndash;F11, F13, F15 sit on board B under the dash &mdash; to be quoted, not in this price</td>
+            </tr>
+            <tr>
+              <td>P11</td>
+              <td>Trunk &rarr; dash feeder and under-dash box</td>
+              <td><strong>F7 = MIDI 40 A</strong> (MTA MIDIVAL / Littelfuse MIDI 498, 2 kA @ 32 V) + bolt-down holder at the bank&#39;s L+ block; <strong>10 mm&sup2; OFC</strong> red ~5 m + black ~5 m; M8/M6 ring lugs for 10 mm&sup2; + adhesive heat-shrink; ventilated ABS/aluminium box with a distribution block (input stud + star ground); 10 mm&sup2; crimp tool (hammer or hydraulic)</td>
+              <td>kit</td>
+              <td>200-380</td>
+              <td>The only power conductors to the front: loop 2 &times; 4.5 m &asymp; 15.5 m&Omega; &mdash; &asymp; 0.1 V drop with the PC alone, &asymp; 0.31 V at 20 A peaks. The front star ground connects only through the black 10 mm&sup2; to the bank ground point, never also to the body (ZB &sect;8a, LISTA_ZAKUPOWA.md section A)</td>
             </tr>
             <tr>
               <td>3</td>
@@ -228,23 +236,23 @@
               <td><strong>DIY 4-channel TDA7850 board</strong> (MOSFET output, ideally with a BA3121 input stage) + heatsink ~1 &deg;C/W or better; backup: TDA7388 board. ST datasheet: 4 &times; 30 W / 4 &Omega; at 14.4 V, 10 % THD &mdash; about 20&ndash;26 W clean per channel, a good match for the 4&times; Kenwood KFC-S1756 (30 W RMS, 4 &Omega;)</td>
               <td>1</td>
               <td>60-130</td>
-              <td>Mounted in the trunk next to the bank baskets, ventilated, away from the floor over the fuel tank (do not drill it). No REM input &mdash; switched by its supply via relay KA (row 8)</td>
+              <td>Mounted under the dash / in the passenger footwell next to the M910q and the under-dash box, on its heatsink, ventilated, not on the carpet, away from the airbag module and the pedals. No REM input &mdash; switched by its supply via relay KA (row 8)</td>
             </tr>
             <tr>
               <td>8</td>
               <td>Amplifier power and switching</td>
-              <td><strong>F14</strong> MTA MIDIVAL / Littelfuse MIDI 30 A + holder at the bank&#39;s L+ block; relay <strong>KA</strong> Bosch 0 332 209 150 (12 V / 30 A) + 5-pin socket, 1N4007 across the coil; <strong>F15</strong> 1 A ATO for the coil; 1-channel 5 V relay module (SRD-05VDC, optocoupler) on a cut USB cable; 6 mm&sup2; wire and M6 lugs</td>
+              <td><strong>F14</strong> ATO 20 A in a sealed inline holder for 4&ndash;6 mm&sup2;, right after the under-dash input block; relay <strong>KA</strong> Bosch 0 332 209 150 (12 V / 30 A) + 5-pin socket, 1N4007 across the coil; <strong>F15</strong> 1 A on board B for the coil; 1-channel 5 V relay module (SRD-05VDC, optocoupler) on a cut USB cable; short 4&ndash;6 mm&sup2; wire and lugs</td>
               <td>kit</td>
               <td>100-200</td>
-              <td>Fed from the bank, bypassing the LVD contacts; the KA coil runs after the LVD and through the 5 V module powered from an M910q USB port, so the amp has power only while BCM runs and the bank is above the LVD threshold. Ground 6 mm&sup2; to the bank&#39;s single star point (ZB &sect;2, &sect;8.1)</td>
+              <td>Fed from the bank through the 10 mm&sup2; pair, before the LVD contacts; the KA coil runs after the LVD and through the 5 V module powered from an M910q USB port, so the amp has power only while BCM runs and the bank is above the LVD threshold. ATO is enough here: prospective short-circuit current at the end of the pair is an estimated 500&ndash;650 A, below the ~1 kA ATO breaking capacity. Ground short to the front star point (ZB &sect;2, &sect;8.1)</td>
             </tr>
             <tr>
               <td>8a</td>
               <td>Audio signal and speaker wiring</td>
-              <td>Shielded 2&times;RCA cable ~5 m + 2 RCA Y-splitters; 2&times;1.5 mm&sup2; speaker wire (~16 m, 4 runs through the door grommets) or an ISO adapter to the factory speaker loom</td>
+              <td>Short shielded 2&times;RCA cable 0.5&ndash;1 m + 2 RCA Y-splitters; <strong>ISO adapter</strong> (male ISO A+B with leads or a male&ndash;female pass-through) on the factory radio harness; short 1.5 mm&sup2; leads from the amp to ISO B. No speaker wire through the door grommets</td>
               <td>kit</td>
-              <td>70-140</td>
-              <td>Front and rear get the same stereo (balance in software, no fader). If it hums: passive 1:1 RCA ground-loop isolator before the amp, 20&ndash;40 PLN (not in the price)</td>
+              <td>40-80</td>
+              <td>ISO 10487 B: B1/B2 rear right, B3/B4 front right, B5/B6 front left, B7/B8 rear left (+/&minus;) &mdash; verify polarity with a 1.5 V battery click test. ISO A7 (ignition) only as a PC817 sense input; never power the amp from A4. Front and rear get the same stereo (balance in software, no fader). If it hums: passive 1:1 RCA ground-loop isolator, 20&ndash;40 PLN (not in the price)</td>
             </tr>
             <tr>
               <td>9</td>
@@ -274,7 +282,7 @@
           <tfoot>
             <tr>
               <td colspan="4"><strong>Stage 1 subtotal</strong></td>
-              <td colspan="2"><strong>~1 850 &mdash; 3 530 PLN</strong> (1 847&ndash;3 532; bank and XH-M609 already owned, baskets and MIDI/ANL fuses not priced)</td>
+              <td colspan="2"><strong>~1 850 &mdash; 3 530 PLN</strong> (1 847&ndash;3 532; bank and XH-M609 already owned, baskets and MIDI/ANL fuses not priced; not yet re-totalled for row P11 and the shorter audio kit of 11.2026 &mdash; current totals: LISTA_ZAKUPOWA.md)</td>
             </tr>
           </tfoot>
         </table>
@@ -701,7 +709,7 @@
               <td colspan="2"><strong>Total (all stages)</strong></td>
               <td><strong>2 710</strong></td>
               <td><strong>5 009</strong></td>
-              <td><strong>~2 700 &ndash; 5 000 PLN</strong></td>
+              <td><strong>~2 700 &ndash; 5 000 PLN</strong> (historical; not re-totalled for the 11.2026 layout &mdash; current totals: LISTA_ZAKUPOWA.md)</td>
             </tr>
           </tfoot>
         </table>
@@ -876,7 +884,7 @@
         <li>SIM card with data plan (for LTE)</li>
         <li>Labour / installation time</li>
         <li>Parts already on hand: 7&times; CSB HR1221W (plus 1 spare), XH-M609, the original M910q PSU</li>
-        <li>Items without a price in the repo: the two battery baskets, F7/F12 MIDI/ANL fuses, thin FLRY wire, busbar blocks, the phone 5 V injector</li>
+        <li>Items without a price in the repo: the two battery baskets, the F12 MIDI/ANL fuse, thin FLRY wire, busbar blocks, the phone 5 V injector</li>
       </ul>
 
       <!-- Page Navigation -->

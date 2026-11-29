@@ -421,15 +421,15 @@ def build_schematic(out_path):
         s.path([(x, py), (JX, py)])
     s.dot(JX, P2)
     s.path([(JX, P1), (JX, 600)])
-    y = s.fuse_v(JX, 600, "F12", "15 A", side=-1)
+    y = s.fuse_v(JX, 600, "F12", "30 A", side=-1)
     s.path([(JX, y), (JX, 690), (1600, 690)])
     s.wn(JX, 676, "B")
-    s.txt(1640, 714, "4 mm² → BLOK L+ BANKU", "te")
+    s.txt(1640, 714, "6 mm² → BLOK L+ BANKU", "te")
     s.txt(1640, 730, "F12: MIDI 30 A przy bloku (ZB §8.1)", "ve")
 
     # --- cewka K1 + D6, zasilana z zapłonu albo D+ (X6) przez FK 1 A
     s.term(BXL, ACCY, "", None)
-    s.txt(BXL + 12, ACCY - 14, "X6.1 ZAPŁON / D+", "pin")
+    s.txt(BXL + 12, ACCY - 14, "X6.1", "pin")  # źródło opisane z lewej; dłuższy napis wchodził na pion masy
     s.wn(216, ACCY - 15, 4)
     s.path([(190, ACCY), (BXL, ACCY)])
     # Oba napisy są kotwiczone końcem (text-anchor:end) — x=164 stawia lewy
@@ -457,7 +457,7 @@ def build_schematic(out_path):
     s.term(BXL, ACCY + 44, "", None)
     s.txt(BXL - 14, ACCY + 49, "X6.2 przelot dalej", "pine")
     s.txt(470, 540, "X6.2 = przelot tylko przy X6.1 z zapłonu/ACC", "v")
-    s.txt(470, 556, "(przy D+: wolny — PC817 i REM z zapłonu osobno)", "v")
+    s.txt(470, 556, "(przy D+: wolny — PC817 zapłonu z ISO A7 osobno)", "v")
 
     # --- masa płytki A
     s.path([(300, GMA), (930, GMA)], "wg")
@@ -598,7 +598,7 @@ def build_schematic(out_path):
         ("PŁYTKA A", ""),
         ("X1.1 / X1.2", "„+” z F1 20 A (przewód 2, 6 mm²) · masa (opcjonalna)"),
         ("X2.1 / X2.2", "K1:87 → IN+ XY-SK120 #1 / #2 (przewody 6 i 6a, 2,5 mm²)"),
-        ("poza płytką", "XY-SK120 → XH-M603 → FC1/FC2 7,5 A → złączenie → F12 15 A → L+"),
+        ("poza płytką", "XY-SK120 → XH-M603 → FC1/FC2 7,5 A → złączenie → F12 MIDI 30 A → L+"),
         ("X6.1 / X6.2", "zapłon albo D+ przez FK 1 A (przewód 4) · przelot tylko przy zapłonie"),
         ("GND M4", "oczko 6 mm² → punkt masy przy banku"),
     ]
@@ -640,8 +640,8 @@ def build_schematic(out_path):
          "XH-M603, FC1/FC2, ładowarek, F7 MIDI 40 A i F12 (inline przy banku, ZB §8.1), gałęzi F14 ATO 20 A → KA "
          "(~10 A szczytowo, inline pod deską, przed LVD), drugiego TVS, kondensatora na szynie, kompensacji temperatury."),
         ("Masy i pomiar.", "A: śruba M4 → punkt masy przy banku. B: X8.2 → gwiazda przodu, połączona z bankiem tylko "
-         "czarnym 10 mm² (ZB §8.3); otwory na słupkach nylonowych. J1.1 = przewód 18 z bloku L+ — V_BANK bez spadku "
-         "na parze 10 mm² (ZB §8a.1)."),
+         "czarnym 10 mm² (ZB §8.3); otwory na słupkach nylonowych. J1.1 = przewód 18 z bloku L+ — bez spadku "
+         "na czerwonym 10 mm²; spadek na czarnym powrocie (≤ ~0,15 V przy 20 A) zostaje, dokładnie w S3 (ZB §8a.2)."),
     ]
     yn = 1748
     for h, t in notes:
@@ -922,7 +922,7 @@ def build_board_a():
     # --- pole masy + śruba M4 + otwory montażowe
     p.pour("GND", 3, 66, 94, 6)
     p.pour("GND", 46, 62, 16, 10)
-    p.pad(54, 68.5, "c", 11, 11, 4.5, "GND", "GND M4 → gwiazda")
+    p.pad(54, 68.5, "c", 11, 11, 4.5, "GND", "GND M4 → PM banku")
     for hx, hy in ((4, 4), (96, 4), (4, 71), (96, 71)):
         p.hole(hx, hy, 3.2)
     p.ctext.append((57, 59.5, "BCM-A", 3.2))

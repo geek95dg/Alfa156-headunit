@@ -113,7 +113,7 @@ z własnym rozłącznikiem nadnapięciowym **XH-M603** — ZB §5.2–§5.4, §6
 | 6a | **K1** zacisk **87** | XY-SK120 #2 **IN+** | 2,5 mm², ≤ 1 m | — |
 | 7 / 7a | XY-SK120 #1 / #2 **OUT+** | XH-M603 #1 / #2 **DC-IN+** | 2,5 mm², ≤ 0,5 m | — |
 | 8 / 8a | XH-M603 #1 / #2 **OUT+** | złączenie gałęzi | 2,5 mm², obie gałęzie tej samej długości | **FC1 / FC2 7,5 A** ATO, tuż przy OUT+ |
-| 9 | złączenie gałęzi | **blok L+** banku | **4 mm²**, ≤ 1 m | **F12**: MIDI 30 A (nominalnie 15 A — ZB §8.1 Stan rynku), przy bloku L+ |
+| 9 | złączenie gałęzi | **blok L+** banku | **6 mm²**, ≤ 1 m (przy MIDI 30 A — ZB §8.1 Stan rynku) | **F12**: MIDI 30 A (nominalnie 15 A), przy bloku L+ |
 | 10 | IN− / OUT− obu XY-SK120, DC-IN− obu XH-M603, „−” TVS i C1 | punkt masy przy banku | 2,5 mm² | — |
 
 > **Bez diody blokującej i bez izolacji.** XY-SK120 robi 14,40 V z dowolnego
@@ -170,8 +170,11 @@ z szynką, **4 kołki M6 i pokrywa** (ZB §4.3).
 
 > **Przewód 18 jest teraz ważniejszy.** LVD stoi pod deską i mierzy
 > napięcie po parze 10 mm² (spadek do ~0,3 V przy 20 A, §2.3). Przewód
-> pomiarowy nie przewodzi prądu, więc sensor hub dostaje nim **prawdziwe
-> napięcie banku**. Bierz go wprost z bloku L+, wkładka 1 A przy bloku.
+> pomiarowy nie przewodzi prądu, więc sensor hub dostaje nim napięcie banku
+> **bez spadku na czerwonym 10 mm²**. Odniesieniem jest gwiazda przodu,
+> więc spadek na czarnym powrocie zostaje (~0,05 V przy samym PC, do
+> ~0,16 V w szczytach; w S3 praktycznie zero). Bierz go wprost z bloku L+,
+> wkładka 1 A przy bloku.
 
 > **Linka zamiast listwy — warunki.** Łącznik i odbiory 6 mm² z czystej
 > miedzi (**nie CCA**), linka drobnodrutowa klasy 5/6, izolacja 105 °C,
@@ -203,9 +206,9 @@ przez podkładki izolacyjne, z dala od modułu poduszki i od pedałów.
 | 19a | **punkt gwiazdy** w skrzynce pod deską | **punkt masy przy banku** (za S1) | **10 mm² OFC czarny**, ta sama trasa co 19 | — |
 | 20 | blok wejściowy | XH-M609 **VIN+** | 6 mm², ≤ 0,3 m | chroniony F7 |
 | 20a | XH-M609 **VIN−** | punkt gwiazdy | 0,75 mm² | — |
-| 21 | XH-M609 **VOUT+** | płytka B **X8.1** (albo listwa ATO z pokrywą) | 4 mm², ≤ 0,5 m | — |
+| 21 | XH-M609 **VOUT+** | płytka B **X8.1** (albo listwa ATO z pokrywą) | **6 mm²**, ≤ 0,5 m | chroniony F7 |
 | 22 | płytka B, masa **X8.2** | punkt gwiazdy | 2,5 mm² | — |
-| 44 | blok wejściowy (**przed** LVD) | gałąź wzmacniacza — §2.6 | 4–6 mm², krótko | **F14 ATO 20 A** |
+| 44 | blok wejściowy (**przed** LVD) | gałąź wzmacniacza — §2.6 | odcinek blok → oprawka F14: **6 mm²**, ≤ 0,3 m; za F14 4–6 mm² | **F14 ATO 20 A** |
 
 > **F7 40 A.** Przez parę 10 mm² płynie wszystko naraz: M910q (~6,6 A przy
 > 11 V), reszta odbiorników za LVD i szczyty wzmacniacza (~8–10 A) — razem
@@ -222,8 +225,9 @@ przez podkładki izolacyjne, z dala od modułu poduszki i od pedałów.
 > obciążeniem odcina **odrobinę wcześniej** — błąd jest po bezpiecznej
 > stronie; powrót (12,60 V) mierzy praktycznie dokładnie, bo w S3 spadku
 > prawie nie ma. Nastawy zostają **11,00 / 12,60 V**, bez korekty
-> (ZB §8a.1). Dokładne napięcie banku dla sensor huba daje osobny przewód
-> pomiarowy 0,5 mm² (przewód 18, bez prądu).
+> (ZB §8a.1). Napięcie banku bez spadku na „+” daje sensor hubowi osobny
+> przewód pomiarowy 0,5 mm² (przewód 18, bez prądu); spadek na czarnym
+> powrocie (do ~0,16 V w szczytach) zostaje.
 
 > **XH-M609 — sprawdź przed montażem.** Przekaźnik ma przerywać **plus**.
 > Omomierz między VIN− a VOUT− musi pokazywać zwarcie niezależnie od stanu
@@ -231,11 +235,13 @@ przez podkładki izolacyjne, z dala od modułu poduszki i od pedałów.
 > topologię jednego punktu masy. VOUT− zostaw niepodłączony — powroty
 > odbiorników idą wprost do punktu gwiazdy. Pozostałe sprawdzenia: ZB §7.3.
 >
-> Przed VIN+ nie ma już osobnej wkładki 20 A: odcinek blok → LVD → płytka B
-> jest krótki (≤ 0,8 m), a za LVD suma wkładek F8–F15 to 23 A. Kto chce
-> trzymać się reguły producenta modułu (1,5 × prąd szczytowy), może wstawić
-> w przewód 20 inline **ATO 20 A** — z przodu prąd zwarciowy to szacunkowo
-> 500–650 A (§2.6), więc ATO wystarcza.
+> Przed VIN+ nie ma osobnej wkładki: przewody 20 i 21 oraz odcinek blok →
+> oprawka F14 to **6 mm², każdy ≤ 0,3–0,5 m, wewnątrz skrzynki** — taki
+> krótki odcinek ≥ 6 mm² chroni F7 40 A (wyjątek od reguły „za F7 bez
+> cieńszego przewodu”, ZB §8.1). Nic cieńszego niż 6 mm² bez własnej
+> wkładki. Kto chce trzymać się reguły producenta modułu (1,5 × prąd
+> szczytowy), może wstawić w przewód 20 inline **ATO 20 A** — z przodu prąd
+> zwarciowy to szacunkowo 500–600 A (§2.6), więc ATO wystarcza.
 
 ### 2.4 Odgałęzienia za LVD — wkładki na płytce B pod deską
 
@@ -355,8 +361,9 @@ przez przepusty drzwiowe**:
 
 > **Dlaczego ATO 20 A wystarcza.** F14 stoi na końcu pary 10 mm², a nie przy
 > banku. Prąd zwarciowy prospektywny w tym miejscu to szacunkowo
-> 12,8 V / (≈ 15 mΩ pętli + ≈ 5 mΩ banku + styki) ≈ **500–650 A** —
-> poniżej ok. 1 kA zdolności wyłączania ATO. 20 A pokrywa szczyty
+> 12,8 V / (≈ 15 mΩ pętli + ≈ 5 mΩ banku + styki) ≈ **500–600 A**,
+> najgorzej (krótsza para, bank 14,4 V przy ładowaniu) ok. 800 A — poniżej
+> ok. 1 kA zdolności wyłączania ATO (ZB §8.1). 20 A pokrywa szczyty
 > wzmacniacza (~8–10 A) z zapasem; przewód 4–6 mm² na krótkim odcinku jest
 > nią chroniony z naddatkiem.
 
@@ -413,10 +420,12 @@ przez przepusty drzwiowe**:
 > samego DAC-a przez rozgałęźnik Y. Przy 14 V daje ok. 25 W na 4 Ω (PBTL)
 > albo ok. 45 W na 2 Ω; reklamowane „100 W” wymaga ok. 24 V (step-up
 > 12 → 24 V ≥ 150 W) — decyzja później. ATO wystarcza, bo z przodu prąd
-> zwarciowy to szacunkowo 500–650 A; oprawka hermetyczna na przewód
-> 4–6 mm². Przy subwooferze 14 V szczyty gałęzi (~12–17 A) mieszczą się
-> jeszcze w F14 20 A i w F7 40 A; wariant 24 V / ≥ 150 W wymaga ponownego
-> przeliczenia (F14, KA, F7 i spadku na parze 10 mm²).
+> zwarciowy to szacunkowo 500–600 A; oprawka hermetyczna na przewód
+> 4–6 mm². **F14 20 A nie wystarcza na wzmacniacz + subwoofer** (szczyty
+> gałęzi ~12–17 A, ZB §13.5): przy subwooferze podnieś F14 do **ATO 25–30 A**
+> na przewodzie **6 mm²** i sprawdź KA (30 A) oraz F7 40 A — w szczytach PC
+> + wzmacniacz + subwoofer zbliżają się do 40 A. Wariant 24 V / ≥ 150 W
+> wymaga ponownego przeliczenia (F14, KA, F7 i spadku na parze 10 mm²).
 
 Bilans energii (muzyka ~2–4 A średnio z banku, szczyty ~8–10 A; w jeździe
 ładowanie netto ~0–4 A, przy głośnej muzyce bank może się powoli
@@ -894,7 +903,7 @@ Pełna tabela z uzasadnieniem: ZB §8.1. Skrót:
 | **F1** | 20 A, MIDI/AMI lub ANL | przy klemie „+”, ≤ 30 cm | ~5 m przewodu 6 mm² do ładowarek (biorą 11,9–13,0 A) |
 | **FK** | 1 A ATO | z przodu, w miejscu wpięcia w zapłon / D+ | przewód 0,75 mm² do cewki K1 |
 | **FC1, FC2** | 7,5 A ATO | przy OUT+ każdego XH-M603, przed złączeniem | płytki XH-M603 (≤ 8 A) od strony banku |
-| **F12** | MIDI 30 A (nominalnie 15 A — ZB §8.1 Stan rynku), MIDI/AMI lub ANL | przy bloku L+ | przewód ładowania 4 mm² od strony banku |
+| **F12** | MIDI 30 A (nominalnie 15 A — ZB §8.1 Stan rynku), MIDI/AMI lub ANL | przy bloku L+ | przewód ładowania 6 mm² od strony banku |
 | **FB1…FB7** | 10 A ATO / mini | na „+” każdego pakietu, 5–10 cm od zacisku | zwarcie pojedynczego pakietu |
 | **F7** | **MIDI 40 A** (MTA MIDIVAL / Littelfuse MIDI 498, przykręcany, 2 kA @ 32 V) | przy bloku L+, przed czymkolwiek innym | para 10 mm² do skrzynki pod deską i wszystko za nią (~2,2 kA zwarciowo przy bloku) |
 | **F8** | 10 A ATO | płytka B pod deską, X9 | wejście step-upu (do 6,6 A przy 11 V) |
@@ -905,15 +914,17 @@ Pełna tabela z uzasadnieniem: ZB §8.1. Skrót:
 | **F13** | 2 A ATO (opcja) | płytka B, X13 | wstrzykiwacz 5 V telefonu |
 | — | 1 A | przy banku (blok L+) | przewód 18 — pomiar napięcia banku do przodu |
 | — | 2 A | odgałęzienie +15 → buck 5 V wyświetlacza ESP32 | moduł wyświetlacza 1,8" (§ 11.3) |
-| **F14** | **ATO 20 A**, hermetyczna oprawka inline na 4–6 mm² | blok wejściowy pod deską, przed LVD i KA | gałąź wzmacniacza 4–6 mm² (omija LVD, §2.6); zwarciowo szac. 500–650 A |
+| **F14** | **ATO 20 A**, hermetyczna oprawka inline na 4–6 mm² | blok wejściowy pod deską, przed LVD i KA | gałąź wzmacniacza 4–6 mm² (omija LVD, §2.6); zwarciowo szac. 500–600 A |
 | **F15** | 1 A ATO | płytka B, X14 (za LVD) | cewka KA przez moduł przekaźnika 5 V na USB M910q |
 | — | 15 A ATO (przyszłość) | rozgałęzienie za KA | subwoofer TPA3116D2 |
 | — | 1 A ATO (opcja) | odczep z linii za KA, oprawka inline | wentylator wzmacniacza (cienkich przewodów F14 nie chroni) |
 
-Wkładki pod deską (F8–F11, F13, F14, F15) i FC1/FC2 mogą być zwykłymi
-ATO — prąd zwarciowy na końcu pary 10 mm² ogranicza jej pętla (≈ 15 mΩ)
-z rezystancją banku i styków do szacunkowo **500–650 A**, poniżej ok. 1 kA
-zdolności wyłączania ATO (ZB §8.1). **F7 i F12 widzą pełne ~2,2 kA banku**
+Wkładki pod deską (F8–F11, F13, F14, F15) mogą być zwykłymi ATO — prąd
+zwarciowy na końcu pary 10 mm² ogranicza jej pętla (≈ 15 mΩ) z rezystancją
+banku i styków do szacunkowo **500–600 A** (najgorzej ok. 800 A), poniżej
+ok. 1 kA zdolności wyłączania ATO (ZB §8.1). FC1/FC2 w bagażniku też są
+ATO, ale z innego powodu: ich gałąź ogranicza rezystancja ładowarek
+i przewodu ładowania — ok. 510–640 A (ZB §5.4). **F7 i F12 widzą pełne ~2,2 kA banku**
 — klasa MIDI/AMI (2 kA @ 32 V wg kart; przy ≤ 14,4 V i z rezystancją
 oprawek przyjęte świadomie, ZB §7.4) albo, z większym zapasem, ANL
 (≥ 2,7 kA). **F1** przy klemie rozruchowego widzi szacunkowo 1,2–2,5 kA —
@@ -1070,8 +1081,10 @@ obowiązują**.
 > przy każdym zgaszeniu silnika ([`WDROZENIE_TESTOWE.md`](WDROZENIE_TESTOWE.md)
 > §3). Poniższe tabele opisują tor buforowany, który ma to zmienić: ten sam
 > co w ZB (step-up 20 V, 2 × XY-SK120, 2 × XH-M603, bank 7 × HR1221W
-> w koszach 4 + 3), tylko bez logiki domeny stałej, wzmacniacza i drugiego
-> ekranu.
+> w koszach 4 + 3) i w tym samym **rozmieszczeniu**: w bagażniku bank,
+> ładowanie, S1 i F7 MIDI 40 A, do przodu jedna para 10 mm², a LVD,
+> wkładki F8–F10 i step-up w skrzynce pod deską (ZB §8a). Brakuje tylko
+> logiki domeny stałej, F11/F13/F15, wzmacniacza i drugiego ekranu.
 
 **Rysunki — zacznij od tych dwóch.** Każdy element jest na nich narysowany
 osobno: TVS i C1 to nie jeden bloczek, tylko dwa symbole z własnymi
@@ -1111,7 +1124,7 @@ rozbieżności obowiązują tabele
 | 5a | **K1** zacisk **87** | **XY-SK120 #2** (M1b) **IN+** | 2,5 mm² | — |
 | 6 / 6a | M1a / M1b **OUT+** | **XH-M603 #1 / #2** (M2a / M2b) **DC-IN+** | 2,5 mm² | — |
 | 7 / 7a | M2a / M2b **OUT+** | złączenie gałęzi | 2,5 mm², obie równe | **FC1 / FC2 7,5 A** przy OUT+ |
-| **B** | złączenie | **blok L+** banku | **4 mm²** | **F12** MIDI 30 A (nominalnie 15 A) przy bloku |
+| **B** | złączenie | **blok L+** banku | **6 mm²** | **F12** MIDI 30 A (nominalnie 15 A) przy bloku |
 
 Nastawy i powody: §2.1 wyżej i ZB §5. Masy tego toru (K1 zacisk 85, „−”
 TVS/C1, IN−/OUT− obu XY-SK120, DC-IN− obu XH-M603) idą do punktu masy przy
@@ -1134,30 +1147,41 @@ banku — §10.6.
 > w trybie testu diody: **dwukierunkowa daje OL w obie strony**,
 > jednokierunkowa ~0,7 V w jedną. Uzasadnienie: ZB §5.8.
 
-### 10.2 Bank, LVD, rozłącznik masy
+### 10.2 Bank, para 10 mm², LVD, rozłącznik masy
 
 | # | Skąd | Dokąd | Przewód | Zabezpieczenie |
 |---|------|-------|---------|----------------|
 | — | „+” pakietów #1…#4 / #5…#7 | bloki **L+** / **P+** | FLRY-B 2,5 mm², 0,25 m ±30 mm | **FB1…FB7** 10 A, osobno na pakiet |
 | — | „−” pakietów #1…#4 / #5…#7 | bloki **L−** / **P−** | FLRY-B 2,5 mm², ta sama długość | — |
 | — | L+ ↔ P+, L− ↔ P− | łączniki między koszami | 6 mm² OFC, 0,4–0,6 m, obie żyły równe | — |
-| 8 | blok **L+** | **XH-M609 VIN+** | 6 mm² | **F7** 20 A (MIDI/AMI lub ANL) |
-| 9 | blok **P−** | **S1** rozłącznik masy 100 A → punkt masy | 6 mm² | — |
-| 10 | **XH-M609 VOUT+** | szyna odbiorników | 4 mm² | — |
+| 8 | blok **L+** | skrzynka pod deską: blok wejściowy → **XH-M609 VIN+** | **10 mm² OFC czerwony**, ~4,5–5 m; w skrzynce blok → VIN+ 6 mm², ≤ 0,3 m | **F7 MIDI 40 A** przy bloku L+ (≤ 30 cm, pierwsza rzecz na bloku) |
+| 9 | blok **P−** | **S1** rozłącznik masy 100 A → punkt masy przy banku | 6 mm² | — |
+| 9a | **gwiazda masy przodu** (skrzynka pod deską) | **punkt masy przy banku** (za S1, nie na P−) | **10 mm² OFC czarny**, ta sama trasa co 8 | — |
+| 10 | **XH-M609 VOUT+** | szyna odbiorników (listwa ATO / płytka B pod deską) | 6 mm², ≤ 0,5 m | chroniony F7 |
+
+To ten sam układ co w wersji docelowej (§2.3, ZB §8a): para 8 + 9a to
+jedyne przewody mocy między bagażnikiem a deską. LVD z przodu widzi napięcie
+banku minus spadek na parze (≈ 0,1 V przy samym PC) — błąd po bezpiecznej
+stronie, nastawy 11,00 / 12,60 V bez zmian (ZB §7.2, §8a.1). F7 przykręcasz
+jako pierwszą rzecz na bloku L+; wkładkę wkładasz na końcu (ZB §11 Etap 4).
 
 Nasuwki **F2 6,35 mm** w pełni izolowane, zaciskane zaciskarką zapadkową,
 kapturki na biegunach. Odbiór po przekątnej: „+” z L+, „−” z P− — §2.2
 i ZB §4.3.
 
-### 10.3 Odbiorniki — zasilane stale
+### 10.3 Odbiorniki pod deską — zasilane stale
 
 | # | Skąd | Dokąd | Przewód | Zabezpieczenie |
 |---|------|-------|---------|----------------|
-| 11 | szyna odbiorników | **step-up 20 V IN+** (M4) | 4 mm² | **F8** 10 A |
-| 12 | **step-up OUT+** / **OUT−** | Wtyk M910q: środek „+”, ekran „−” | 4 mm² | 5 A przy wyjściu przetwornicy |
+| 11 | szyna odbiorników | **step-up 20 V IN+** (M4) | 4 mm², ≤ 0,5 m | **F8** 10 A |
+| 12 | **step-up OUT+** / **OUT−** | Wtyk M910q: środek „+”, ekran „−” | 4 mm², ~0,5–1 m | 5 A przy wyjściu przetwornicy |
 | 13 | szyna odbiorników | **LM2596 IN+** | 1,5 mm² | **F9** 2 A |
 | 14 | **LM2596 OUT+** / **OUT−** | Panel 7", złącze **PWM+** / **GND** | 1,5 mm² | — |
 | 13a | szyna odbiorników | **MP1584 IN+** (M6 — logika, Nano; wyjście = przewód 25, §10.5) | 0,75 mm² | **F10** 3 A |
+
+Wszystkie odbiorniki z tej tabeli stoją w skrzynce pod deską albo obok
+niej, przy M910q — długich przewodów 20 V ani osobnych żył F9/F10 przez
+auto nie ma; ich masy idą do gwiazdy przodu (§10.6).
 
 > **F8 to 10 A.** Pełne 65 W na wtyku M910q przy wejściu 11,0 V to
 > ok. 6,6 A z szyny (ZB §3.2) — 66 % wkładki. Z tą przetwornicą limit
@@ -1241,14 +1265,20 @@ normalnie i zostaje ratunkiem awaryjnym.
 > **Zaciski przycisku znajdź miernikiem** w trybie ciągłości, przy maszynie
 > odłączonej od zasilania: rozwarte, zwarte przy wciśnięciu.
 
-### 10.6 Punkt masy przy banku
+### 10.6 Punkt masy przy banku i gwiazda przodu
 
 Punkt masy to **osobny blok masowy**, nie blok P− — P− łączy się z nim
 tylko przez S1 (§7). Lądują na nim: „−” TVS/C1, zacisk **85** K1, **IN−/OUT−** obu XY-SK120
 (jeden zacisk — brak izolacji), **DC-IN−** obu XH-M603, blok **P−** banku
-przez **S1**, **VIN−** modułu XH-M609, **IN−** przetwornic step-up, LM2596
-i MP1584. „−” akumulatora rozruchowego łączy się z nim przez nadwozie —
-osobnego przewodu masy z ładowarek do klemy „−” **nie ma** (ZB §5.6).
+przez **S1** i **czarny 10 mm² z gwiazdy przodu** (przewód 9a). Z punktu
+jeden przewód 6 mm² do karoserii. „−” akumulatora rozruchowego łączy się
+z nim przez nadwozie — osobnego przewodu masy z ładowarek do klemy „−”
+**nie ma** (ZB §5.6).
+
+**Gwiazda masy przodu** — blok masowy na izolowanej podstawie w skrzynce pod
+deską: **VIN−** XH-M609, **IN−** przetwornic step-up, LM2596 i MP1584
+(a przez „−” step-upu M910q), GND Nano i modułu przekaźnika. Z bankiem łączy
+ją **wyłącznie** przewód 9a; z karoserią **nie** (ZB §8.3).
 
 **Jedyny wyjątek:** masa wejść optoizolowanych (**U1 pin 2** i **U2 pin 2**,
 przewody 16 i 16a) idzie do masy instalacji auta.
@@ -1265,7 +1295,9 @@ przewody 16 i 16a) idzie do masy instalacji auta.
 3. Punkt masy przy banku — komplet z §10.6.
 4. Bank (7 pakietów) w koszach, bloki L+/L−/P+/P−, FB1…FB7, łączniki,
    pomiar napięcia na L+/P−. Odbiór po przekątnej — ZB §4.3.
-5. Przewody 8, 9, 10 — bank przez F7 do LVD, P− przez S1 do masy.
+5. Przewody 8, 9a, 9, 10 — para 10 mm² (F7 przykręcona przy L+, wkładka
+   jeszcze wyjęta), LVD pod deską, P− przez S1 do masy. Wkładkę F7 włóż
+   na końcu tego kroku (ZB §11 Etap 4).
 6. Przewody 11 i 12 — step-up. POMIAR 19,9–20,5 V BEZ podłączonego M910q.
 7. Dopiero teraz M910q, potem 13–14 (podświetlenie) oraz 13a i 25
    (MP1584 → Nano; POMIAR 5,0 V na wyjściu przed podłączeniem Nano).

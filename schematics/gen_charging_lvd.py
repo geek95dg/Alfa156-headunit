@@ -381,7 +381,7 @@ def build():
     sh.path([(1272, b1), (1272, b2)])
     sh.dot(1272, cy)
     sh.path([(1272, cy), (1366, cy)])
-    sh.fuse_h(1296, cy, "F12 15 A", "4 mm²")
+    sh.fuse_h(1296, cy, "F12 30 A", "6 mm²")
     sh.txt(1319, 220, "≈ 10 A", "notc")
 
     sh.block(1366, 150, 210, 204, "Bank 7 × HR1221W", [
@@ -536,7 +536,7 @@ def build():
         ["Kompensacja absorpcji", "−30 mV/°C", "ręczna", "§4.5"],
         ["Kompensacja float", "−18 mV/°C", "ręczna", "§4.5"],
         ["F1 / FK / FC1, FC2", "20 A / 1 A / 7,5 A", "—", "§8.1"],
-        ["F12 / F7 / FB1…FB7", "15 A / 40 A / 10 A", "—", "§8.1"],
+        ["F12 / F7 / FB1…FB7", "30 A / 40 A / 10 A", "—", "§8.1"],
     ]
     y = table(sh, x0 + 14, y0 + 36, w0 - 28, [6, 262, 432, 506],
               ["Parametr", "Wartość", "Warstwa", "ZB"], rows, row_h=21)
@@ -544,7 +544,7 @@ def build():
     sh.lines(x0 + 20, y + 38, [
         "Napięcia nie zależą od liczby pakietów: równolegle sumuje się pojemność",
         "i prąd, napięcie zostaje 12 V. Progi 15,30 / 14,00 V i 11,00 / 12,60 V",
-        "obowiązują dosłownie. F1, F7 i F12 w klasie MIDI/AMI albo ANL (≥ 2,5 kA).",
+        "obowiązują dosłownie. F1, F7, F12: MIDI/AMI (2 kA @ 32 V, ZB §7.4) albo ANL.",
     ], "note", 15)
 
     # 3b — kompensacja §4.5

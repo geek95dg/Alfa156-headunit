@@ -39,7 +39,7 @@
 </style>
 <rect class="bg" x="0" y="0" width="1600" height="1400"/>
 <text class="ttl" x="24" y="34">Schemat elektryczny — wariant testowo-rozwojowy (skrót)</text>
-<text class="sub" x="24" y="56">Ładowanie 2 × XY-SK120 przez K1 · bank 7 × CSB HR1221W w dwóch koszach (4 + 3) · LVD XH-M609 · step-up 20 V / 200 W · M910q zasilany stale. Do montażu: schematic_test_power.svg i schematic_test_signals.svg.</text>
+<text class="sub" x="24" y="56">Ładowanie 2 × XY-SK120 przez K1 · bank 7 × CSB HR1221W w dwóch koszach (4 + 3) · F7 40 A → para 10 mm² → LVD i step-up 20 V pod deską · M910q zasilany stale. Do montażu: schematic_test_power.svg i schematic_test_signals.svg.</text>
 <line x1="24" y1="68" x2="1576" y2="68" stroke="#c8d2da" stroke-width="1.5"/>
 <text class="sec" x="24" y="96">A · TOR ŁADOWANIA — akumulator rozruchowy → 2 × XY-SK120 → bank (ZB §5.4)</text>
 <text class="lbb" x="70" y="124">Akumulator</text>
@@ -177,7 +177,7 @@
 <text class="lbl" x="1192" y="220">złączenie</text>
 <text class="lbl" x="1192" y="235">gałęzi</text>
 <line class="wp" x1="1180" y1="255" x2="1180" y2="425"/>
-<text class="lbl" x="1196" y="330">4 mm² · ≤ 1 m</text>
+<text class="lbl" x="1196" y="330">6 mm² · ≤ 1 m</text>
 <text class="lbl" x="1196" y="345">do F12 przy L+</text>
 <rect class="note" x="1320" y="92" width="256" height="238"/>
 <text class="nh" x="1334" y="114">Tor ładowania — co tu jest</text>
@@ -193,9 +193,9 @@
 <text class="nt" x="1334" y="271">≈ 5 A; z instalacji 11,9–13,0 A.</text>
 <text class="nt" x="1334" y="286">Oba XH-M603 widzą bank: przy</text>
 <text class="nt" x="1334" y="301">15,30 V rozwierają obie gałęzie.</text>
-<text class="nt" x="1334" y="316">F1, F7, F12: klasa ≥ 2,5 kA (ZB §8.1).</text>
+<text class="nt" x="1334" y="316">F1, F7, F12: MIDI 2 kA (ZB §7.4).</text>
 <line x1="24" y1="395" x2="1576" y2="395" stroke="#c8d2da" stroke-width="1.5" stroke-dasharray="6 5"/>
-<text class="sec" x="24" y="420">B · BANK W DWÓCH KOSZACH 4 + 3 · LVD · ROZŁĄCZNIK MASY (ZB §4.3, §7)</text>
+<text class="sec" x="24" y="420">B · BANK 4 + 3 · F7 → PARA 10 mm² → LVD POD DESKĄ · S1 (ZB §4.3, §8a)</text>
 <line class="wp" x1="1180" y1="425" x2="1180" y2="440"/>
 <line class="wp" x1="1180" y1="440" x2="130" y2="440"/>
 <line class="wp" x1="130" y1="440" x2="130" y2="446"/>
@@ -204,10 +204,10 @@
 <line class="w" x1="130" y1="454" x2="130" y2="488"/>
 <line class="wp" x1="130" y1="488" x2="130" y2="496"/>
 <line class="wp" x1="130" y1="496" x2="130" y2="500"/>
-<text class="refe" x="106" y="466">F12 · 15 A</text>
-<text class="lbe" x="106" y="481">MIDI/ANL</text>
+<text class="refe" x="106" y="466">F12 · 30 A</text>
+<text class="lbe" x="106" y="481">MIDI</text>
 <text class="lbe" x="106" y="496">≤ 30 cm</text>
-<text class="lbc" x="760" y="434">przewód B: ładowanie 4 mm² → F12 → blok L+</text>
+<text class="lbc" x="760" y="434">przewód B: ładowanie 6 mm² → F12 → blok L+</text>
 <rect class="grp" x="110" y="470" width="400" height="220"/>
 <rect class="grp" x="660" y="470" width="310" height="220"/>
 <text class="grl" x="200" y="682">KOSZ L — #1…#4</text>
@@ -358,15 +358,15 @@
 <rect class="sym" x="168" y="450" width="34" height="16" fill="#ffffff"/>
 <line class="w" x1="168" y1="458" x2="202" y2="458"/>
 <line class="wp" x1="202" y1="458" x2="210" y2="458"/>
-<text class="refc" x="196" y="484">F7 · 20 A</text>
+<text class="refc" x="196" y="484">F7 · 40 A</text>
 <line class="wp" x1="210" y1="458" x2="1075" y2="458"/>
 <line class="wp" x1="1075" y1="458" x2="1075" y2="540"/>
 <line class="wp" x1="1075" y1="540" x2="1100" y2="540"/>
-<text class="lbc" x="560" y="453">odbiór „+” z L+: F7 MIDI/ANL ≤ 30 cm od L+, dalej 6 mm² · ≤ 0,5 m do M3</text>
+<text class="lbc" x="560" y="453">F7 MIDI ≤ 30 cm od L+ → para 10 mm² OFC ~4,5–5 m pod deskę → M3</text>
 <rect class="blkb" x="1100" y="515" width="210" height="96"/>
 <text class="lbb" x="1205.0" y="543.0">M3 · XH-M609 (LVD)</text>
-<text class="lbc" x="1205.0" y="559.0">odcięcie 11,00 V</text>
-<text class="lbc" x="1205.0" y="575.0">powrót 12,60 V</text>
+<text class="lbc" x="1205.0" y="559.0">pod deską</text>
+<text class="lbc" x="1205.0" y="575.0">11,00 / 12,60 V</text>
 <text class="lbc" x="1205.0" y="591.0">przekaźnik 20 A, tnie „+”</text>
 <line class="wg" x1="1205" y1="611" x2="1205" y2="630"/>
 <line class="wg" x1="1205" y1="630" x2="1205" y2="638"/>
@@ -402,9 +402,9 @@
 <line class="wp" x1="1325" y1="540" x2="1325" y2="660"/>
 <line class="wp" x1="1325" y1="660" x2="1560" y2="660"/>
 <line class="wp" x1="1560" y1="660" x2="1560" y2="790"/>
-<text class="lbc" x="1440" y="652">VOUT+ · 4 mm²</text>
+<text class="lbc" x="1440" y="652">VOUT+ · 6 mm²</text>
 <line x1="24" y1="740" x2="1576" y2="740" stroke="#c8d2da" stroke-width="1.5" stroke-dasharray="6 5"/>
-<text class="secb" x="24" y="765">C · ODBIORNIKI — szyna +12 V za LVD, zasilana STALE (zapłon niczego nie odcina)</text>
+<text class="secb" x="24" y="765">C · ODBIORNIKI POD DESKĄ — szyna +12 V za LVD, zasilana STALE (zapłon niczego nie odcina)</text>
 <line class="wp" x1="150" y1="790" x2="1560" y2="790"/>
 <circle class="symf" cx="1560" cy="790" r="3.2"/>
 <text class="lbbs" x="160" y="782">SZYNA ODBIORNIKÓW +12 V</text>
@@ -434,7 +434,7 @@
 <text class="lbc" x="375" y="924">wyjście</text>
 <line class="wp" x1="400" y1="900" x2="470" y2="900"/>
 <text class="lbc" x="435" y="940">4 mm²</text>
-<text class="lbc" x="435" y="955">~4 m</text>
+<text class="lbc" x="435" y="955">0,5–1 m</text>
 <rect class="blk" x="470" y="852" width="220" height="96"/>
 <text class="lbb" x="580.0" y="872.0">M910q · 20 V, do 65 W</text>
 <text class="lbc" x="580.0" y="888.0">zasilany stale</text>
@@ -591,17 +591,17 @@
 <text class="nt" x="38" y="1347">po wyłączeniu: 50–150 mA + I_jał (WDROŻENIE_TESTOWE §3.1a)</text>
 <text class="nt" x="38" y="1364">styki M7 równolegle do przycisku — przycisk działa dalej</text>
 <rect class="note" x="560" y="1252" width="500" height="132"/>
-<text class="nh" x="574" y="1274">Masa — jeden punkt przy banku (ZB §8.3)</text>
-<text class="nt" x="574" y="1296">Symbole masy (trzy kreski) to JEDEN punkt — gwiazda przy P−:</text>
-<text class="nt" x="574" y="1313">S1, IN−/OUT− ładowarek, DC-IN− XH-M603, VIN− LVD, M4–M6,</text>
-<text class="nt" x="574" y="1330">K1:85, TVS/C1, powrót 20 V z M910q, wspólny powrót 12 V z przodu.</text>
-<text class="nt" x="574" y="1347">Z punktu JEDEN przewód 6 mm² do karoserii; z przodu bez mas.</text>
+<text class="nh" x="574" y="1274">Masa — punkt przy banku + gwiazda przodu (ZB §8.3)</text>
+<text class="nt" x="574" y="1296">Trzy kreski w bagażniku: punkt masy (S1, ładowarki, XH-M603, K1:85,</text>
+<text class="nt" x="574" y="1313">TVS/C1); pod deską: gwiazda przodu (VIN− LVD, M4–M6, M910q).</text>
+<text class="nt" x="574" y="1330">Gwiazda → punkt masy tylko czarnym 10 mm²; z punktu 6 mm² do</text>
+<text class="nt" x="574" y="1347">karoserii. Gwiazdy przodu NIE łącz z karoserią.</text>
 <text class="nt" x="574" y="1364">Masa auta (kreskowana): „−” BT0 przez nadwozie, LED transoptorów.</text>
 <rect class="note" x="1076" y="1252" width="500" height="132"/>
 <text class="nh" x="1090" y="1274">Czego na tym arkuszu celowo nie ma</text>
 <text class="nt" x="1090" y="1296">przekaźnika zapłonu przed odbiornikami — K1 jest tylko w ładowaniu</text>
-<text class="nt" x="1090" y="1313">wzmacniacza: osobna gałąź z rozruchowego, własna masa</text>
-<text class="nt" x="1090" y="1330">F11 (AUX 12 V) i F13 (wstrzykiwacz 5 V telefonu, opcja) —</text>
-<text class="nt" x="1090" y="1347">tylko wersja docelowa (ZB §8.1); tu telefon na USB M910q</text>
+<text class="nt" x="1090" y="1313">wzmacniacza — w wersji docelowej pod deską: F14 → KA, przed LVD</text>
+<text class="nt" x="1090" y="1330">F11, F13, F15 — tylko wersja docelowa (ZB §8.1, §8a);</text>
+<text class="nt" x="1090" y="1347">tu telefon na USB M910q</text>
 <text class="nt" x="1090" y="1364">autokompensacji temp.: CV ręcznie, 14,40 V / lato 13,95 V (ZB §5.5)</text>
 </svg>

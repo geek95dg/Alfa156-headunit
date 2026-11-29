@@ -145,7 +145,7 @@ TVS SMCJ20CA + kondensator 470 µF/35 V      ← ochrona wejścia (ZB §5.8)
 przekaźnik ładowania K1 30 A                ← cewka z zapłonu albo D+ (FK 1 A), dioda 1N4007
    │
    ├── XY-SK120 #1 (CV 14,40 V / CC 5,0 A) ── XH-M603 #1 ── FC1 7,5 A ──┐
-   └── XY-SK120 #2 (CV 14,40 V / CC 5,0 A) ── XH-M603 #2 ── FC2 7,5 A ──┴── 4 mm² ── F12 15 A
+   └── XY-SK120 #2 (CV 14,40 V / CC 5,0 A) ── XH-M603 #2 ── FC2 7,5 A ──┴── 6 mm² ── F12 MIDI 30 A
                                                                               │
    ┌──────────────────────────────────────────────────────────────────────────┘
    ▼
@@ -178,9 +178,9 @@ Pięć rzeczy warto tu zauważyć:
 - **Panel 7" wisi na USB M910q** — dotyk i zasilanie logiki idą tym samym
   kablem, więc USB musi zostać. Osobno idzie tylko **podświetlenie**, przez
   LM2596 na złącze PWM + GND panelu (§3.1b).
-- **Przetwornica 200 W, a nie 45 W.** Poprzedni plan zasilał M910q
-  z posiadanego XL6019 (realnie ok. 45 W) i wymagał limitu RAPL. Zalewany
-  moduł 20 V / 10 A daje pełne 65 W z zapasem; F8 to 10 A, bo przy 65 W
+- **Przetwornica 1200 W / 20 A, a nie 45 W.** Poprzedni plan zasilał M910q
+  z posiadanego XL6019 (realnie ok. 45 W) i wymagał limitu RAPL. Otwarty
+  moduł 1200 W / 20 A ustawiony na 20,0 V daje pełne 65 W z zapasem; F8 to 10 A, bo przy 65 W
   i banku tuż nad progiem LVD wejście bierze ok. 6,6 A (ZB §3.2).
 - **W bagażniku zostaje tylko bank i ładowanie** (plus S1 i F7 40 A przy
   bloku L+); do przodu idzie jedna para 10 mm² OFC (czerwony + czarny),
@@ -566,8 +566,8 @@ w osobnym dokumencie: **[`LISTA_ZAKUPOWA.md`](LISTA_ZAKUPOWA.md)**.
 
 | | |
 |---|---|
-| **Razem do kupienia** | **~790–1380 PLN** bez pozycji „do wyceny” (wkładki MIDI/ANL, bloki zbiorcze, stal na kosze) |
-| Największe pozycje | 2 × XY-SK120 (120–180), 2 × XH-M603 (80–160), przetwornica step-up 20 V (60–130), przewód 6 mm² OFC (90–135), para 10 mm² OFC do przodu (100–180) |
+| **Razem do kupienia** | **~1110–1970 PLN** — suma pozycji sekcji A [`LISTA_ZAKUPOWA.md`](LISTA_ZAKUPOWA.md) (bez zapasowego zasilacza A1z i bez stali na kosze); wariant testowy kupuje praktycznie ten sam komplet, łącznie z parą 10 mm², skrzynką pod deską i blokami |
+| Największe pozycje | 2 × XY-SK120 (120–200), przewód 6 mm² (120–170), para 10 mm² OFC do przodu (100–180), 2 × XH-M603 (40–100), bloki zbiorcze banku (80–140), przetwornica step-up 1200 W / 20 A (45–60) |
 | Czego **nie** kupujesz | boost z diodą, przetwornica 19 V, przewód CCA, płaskowniki na szyny, VSR, karta WiFi — pełna lista z powodami tamże; DAC USB i wzmacniacz (sekcja E listy) dochodzą dopiero w kroku 2–3 §9 |
 | Warto dołożyć | multimetr z pomiarem prądu DC 10 A — bez niego nie odbierzesz instalacji |
 

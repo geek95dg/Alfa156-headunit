@@ -86,8 +86,8 @@
               no custom kernel builds, no display driver patches, no WiFi firmware
               issues. Debian runs unmodified, VAAPI hardware decode works out of the
               box, and suspend/resume (S3) is rock-solid. The trade-off is a higher
-              power draw (~15 W idle, up to 65 W at 20 V), handled by a 200 W
-              12 V &rarr; 20 V step-up converter and the AGM buffer bank described in
+              power draw (~15 W idle, up to 65 W at 20 V), handled by a 1200 W / 20 A
+              step-up converter set to 20 V and the AGM buffer bank described in
               <a href="10-power-suspend.html">10 &mdash; Power &amp; Suspend</a>.
             </p>
           </div>
@@ -176,12 +176,12 @@
                 <tr>
                   <td>USB DAC</td>
                   <td>ES9038Q2M USB DAC box, RCA out (UAC2)</td>
-                  <td>Direct M910q port; RCA &rarr; amplifier; on/off with BCM</td>
+                  <td>Direct M910q port; short RCA (0.5&ndash;1 m) &rarr; amplifier; on/off with BCM</td>
                 </tr>
                 <tr>
                   <td>Amplifier</td>
                   <td>DIY TDA7850 4-channel board (backup TDA7388), ~20&ndash;26 W clean per channel into the 4&times; Kenwood KFC-S1756; optional TPA3116D2 sub board later</td>
-                  <td>Fed from the bank via F14 MIDI 30 A and relay KA; KA closed only while BCM runs (coil via a 5 V relay on M910q USB, after the LVD)</td>
+                  <td>Under the dash; fed from the bank through the 10 mm&sup2; pair via F14 ATO 20 A and relay KA (before the LVD); KA closed only while BCM runs (coil via a 5 V relay on M910q USB, after the LVD); speakers via an ISO adapter (ISO B)</td>
                 </tr>
                 <tr>
                   <td>Camera set</td>

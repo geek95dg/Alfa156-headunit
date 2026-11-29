@@ -78,7 +78,7 @@ X1 (+AKU za F1 20 A) → D5 (TVS) + C1 → K1 (styk 30 → 87)
 Na płytce **nie ma** ładowarek, XH-M603, wkładek FC1/FC2 ani F12. Przez
 nie płyną prądy od strony banku — przy F12 do ok. 2,2 kA zwarciowo — których
 ścieżka na laminacie nie ma prawa nieść. Stoją obok, na przewodach 2,5 mm²
-i 4 mm², dokładnie jak w §2.1 [`SCHEMATY_POLACZEN.md`](SCHEMATY_POLACZEN.md).
+i 6 mm² (za F12 = MIDI 30 A), dokładnie jak w §2.1 [`SCHEMATY_POLACZEN.md`](SCHEMATY_POLACZEN.md).
 Masy obu XY-SK120 (wejście = wyjście, brak izolacji) i obu XH-M603 idą
 **prosto do punktu masy przy banku**, nie przez płytkę (ZB §5.6).
 
@@ -134,14 +134,16 @@ a płytka i tak stoi tuż przy odbiornikach.
 **J1 bierze pomiar z osobnego przewodu, nie z szyny.** LVD i szyna za nim
 widzą napięcie banku minus spadek na parze 10 mm² (pętla ≈ 15,5 mΩ: ok.
 0,31 V przy 20 A, 0,1 V przy samym komputerze, 5 mV w S3 — ZB §8a.1).
-Przewód 18 nie przewodzi prądu, więc dzielnik R5/R6 dostaje **prawdziwe
-napięcie banku**. Masą odniesienia jest gwiazda przodu (X8.2 / J1.3).
+Przewód 18 nie przewodzi prądu, więc dzielnik R5/R6 dostaje napięcie banku
+**bez spadku na czerwonym 10 mm²**. Masą odniesienia jest gwiazda przodu
+(X8.2 / J1.3), więc spadek na czarnym powrocie zostaje: ~0,05 V przy samym
+PC, ~0,16 V przy 20 A, praktycznie zero w S3 (ZB §8a.2).
 
 **Gałąź wzmacniacza nie wchodzi na płytkę.** F14 (ATO 20 A w hermetycznej
 oprawce inline na 4–6 mm²) siedzi na bloku wejściowym **przed** LVD, za nią
 przekaźnik KA (Bosch 0 332 209 150, 30 A) i +12 V wzmacniacza — prąd
 szczytowy ~8–10 A, którego ścieżka płytki B nie musi nieść (ZB §8.1). ATO
-wystarcza, bo na końcu pary 10 mm² prąd zwarciowy to szacunkowo 500–650 A
+wystarcza, bo na końcu pary 10 mm² prąd zwarciowy to szacunkowo 500–600 A
 (12,8 V / ok. 20 mΩ pętli, banku i styków) — poniżej ok. 1 kA zdolności
 wyłączania ATO. Cewkę KA zasila X14 (F15, **za** LVD) przez moduł 5 V z USB
 M910q: wzmacniacz gra tylko, gdy BCM pracuje i bank jest powyżej progu LVD.
@@ -229,7 +231,7 @@ prądu z banku — to **przyjęcie**, które potwierdza test ZB §6.4 pkt 6.
 | F8 = 10 A | M910q do 65 W bez limitu RAPL: 6,6 A przy 11 V |
 | Płytka B pod deską, za LVD | z bagażnika idzie jedna para 10 mm² (ZB §8a); wkładki odgałęzień stoją przy odbiornikach, na początku krótkich odcinków |
 | Odgałęzienia F8–F11, F13, F15 na płytce B | zastępują listwę bezpiecznikową (40–70 zł) dla tych obwodów; F1, F7, F12, FC1/FC2, FK, **FB1…FB7** i 1 A przewodu pomiarowego zostają inline przy źródłach, F14 inline przy bloku wejściowym |
-| J1 z osobnego przewodu pomiarowego | szyna za LVD jest pod deską, za parą 10 mm² — jej napięcie zawiera spadek do ~0,3 V |
+| J1 z osobnego przewodu pomiarowego | szyna za LVD jest pod deską, za parą 10 mm² — jej napięcie zawiera spadek do ~0,3 V; J1 usuwa część na „+” (na czarnym powrocie do ~0,16 V zostaje) |
 | Ścieżki AKU / CHGIN wzmocnione drutem 2,5 mm² | do 13 A przez płytkę A |
 
 ---
@@ -246,7 +248,7 @@ prądu z banku — to **przyjęcie**, które potwierdza test ZB §6.4 pkt 6.
 | **470 µF na wyjściu step-upu (bez NTC)** | tylko przy „czkawce” (ZB §3.2b) — wtedy w linii, poza płytką |
 | **Kompensacja temperaturowa ładowania** | XY-SK120 nie ma wejścia NTC (w dostępnych materiałach) — CV przestawiasz sezonowo (ZB §5.5) |
 | **F14 i przekaźnik KA na płytce** | gałąź F14 ATO 20 A → KA → wzmacniacz idzie z bloku wejściowego pod deską, **przed** LVD, inline (~10 A szczytowo); na płytce jest tylko zasilanie cewki KA — X14 za F15 1 A, kluczowane modułem 5 V z USB M910q (ZB §8.1, SCHEMATY §2.6); płytka wzmacniacza nie ma REM |
-| **Woltomierz z bocznikiem 50 A** | dzielnik R5/R6 + ADC sensor-huba pokazuje napięcie banku w BCM (z przewodu pomiarowego, bez spadku na parze) |
+| **Woltomierz z bocznikiem 50 A** | dzielnik R5/R6 + ADC sensor-huba pokazuje napięcie banku w BCM (z przewodu pomiarowego, bez spadku na czerwonym 10 mm²) |
 | **Metalizacja otworów, druga warstwa, soldermaska** | jednostronna, THT (poza D5), ścieżki mocy 4–8 mm, sygnałowe ≥ 1,5 mm, prześwity ≥ 0,65 mm (pilnuje ich generator) — projekt od początku pod trawienie w domu |
 
 ---
@@ -329,8 +331,8 @@ układem:
 
 | Etap | Co robisz | Co działa po etapie |
 |------|-----------|---------------------|
-| **1** | Trawisz i uzbrajasz **płytkę B**. W skrzynce pod deską: blok wejściowy na czerwonym 10 mm² (F7 MIDI 40 A przy bloku L+ banku — przykręcasz ją jako ostatnią, ZB §8a.3), XH-M609 VOUT+ → X8.1, X8.2 i czarny 10 mm² do gwiazdy przodu, step-up → X9, LM2596 → X10, MP1584 → X11, AUX → X12 | cała dystrybucja pod deską |
-| **2** | Przewód pomiarowy 18 (0,5 mm², 1 A przy bloku L+) → J1.1, J1.2/J1.3 → ADC sensor-huba (ZB §13.4: `BATT:` w sketchu, progi w `battery.py`) | BCM widzi prawdziwe napięcie banku |
+| **1** | Trawisz i uzbrajasz **płytkę B**. W skrzynce pod deską: blok wejściowy na czerwonym 10 mm² (F7 MIDI 40 A stoi jako pierwsza na bloku L+ banku (ZB §8a.3); wkładkę wkładasz na końcu (ZB §11 Etap 4)), XH-M609 VOUT+ → X8.1, X8.2 i czarny 10 mm² do gwiazdy przodu, step-up → X9, LM2596 → X10, MP1584 → X11, AUX → X12 | cała dystrybucja pod deską |
+| **2** | Przewód pomiarowy 18 (0,5 mm², 1 A przy bloku L+) → J1.1, J1.2/J1.3 → ADC sensor-huba (ZB §13.4: `BATT:` w sketchu, progi w `battery.py`) | BCM widzi napięcie banku bez spadku na „+” (dokładnie w S3) |
 | **2a** | Opcje: wstrzykiwacz telefonu → X13 (F13), moduł 5 V na USB M910q + cewka KA → X14 (F15), gałąź F14 → KA → wzmacniacz z bloku wejściowego (ZB §8.1) | audio i telefon |
 | **3** | Trawisz i uzbrajasz **płytkę A** (bagażnik). Na stole ustawiasz i sprawdzasz **obie** XY-SK120 i **oba** XH-M603 (ZB §11 Etap 1, z testem §6.4 pkt 6). Podłączasz K1 pod zapłon / D+ (przez FK 1 A z przodu), ładowarki pod X2.1 / X2.2, gałęzie z FC1/FC2, przewód przez F12 do bloku L+ | ładowanie z warstwą nadnapięciową |
 
@@ -368,7 +370,7 @@ Płytka B
 [ ] X14 → moduł 5 V → cewka KA: KA klika tylko przy działającym M910q
 
 W aucie, po montażu pary 10 mm²
-[ ] przy ~20 A różnica J1.1 − X8.1 ≈ 0,3 V, w S3 ≈ 0 (spadek na parze, ZB §8a.1)
+[ ] przy ~20 A różnica J1.1 − X8.1 ≈ 0,15–0,25 V (czerwony 10 mm² + F7 + styk LVD), w S3 ≈ 0 (ZB §8a.1)
 [ ] gwiazda przodu ↔ karoseria: przerwa (przy odpiętym czarnym 10 mm²)
 
 Przetwornica step-up 20 V — pełny test ZB §3.4

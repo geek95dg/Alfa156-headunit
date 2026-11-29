@@ -419,7 +419,7 @@ s.wire([m_bt, (140, 342)], "minus")
 s.gnd(140, 342, "nadwozie", c="ch", lc="chl")
 
 f1 = s.module(320, 245, 200, 80, "modP",
-              ["F1 · 20 A", "MIDI/AMI lub ANL ≥ 2,5 kA", "≤ 30 cm od klemy „+”"])
+              ["F1 · MIDI 30 A", "MIDI 2 kA (ZB §7.4) / ANL", "≤ 30 cm od klemy „+”"])
 s.wire([p_bt, (320, Y1)])
 s.tag(284, Y1, "1")
 s.txt(284, Y1 - 14, "6 mm²", "wlc")
@@ -600,11 +600,11 @@ s.txt(780, 1130, "(otwór na", "wnc")
 s.txt(780, 1145, "narty)", "wnc")
 
 # 9: złączenie ładowarek → F12 → L+
-f12l, f12r = s.fuse_h(790, 890, "F12", "15 A · MIDI/ANL")
+f12l, f12r = s.fuse_h(790, 890, "F12", "MIDI 30 A")
 s.wire([(1060, YJ), (1100, YJ), (1100, 890), f12r])
 s.wire([f12l, (640, 890), (640, YT - 8)])
 s.tag(1100, 800, "9")
-s.txt(1118, 790, "4 mm², ≤ 1 m", "wl")
+s.txt(1118, 790, "6 mm², ≤ 1 m", "wl")
 s.txt(1118, 806, "ładowanie → L+", "wl")
 
 # 18: pomiar napięcia banku — osobny przewód do J1 płytki B pod deską
@@ -888,8 +888,8 @@ iso_rows = [
     ("• A7 ACC/zapłon → PC817 Nano #2 (sygnał zapłonu; FK 1 A → K1)", "note"),
     ("• A6 światła → wolny kanał PC817 (opcja, tryb nocny)", "note"),
     ("• A8 masa auta — tylko strona LED PC817, nie do GW", "note"),
-    ("• A4 +12 V stałe (bezpiecznik radia) — NIE zasila wzmacniacza", "note"),
-    ("• ani niczego z bufora; A5 (remote) nieużywane.", "note"),
+    ("• A4 +12 V stałe (bezpiecznik radia) — NIE zasila wzmacniacza ani bufora", "note"),
+    ("• A5 (antena / remote z radia) — nieużywane", "note"),
 ]
 s.rect(40, YD + 20, 720, 26 + 20 * len(iso_rows), "noteb")
 for i, (t, c) in enumerate(iso_rows):

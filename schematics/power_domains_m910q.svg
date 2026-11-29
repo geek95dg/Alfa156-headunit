@@ -49,7 +49,7 @@
 <rect class="fs" x="348" y="122" width="24" height="12" rx="2"/>
 <line stroke="#a8321a" stroke-width="1.5" x1="351" y1="128" x2="369" y2="128"/>
 <text class="fusec" x="360" y="104">MIDI</text>
-<text class="fusec" x="360" y="116">F12</text>
+<text class="fusec" x="360" y="116">F12 30 A</text>
 <text class="note" x="344" y="150">6 mm²</text>
 <rect class="box" x="400" y="84" width="300" height="88" rx="6"/>
 <text class="h" x="550" y="106">Bank 7 × CSB HR1221W — 35,7 Ah</text>
@@ -98,7 +98,8 @@
 <rect class="boxC" x="670" y="238" width="180" height="80" rx="6"/>
 <text class="h" x="760" y="260">KA — przekaźnik</text>
 <text class="t" x="760" y="277">Bosch 0 332 209 150</text>
-<text class="t" x="760" y="294">30 A · cewka z F15</text>
+<text class="t" x="760" y="294">cewka: F15 → styk modułu 5 V</text>
+<text class="notec" x="760" y="311">(moduł z portu USB M910q)</text>
 <path class="wC" d="M850 278 L900 278"/>
 <text class="notec" x="875" y="300">≤ 1 m</text>
 <rect class="boxC" x="900" y="238" width="190" height="80" rx="6"/>
@@ -365,7 +366,7 @@
 <text class="tl" x="500" y="1372">• RCA z DAC 0,5–1 m → rozgałęźniki Y → 4 wejścia</text>
 <text class="tl" x="500" y="1388">• głośniki: adapter ISO → ISO B (fabryczna wiązka);</text>
 <text class="tl" x="515" y="1404">ISO A7 = zapłon dla PC817, A4 nie zasila niczego</text>
-<text class="tl" x="500" y="1420">• ATO wystarcza: zwarcie na końcu pary ≈ 500–650 A</text>
+<text class="tl" x="500" y="1420">• ATO wystarcza: zwarcie na końcu pary ≈ 500–600 A</text>
 <text class="tl" x="515" y="1436">(szacunek, ZB §8.1) — poniżej ~1 kA ATO</text>
 <text class="note" x="500" y="1452">Szczyty ~8–10 A omijają styk LVD 20 A (ZB §2.2, §7.4).</text>
 <rect class="box" x="920" y="1228" width="440" height="250" rx="6"/>

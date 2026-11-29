@@ -291,7 +291,7 @@ s.lines(180, TOP + 22, [
 s.wire([(320, 128), (400, 128)])
 s.fuse_h(348, 128)
 s.txt(360, 104, "MIDI", "fusec")
-s.txt(360, 116, "F12", "fusec")
+s.txt(360, 116, "F12 30 A", "fusec")
 s.txt(344, 150, "6 mm²", "note")
 
 s.box(400, TOP, 300, TH)
@@ -360,7 +360,8 @@ s.box(670, FRY, 180, FRH, "boxC")
 s.lines(760, FRY + 22, [
     ("KA — przekaźnik", "h"),
     ("Bosch 0 332 209 150", "t"),
-    ("30 A · cewka z F15", "t")], step=17)
+    ("cewka: F15 → styk modułu 5 V", "t"),
+    ("(moduł z portu USB M910q)", "notec")], step=17)
 s.wire([(850, FMID), (900, FMID)], "wC")
 s.txt(875, FMID + 22, "≤ 1 m", "notec")
 s.box(900, FRY, 190, FRH, "boxC")
@@ -610,7 +611,7 @@ s.lines(AX + 20, BY + 32, [
     "• RCA z DAC 0,5–1 m → rozgałęźniki Y → 4 wejścia",
     "• głośniki: adapter ISO → ISO B (fabryczna wiązka);",
     "   ISO A7 = zapłon dla PC817, A4 nie zasila niczego",
-    "• ATO wystarcza: zwarcie na końcu pary ≈ 500–650 A",
+    "• ATO wystarcza: zwarcie na końcu pary ≈ 500–600 A",
     "   (szacunek, ZB §8.1) — poniżej ~1 kA ATO",
     ("Szczyty ~8–10 A omijają styk LVD 20 A (ZB §2.2, §7.4).", "note"),
 ], step=16)

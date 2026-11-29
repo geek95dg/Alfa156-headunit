@@ -874,7 +874,7 @@ z parowaniem telefonów.
 > skrzynki pod deską, a stamtąd z bloku wejściowego (**przed** LVD) przez
 > **F14** (ATO 20 A w hermetycznej oprawce, krótki przewód 4–6 mm²) i styk
 > przekaźnika **KA** (Bosch 0 332 209 150, 30 A). ATO wystarcza, bo na końcu
-> pary prąd zwarciowy to szacunkowo 500–650 A, poniżej ok. 1 kA zdolności
+> pary prąd zwarciowy to szacunkowo 500–600 A, poniżej ok. 1 kA zdolności
 > wyłączania ATO. Gałąź mocy **omija przekaźnik LVD** — XH-M609 ma
 > 20 A, a szczyty wzmacniacza ~8–10 A dodałyby się do ~6,6 A M910q przy 11 V
 > (razem ~15–17 A, a z resztą odbiorników ~18,5–20,5 A — ZB §7.4)
@@ -932,9 +932,11 @@ z filtrem NE5532 ([Allegro](https://allegro.pl/listing?string=TPA3116%20subwoofe
 30–60 zł), zasilana z tej samej linii za KA przez własny bezpiecznik 15 A
 ATO, sygnał z tego samego DAC-a przez rozgałęźnik Y. Przy 14 V daje ok.
 25 W na 4 Ω (PBTL) albo ok. 45 W na 2 Ω; „100 W” wymaga ok. 24 V (step-up
-12 → 24 V ≥ 150 W) — decyzja później. KA 30 A, F14 20 A i F7 40 A
-mieszczą wzmacniacz razem z subwooferem 14 V; wariant 24 V wymaga
-ponownego przeliczenia.
+12 → 24 V ≥ 150 W) — decyzja później. **F14 20 A nie wystarcza na
+wzmacniacz + subwoofer** (szczyty ~12–17 A): podnieś F14 do ATO 25–30 A
+na przewodzie 6 mm² i sprawdź KA 30 A oraz F7 40 A, które w szczytach
+zbliżają się do granicy (ZB §13.5); wariant 24 V wymaga ponownego
+przeliczenia.
 
 ---
 

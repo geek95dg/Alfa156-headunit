@@ -22,12 +22,12 @@ Uzasadnienia i nastawy toru zasilania: [`ZASILANIE_BUFOROWANE.md`](ZASILANIE_BUF
 
 | Sekcja | Cena (PLN) |
 |--------|-----------|
-| A. Zasilanie buforowe (bez stali na kosze; z parą 10 mm² i skrzynką pod deską) | ~1300–1950 |
+| A. Zasilanie buforowe (bez stali na kosze i bez zapasowego zasilacza A1z; z parą 10 mm² i skrzynką pod deską) | ~1110–1970 |
 | B. Ekran 10,1" | ~380–750 |
 | C. K-Line, paliwo, temperatura | ~60–130 |
 | D. Przyciski | ~100–130 |
 | E. Audio: wzmacniacz TDA7850, DAC USB, adapter ISO, krótkie okablowanie, KA (bez subwoofera) | ~290–600 |
-| **Razem** | **~2150–3550** |
+| **Razem** | **~1940–3580** |
 
 ---
 
@@ -105,7 +105,7 @@ przewodu prawdziwe napięcie banku).
 > ANL: ZB §7.4. 30 A nadal chroni przewód 6 mm² — to wariant przewidziany
 > w ZB §8.1. Przewód przy F12 zrób wtedy też z **6 mm²** (to tylko krótki
 > odcinek w bagażniku). **F14 (wzmacniacz) to teraz ATO 20 A pod deską**
-> (E4): na końcu pary 10 mm² prąd zwarciowy to szacunkowo ok. 500–650 A,
+> (E4): na końcu pary 10 mm² prąd zwarciowy to szacunkowo ok. 500–600 A,
 > poniżej ~1 kA zdolności wyłączania ATO.
 
 | # | Element | Specyfikacja | Szt. | Cena (PLN) | Gdzie |
@@ -134,7 +134,7 @@ car-audio OFC), **nie CCA** — w ofercie szukaj „miedź / Cu” (ZB §8.2).
 
 | # | Element | Specyfikacja | Ilość | Cena (PLN) | Gdzie |
 |---|---------|--------------|-------|-----------|-------|
-| A19a | **Przewód 10 mm² OFC** (car-audio OFC 10 mm² / 8 AWG albo FLRY-B 10 mm², czysta miedź) | **jedyna para mocy do przodu**: czerwony ~5 m (blok L+ → F7 40 A → blok wejściowy pod deską, trasa ~4,5–5 m + krótki mostek L+ → F7) + czarny ~5 m (gwiazda masy pod deską → punkt masy banku P− / S1). Pętla 2 × 4,5 m ≈ 15,5 mΩ: przy 20 A ≈ 0,31 V, przy samym PC ≈ 0,1 V (ZB §8a) | ~10 m | 100–180 | 🔎 [Allegro](https://allegro.pl/listing?string=przew%C3%B3d%2010mm2%20OFC%20miedziany) |
+| A19a | **Przewód 10 mm² OFC** (car-audio OFC 10 mm² / 8 AWG albo FLRY-B 10 mm², czysta miedź) | **jedyna para mocy do przodu**: czerwony ~5 m (blok L+ → F7 40 A → blok wejściowy pod deską, trasa ~4,5–5 m + krótki mostek L+ → F7) + czarny ~5 m (gwiazda masy pod deską → blok masy banku za S1 — nie na P−). Pętla 2 × 4,5 m ≈ 15,5 mΩ: przy 20 A ≈ 0,31 V, przy samym PC ≈ 0,1 V (ZB §8a) | ~10 m | 100–180 | 🔎 [Allegro](https://allegro.pl/listing?string=przew%C3%B3d%2010mm2%20OFC%20miedziany) |
 | A19 | **Przewód 6 mm²** | czerwony ~8 m + czarny ~3 m — w bagażniku: F1 → bagażnik (~5 m), łącznik L ↔ P, F12 → L+, S1; pod deską krótko: blok wejściowy → XH-M609 → płytka B (X8) i masa do gwiazdy (przed nimi jest tylko F7 40 A) | 11 m | 120–170 | 🔎 [FLRY-B 6 mm²](https://allegro.pl/listing?string=przew%C3%B3d%20FLRY-B%206mm2) |
 | A20 | **Przewód 4 mm²** | czerwony ~3 m + czarny ~3 m, wszystko pod deską: F8 → wejście przetwornicy, 20 V do M910q 2 × 0,5–1 m, masy modułów do gwiazdy. **Długi przewód 20 V z bagażnika odpada** | ~6 m | 30–55 | 🔎 [FLRY-B 4 mm²](https://allegro.pl/listing?string=przew%C3%B3d%20FLRY-B%204mm2) |
 | A21 | **Przewód 2,5 mm²** FLRY-B | 14 odcinków pakiet → blok (~0,25 m, **równe ±30 mm**), gałęzie ładowarek | ~12 m | 50–80 | 🔎 [FLRY-B 2,5 mm²](https://allegro.pl/listing?string=przew%C3%B3d%20FLRY-B%202.5mm2) |
@@ -316,7 +316,8 @@ brutto, odbiorniki biorą PC 4–6 A + wzmacniacz 2–4 A → na ładowanie zost
 ok. 0–4 A; **głośna muzyka w czasie jazdy może bank powoli rozładowywać**.
 Na postoju z muzyką wzmacniacz rozładowuje bank do LVD 11,0 V — wtedy gaśnie
 M910q, a z nim wzmacniacz (docelowo BCM usypia M910q wcześniej, przy
-`CRITICAL_V` 11,20 V — ZB §9.1, §13.4). W S3 i po wyłączeniu gałąź wzmacniacza bierze 0
+`CRITICAL_V` 11,20 V, zalecane 11,40 V, i wyłącza wzmacniacz przy `LOW_V`;
+przy muzyce LVD może jednak zadziałać pierwsze — ZB §7.2, §9.1, §13.4). W S3 i po wyłączeniu gałąź wzmacniacza bierze 0
 (KA rozwarty); cewka KA (ok. 150 mA) pobiera prąd tylko, gdy BCM pracuje.
 
 ### E.2 Lista
@@ -327,7 +328,7 @@ M910q, a z nim wzmacniacz (docelowo BCM usypia M910q wcześniej, przy
 | E1z | *(zapas)* **Płytka TDA7388** („4 × 41 W” to moc maksymalna) | karta ST: 26 W typ. przy 10 % THD, 14,4 V, 4 Ω — też wystarcza na KFC-S1756 | 0–1 | 15–40 | 🔎 [Allegro](https://allegro.pl/listing?string=TDA7388%20wzmacniacz) · 🔎 [AliExpress](https://www.aliexpress.com/w/wholesale-TDA7388-amplifier-board.html) |
 | E2 | **Radiator** ok. 1 °C/W lub lepszy (płyta / obudowa aluminiowa) + pasta termoprzewodząca; *(opcjonalnie)* mały wentylator 12 V z linii za KA **przez własną wkładkę 1 A ATO w oprawce inline przy odczepie** (cienkich przewodów F14 20 A nie chroni) | pod deską / w nogach pasażera, z przewiewem, nie na wykładzinie, z dala od modułu poduszki i pedałów | 1 kpl. | 20–50 | 🔎 [Allegro](https://allegro.pl/listing?string=radiator%20aluminiowy%20wzmacniacz) |
 | E3 | **Przekaźnik Bosch 0 332 209 150** (12 V / 30 A, 5 pinów) **+ podstawka 5-pin** (jak A4) | **KA** — F14 → COM → NO → +12 V wzmacniacza; pod deską, obok bloku wejściowego. 30 A z zapasem na przyszły subwoofer (E.3) | 1 | 25–45 | 🔎 [przekaźnik](https://allegro.pl/listing?string=przeka%C5%BAnik%20bosch%200%20332%20209%20150) · 🔎 [podstawka](https://allegro.pl/listing?string=podstawka%20przeka%C5%BAnika%20samochodowego%205%20pin) |
-| E4 | **Wkładka ATO 20 A** (Littelfuse/MTA, + 1 zapas) **+ hermetyczna oprawka inline ATO na 4–6 mm²** | **F14** — pod deską, tuż za blokiem wejściowym, przed KA. ATO wystarcza, bo stoi na końcu pary 10 mm²: prąd zwarciowy ≈ 12,8 V / (≈ 15 mΩ pętli + ≈ 5 mΩ banku + styki) ≈ **500–650 A** (szacunek) < ~1 kA zdolności wyłączania ATO. Dawny F14 MIDI 30 A przy banku **odpada** | 1 kpl. | 10–20 | 🔎 [Allegro](https://allegro.pl/listing?string=oprawka%20bezpiecznika%20ATO%20hermetyczna%206mm2) |
+| E4 | **Wkładka ATO 20 A** (Littelfuse/MTA, + 1 zapas) **+ hermetyczna oprawka inline ATO na 4–6 mm²** | **F14** — pod deską, tuż za blokiem wejściowym, przed KA. ATO wystarcza, bo stoi na końcu pary 10 mm²: prąd zwarciowy ≈ 12,8 V / (≈ 15 mΩ pętli + ≈ 5 mΩ banku + styki) ≈ **500–600 A** (szacunek) < ~1 kA zdolności wyłączania ATO. Dawny F14 MIDI 30 A przy banku **odpada** | 1 kpl. | 10–20 | 🔎 [Allegro](https://allegro.pl/listing?string=oprawka%20bezpiecznika%20ATO%20hermetyczna%206mm2) |
 | E5 | **Wkładka ATO 1 A** (Littelfuse/MTA) | **F15** — zasilanie cewki KA z dystrybucji za LVD; siedzi na płytce B (X14) / listwie A5, osobna oprawka niepotrzebna | 1 | 1–3 | 🔎 [Allegro](https://allegro.pl/listing?string=bezpieczniki%20ATO%20littelfuse%20zestaw) |
 | E6 | **1N4007** | równolegle do cewki KA (katoda do +) | 1–2 | 1–2 | 🔎 [TME](https://www.tme.eu/pl/katalog/?search=1N4007) |
 | E7 | **Moduł przekaźnika 1-kanałowy 5 V z optoizolacją** (SRD-05VDC, jak A6) + kabel USB-A do przecięcia + przewód 0,75 mm² | zasilany **bezpośrednio z portu USB M910q** (nie z hubu); styk NO szeregowo w zasilaniu cewki KA | 1 kpl. | 10–25 | 🔗 [przekaźnik](https://allegro.pl/produkt/013-1-kanalowy-modul-przekaznika-5v-10a-1ch-avr-arduino-optoizolacja-4cf1d074-85ae-4309-9620-b445c09777d9?offerId=9431454240) |
@@ -352,7 +353,7 @@ M910q, a z nim wzmacniacz (docelowo BCM usypia M910q wcześniej, przy
 
 | # | Element | Specyfikacja / po co | Szt. | Cena (PLN) | Gdzie |
 |---|---------|----------------------|------|-----------|-------|
-| E13 | **Płytka TPA3116D2 mono z filtrem dolnoprzepustowym NE5532** | zasilanie z tej samej linii za KA przez **własny bezpiecznik ATO 10 A** w miejscu rozgałęzienia (za parą 10 mm², F14 i KA prąd zwarciowy < 0,65 kA — w granicach ATO; oprawka hermetyczna na 4–6 mm²); sygnał z tego samego DAC przez Y | 0–1 | 30–60 | 🔎 [Allegro](https://allegro.pl/listing?string=TPA3116%20subwoofer%20NE5532) |
+| E13 | **Płytka TPA3116D2 mono z filtrem dolnoprzepustowym NE5532** | zasilanie z tej samej linii za KA przez **własny bezpiecznik ATO 15 A** w miejscu rozgałęzienia (za parą 10 mm², F14 i KA prąd zwarciowy ok. 0,5–0,6 kA, najgorzej ~0,8 kA — w granicach ATO; oprawka hermetyczna na 4–6 mm²); sygnał z tego samego DAC przez Y | 0–1 | 30–60 | 🔎 [Allegro](https://allegro.pl/listing?string=TPA3116%20subwoofer%20NE5532) |
 
 > **Uczciwie o mocy.** Przy 14 V TPA3116D2 daje ok. 25 W na 4 Ω (PBTL) albo
 > ok. 45 W na 2 Ω. Reklamowane „100 W” wymaga ok. 24 V (przetwornica

@@ -243,16 +243,16 @@
 <line class="w" x1="1570" y1="610" x2="1570" y2="648"/>
 <line class="w" x1="1570" y1="648" x2="1570" y2="658"/>
 <text class="re" x="1555" y="626">F12</text>
-<text class="ve" x="1555" y="641">15 A</text>
+<text class="ve" x="1555" y="641">30 A</text>
 <line class="w" x1="1570" y1="658" x2="1570" y2="690"/>
 <line class="w" x1="1570" y1="690" x2="1600" y2="690"/>
 <rect class="wnb" x="1558" y="666" width="24" height="18"/>
 <text class="wn" x="1570" y="680">B</text>
-<text class="te" x="1640" y="714">4 mm² → BLOK L+ BANKU</text>
+<text class="te" x="1640" y="714">6 mm² → BLOK L+ BANKU</text>
 <text class="ve" x="1640" y="730">F12: MIDI 30 A przy bloku (ZB §8.1)</text>
 <circle class="term" cx="250" cy="580" r="7"/>
 <text class="te" x="234" y="585"></text>
-<text class="pin" x="262" y="566">X6.1 ZAPŁON / D+</text>
+<text class="pin" x="262" y="566">X6.1</text>
 <rect class="wnb" x="204" y="555" width="24" height="18"/>
 <text class="wn" x="216" y="569">4</text>
 <line class="w" x1="190" y1="580" x2="250" y2="580"/>
@@ -286,7 +286,7 @@
 <text class="te" x="234" y="629"></text>
 <text class="pine" x="236" y="629">X6.2 przelot dalej</text>
 <text class="v" x="470" y="540">X6.2 = przelot tylko przy X6.1 z zapłonu/ACC</text>
-<text class="v" x="470" y="556">(przy D+: wolny — PC817 i REM z zapłonu osobno)</text>
+<text class="v" x="470" y="556">(przy D+: wolny — PC817 zapłonu z ISO A7 osobno)</text>
 <line class="wg" x1="300" y1="720" x2="930" y2="720"/>
 <text class="gl" x="560" y="688">POLE MASY PŁYTKI A</text>
 <text class="gl" x="560" y="704">(dolny pas miedzi)</text>
@@ -517,7 +517,7 @@
 <text class="tb" x="60" y="1548">X2.1 / X2.2</text>
 <text class="nt" x="240" y="1548">K1:87 → IN+ XY-SK120 #1 / #2 (przewody 6 i 6a, 2,5 mm²)</text>
 <text class="tb" x="60" y="1572">poza płytką</text>
-<text class="nt" x="240" y="1572">XY-SK120 → XH-M603 → FC1/FC2 7,5 A → złączenie → F12 15 A → L+</text>
+<text class="nt" x="240" y="1572">XY-SK120 → XH-M603 → FC1/FC2 7,5 A → złączenie → F12 MIDI 30 A → L+</text>
 <text class="tb" x="60" y="1596">X6.1 / X6.2</text>
 <text class="nt" x="240" y="1596">zapłon albo D+ przez FK 1 A (przewód 4) · przelot tylko przy zapłonie</text>
 <text class="tb" x="60" y="1620">GND M4</text>
@@ -554,7 +554,7 @@
 <text class="nt" x="78" y="2036">LVD), drugiego TVS, kondensatora na szynie, kompensacji temperatury.</text>
 <text class="nh" x="60" y="2066">Masy i pomiar.</text>
 <text class="nt" x="78" y="2084">A: śruba M4 → punkt masy przy banku. B: X8.2 → gwiazda przodu, połączona z bankiem tylko czarnym 10 mm² (ZB §8.3); otwory na słupkach nylonowych.</text>
-<text class="nt" x="78" y="2102">J1.1 = przewód 18 z bloku L+ — V_BANK bez spadku na parze 10 mm² (ZB §8a.1).</text>
+<text class="nt" x="78" y="2102">J1.1 = przewód 18 z bloku L+ — bez spadku na czerwonym 10 mm²; spadek na czarnym powrocie (≤ ~0,15 V przy 20 A) zostaje, dokładnie w S3 (ZB §8a.2).</text>
 <text class="nh" x="40" y="2140">Nastawy: M1a/M1b CV 14,40 V / CC 5,0 A · M2a/M2b 15,30 / 14,00 V · M3 (XH-M609) 11,00 / 12,60 V · step-up 20,0 V, próg wejścia 10,5 V (ZB §3, §3.4).</text>
 <text class="nt" x="40" y="2164">Montaż i trawienie: docs/PCB_ZASILANIE.md · mozaika: pcb_power_etch.svg · rozmieszczenie: pcb_power_layout.svg</text>
 </svg>
