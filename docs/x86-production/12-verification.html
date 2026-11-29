@@ -319,7 +319,13 @@
               <tbody>
                 <tr>
                   <td>Audio plays through USB DAC</td>
-                  <td>Test audio file plays through speakers via ES9038Q2M DAC</td>
+                  <td>Test audio file plays through speakers via ES9038Q2M DAC (<code>aplay -l</code> lists the USB card; <code>cat /proc/asound/cardX/stream0</code> shows the active format)</td>
+                  <td></td>
+                  <td></td>
+                </tr>
+                <tr>
+                  <td>Amplifier follows BCM</td>
+                  <td>Suspend to S3 (long PLAY on the panel or key off): the USB port feeding the amp relay module reads 0 V, relay KA drops out and the TDA7850 board has no supply; on wake the amp plays again</td>
                   <td></td>
                   <td></td>
                 </tr>
@@ -617,8 +623,8 @@ echo "============================================"</code></pre>
                 <tr>
                   <td>No audio</td>
                   <td>Dashboard loads but no sound from speakers</td>
-                  <td>USB DAC not default sink or PipeWire not running</td>
-                  <td><code>wpctl set-default &lt;dac-sink-id&gt;</code>; verify <code>systemctl --user status pipewire</code></td>
+                  <td>USB DAC not default sink or PipeWire not running; or the amplifier has no supply (relay KA open)</td>
+                  <td><code>wpctl set-default &lt;dac-sink-id&gt;</code>; verify <code>systemctl --user status pipewire</code>; check F14 / F15, that the 5 V relay module sits on a direct M910q port with 5 V while running, and that KA clicks on wake</td>
                 </tr>
                 <tr>
                   <td>K-Line not detected</td>

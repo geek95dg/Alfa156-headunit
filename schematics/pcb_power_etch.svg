@@ -105,107 +105,142 @@
 </g>
 <text class="h" x="16" y="112.5">PŁYTKA B · 100 × 60 mm</text>
 <g transform="translate(16,115)">
-<path class="cuw" stroke-width="8" d="M 9 17.62 L 86 17.62"/>
-<path class="cuw" stroke-width="6" d="M 24 17.62 L 24 27"/>
-<path class="cuw" stroke-width="6" d="M 24 36.2 L 24 52"/>
-<path class="cuw" stroke-width="6" d="M 42 17.62 L 42 27"/>
-<path class="cuw" stroke-width="6" d="M 42 36.2 L 42 52"/>
-<path class="cuw" stroke-width="6" d="M 58 17.62 L 58 27"/>
-<path class="cuw" stroke-width="6" d="M 58 36.2 L 58 52"/>
-<path class="cuw" stroke-width="6" d="M 74 17.62 L 74 27"/>
-<path class="cuw" stroke-width="6" d="M 74 36.2 L 74 52"/>
-<path class="cuw" stroke-width="6" d="M 20.2 52 L 27.8 52"/>
-<path class="cuw" stroke-width="4" d="M 39.5 52 L 44.5 52"/>
-<path class="cuw" stroke-width="4" d="M 55.5 52 L 60.5 52"/>
-<path class="cuw" stroke-width="4" d="M 71.5 52 L 76.5 52"/>
-<path class="cuw" stroke-width="1.5" d="M 86 27.78 L 86 32"/>
-<path class="cuw" stroke-width="1.5" d="M 86 30 L 93 30 L 93 32"/>
-<path class="cuw" stroke-width="1.5" d="M 86 30 L 83 30 L 83 52"/>
-<path class="cuw" stroke-width="2" d="M 93 40 L 93 42.16"/>
-<path class="cuw" stroke-width="2" d="M 86 42.16 L 97 42.16"/>
-<path class="cuw" stroke-width="2" d="M 88 42.16 L 88 52"/>
-<path class="cuw" stroke-width="2" d="M 9 10 L 14 5 L 97 5 L 97 42.16"/>
+<path class="cuw" stroke-width="8" d="M 9 17.62 L 76 17.62"/>
+<path class="cuw" stroke-width="6" d="M 16 17.62 L 16 27"/>
+<path class="cuw" stroke-width="6" d="M 16 36.2 L 16 52"/>
+<path class="cuw" stroke-width="6" d="M 28 17.62 L 28 27"/>
+<path class="cuw" stroke-width="4" d="M 28 36.2 L 28 52"/>
+<path class="cuw" stroke-width="6" d="M 40 17.62 L 40 27"/>
+<path class="cuw" stroke-width="4" d="M 40 36.2 L 40 52"/>
+<path class="cuw" stroke-width="6" d="M 52 17.62 L 52 27"/>
+<path class="cuw" stroke-width="4" d="M 52 36.2 L 52 52"/>
+<path class="cuw" stroke-width="6" d="M 64 17.62 L 64 27"/>
+<path class="cuw" stroke-width="4" d="M 64 36.2 L 64 52"/>
+<path class="cuw" stroke-width="6" d="M 76 17.62 L 76 27"/>
+<path class="cuw" stroke-width="4" d="M 76 36.2 L 76 52"/>
+<path class="cuw" stroke-width="6" d="M 12.19 52 L 19.81 52"/>
+<path class="cuw" stroke-width="4" d="M 28 52 L 33 52"/>
+<path class="cuw" stroke-width="4" d="M 40 52 L 45 52"/>
+<path class="cuw" stroke-width="4" d="M 52 52 L 57 52"/>
+<path class="cuw" stroke-width="4" d="M 64 52 L 69 52"/>
+<path class="cuw" stroke-width="4" d="M 76 52 L 81 52"/>
+<path class="cuw" stroke-width="1.5" d="M 95 24 L 86 24"/>
+<path class="cuw" stroke-width="1.5" d="M 86 34.16 L 86 36"/>
+<path class="cuw" stroke-width="1.5" d="M 86 35 L 91 35 L 91 29 L 95 29"/>
+<path class="cuw" stroke-width="1.5" d="M 91 35 L 91 38"/>
+<path class="cuw" stroke-width="2" d="M 9 10 L 14 5 L 82 5 L 82 46.16"/>
+<path class="cuw" stroke-width="2" d="M 82 46.16 L 95 46.16 L 95 34"/>
 <circle class="cu" cx="9" cy="10.0" r="2.2"/>
 <circle class="cu" cx="9" cy="17.62" r="2.2"/>
-<rect class="cu" x="21.0" y="25.0" width="6.0" height="4.0" rx="2.0"/>
-<rect class="cu" x="21.0" y="34.2" width="6.0" height="4.0" rx="2.0"/>
-<rect class="cu" x="39.0" y="25.0" width="6.0" height="4.0" rx="2.0"/>
-<rect class="cu" x="39.0" y="34.2" width="6.0" height="4.0" rx="2.0"/>
-<rect class="cu" x="55.0" y="25.0" width="6.0" height="4.0" rx="2.0"/>
-<rect class="cu" x="55.0" y="34.2" width="6.0" height="4.0" rx="2.0"/>
-<rect class="cu" x="71.0" y="25.0" width="6.0" height="4.0" rx="2.0"/>
-<rect class="cu" x="71.0" y="34.2" width="6.0" height="4.0" rx="2.0"/>
-<circle class="cu" cx="20.2" cy="52" r="2.2"/>
-<circle class="cu" cx="27.82" cy="52" r="2.2"/>
-<circle class="cu" cx="39.5" cy="52" r="1.5"/>
-<circle class="cu" cx="44.5" cy="52" r="1.5"/>
-<circle class="cu" cx="55.5" cy="52" r="1.5"/>
-<circle class="cu" cx="60.5" cy="52" r="1.5"/>
-<circle class="cu" cx="71.5" cy="52" r="1.5"/>
-<circle class="cu" cx="76.5" cy="52" r="1.5"/>
-<circle class="cu" cx="83.0" cy="52" r="1.5"/>
-<circle class="cu" cx="88.0" cy="52" r="1.5"/>
-<circle class="cu" cx="86" cy="17.62" r="1.1"/>
-<circle class="cu" cx="86" cy="27.78" r="1.1"/>
-<circle class="cu" cx="86" cy="32" r="1.1"/>
-<circle class="cu" cx="86" cy="42.16" r="1.1"/>
-<circle class="cu" cx="93" cy="32" r="1.2"/>
-<circle class="cu" cx="93" cy="40" r="1.2"/>
-<circle class="drl" cx="25.2" cy="31.6" r="1.7"/>
-<circle class="drl" cx="43.2" cy="31.6" r="1.7"/>
-<circle class="drl" cx="59.2" cy="31.6" r="1.7"/>
-<circle class="drl" cx="75.2" cy="31.6" r="1.7"/>
+<rect class="cu" x="13.0" y="25.0" width="6.0" height="4.0" rx="2.0"/>
+<rect class="cu" x="13.0" y="34.2" width="6.0" height="4.0" rx="2.0"/>
+<rect class="cu" x="25.0" y="25.0" width="6.0" height="4.0" rx="2.0"/>
+<rect class="cu" x="25.0" y="34.2" width="6.0" height="4.0" rx="2.0"/>
+<rect class="cu" x="37.0" y="25.0" width="6.0" height="4.0" rx="2.0"/>
+<rect class="cu" x="37.0" y="34.2" width="6.0" height="4.0" rx="2.0"/>
+<rect class="cu" x="49.0" y="25.0" width="6.0" height="4.0" rx="2.0"/>
+<rect class="cu" x="49.0" y="34.2" width="6.0" height="4.0" rx="2.0"/>
+<rect class="cu" x="61.0" y="25.0" width="6.0" height="4.0" rx="2.0"/>
+<rect class="cu" x="61.0" y="34.2" width="6.0" height="4.0" rx="2.0"/>
+<rect class="cu" x="73.0" y="25.0" width="6.0" height="4.0" rx="2.0"/>
+<rect class="cu" x="73.0" y="34.2" width="6.0" height="4.0" rx="2.0"/>
+<circle class="cu" cx="12.19" cy="52" r="2.2"/>
+<circle class="cu" cx="19.81" cy="52" r="2.2"/>
+<circle class="cu" cx="28.0" cy="52" r="1.5"/>
+<circle class="cu" cx="33.0" cy="52" r="1.5"/>
+<circle class="cu" cx="40.0" cy="52" r="1.5"/>
+<circle class="cu" cx="45.0" cy="52" r="1.5"/>
+<circle class="cu" cx="52.0" cy="52" r="1.5"/>
+<circle class="cu" cx="57.0" cy="52" r="1.5"/>
+<circle class="cu" cx="64.0" cy="52" r="1.5"/>
+<circle class="cu" cx="69.0" cy="52" r="1.5"/>
+<circle class="cu" cx="76.0" cy="52" r="1.5"/>
+<circle class="cu" cx="81.0" cy="52" r="1.5"/>
+<circle class="cu" cx="95" cy="24.0" r="1.5"/>
+<circle class="cu" cx="95" cy="29.0" r="1.5"/>
+<circle class="cu" cx="95" cy="34.0" r="1.5"/>
+<circle class="cu" cx="86" cy="24" r="1.1"/>
+<circle class="cu" cx="86" cy="34.16" r="1.1"/>
+<circle class="cu" cx="86" cy="36" r="1.1"/>
+<circle class="cu" cx="86" cy="46.16" r="1.1"/>
+<circle class="cu" cx="91" cy="38" r="1.2"/>
+<circle class="cu" cx="91" cy="46.16" r="1.2"/>
+<circle class="drl" cx="17.2" cy="31.6" r="1.7"/>
+<circle class="drl" cx="29.2" cy="31.6" r="1.7"/>
+<circle class="drl" cx="41.2" cy="31.6" r="1.7"/>
+<circle class="drl" cx="53.2" cy="31.6" r="1.7"/>
+<circle class="drl" cx="65.2" cy="31.6" r="1.7"/>
+<circle class="drl" cx="77.2" cy="31.6" r="1.7"/>
 <circle class="drl" cx="4" cy="4" r="3.5"/>
+<circle class="drl" cx="96" cy="4" r="3.5"/>
 <circle class="drl" cx="4" cy="56" r="3.5"/>
-<circle class="drl" cx="96" cy="49" r="3.5"/>
-<g transform="translate(29,47.5) scale(-1,1)"><text x="-9.6" y="0" font-size="3.0" font-weight="bold" fill="#111">BCM-B</text></g>
+<circle class="drl" cx="96" cy="55" r="3.5"/>
+<g transform="translate(30,11.6) scale(-1,1)"><text x="-9.6" y="0" font-size="3.0" font-weight="bold" fill="#111">BCM-B</text></g>
 <circle class="drl" cx="9" cy="10.0" r="0.75"/>
 <circle class="drl" cx="9" cy="17.62" r="0.75"/>
-<circle class="drl" cx="24" cy="27" r="1.0"/>
-<circle class="drl" cx="24" cy="36.2" r="1.0"/>
-<circle class="drl" cx="42" cy="27" r="1.0"/>
-<circle class="drl" cx="42" cy="36.2" r="1.0"/>
-<circle class="drl" cx="58" cy="27" r="1.0"/>
-<circle class="drl" cx="58" cy="36.2" r="1.0"/>
-<circle class="drl" cx="74" cy="27" r="1.0"/>
-<circle class="drl" cx="74" cy="36.2" r="1.0"/>
-<circle class="drl" cx="20.2" cy="52" r="0.75"/>
-<circle class="drl" cx="27.82" cy="52" r="0.75"/>
-<circle class="drl" cx="39.5" cy="52" r="0.65"/>
-<circle class="drl" cx="44.5" cy="52" r="0.65"/>
-<circle class="drl" cx="55.5" cy="52" r="0.65"/>
-<circle class="drl" cx="60.5" cy="52" r="0.65"/>
-<circle class="drl" cx="71.5" cy="52" r="0.65"/>
-<circle class="drl" cx="76.5" cy="52" r="0.65"/>
-<circle class="drl" cx="83.0" cy="52" r="0.65"/>
-<circle class="drl" cx="88.0" cy="52" r="0.65"/>
-<circle class="drl" cx="86" cy="17.62" r="0.5"/>
-<circle class="drl" cx="86" cy="27.78" r="0.5"/>
-<circle class="drl" cx="86" cy="32" r="0.5"/>
-<circle class="drl" cx="86" cy="42.16" r="0.5"/>
-<circle class="drl" cx="93" cy="32" r="0.5"/>
-<circle class="drl" cx="93" cy="40" r="0.5"/>
-<circle class="drl" cx="25.2" cy="31.6" r="1.2"/>
-<circle cx="25.2" cy="31.6" r="1.10" fill="none" stroke="#000" stroke-width="0.2"/>
-<path d="M 24.00 31.6 H 26.40 M 25.2 30.40 V 32.80" stroke="#000" stroke-width="0.2"/>
-<circle class="drl" cx="43.2" cy="31.6" r="1.2"/>
-<circle cx="43.2" cy="31.6" r="1.10" fill="none" stroke="#000" stroke-width="0.2"/>
-<path d="M 42.00 31.6 H 44.40 M 43.2 30.40 V 32.80" stroke="#000" stroke-width="0.2"/>
-<circle class="drl" cx="59.2" cy="31.6" r="1.2"/>
-<circle cx="59.2" cy="31.6" r="1.10" fill="none" stroke="#000" stroke-width="0.2"/>
-<path d="M 58.00 31.6 H 60.40 M 59.2 30.40 V 32.80" stroke="#000" stroke-width="0.2"/>
-<circle class="drl" cx="75.2" cy="31.6" r="1.2"/>
-<circle cx="75.2" cy="31.6" r="1.10" fill="none" stroke="#000" stroke-width="0.2"/>
-<path d="M 74.00 31.6 H 76.40 M 75.2 30.40 V 32.80" stroke="#000" stroke-width="0.2"/>
+<circle class="drl" cx="16" cy="27" r="1.0"/>
+<circle class="drl" cx="16" cy="36.2" r="1.0"/>
+<circle class="drl" cx="28" cy="27" r="1.0"/>
+<circle class="drl" cx="28" cy="36.2" r="1.0"/>
+<circle class="drl" cx="40" cy="27" r="1.0"/>
+<circle class="drl" cx="40" cy="36.2" r="1.0"/>
+<circle class="drl" cx="52" cy="27" r="1.0"/>
+<circle class="drl" cx="52" cy="36.2" r="1.0"/>
+<circle class="drl" cx="64" cy="27" r="1.0"/>
+<circle class="drl" cx="64" cy="36.2" r="1.0"/>
+<circle class="drl" cx="76" cy="27" r="1.0"/>
+<circle class="drl" cx="76" cy="36.2" r="1.0"/>
+<circle class="drl" cx="12.19" cy="52" r="0.75"/>
+<circle class="drl" cx="19.81" cy="52" r="0.75"/>
+<circle class="drl" cx="28.0" cy="52" r="0.65"/>
+<circle class="drl" cx="33.0" cy="52" r="0.65"/>
+<circle class="drl" cx="40.0" cy="52" r="0.65"/>
+<circle class="drl" cx="45.0" cy="52" r="0.65"/>
+<circle class="drl" cx="52.0" cy="52" r="0.65"/>
+<circle class="drl" cx="57.0" cy="52" r="0.65"/>
+<circle class="drl" cx="64.0" cy="52" r="0.65"/>
+<circle class="drl" cx="69.0" cy="52" r="0.65"/>
+<circle class="drl" cx="76.0" cy="52" r="0.65"/>
+<circle class="drl" cx="81.0" cy="52" r="0.65"/>
+<circle class="drl" cx="95" cy="24.0" r="0.65"/>
+<circle class="drl" cx="95" cy="29.0" r="0.65"/>
+<circle class="drl" cx="95" cy="34.0" r="0.65"/>
+<circle class="drl" cx="86" cy="24" r="0.5"/>
+<circle class="drl" cx="86" cy="34.16" r="0.5"/>
+<circle class="drl" cx="86" cy="36" r="0.5"/>
+<circle class="drl" cx="86" cy="46.16" r="0.5"/>
+<circle class="drl" cx="91" cy="38" r="0.5"/>
+<circle class="drl" cx="91" cy="46.16" r="0.5"/>
+<circle class="drl" cx="17.2" cy="31.6" r="1.2"/>
+<circle cx="17.2" cy="31.6" r="1.10" fill="none" stroke="#000" stroke-width="0.2"/>
+<path d="M 16.00 31.6 H 18.40 M 17.2 30.40 V 32.80" stroke="#000" stroke-width="0.2"/>
+<circle class="drl" cx="29.2" cy="31.6" r="1.2"/>
+<circle cx="29.2" cy="31.6" r="1.10" fill="none" stroke="#000" stroke-width="0.2"/>
+<path d="M 28.00 31.6 H 30.40 M 29.2 30.40 V 32.80" stroke="#000" stroke-width="0.2"/>
+<circle class="drl" cx="41.2" cy="31.6" r="1.2"/>
+<circle cx="41.2" cy="31.6" r="1.10" fill="none" stroke="#000" stroke-width="0.2"/>
+<path d="M 40.00 31.6 H 42.40 M 41.2 30.40 V 32.80" stroke="#000" stroke-width="0.2"/>
+<circle class="drl" cx="53.2" cy="31.6" r="1.2"/>
+<circle cx="53.2" cy="31.6" r="1.10" fill="none" stroke="#000" stroke-width="0.2"/>
+<path d="M 52.00 31.6 H 54.40 M 53.2 30.40 V 32.80" stroke="#000" stroke-width="0.2"/>
+<circle class="drl" cx="65.2" cy="31.6" r="1.2"/>
+<circle cx="65.2" cy="31.6" r="1.10" fill="none" stroke="#000" stroke-width="0.2"/>
+<path d="M 64.00 31.6 H 66.40 M 65.2 30.40 V 32.80" stroke="#000" stroke-width="0.2"/>
+<circle class="drl" cx="77.2" cy="31.6" r="1.2"/>
+<circle cx="77.2" cy="31.6" r="1.10" fill="none" stroke="#000" stroke-width="0.2"/>
+<path d="M 76.00 31.6 H 78.40 M 77.2 30.40 V 32.80" stroke="#000" stroke-width="0.2"/>
 <circle class="drl" cx="4" cy="4" r="1.6"/>
 <circle cx="4" cy="4" r="1.50" fill="none" stroke="#000" stroke-width="0.2"/>
 <path d="M 2.40 4 H 5.60 M 4 2.40 V 5.60" stroke="#000" stroke-width="0.2"/>
+<circle class="drl" cx="96" cy="4" r="1.6"/>
+<circle cx="96" cy="4" r="1.50" fill="none" stroke="#000" stroke-width="0.2"/>
+<path d="M 94.40 4 H 97.60 M 96 2.40 V 5.60" stroke="#000" stroke-width="0.2"/>
 <circle class="drl" cx="4" cy="56" r="1.6"/>
 <circle cx="4" cy="56" r="1.50" fill="none" stroke="#000" stroke-width="0.2"/>
 <path d="M 2.40 56 H 5.60 M 4 54.40 V 57.60" stroke="#000" stroke-width="0.2"/>
-<circle class="drl" cx="96" cy="49" r="1.6"/>
-<circle cx="96" cy="49" r="1.50" fill="none" stroke="#000" stroke-width="0.2"/>
-<path d="M 94.40 49 H 97.60 M 96 47.40 V 50.60" stroke="#000" stroke-width="0.2"/>
+<circle class="drl" cx="96" cy="55" r="1.6"/>
+<circle cx="96" cy="55" r="1.50" fill="none" stroke="#000" stroke-width="0.2"/>
+<path d="M 94.40 55 H 97.60 M 96 53.40 V 56.60" stroke="#000" stroke-width="0.2"/>
 <rect class="brd" x="0" y="0" width="100" height="60"/>
 </g>
 <text class="h" x="128" y="27.5">KONTROLA — od strony miedzi (55 %)</text>
@@ -277,93 +312,122 @@
 <rect class="brd" x="0" y="0" width="100" height="75"/>
 </g>
 <g transform="translate(100,82) scale(-1,1)">
-<path class="culw" stroke-width="8" d="M 9 17.62 L 86 17.62"/>
-<path class="culw" stroke-width="6" d="M 24 17.62 L 24 27"/>
-<path class="culw" stroke-width="6" d="M 24 36.2 L 24 52"/>
-<path class="culw" stroke-width="6" d="M 42 17.62 L 42 27"/>
-<path class="culw" stroke-width="6" d="M 42 36.2 L 42 52"/>
-<path class="culw" stroke-width="6" d="M 58 17.62 L 58 27"/>
-<path class="culw" stroke-width="6" d="M 58 36.2 L 58 52"/>
-<path class="culw" stroke-width="6" d="M 74 17.62 L 74 27"/>
-<path class="culw" stroke-width="6" d="M 74 36.2 L 74 52"/>
-<path class="culw" stroke-width="6" d="M 20.2 52 L 27.8 52"/>
-<path class="culw" stroke-width="4" d="M 39.5 52 L 44.5 52"/>
-<path class="culw" stroke-width="4" d="M 55.5 52 L 60.5 52"/>
-<path class="culw" stroke-width="4" d="M 71.5 52 L 76.5 52"/>
-<path class="culw" stroke-width="1.5" d="M 86 27.78 L 86 32"/>
-<path class="culw" stroke-width="1.5" d="M 86 30 L 93 30 L 93 32"/>
-<path class="culw" stroke-width="1.5" d="M 86 30 L 83 30 L 83 52"/>
-<path class="culw" stroke-width="2" d="M 93 40 L 93 42.16"/>
-<path class="culw" stroke-width="2" d="M 86 42.16 L 97 42.16"/>
-<path class="culw" stroke-width="2" d="M 88 42.16 L 88 52"/>
-<path class="culw" stroke-width="2" d="M 9 10 L 14 5 L 97 5 L 97 42.16"/>
+<path class="culw" stroke-width="8" d="M 9 17.62 L 76 17.62"/>
+<path class="culw" stroke-width="6" d="M 16 17.62 L 16 27"/>
+<path class="culw" stroke-width="6" d="M 16 36.2 L 16 52"/>
+<path class="culw" stroke-width="6" d="M 28 17.62 L 28 27"/>
+<path class="culw" stroke-width="4" d="M 28 36.2 L 28 52"/>
+<path class="culw" stroke-width="6" d="M 40 17.62 L 40 27"/>
+<path class="culw" stroke-width="4" d="M 40 36.2 L 40 52"/>
+<path class="culw" stroke-width="6" d="M 52 17.62 L 52 27"/>
+<path class="culw" stroke-width="4" d="M 52 36.2 L 52 52"/>
+<path class="culw" stroke-width="6" d="M 64 17.62 L 64 27"/>
+<path class="culw" stroke-width="4" d="M 64 36.2 L 64 52"/>
+<path class="culw" stroke-width="6" d="M 76 17.62 L 76 27"/>
+<path class="culw" stroke-width="4" d="M 76 36.2 L 76 52"/>
+<path class="culw" stroke-width="6" d="M 12.19 52 L 19.81 52"/>
+<path class="culw" stroke-width="4" d="M 28 52 L 33 52"/>
+<path class="culw" stroke-width="4" d="M 40 52 L 45 52"/>
+<path class="culw" stroke-width="4" d="M 52 52 L 57 52"/>
+<path class="culw" stroke-width="4" d="M 64 52 L 69 52"/>
+<path class="culw" stroke-width="4" d="M 76 52 L 81 52"/>
+<path class="culw" stroke-width="1.5" d="M 95 24 L 86 24"/>
+<path class="culw" stroke-width="1.5" d="M 86 34.16 L 86 36"/>
+<path class="culw" stroke-width="1.5" d="M 86 35 L 91 35 L 91 29 L 95 29"/>
+<path class="culw" stroke-width="1.5" d="M 91 35 L 91 38"/>
+<path class="culw" stroke-width="2" d="M 9 10 L 14 5 L 82 5 L 82 46.16"/>
+<path class="culw" stroke-width="2" d="M 82 46.16 L 95 46.16 L 95 34"/>
 <circle class="cul" cx="9" cy="10.0" r="2.2"/>
 <circle class="cul" cx="9" cy="17.62" r="2.2"/>
-<rect class="cul" x="21.0" y="25.0" width="6.0" height="4.0" rx="2.0"/>
-<rect class="cul" x="21.0" y="34.2" width="6.0" height="4.0" rx="2.0"/>
-<rect class="cul" x="39.0" y="25.0" width="6.0" height="4.0" rx="2.0"/>
-<rect class="cul" x="39.0" y="34.2" width="6.0" height="4.0" rx="2.0"/>
-<rect class="cul" x="55.0" y="25.0" width="6.0" height="4.0" rx="2.0"/>
-<rect class="cul" x="55.0" y="34.2" width="6.0" height="4.0" rx="2.0"/>
-<rect class="cul" x="71.0" y="25.0" width="6.0" height="4.0" rx="2.0"/>
-<rect class="cul" x="71.0" y="34.2" width="6.0" height="4.0" rx="2.0"/>
-<circle class="cul" cx="20.2" cy="52" r="2.2"/>
-<circle class="cul" cx="27.82" cy="52" r="2.2"/>
-<circle class="cul" cx="39.5" cy="52" r="1.5"/>
-<circle class="cul" cx="44.5" cy="52" r="1.5"/>
-<circle class="cul" cx="55.5" cy="52" r="1.5"/>
-<circle class="cul" cx="60.5" cy="52" r="1.5"/>
-<circle class="cul" cx="71.5" cy="52" r="1.5"/>
-<circle class="cul" cx="76.5" cy="52" r="1.5"/>
-<circle class="cul" cx="83.0" cy="52" r="1.5"/>
-<circle class="cul" cx="88.0" cy="52" r="1.5"/>
-<circle class="cul" cx="86" cy="17.62" r="1.1"/>
-<circle class="cul" cx="86" cy="27.78" r="1.1"/>
-<circle class="cul" cx="86" cy="32" r="1.1"/>
-<circle class="cul" cx="86" cy="42.16" r="1.1"/>
-<circle class="cul" cx="93" cy="32" r="1.2"/>
-<circle class="cul" cx="93" cy="40" r="1.2"/>
-<circle class="drll" cx="25.2" cy="31.6" r="1.7"/>
-<circle class="drll" cx="43.2" cy="31.6" r="1.7"/>
-<circle class="drll" cx="59.2" cy="31.6" r="1.7"/>
-<circle class="drll" cx="75.2" cy="31.6" r="1.7"/>
+<rect class="cul" x="13.0" y="25.0" width="6.0" height="4.0" rx="2.0"/>
+<rect class="cul" x="13.0" y="34.2" width="6.0" height="4.0" rx="2.0"/>
+<rect class="cul" x="25.0" y="25.0" width="6.0" height="4.0" rx="2.0"/>
+<rect class="cul" x="25.0" y="34.2" width="6.0" height="4.0" rx="2.0"/>
+<rect class="cul" x="37.0" y="25.0" width="6.0" height="4.0" rx="2.0"/>
+<rect class="cul" x="37.0" y="34.2" width="6.0" height="4.0" rx="2.0"/>
+<rect class="cul" x="49.0" y="25.0" width="6.0" height="4.0" rx="2.0"/>
+<rect class="cul" x="49.0" y="34.2" width="6.0" height="4.0" rx="2.0"/>
+<rect class="cul" x="61.0" y="25.0" width="6.0" height="4.0" rx="2.0"/>
+<rect class="cul" x="61.0" y="34.2" width="6.0" height="4.0" rx="2.0"/>
+<rect class="cul" x="73.0" y="25.0" width="6.0" height="4.0" rx="2.0"/>
+<rect class="cul" x="73.0" y="34.2" width="6.0" height="4.0" rx="2.0"/>
+<circle class="cul" cx="12.19" cy="52" r="2.2"/>
+<circle class="cul" cx="19.81" cy="52" r="2.2"/>
+<circle class="cul" cx="28.0" cy="52" r="1.5"/>
+<circle class="cul" cx="33.0" cy="52" r="1.5"/>
+<circle class="cul" cx="40.0" cy="52" r="1.5"/>
+<circle class="cul" cx="45.0" cy="52" r="1.5"/>
+<circle class="cul" cx="52.0" cy="52" r="1.5"/>
+<circle class="cul" cx="57.0" cy="52" r="1.5"/>
+<circle class="cul" cx="64.0" cy="52" r="1.5"/>
+<circle class="cul" cx="69.0" cy="52" r="1.5"/>
+<circle class="cul" cx="76.0" cy="52" r="1.5"/>
+<circle class="cul" cx="81.0" cy="52" r="1.5"/>
+<circle class="cul" cx="95" cy="24.0" r="1.5"/>
+<circle class="cul" cx="95" cy="29.0" r="1.5"/>
+<circle class="cul" cx="95" cy="34.0" r="1.5"/>
+<circle class="cul" cx="86" cy="24" r="1.1"/>
+<circle class="cul" cx="86" cy="34.16" r="1.1"/>
+<circle class="cul" cx="86" cy="36" r="1.1"/>
+<circle class="cul" cx="86" cy="46.16" r="1.1"/>
+<circle class="cul" cx="91" cy="38" r="1.2"/>
+<circle class="cul" cx="91" cy="46.16" r="1.2"/>
+<circle class="drll" cx="17.2" cy="31.6" r="1.7"/>
+<circle class="drll" cx="29.2" cy="31.6" r="1.7"/>
+<circle class="drll" cx="41.2" cy="31.6" r="1.7"/>
+<circle class="drll" cx="53.2" cy="31.6" r="1.7"/>
+<circle class="drll" cx="65.2" cy="31.6" r="1.7"/>
+<circle class="drll" cx="77.2" cy="31.6" r="1.7"/>
 <circle class="drll" cx="4" cy="4" r="3.5"/>
+<circle class="drll" cx="96" cy="4" r="3.5"/>
 <circle class="drll" cx="4" cy="56" r="3.5"/>
-<circle class="drll" cx="96" cy="49" r="3.5"/>
-<g transform="translate(29,47.5) scale(-1,1)"><text x="-9.6" y="0" font-size="3.0" font-weight="bold" fill="#d8dde2">BCM-B</text></g>
+<circle class="drll" cx="96" cy="55" r="3.5"/>
+<g transform="translate(30,11.6) scale(-1,1)"><text x="-9.6" y="0" font-size="3.0" font-weight="bold" fill="#d8dde2">BCM-B</text></g>
 <circle class="drll" cx="9" cy="10.0" r="0.75"/>
 <circle class="drll" cx="9" cy="17.62" r="0.75"/>
-<circle class="drll" cx="24" cy="27" r="1.0"/>
-<circle class="drll" cx="24" cy="36.2" r="1.0"/>
-<circle class="drll" cx="42" cy="27" r="1.0"/>
-<circle class="drll" cx="42" cy="36.2" r="1.0"/>
-<circle class="drll" cx="58" cy="27" r="1.0"/>
-<circle class="drll" cx="58" cy="36.2" r="1.0"/>
-<circle class="drll" cx="74" cy="27" r="1.0"/>
-<circle class="drll" cx="74" cy="36.2" r="1.0"/>
-<circle class="drll" cx="20.2" cy="52" r="0.75"/>
-<circle class="drll" cx="27.82" cy="52" r="0.75"/>
-<circle class="drll" cx="39.5" cy="52" r="0.65"/>
-<circle class="drll" cx="44.5" cy="52" r="0.65"/>
-<circle class="drll" cx="55.5" cy="52" r="0.65"/>
-<circle class="drll" cx="60.5" cy="52" r="0.65"/>
-<circle class="drll" cx="71.5" cy="52" r="0.65"/>
-<circle class="drll" cx="76.5" cy="52" r="0.65"/>
-<circle class="drll" cx="83.0" cy="52" r="0.65"/>
-<circle class="drll" cx="88.0" cy="52" r="0.65"/>
-<circle class="drll" cx="86" cy="17.62" r="0.5"/>
-<circle class="drll" cx="86" cy="27.78" r="0.5"/>
-<circle class="drll" cx="86" cy="32" r="0.5"/>
-<circle class="drll" cx="86" cy="42.16" r="0.5"/>
-<circle class="drll" cx="93" cy="32" r="0.5"/>
-<circle class="drll" cx="93" cy="40" r="0.5"/>
-<circle class="drll" cx="25.2" cy="31.6" r="1.2"/>
-<circle class="drll" cx="43.2" cy="31.6" r="1.2"/>
-<circle class="drll" cx="59.2" cy="31.6" r="1.2"/>
-<circle class="drll" cx="75.2" cy="31.6" r="1.2"/>
+<circle class="drll" cx="16" cy="27" r="1.0"/>
+<circle class="drll" cx="16" cy="36.2" r="1.0"/>
+<circle class="drll" cx="28" cy="27" r="1.0"/>
+<circle class="drll" cx="28" cy="36.2" r="1.0"/>
+<circle class="drll" cx="40" cy="27" r="1.0"/>
+<circle class="drll" cx="40" cy="36.2" r="1.0"/>
+<circle class="drll" cx="52" cy="27" r="1.0"/>
+<circle class="drll" cx="52" cy="36.2" r="1.0"/>
+<circle class="drll" cx="64" cy="27" r="1.0"/>
+<circle class="drll" cx="64" cy="36.2" r="1.0"/>
+<circle class="drll" cx="76" cy="27" r="1.0"/>
+<circle class="drll" cx="76" cy="36.2" r="1.0"/>
+<circle class="drll" cx="12.19" cy="52" r="0.75"/>
+<circle class="drll" cx="19.81" cy="52" r="0.75"/>
+<circle class="drll" cx="28.0" cy="52" r="0.65"/>
+<circle class="drll" cx="33.0" cy="52" r="0.65"/>
+<circle class="drll" cx="40.0" cy="52" r="0.65"/>
+<circle class="drll" cx="45.0" cy="52" r="0.65"/>
+<circle class="drll" cx="52.0" cy="52" r="0.65"/>
+<circle class="drll" cx="57.0" cy="52" r="0.65"/>
+<circle class="drll" cx="64.0" cy="52" r="0.65"/>
+<circle class="drll" cx="69.0" cy="52" r="0.65"/>
+<circle class="drll" cx="76.0" cy="52" r="0.65"/>
+<circle class="drll" cx="81.0" cy="52" r="0.65"/>
+<circle class="drll" cx="95" cy="24.0" r="0.65"/>
+<circle class="drll" cx="95" cy="29.0" r="0.65"/>
+<circle class="drll" cx="95" cy="34.0" r="0.65"/>
+<circle class="drll" cx="86" cy="24" r="0.5"/>
+<circle class="drll" cx="86" cy="34.16" r="0.5"/>
+<circle class="drll" cx="86" cy="36" r="0.5"/>
+<circle class="drll" cx="86" cy="46.16" r="0.5"/>
+<circle class="drll" cx="91" cy="38" r="0.5"/>
+<circle class="drll" cx="91" cy="46.16" r="0.5"/>
+<circle class="drll" cx="17.2" cy="31.6" r="1.2"/>
+<circle class="drll" cx="29.2" cy="31.6" r="1.2"/>
+<circle class="drll" cx="41.2" cy="31.6" r="1.2"/>
+<circle class="drll" cx="53.2" cy="31.6" r="1.2"/>
+<circle class="drll" cx="65.2" cy="31.6" r="1.2"/>
+<circle class="drll" cx="77.2" cy="31.6" r="1.2"/>
 <circle class="drll" cx="4" cy="4" r="1.6"/>
+<circle class="drll" cx="96" cy="4" r="1.6"/>
 <circle class="drll" cx="4" cy="56" r="1.6"/>
-<circle class="drll" cx="96" cy="49" r="1.6"/>
+<circle class="drll" cx="96" cy="55" r="1.6"/>
 <rect class="brd" x="0" y="0" width="100" height="60"/>
 </g>
 </g>
@@ -373,7 +437,7 @@
 <text class="lb" x="128" y="124.6">Φ 1,2</text>
 <text class="n" x="140" y="124.6">cewka K1</text>
 <text class="lb" x="128" y="128.2">Φ 1,3</text>
-<text class="n" x="140" y="128.2">KF301 (X6, X10–X12, J1)</text>
+<text class="n" x="140" y="128.2">KF301 (X6, X10–X14, J1)</text>
 <text class="lb" x="128" y="131.8">SMD</text>
 <text class="n" x="140" y="131.8">D5 (SMC) — bez wiercenia, od strony miedzi</text>
 <text class="lb" x="128" y="135.4">Φ 1,5</text>
@@ -455,6 +519,6 @@
 <text class="n" x="12" y="227.8">7. Ścieżki mocy pocynuj grubą warstwą i przylutuj wzdłuż drut 2,5 mm².</text>
 <text class="n" x="12" y="231.6">8. Kontrola: omomierzem sąsiednie sieci (zwarcia) i ciągłość każdej ścieżki.</text>
 <text class="n" x="12" y="240">Sieci na płytce A: AKU (X1→K1) · CHGIN (styk 87 → X2.1/X2.2 → 2 × XY-SK120 IN+) · ACC (cewka K1) · GND (pole dolne).</text>
-<text class="n" x="12" y="244">Sieci na płytce B: BUS (X8→bezpieczniki) · F8O–F11O (odgałęzienia) · SIG (dzielnik) · GND (obwódka górna).</text>
+<text class="n" x="12" y="244">Sieci na płytce B: BUS (X8→6 wkładek) · F8O–F15O (X9–X14) · SENSE (J1.1→R5) · SIG (dzielnik→J1.2) · GND (pas górny + pion przy dzielniku).</text>
 <text class="sub" x="12" y="252">Wygenerowano: schematics/gen_pcb_power.py — nie edytuj SVG ręcznie.</text>
 </svg>

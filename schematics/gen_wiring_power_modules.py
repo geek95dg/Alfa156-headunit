@@ -5,9 +5,11 @@ Rysuje:
     schematics/wiring_power_modules.svg — jeden arkusz wersji docelowej:
     tor ładowania (F1, TVS + C1, K1, 2 × XY-SK120, 2 × XH-M603, FC1/FC2,
     F12), bank 7 × CSB HR1221W w dwóch koszach 4 + 3 z blokami zbiorczymi,
-    wkładkami FB1…FB7 i łącznikami, odbiór po przekątnej, LVD XH-M609,
-    rozłącznik masy S1, punkt masy, dystrybucja F8–F11 i F13, step-up
-    20 V, bucki LM2596 i MP1584 z przodu, gałąź wzmacniacza.
+    wkładkami FB1…FB7 i łącznikami, odbiór po przekątnej,
+    rozłącznik masy S1, punkt masy, F7 MIDI 40 A i para 10 mm² do przodu;
+    pod deską blok wejściowy, LVD XH-M609, płytka B (F8–F11, F13, F15),
+    step-up 20 V, bucki LM2596 i MP1584, punkt gwiazdy GW oraz gałąź
+    wzmacniacza przed LVD (F14 ATO 20 A → KA → TDA7850 → ISO B).
 
 Uruchomienie (z katalogu głównego repo):
     python3 schematics/gen_wiring_power_modules.py
@@ -388,17 +390,17 @@ class Sheet:
 
 
 # ======================================================================
-W, H = 1640, 2680
+W, H = 1640, 2765
 s = Sheet(W, H,
           "BCM v8.5 — Schemat połączeniowy modułów zasilania (zacisk po zacisku)",
-          ["Wersja docelowa, stan 22.11.2026: 2 × XY-SK120 + 2 × XH-M603, bank 7 × CSB HR1221W "
-           "w dwóch koszach 4 + 3 na lince, LVD XH-M609, step-up 1200 W / 20 A ustawiony na 20 V. "
-           "Wartości: docs/ZASILANIE_BUFOROWANE.md (ZB).",
+          ["Wersja docelowa, stan 11.2026: w bagażniku bank 7 × CSB HR1221W (kosze 4 + 3) i ładowanie "
+           "(2 × XY-SK120 + 2 × XH-M603), do przodu jedna para 10 mm² (F7 MIDI 40 A); pod deską LVD, "
+           "płytka B, step-up 20 V, wzmacniacz. Wartości: ZB.",
            "Czerwony = „+” · czarny = masa · niebieski przerywany = sterowanie · "
            "w białych ramkach numery przewodów z tabel §2 docs/SCHEMATY_POLACZEN.md "
            "(zgodność z §10 na dole) · przy przewodach przekrój.",
            "Symbol masy „PM” = JEDEN punkt masy przy banku (blok masowy, ramka B). "
-           "Szary symbol „31” = wspólny powrót z przodu. Brązowy = nadwozie / masa lokalna."])
+           "Szary „GW” = punkt gwiazdy pod deską — do PM tylko przewodem 19a. Brązowy = nadwozie."])
 s.a('<line x1="24" y1="100" x2="1616" y2="100" stroke="#c8d2da" stroke-width="1.5"/>')
 
 # ======================================================================
@@ -417,7 +419,7 @@ s.wire([m_bt, (140, 342)], "minus")
 s.gnd(140, 342, "nadwozie", c="ch", lc="chl")
 
 f1 = s.module(320, 245, 200, 80, "modP",
-              ["F1 · 20 A", "MIDI/AMI lub ANL ≥ 2,5 kA", "≤ 30 cm od klemy „+”"])
+              ["F1 · MIDI 30 A", "MIDI 2 kA (ZB §7.4) / ANL", "≤ 30 cm od klemy „+”"])
 s.wire([p_bt, (320, Y1)])
 s.tag(284, Y1, "1")
 s.txt(284, Y1 - 14, "6 mm²", "wlc")
@@ -453,7 +455,7 @@ s.txt(1194, 348, "0,75 mm²", "wl")
 s.gnd(1180, 362)
 
 ign = s.module(1340, 128, 270, 66, "mod",
-               ["Zapłon albo D+ alternatora", "z przodu · przewód zielony"])
+               ["Zapłon (ISO A7) albo D+", "z przodu · przewód zielony"])
 ig = s.term(ign, "l", 175, "12 V")
 fk_l, fk_r = s.fuse_h(1290, 175, "FK", "1 A ATO", above=True)
 s.wire([ig, fk_r], "sig")
@@ -598,30 +600,31 @@ s.txt(780, 1130, "(otwór na", "wnc")
 s.txt(780, 1145, "narty)", "wnc")
 
 # 9: złączenie ładowarek → F12 → L+
-f12l, f12r = s.fuse_h(790, 890, "F12", "15 A · MIDI/ANL")
+f12l, f12r = s.fuse_h(790, 890, "F12", "MIDI 30 A")
 s.wire([(1060, YJ), (1100, YJ), (1100, 890), f12r])
 s.wire([f12l, (640, 890), (640, YT - 8)])
 s.tag(1100, 800, "9")
-s.txt(1118, 790, "4 mm², ≤ 1 m", "wl")
+s.txt(1118, 790, "6 mm², ≤ 1 m", "wl")
 s.txt(1118, 806, "ładowanie → L+", "wl")
 
-# 18: pomiar napięcia banku
+# 18: pomiar napięcia banku — osobny przewód do J1 płytki B pod deską
 s.rect(380, 908, 230, 36, "noteb")
-s.txt(495, 922, "18 · pomiar napięcia banku → Nano #2", "wnc")
-s.txt(495, 937, "0,5 mm², opcja (ZB §13.4)", "wnc")
+s.txt(495, 922, "18 · pomiar banku → J1 płytki B", "wnc")
+s.txt(495, 937, "0,5 mm², ~4,5–5 m, bez prądu", "wnc")
 f18t, f18b = s.fuse_v(495, 967, "1 A", "", side="l")
 s.wire([(495, 944), f18t])
 s.wire([f18b, (495, YT - 8)])
 
-# 19: L+ → F7 → (sekcja C) XH-M609 VIN+
+# 19: L+ → F7 MIDI 40 A → 10 mm² czerwony do bloku wejściowego pod deską
 X19 = 60
-YLVD = 1440
-f7t, f7b = s.fuse_v(X19, 1060, "F7", "20 A", val2="MIDI/ANL")
+YLVD = 1460
+f7t, f7b = s.fuse_v(X19, 1060, "F7", "40 A", val2="MIDI")
 s.wire([(bpL[0], YT), (X19, YT), f7t])
-s.wire([f7b, (X19, YLVD), (126, YLVD)])
+s.wire([f7b, (X19, YLVD)])
 s.tag(X19, 1160, "19")
-s.txt(72, 1188, "6 mm²", "wl")
-s.txt(72, 1203, "≤ 0,5 m", "wl")
+s.txt(72, 1188, "10 mm²", "wl")
+s.txt(72, 1203, "czerwony", "wl")
+s.txt(72, 1218, "~4,5–5 m", "wl")
 
 # 17: P− → S1 → PM
 s1 = s.module(1310, 1180, 140, 84, "modP", ["S1 · rozłącznik", "masy 100 A",
@@ -635,9 +638,9 @@ pm_box = s.module(1300, 900, 316, 240, "regD",
                    "P− dochodzi tylko przez S1 (przewód 17)",
                    "→ jeden przewód 6 mm² do karoserii:",
                    "goły metal, wazelina, nie nad zbiornikiem", "",
-                   "Lądują tu: 5 (K1:85) · 10 (TVS/C1,", "XY-SK120, XH-M603) · 17 · 20 (LVD)",
-                   "22 (dystrybucja) · 24 (step-up IN−)",
-                   "31 (wspólny powrót z przodu) · masa audio",
+                   "Lądują tu: 5 (K1:85) · 10 (TVS/C1,", "XY-SK120, XH-M603) · 17",
+                   "19a — czarny 10 mm² z GW pod deską",
+                   "(jedyny powrót z przodu)",
                    "Z przodu żadnej masy do karoserii."], top=24, step=18)
 s.wire([(1450, YM), (1530, YM), (1530, 1140)], "minus")
 s.txt(1490, YM - 8, "6 mm²", "wlc")
@@ -650,52 +653,67 @@ s.txt(84, 1318, "ODBIÓR PO PRZEKĄTNEJ: „+” z bloku L+ (przewody 9, 19), �
                "ok. 24 % — ZAKAZ (ZB §4.3).", "warn")
 
 # ======================================================================
-#  C — LVD, DYSTRYBUCJA, ODBIORNIKI
+#  C — POD DESKĄ: BLOK WEJŚCIOWY, LVD, PŁYTKA B, ODBIORNIKI, WZMACNIACZ
 # ======================================================================
-s.sect(84, 1362, "C", "LVD, DYSTRYBUCJA I ODBIORNIKI — szyna buforowana, zasilana stale  "
-                      "(ZB §3, §7, §8; SCHEMATY §2.3–§2.5)")
+s.sect(84, 1356, "C", "POD DESKĄ — blok wejściowy, LVD, płytka B, step-up, wzmacniacz  "
+                      "(ZB §2, §7, §8, §8a; SCHEMATY §2.3–§2.6)")
+CZ = (40, 1374, 1576, 876)
+s.rect(*CZ, "regF", kind="region")
+s.txt(80, 1394, "SKRZYNKA POD DESKĄ (strona pasażera) i odbiorniki przy M910q — "
+               "ok. 4,5–5 m od bagażnika", "rt")
 
-lvd = s.module(150, 1400, 290, 130, "mod",
+# blok wejściowy: 19 wchodzi, 20 do LVD, 44 do gałęzi wzmacniacza (przed LVD)
+bw = s.module(90, 1410, 130, 110, "modP", ["BW · blok", "wejściowy",
+                                           "kołek M8", "przed LVD"], top=40, step=16)
+bw_in = s.term(bw, "l", YLVD, "IN")
+bw_out = s.term(bw, "r", YLVD, "OUT")
+bw_amp = s.term(bw, "b", 155, "OUT")
+s.wire([(X19, YLVD), bw_in])
+
+lvd = s.module(290, 1410, 230, 130, "mod",
                ["M3 · XH-M609 (LVD)", "odcina 11,00 V · wraca 12,60 V",
-                "przekaźnik 20 A — przerywa „+”", "VOUT− zostaje wolny"], top=72)
+                "przekaźnik 20 A na „+”", "VOUT− wolny"], top=72)
 vin = s.term(lvd, "l", YLVD, "VIN+")
-vim = s.term(lvd, "l", 1500, "VIN−")
+vim = s.term(lvd, "l", 1510, "VIN−")
 vout = s.term(lvd, "r", YLVD, "VOUT+")
-s.term(lvd, "r", 1500, "VOUT−")
-s.wire([vim, (100, 1500), (100, 1532)], "minus")
-s.tag(100, 1516, "20")
-s.txt(88, 1520, "0,75 mm²", "wle")
-s.gnd(100, 1532)
+s.term(lvd, "r", 1510, "VOUT−")
+s.wire([bw_out, vin])
+s.tag(253, YLVD, "20")
+s.txt(253, YLVD - 13, "6 mm²", "wlc")
+s.wire([vim, (262, 1510), (262, 1560)], "minus")
+s.tag(262, 1535, "20a")
+s.gnd(262, 1560, "GW", c="gr", lc="grl")
 
-DX0, DX1 = 560, 780
-ROWS = [1560, 1680, 1800, 1912, 2010]
-dist = (DX0, 1400, DX1 - DX0, 640)
+DX0, DX1 = 600, 800
+ROWS = [1560, 1680, 1800, 1912, 2010, 2090]
+dist = (DX0, 1410, DX1 - DX0, 710)
 s.rect(*dist, "regD", kind="region")
-s.txt((DX0 + DX1) / 2 + 10, 1468, "Dystrybucja za LVD", "mt")
-s.txt((DX0 + DX1) / 2 + 10, 1485, "skrzynka ATO z pokrywą", "ms")
-s.txt((DX0 + DX1) / 2 + 10, 1500, "albo płytka B (X8–X12)", "ms")
+s.txt((DX0 + DX1) / 2 + 10, 1488, "Płytka B za LVD", "mt")
+s.txt((DX0 + DX1) / 2 + 10, 1505, "X8–X14 (albo listwa", "ms")
+s.txt((DX0 + DX1) / 2 + 10, 1520, "ATO z pokrywą)", "ms")
 x81 = s.term(dist, "l", YLVD, "X8.1")
-x82 = s.term(dist, "b", 640, "X8.2")
+x82 = s.term(dist, "b", 680, "X8.2")
 s.wire([vout, x81])
-s.tag(492, YLVD, "21")
-s.txt(492, YLVD - 13, "4 mm², ≤ 0,5 m", "wlc")
-s.wire([x82, (640, 2080)], "minus")
-s.tag(640, 2063, "22")
-s.txt(654, 2067, "2,5 mm²", "wl")
-s.gnd(640, 2080)
+s.tag(562, YLVD, "21")
+s.txt(562, YLVD - 13, "4 mm²", "wlc")
+s.wire([x82, (680, 2160)], "minus")
+s.tag(680, 2143, "22")
+s.txt(694, 2147, "2,5 mm²", "wl")
+s.gnd(680, 2160, "GW", c="gr", lc="grl")
 
-XBUS = 585
+XBUS = 625
 s.wire([(DX0 + 22, YLVD), (XBUS, YLVD), (XBUS, ROWS[-1])])
-fuses = [("F8", "10 A"), ("F9", "2 A"), ("F10", "3 A"), ("F11", "5 A"), ("F13", "2 A · opcja")]
+fuses = [("F8", "10 A"), ("F9", "2 A"), ("F10", "3 A"), ("F11", "5 A"), ("F13", "2 A · opcja"),
+         ("F15", "1 A · KA")]
 outs = []
 for (ref, val), y in zip(fuses, ROWS):
     s.dot(XBUS, y)
-    fl, fr = s.fuse_h(690, y, ref, val)
+    fl, fr = s.fuse_h(730, y, ref, val)
     s.wire([(XBUS, y), fl])
     outs.append(fr)
 
-# step-up (w bagażniku, przy koszach — ZB §8a.1)
-su = s.module(860, 1500, 270, 130, "mod",
+# step-up — w skrzynce, tuż przy M910q (ZB §8a)
+su = s.module(880, 1500, 250, 130, "mod",
               ["M4 · step-up 12 → 20 V", "1200 W / 20 A, nast. 20,0 V",
                "bez obciążenia 19,9–20,5 V", "czkawka? 470 µF na OUT"], top=62)
 su_in = s.term(su, "l", 1560, "IN+")
@@ -703,17 +721,12 @@ su_m = s.term(su, "l", 1600, "IN−")
 su_op = s.term(su, "r", 1540, "OUT+")
 su_om = s.term(su, "r", 1600, "OUT−")
 s.wire([outs[0], su_in])
-s.tag(810, 1560, "23")
-s.txt(810, 1547, "4 mm²", "wlc")
-s.wire([su_m, (826, 1600), (826, 1640)], "minus")
-s.tag(826, 1620, "24")
-s.txt(842, 1648, "4 mm²", "wl")
-s.gnd(826, 1640)
-
-# strefa przednia
-FZ = (1214, 1440, 402, 740)
-s.rect(*FZ, "regF", kind="region")
-s.txt(1228, 1462, "Z PRZODU — przy desce, ok. 4 m od bagażnika", "rt")
+s.tag(832, 1560, "23")
+s.txt(832, 1547, "4 mm²", "wlc")
+s.wire([su_m, (846, 1600), (846, 1640)], "minus")
+s.tag(846, 1620, "24")
+s.txt(862, 1648, "4 mm²", "wl")
+s.gnd(846, 1640, "GW", c="gr", lc="grl")
 
 m910 = s.module(1380, 1490, 228, 130, "modA",
                 ["Lenovo M910q", "zasilany stale", "wtyk z uciętego kabla",
@@ -724,18 +737,18 @@ f5l, f5r = s.fuse_h(1180, 1540, "5 A", "wyjście")
 s.wire([su_op, f5l])
 s.wire([f5r, mp])
 s.tag(1246, 1540, "25")
-s.txt(1262, 1528, "4 mm², ~4 m", "wl")
+s.txt(1262, 1528, "4 mm², ~0,5–1 m", "wl")
 s.wire([su_om, mm], "minus")
 s.tag(1246, 1600, "26")
-s.txt(1262, 1618, "4 mm², ~4 m", "wl")
+s.txt(1262, 1618, "4 mm², ~0,5–1 m", "wl")
 
-XFB = 1256                      # lewa krawędź modułów przednich
+XFB = 1256                      # lewa krawędź modułów przy M910q
 
 
 def front_ret(pt, x=1232):
-    """Masa modułu przedniego → wspólny powrót 31 (szary symbol)."""
+    """Masa modułu → punkt gwiazdy pod deską GW (szary symbol), przewód 31."""
     s.wire([pt, (x, pt[1]), (x, pt[1] + 12)], "minus")
-    s.gnd(x, pt[1] + 12, "31", c="gr", lc="grl")
+    s.gnd(x, pt[1] + 12, "GW", c="gr", lc="grl")
 
 
 def buck(y0, ref, name, role, outv, yin, dest_title, dest_terms, tags, wnum, wtxt, row):
@@ -762,9 +775,9 @@ def buck(y0, ref, name, role, outv, yin, dest_title, dest_terms, tags, wnum, wtx
 
 
 buck(1640, "M5", "LM2596", "wyświetlacze", "OUT wg panelu", 1680,
-     "Panele", ("10,1″", "6,86″", "GND"), ("35", "36", "37"), "27", "1,0 mm², ~4 m", 1)
+     "Panele", ("10,1″", "6,86″", "GND"), ("35", "36", "37"), "27", "1,0 mm², ≤ 1,5 m", 1)
 buck(1760, "M6", "MP1584", "logika, Arduino", "OUT 5,0 V", 1800,
-     "Logika", ("Nano", "BLE/RF", "GND"), ("32", "33", "34"), "28", "0,75 mm², ~4 m", 2)
+     "Logika", ("Nano", "BLE/RF", "GND"), ("32", "33", "34"), "28", "0,75 mm², ≤ 1,5 m", 2)
 
 rel = s.module(XFB, 1890, 220, 66, "modA",
                ["Moduł 9 przekaźników", "+ hub USB 12 V (F11)"], top=24)
@@ -781,69 +794,118 @@ ij_in = s.term(inj, "l", 2010, "IN+")
 ij_m = s.term(inj, "l", 2036, "GND")
 s.wire([outs[4], ij_in])
 s.tag(1000, 2010, "30")
-s.txt(1020, 2000, "0,75 mm², ~4 m", "wl")
+s.txt(1020, 2000, "0,75 mm², ≤ 1,5 m", "wl")
 front_ret(ij_m)
 
 front_notes = [
-    "31 = wspólny powrót 2,5 mm², ~4 m do PM;",
-    "z przodu żadnej masy do karoserii.",
+    "31 = masy odbiorników → GW, krótko, 0,75–1,5 mm².",
+    "GW z karoserią NIE łączysz — do PM tylko 19a.",
     "32, 34: 0,75 mm² · 33: 0,5 mm² · 35–37: 1,0 mm²",
     "35/36: podświetlenie przez MOSFET (PWM",
     "Nano #1); 6,86″ opcjonalny. Nano: pin 5V.",
 ]
 for i, t in enumerate(front_notes):
-    s.txt(1228, 2098 + i * 15, t, "note")
+    s.txt(1240, 2110 + i * 15, t, "note")
 
-# 31: wspólny powrót z przodu → PM (rysowany w bagażniku)
-s.wire([(1196, 2050), (880, 2050), (880, 2080)], "minus")
-s.tag(1010, 2050, "31")
-s.txt(1010, 2038, "← z przodu", "wlc")
-s.gnd(880, 2080)
+# gałąź wzmacniacza: BW → F14 ATO 20 A → KA → TDA7850 → ISO B (przed LVD)
+f14t, f14b = s.fuse_v(155, 1585, "F14", "20 A ATO", val2="inline")
+s.wire([bw_amp, f14t])
+ka = s.module(90, 1660, 250, 120, "modP",
+              ["KA · Bosch 0 332 209 150", "12 V / 30 A · podstawka 5-pin",
+               "1N4007: katoda → 86"], top=46)
+ka30 = s.term(ka, "t", 155, "30")
+ka87 = s.term(ka, "b", 155, "87")
+ka86 = s.term(ka, "r", 1690, "86")
+ka85 = s.term(ka, "r", 1750, "85")
+s.wire([f14b, ka30])
+s.tag(155, 1630, "44")
+s.txt(169, 1640, "4–6 mm²", "wl")
+s.wire([ka85, (385, 1750), (385, 1790)], "minus")
+s.tag(385, 1770, "46c")
+s.gnd(385, 1790, "GW", c="gr", lc="grl")
+
+m5 = s.module(420, 1660, 150, 110, "mod",
+              ["Moduł 5 V", "SRD-05VDC", "VCC/IN/GND:",
+               "USB M910q (46d)"], top=22, step=17)
+m5no = s.term(m5, "l", 1690, "NO")
+m5com = s.term(m5, "b", 550, "COM")
+s.wire([ka86, m5no])
+s.tag(385, 1690, "46b")
+# 46a: X14 (F15, za LVD) → COM modułu 5 V — dołem, pod płytką B
+s.wire([outs[5], (850, 2090), (850, 2215), (550, 2215), m5com])
+s.tag(826, 2090, "46a")
+s.txt(862, 2205, "0,75 mm² · = 30a", "wl")
+
+amp = s.module(90, 1840, 260, 130, "modP",
+               ["Wzmacniacz TDA7850", "4 × 30 W / 4 Ω · zapas TDA7388",
+                "radiator ~1 °C/W · bez REM", "gra, gdy KA zwarty"], top=40)
+am_p = s.term(amp, "t", 155, "+12V")
+am_in = s.term(amp, "r", 1880, "IN 1–4")
+am_g = s.term(amp, "l", 1930, "GND")
+am_o = s.term(amp, "b", 155, "CH1–4")
+s.wire([ka87, am_p])
+s.tag(155, 1812, "45")
+s.wire([am_g, (60, 1930), (60, 1980)], "minus")
+s.tag(60, 1955, "46")
+s.gnd(60, 1980, "GW", c="gr", lc="grl")
+
+dac = s.module(420, 1840, 110, 70, "modB", ["DAC USB", "ES9038Q2M", "(47) USB"],
+               top=22, step=16)
+dac_o = s.term(dac, "l", 1880, "RCA")
+s.wire([dac_o, am_in], "sig")
+s.tag(397, 1880, "48")
+
+iso = s.module(90, 2040, 260, 64, "modB", ["Przejściówka ISO → ISO B",
+                                            "4 × KFC-S1756 w drzwiach"], top=24)
+iso_i = s.term(iso, "t", 155, "B1–B8")
+s.wire([am_o, iso_i])
+s.tag(155, 2010, "49")
+s.txt(169, 2024, "1,5 mm²", "wl")
+
+gw = s.module(90, 2140, 260, 70, "modB",
+              ["GW · punkt gwiazdy", "blok na izolowanej podstawie",
+               "masy przodu: 20a, 22, 24, 31, 46"], top=20, step=16)
+gw_o = s.term(gw, "r", 2175, "19a")
+s.wire([gw_o, (420, 2175), (420, 2195)], "minus")
+s.gnd(420, 2195)
+s.txt(436, 2170, "10 mm² czarny,", "wl")
+s.txt(436, 2186, "~4,5–5 m → PM", "wl")
 
 # ======================================================================
-#  D — WZMACNIACZ, KOLEJNOŚĆ, ZGODNOŚĆ NUMERÓW
+#  D — ISO, KOLEJNOŚĆ, ZGODNOŚĆ NUMERÓW
 # ======================================================================
-YD = 2225
-s.sect(24, YD, "D", "GAŁĄŹ WZMACNIACZA · KOLEJNOŚĆ PODŁĄCZANIA · NUMERY PRZEWODÓW")
+YD = 2290
+s.sect(24, YD, "D", "ZŁĄCZE ISO RADIA · KOLEJNOŚĆ PODŁĄCZANIA · NUMERY PRZEWODÓW")
 
-s.rect(40, YD + 20, 720, 260, "reg", kind="region")
-s.txt(54, YD + 42, "Gałąź niezależna od bufora — z klemy akumulatora rozruchowego "
-                   "(SCHEMATY §2.6)", "rt")
-ab = s.module(60, YD + 70, 150, 60, "mod", ["BT0 „+”", "przy klemie"], top=24)
-a_p = s.term(ab, "r", YD + 100, "+")
-afl, afr = s.fuse_h(270, YD + 100, "wg karty", "20–30 A", val2="klasa jak F1")
-s.wire([a_p, afl])
-amp = s.module(470, YD + 62, 270, 150, "mod",
-               ["Wzmacniacz samochodowy", "gotowy moduł, wejścia RCA",
-                "REM z zapłonu, nie z komputera"], top=22)
-am_p = s.term(amp, "l", YD + 100, "+12V")
-am_r = s.term(amp, "l", YD + 185, "REM")
-am_g = s.term(amp, "b", 560, "GND")
-s.wire([afr, am_p])
-s.tag(380, YD + 100, "44")
-s.txt(380, YD + 87, "6 mm², ~4 m", "wlc")
-s.wire([am_g, (560, YD + 250)], "minus")
-s.tag(560, YD + 234, "45")
-s.gnd(560, YD + 250, None, c="ch")
-s.txt(578, YD + 238, "6 mm², masa lokalna ≤ 1 m", "wl")
-acc = s.module(60, YD + 160, 150, 50, "mod", ["ACC (zapłon)"], top=30)
-acc_p = s.term(acc, "r", YD + 185, "12 V")
-rfl, rfr = s.fuse_h(270, YD + 185, "2 A", "", above=True)
-s.wire([acc_p, rfl], "sig")
-s.wire([rfr, am_r], "sig")
-s.tag(380, YD + 185, "46")
-s.txt(380, YD + 172, "0,75 mm²", "wlc")
+iso_rows = [
+    ("Fabryczna wtyczka radia ISO 10487 (ZB §2.2, SCHEMATY §2.6)", "nh"),
+    ("ISO B — głośniki (przejściówka ISO, bez nowych przewodów do drzwi):", "note"),
+    ("• B1/B2 tył prawy +/− ← CH4 · B3/B4 przód prawy ← CH2", "note"),
+    ("• B5/B6 przód lewy ← CH1 · B7/B8 tył lewy ← CH3", "note"),
+    ("• Pary i polaryzację sprawdź baterią 1,5 V (klik, membrana do przodu).", "note"),
+    ("• Wyjścia BTL: żadnego „−” głośnika do masy.", "note"),
+    ("ISO A — zasilanie radia:", "note"),
+    ("• A7 ACC/zapłon → PC817 Nano #2 (sygnał zapłonu; FK 1 A → K1)", "note"),
+    ("• A6 światła → wolny kanał PC817 (opcja, tryb nocny)", "note"),
+    ("• A8 masa auta — tylko strona LED PC817, nie do GW", "note"),
+    ("• A4 +12 V stałe (bezpiecznik radia) — NIE zasila wzmacniacza ani bufora", "note"),
+    ("• A5 (antena / remote z radia) — nieużywane", "note"),
+]
+s.rect(40, YD + 20, 720, 26 + 20 * len(iso_rows), "noteb")
+for i, (t, c) in enumerate(iso_rows):
+    s.txt(54, YD + 44 + i * 20, t, c)
 
 order = [
     ("Kolejność podłączania (SCHEMATY §8, §9; ZB §11)", "nh"),
     ("1. Punkt masy PM przy banku — < 0,5 Ω do klemy „−” rozruchowego.", "note"),
-    ("2. Dystrybucja i moduły przykręcone, zaciski dokręcone — BEZ wkładek i zasilania.", "note"),
+    ("2. Skrzynka pod deską i moduły przykręcone, zaciski dokręcone — BEZ wkładek. GW", "note"),
+    ("    (punkt gwiazdy) izolowany: przy odpiętym 19a przerwa do karoserii.", "note"),
     ("3. Nastawy na stole: XY-SK120 CV 14,40 V / CC 5,0 A, XH-M603 15,30 / 14,00 V,", "note"),
     ("    XH-M609 11,00 / 12,60 V, step-up 19,9–20,5 V bez obciążenia, MP1584 5,0 V.", "note"),
     ("4. Bank: 7 pakietów zmierzonych i wyrównanych, bloki L+/L−/P+/P− z pokrywami,", "note"),
     ("    odcinki 11–14 równej długości, FB1…FB7, łączniki 15–16. S1 ROZWARTY.", "note"),
-    ("5. 17: P− przez S1 do PM, S1 ZWARTY. Potem 19 przez F7 do LVD i 21–37;", "note"),
-    ("    step-up zmierz PRZED podłączeniem M910q.", "note"),
+    ("5. 17: P− przez S1 do PM, 19a GW → PM, S1 ZWARTY. Potem F7 40 A: 19 do BW,", "note"),
+    ("    20–37; step-up zmierz PRZED podłączeniem M910q. F14 i KA (44–46d) na końcu.", "note"),
     ("6. Tor ładowania 1–10 przy zgaszonym silniku; F1 20 A wkładany JAKO OSTATNI.", "note"),
     ("7. Silnik: ok. 10 A przy F12; zgaszony — prąd w stronę ładowarek < 1 mA.", "note"),
 ]
@@ -856,7 +918,7 @@ MAP = [("1", "1"), ("2", "2"), ("3", "3"), ("4", "4"), ("6 / 6a", "5 / 5a"),
        ("7 / 7a", "6 / 6a"), ("8 / 8a", "7 / 7a"), ("9", "B"), ("19", "8"),
        ("17", "9"), ("21", "10"), ("23", "11"), ("25 / 26", "12"), ("27", "13"),
        ("35 / 37", "14"), ("28", "13a"), ("32", "25")]
-YT0 = YD + 320
+YT0 = YD + 340
 s.txt(40, YT0, "Zgodność numerów: ten arkusz = SCHEMATY §2 (wersja docelowa); "
                "wariant testowy (§10, schematic_test_power.svg) numeruje te same przewody "
                "inaczej:", "nh")
@@ -872,7 +934,7 @@ for i, (a, b) in enumerate(MAP):
     s.txt(x + 40.5, YT0 + 27, a, "tdb")
     s.txt(x + 40.5, YT0 + 27 + RH, b, "td")
 s.txt(40, YT0 + 78, "Bez numeru w §10: 5 i 10 (masy toru ładowania, §10.6), 11–16 (bank). "
-                    "Tylko w wersji docelowej: 18, 20, 22, 24, 29–31, 33, 34, 36, 44–46.", "note")
+                    "Tylko w wersji docelowej: 18, 19a, 20, 20a, 22, 24, 29–31, 30a, 33, 34, 36, 44–49.", "note")
 s.txt(40, YT0 + 95, "Numeracja zacisków K1 wg ISO 280: 30 = wspólny, 87 = zwierny (NO), "
                     "87a = rozwierny (NC), 85/86 = cewka. Na tanich podstawkach opisy bywają "
                     "inne — sprawdź omomierzem.", "note")

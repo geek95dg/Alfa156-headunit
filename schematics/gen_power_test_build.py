@@ -3,8 +3,9 @@
 
 Rysuje:
     schematics/power_test_build.svg — przegląd blokowy: ładowanie z dwiema
-    XY-SK120, bank 7 × HR1221W w dwóch koszach, LVD, rozłącznik masy,
-    trzy przetwornice i sterowanie przyciskiem M910q.
+    XY-SK120, bank 7 × HR1221W w dwóch koszach, F7 MIDI 40 A i para
+    10 mm² do przodu, LVD pod deską, rozłącznik masy, trzy przetwornice
+    i sterowanie przyciskiem M910q.
 
 Uruchomienie (z katalogu głównego repo):
     python3 schematics/gen_power_test_build.py
@@ -259,8 +260,8 @@ def build():
 
     # ---------------- nagłówek
     s.text(24, 32, "Wariant testowo-rozwojowy — tor zasilania z buforem (przegląd blokowy)", "ttl")
-    s.text(24, 52, "Ten sam tor co w wersji docelowej (ZB); różnice tylko po stronie odbiorników: "
-           "jeden panel 7\", bez domeny stałej logiki i bez wzmacniacza.", "sub")
+    s.text(24, 52, "Ładowanie i bank jak w wersji docelowej (ZB); odbiorniki wg SCHEMATY §10: F7 40 A → para 10 mm² → "
+           "LVD i step-up pod deską, jeden panel 7\", bez wzmacniacza.", "sub")
     s.out.append('  <line x1="24" y1="64" x2="1176" y2="64" stroke="#c8d2da" stroke-width="1.5"/>')
 
     s.rect(24, 76, 1152, 50, "boxW", "stan")
@@ -323,8 +324,8 @@ def build():
     lp_cx = 145
     # przewód B: ze złączenia w dół, potem w lewo do L+
     s.path([(cx, 668), (cx, 700), (lp_cx, 700), (lp_cx, 744)], "wire", ("lplus",))
-    s.text(157, 721, "F12 15 A (MIDI/ANL) przy bloku L+", "fuse")
-    s.text(157, 736, "przewód B · 4 mm²", "wl")
+    s.text(157, 721, "F12 MIDI 30 A (nom. 15 A) przy bloku L+", "fuse")
+    s.text(157, 736, "przewód B · 6 mm²", "wl")
     s.text(24, 724, "BANK", "sec", fill=SEC_COLOR["B"])
 
     # bloki „+”
@@ -364,7 +365,7 @@ def build():
     s.text(675, 946, "P−", "tbm", "pminus")
     s.path([(180, 941), (640, 941)], "wgnd", ("lminus", "pminus"))
     s.text(410, 935, "łącznik „−” 6 mm² OFC (obie żyły równe, 0,4–0,6 m)", "ntm")
-    s.text(64, 978, "7 × CSB HR1221W F2 równolegle = 35,7 Ah · ≈ 16,8 kg z koszami · "
+    s.text(64, 978, "7 × HR1221W F2 równolegle = 35,7 Ah · "
            "odbiór po przekątnej: „+” z L+, „−” z P−", "tl")
 
     # masa banku → S1 → punkt masy (prawa kolumna)
@@ -375,10 +376,10 @@ def build():
     masa_lines = [
         "osobny blok masowy, nie blok P−. Lądują na nim:",
         "„−” D5/C1, K1:85, IN−/OUT− obu XY-SK120 (bez izolacji),",
-        "DC-IN− obu XH-M603, S1 (masa banku), VIN− XH-M609,",
-        "IN− step-upu i powrót 20 V z M910q (żyła „−” przewodu 12),",
-        "wspólny powrót 12 V z przodu (LM2596, MP1584) 2,5 mm².",
+        "DC-IN− obu XH-M603, S1 i przewód 9a — czarny 10 mm²",
+        "z gwiazdy przodu (wszystkie masy spod deski).",
         ("→ karoseria: JEDEN przewód 6 mm² (ok. 13 A).", "tb"),
+        "Gwiazdy przodu NIE łącz z karoserią (ZB §8.3).",
         "„−” akumulatora rozruchowego — tylko przez nadwozie.",
         "Wyjątek: masa wejść PC817 (U1 pin 2) → masa auta.",
     ]
@@ -389,18 +390,23 @@ def build():
     s.comment("C. ODBIORNIKI")
     # F7: z L+ w lewo i w dół do LVD
     s.path([(110, 759), (36, 759), (36, 1032), (60, 1032)], "wire", ("lplus", "lvd"))
-    s.text(40, 752, "F7 20 A", "fuse")
+    s.text(40, 752, "F7 40 A", "fuse")
+    # granica bagażnik / przód: para 10 mm² (przewody 8 i 9a) przecina ją
+    # tuż za F7 — LVD, wkładki i przetwornice są już pod deską (ZB §8a)
+    s.path([(24, 990), (772, 990)], "zone")
+    s.text(640, 985, "▲ BAGAŻNIK", "zl")
+    s.text(640, 1004, "▼ POD DESKĄ", "zl")
     s.text(64, 1003, "ODBIORNIKI — zasilane stale, niezależnie od zapłonu", "sec", fill=SEC_COLOR["L"])
 
-    s.block(60, 1010, 300, 74, "boxL", "lvd", "M3 XH-M609 — LVD",
+    s.block(60, 1010, 300, 74, "boxL", "lvd", "M3 XH-M609 — LVD pod deską",
             ["odcięcie 11,00 V · powrót 12,60 V",
-             "wejście: F7 przy L+, przewód 8, 6 mm²"])
+             "wejście: przewód 8, para 10 mm² z F7"])
     c1, c2, c3 = 185, 450, 665
     s.path([(c1, 1084), (c1, 1110)], "wire", ("lvd",))
     s.path([(c1, 1110), (c3, 1110)], "wire")
     s.dot(c1, 1110)
     s.text(372, 1048, "szyna odbiorników +12 V za LVD", "tb")
-    s.text(372, 1064, "przewód 10 · 4 mm²", "wl")
+    s.text(372, 1064, "przewód 10 · 6 mm²", "wl")
     for c, f, wl in ((c1, "F8 10 A", "przewód 11 · 4 mm²"),
                      (c2, "F9 2 A", "przewód 13 · 1,5 mm²"),
                      (c3, "F10 3 A", "przewód 13a\n0,75 mm²")):
@@ -416,16 +422,9 @@ def build():
             ["1200 W / 20 A · nastawa 20,0 V",
              "do 6,6 A z szyny przy 11 V (65 W)"])
 
-    # granica bagażnik / przód
-    # wkładka 5 A siedzi przy wyjściu przetwornicy, w bagażniku (ZB §8.1);
-    # granicę przecina dopiero przewód 12
-    s.path([(24, 1263), (772, 1263)], "zone")
-    s.text(28, 1257, "▲ BAGAŻNIK", "zl")
-    s.text(28, 1280, "▼ PRZÓD", "zl")
-
     s.path([(c1, 1232), (c1, 1296)], "wire", ("stepup", "m910q"))
-    s.text(c1 + 12, 1250, "5 A na wyjściu step-upu (w bagażniku)", "fuse")
-    s.text(c1 + 12, 1287, "12 · 2 × 4 mm², ok. 4 m", "wl")
+    s.text(c1 + 12, 1250, "5 A na wyjściu step-upu", "fuse")
+    s.text(c1 + 12, 1287, "12 · 2 × 4 mm², ok. 0,5–1 m", "wl")
 
     s.block(40, 1296, 290, 128, "box", "m910q", "M910q — ZASILANY STALE",
             ["20 V, do 3,25 A (65 W) · RAPL niepotrzebny",
@@ -509,14 +508,14 @@ def build():
         ("akumulator → F1 → bagażnik", "F1 20 A", "6 mm²"),
         ("K1 → każda XY-SK120", "—", "2,5 mm²"),
         ("XH-M603 → złączenie", "FC1/FC2 7,5 A", "2,5 mm²"),
-        ("złączenie → L+ (przewód B)", "F12 15 A", "4 mm²"),
+        ("złączenie → L+ (przewód B)", "F12 MIDI 30 A", "6 mm²"),
         ("pakiet → blok (× 14)", "FB 10 A", "2,5 mm²"),
         ("łącznik L ↔ P (+ i −)", "—", "6 mm² OFC"),
-        ("L+ → XH-M609", "F7 20 A", "6 mm²"),
+        ("L+ → pod deskę (przewód 8)", "F7 MIDI 40 A", "10 mm² OFC"),
+        ("gwiazda przodu → p. masy (9a)", "—", "10 mm² OFC"),
         ("P− → S1 → punkt masy", "—", "6 mm²"),
         ("punkt masy → karoseria (jeden)", "—", "6 mm²"),
-        ("wspólny powrót 12 V z przodu", "—", "2,5 mm²"),
-        ("LVD → szyna odbiorników", "—", "4 mm²"),
+        ("blok wej. → LVD → szyna", "F7", "6 mm²"),
         ("szyna → step-up", "F8 10 A", "4 mm²"),
         ("step-up → M910q (+ i −)", "5 A", "4 mm²"),
         ("szyna → LM2596", "F9 2 A", "1,5 mm²"),
@@ -538,17 +537,17 @@ def build():
         s.text(nx + 196, yy, b, "nt", "tabela")
         s.text(nx + 296, yy, c, "nt", "tabela")
     s.text(nx + 16, ty + th - 27, "F7 i F12: ≤ 30 cm od bloku L+ (ZB §8a.3).", "foot", "tabela")
-    s.text(nx + 16, ty + th - 12, "Oba przewody masy: bez numeru w SCHEMATY §10.3/§10.6.",
+    s.text(nx + 16, ty + th - 12, "Punkt masy → karoseria: bez numeru (SCHEMATY §10.6).",
            "foot", "tabela")
     assert ty + th <= 1690, ty + th
 
     # ---------------- stopka
-    s.text(24, 1712, "Bagażnik: bank, ładowarki, LVD, wkładki F7, F8–F10, F12 i step-up; przód: M910q przy nogach "
-           "pasażera, panel, LM2596, MP1584 i Nano.", "foot")
-    s.text(24, 1730, "Do przodu idą: 20 V (para 4 mm²), dwie żyły 12 V (F9, F10) i wspólny powrót 12 V 2,5 mm² do punktu masy przy banku (ZB §8.2, §8a).", "foot")
-    s.text(24, 1748, "Wzmacniacz nie występuje w tym wariancie. Gdy dojdzie — osobna gałąź wprost "
-           "z akumulatora rozruchowego, własny bezpiecznik i własna masa; przez bank nie idzie wtedy "
-           "żaden prąd mocy.", "foot")
+    s.text(24, 1712, "Bagażnik: bank, ładowarki, F12, S1, punkt masy i F7 MIDI 40 A przy L+; pod deską: LVD, "
+           "F8–F10, step-up, LM2596, MP1584, Nano, M910q i panel.", "foot")
+    s.text(24, 1730, "Do przodu idzie jedna para 10 mm² OFC (czerwony z F7, czarny do punktu masy) i cienka "
+           "żyła cewki K1 — jak w wersji docelowej (ZB §8a, SCHEMATY §10.2).", "foot")
+    s.text(24, 1748, "Wzmacniacz nie występuje w tym wariancie. W wersji docelowej: płytka TDA7850 pod deską, "
+           "z bloku wejściowego przed LVD przez F14 ATO 20 A i przekaźnik KA (ZB §2.2).", "foot")
     s.text(24, 1766, "Schemat komponentowy tego toru (numery przewodów): schematics/schematic_test_power.svg "
            "· tabele: docs/SCHEMATY_POLACZEN.md §10 · nastawy i pomiary: docs/ZASILANIE_BUFOROWANE.md", "foot")
     s.text(24, 1784, "Generator: schematics/gen_power_test_build.py — po zmianie dokumentów popraw generator, "

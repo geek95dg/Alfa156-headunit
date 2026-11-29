@@ -236,12 +236,12 @@
 <text class="xs" x="1712" y="328">obie równe</text>
 <path class="wp" d="M 1700 410 L 1700 500 L 770 500 L 770 514"/>
 <rect class="fbox" x="726.0" y="514" width="88" height="22"/>
-<text class="fz" x="770" y="529">F12 · 15 A</text>
+<text class="fz" x="770" y="529">F12 · 30 A</text>
 <rect class="pp" x="1489.0" y="491" width="22" height="18"/>
 <text class="wn" x="1500" y="504">B</text>
-<text class="xsc" x="1500" y="486">4 mm² · ≤ 1 m</text>
-<text class="xse" x="718" y="530">MIDI/ANL, przy L+</text>
-<text class="sec" x="24" y="496">2 · BANK 7 × CSB HR1221W W DWÓCH KOSZACH · LVD · ROZŁĄCZNIK MASY (§10.2)</text>
+<text class="xsc" x="1500" y="486">6 mm² · ≤ 1 m</text>
+<text class="xse" x="718" y="530">MIDI, przy L+</text>
+<text class="sec" x="24" y="496">2 · BANK 7 × HR1221W W DWÓCH KOSZACH · F7 → PARA 10 mm² → LVD POD DESKĄ · S1 (§10.2)</text>
 <rect class="kosz" x="300" y="538" width="560" height="262"/>
 <rect class="kosz" x="920" y="538" width="420" height="262"/>
 <path class="wp" d="M 770 536 L 770 548"/>
@@ -346,9 +346,9 @@
 <text class="xsc" x="815" y="842">pakiet → blok: 14 odcinków FLRY-B 2,5 mm² równej długości (0,25 m ±30 mm), nasuwki F2 6,3 mm w pełni izolowane · FB1…FB7 10 A 5–10 cm od „+” · łączniki L+↔P+ i L−↔P−: 6 mm² OFC, 0,4–0,6 m, obie żyły równe</text>
 <rect class="blko" x="24" y="538" width="180" height="170"/>
 <text class="mh" x="114.0" y="578">M3 · XH-M609</text>
-<text class="ms" x="114.0" y="595">LVD · przełącza „+”</text>
-<text class="ms" x="114.0" y="611">odcięcie 11,00 V</text>
-<text class="ms" x="114.0" y="627">powrót 12,60 V</text>
+<text class="ms" x="114.0" y="595">LVD POD DESKĄ</text>
+<text class="ms" x="114.0" y="611">11,00 / 12,60 V</text>
+<text class="ms" x="114.0" y="627">przełącza „+”</text>
 <text class="tme" x="197" y="563">VIN+</text>
 <text class="tme" x="197" y="644">VIN−</text>
 <text class="tmc" x="60" y="700">VOUT+</text>
@@ -358,16 +358,16 @@
 <circle cx="60" cy="708" r="3.6" fill="#10202b"/>
 <circle cx="140" cy="708" r="3.6" fill="#10202b"/>
 <rect class="fbox" x="208.0" y="548" width="60" height="22"/>
-<text class="fz" x="238" y="563">F7 · 20 A</text>
+<text class="fz" x="238" y="563">F7 · 40 A</text>
 <path class="wp" d="M 204 559 L 208.0 559"/>
 <path class="wp" d="M 268.0 559 L 314 559"/>
 <rect class="pp" x="272.0" y="550" width="22" height="18"/>
 <text class="wn" x="283" y="563">8</text>
-<text class="xsc" x="238" y="534">6 mm²</text>
-<text class="xsc" x="238" y="587">MIDI/ANL</text>
+<text class="xsc" x="238" y="534">10 mm²</text>
+<text class="xsc" x="238" y="587">MIDI</text>
 <path class="wg" d="M 204 640 L 240 640 L 240 728"/>
 <rect class="pg" x="188.0" y="728" width="104" height="18"/>
-<text class="wn" x="240" y="741">PM · 0,75 mm²</text>
+<text class="wn" x="240" y="741">GP · 0,75 mm²</text>
 <text class="xsc" x="140" y="724">wolny</text>
 <rect class="blk" x="1390" y="742" width="150" height="66"/>
 <text class="mh" x="1465.0" y="761">S1 · rozłącznik</text>
@@ -392,11 +392,11 @@
 <text class="nt" x="1604" y="611">• K1 zacisk 85</text>
 <text class="nt" x="1604" y="628">• IN−/OUT− XY-SK120 ×2</text>
 <text class="nt" x="1604" y="645">• DC-IN− XH-M603 ×2</text>
-<text class="nt" x="1604" y="662">• XH-M609 VIN−</text>
-<text class="nt" x="1604" y="679">• step-up IN−</text>
-<text class="nt" x="1604" y="696">• powrót z przodu:</text>
-<text class="nt" x="1613.984375" y="713">LM2596 + MP1584 IN−</text>
-<text class="nt" x="1604" y="730">• bank: P− przez S1</text>
+<text class="nt" x="1604" y="662">• bank: P− przez S1</text>
+<text class="nt" x="1604" y="679">• 9a · czarny 10 mm²</text>
+<text class="nt" x="1604" y="696">• z gwiazdy przodu</text>
+<text class="nt" x="1613.984375" y="713">GP:</text>
+<text class="nt" x="1604" y="730">• LVD, przetwornice</text>
 <path class="wg" d="M 1540 790 L 1590 790"/>
 <rect class="pg" x="1554.0" y="781" width="22" height="18"/>
 <text class="wn" x="1565" y="794">9</text>
@@ -409,18 +409,18 @@
 <line class="wo" x1="1696" y1="850" x2="1689" y2="862"/>
 <text class="xse" x="1663" y="854">6 mm² →</text>
 <text class="go" x="1683" y="882">nadwozie (bagażnik)</text>
-<text class="secb" x="84" y="900">3 · ODBIORNIKI — zasilane stale, za LVD; wkładki w bagażniku (§10.3)</text>
+<text class="secb" x="84" y="900">3 · ODBIORNIKI — zasilane stale, za LVD; skrzynka pod deską (§10.3)</text>
 <path class="wp" d="M 60 708 L 60 950"/>
 <rect class="pp" x="47.0" y="809" width="26" height="18"/>
 <text class="wn" x="60" y="822">10</text>
-<text class="xs" x="76" y="822">4 mm²</text>
+<text class="xs" x="76" y="822">6 mm²</text>
 <path class="wp" d="M 60 950 L 1440 950"/>
 <circle cx="60" cy="950" r="3.6" fill="#1b2b36"/>
-<text class="xsc" x="470" y="942">szyna odbiorników 12 V — dystrybucja w bagażniku, za LVD</text>
+<text class="xsc" x="470" y="942">szyna odbiorników 12 V — skrzynka pod deską, za LVD</text>
 <rect class="blkb" x="150" y="1030" width="190" height="130"/>
 <text class="mh" x="245.0" y="1049">M4 · step-up 12 → 20 V</text>
 <text class="ms" x="245.0" y="1066">1200 W / 20 A → 20 V</text>
-<text class="ms" x="245.0" y="1082">bagażnik</text>
+<text class="ms" x="245.0" y="1082">pod deską</text>
 <text class="tm" x="157" y="1114">IN+</text>
 <text class="tm" x="157" y="1144">IN−</text>
 <text class="tme" x="333" y="1114">OUT+</text>
@@ -439,7 +439,7 @@
 <text class="xse" x="74" y="1060">4 mm²</text>
 <path class="wg" d="M 150 1140 L 115 1140 L 115 1185"/>
 <rect class="pg" x="73.5" y="1185" width="83" height="18"/>
-<text class="wn" x="115" y="1198">PM · 4 mm²</text>
+<text class="wn" x="115" y="1198">GP · 4 mm²</text>
 <rect class="fbox" x="370.0" y="1099" width="60" height="22"/>
 <text class="fz" x="400" y="1114">5 A</text>
 <path class="wp" d="M 340 1110 L 370.0 1110"/>
@@ -450,7 +450,7 @@
 <text class="wn" x="500" y="1114">12</text>
 <rect class="pg" x="487.0" y="1131" width="26" height="18"/>
 <text class="wn" x="500" y="1144">12</text>
-<text class="xsc" x="500" y="1166">4 mm² · ~4 m</text>
+<text class="xsc" x="500" y="1166">4 mm² · 0,5–1 m</text>
 <text class="xsc" x="500" y="1180">„+” i „−”</text>
 <rect class="blkb" x="600" y="1030" width="200" height="130"/>
 <text class="mh" x="700.0" y="1049">WTYK M910q</text>
@@ -462,7 +462,7 @@
 <circle cx="600" cy="1140" r="3.6" fill="#10202b"/>
 <rect class="blkb" x="940" y="1030" width="170" height="130"/>
 <text class="mh" x="1025.0" y="1049">M5 · LM2596</text>
-<text class="ms" x="1025.0" y="1066">12 → 5 V · przód</text>
+<text class="ms" x="1025.0" y="1066">12 → 5 V</text>
 <text class="ms" x="1025.0" y="1082">nastaw wg panelu</text>
 <text class="tm" x="947" y="1114">IN+</text>
 <text class="tm" x="947" y="1144">IN−</text>
@@ -481,8 +481,8 @@
 <text class="wn" x="880" y="1034">13</text>
 <text class="xse" x="864" y="1060">1,5 mm²</text>
 <path class="wg" d="M 940 1140 L 905 1140 L 905 1185"/>
-<rect class="pg" x="832.0" y="1185" width="146" height="18"/>
-<text class="wn" x="905" y="1198">PM · powrót 2,5 mm²</text>
+<rect class="pg" x="856.5" y="1185" width="97" height="18"/>
+<text class="wn" x="905" y="1198">GP · 1,5 mm²</text>
 <rect class="blkb" x="1200" y="1030" width="170" height="130"/>
 <text class="mh" x="1285.0" y="1049">Panel 7"</text>
 <text class="ms" x="1285.0" y="1066">podświetlenie</text>
@@ -500,7 +500,7 @@
 <text class="xsc" x="1155" y="1166">1,5 mm²</text>
 <rect class="blkb" x="1500" y="1030" width="170" height="130"/>
 <text class="mh" x="1585.0" y="1049">M6 · MP1584</text>
-<text class="ms" x="1585.0" y="1066">12 → 5,0 V · przód</text>
+<text class="ms" x="1585.0" y="1066">12 → 5,0 V</text>
 <text class="ms" x="1585.0" y="1082">logika: Nano</text>
 <text class="tm" x="1507" y="1114">IN+</text>
 <text class="tm" x="1507" y="1144">IN−</text>
@@ -518,9 +518,9 @@
 <text class="wn" x="1440" y="1034">13a</text>
 <text class="xse" x="1424" y="1060">0,75 mm²</text>
 <path class="wg" d="M 1500 1140 L 1465 1140 L 1465 1185"/>
-<rect class="pg" x="1392.0" y="1185" width="146" height="18"/>
-<text class="wn" x="1465" y="1198">PM · powrót 2,5 mm²</text>
-<text class="xsc" x="1040" y="1226">IN− obu bucków z przodu: jeden wspólny powrót 2,5 mm² do PM (ZB §8.2) · przewody 13 i 13a idą ~4 m do przodu</text>
+<rect class="pg" x="1413.0" y="1185" width="104" height="18"/>
+<text class="wn" x="1465" y="1198">GP · 0,75 mm²</text>
+<text class="xsc" x="1040" y="1226">GP = gwiazda masy przodu w skrzynce pod deską; do PM przy banku tylko czarnym 10 mm² (przewód 9a), nigdy do karoserii (ZB §8.3)</text>
 <text class="secb" x="24" y="1262">4 · SYGNAŁY — zapłon, bieg wsteczny, przycisk M910q (§10.4, §10.5) · wszystkie 0,5 mm², przewód 25: 0,75 mm²</text>
 <rect class="blkp" x="380" y="1290" width="150" height="100"/>
 <text class="ref" x="455.0" y="1309">U1 · PC817</text>
@@ -689,7 +689,7 @@
 <text class="nt" x="40" y="1723">    2 × XH-M603 15,30 / 14,00 V · XH-M609 11,00 / 12,60 V.</text>
 <text class="nt" x="40" y="1742">3. Punkt masy przy banku — komplet z §10.6.</text>
 <text class="nt" x="40" y="1761">4. Bank w koszach, bloki, FB1…FB7, łączniki; pomiar L+ / P−.</text>
-<text class="nt" x="40" y="1780">5. Przewody 8, 9, 10 — bank przez F7 do LVD, P− przez S1.</text>
+<text class="nt" x="40" y="1780">5. Przewody 8, 9, 9a, 10 — F7, para 10 mm², LVD; P− przez S1.</text>
 <text class="nt" x="40" y="1799">6. Przewody 11 i 12 — step-up. POMIAR 19,9–20,5 V BEZ M910q.</text>
 <text class="nt" x="40" y="1818">7. Dopiero teraz M910q, potem 13–14 (podświetlenie) oraz 13a</text>
 <text class="nt" x="40" y="1837">    i 25 (MP1584 → Nano; POMIAR 5,0 V przed podłączeniem Nano).</text>
@@ -701,23 +701,23 @@
 <text class="nt" x="620" y="1666">1, 2, 3 · 6 mm² (2: ~5 m do bagażnika) · F1 20 A MIDI/ANL</text>
 <text class="nt" x="620" y="1685">4 · 0,75 mm² ~4–5 m · FK 1 A z przodu, przy wpięciu</text>
 <text class="nt" x="620" y="1704">5, 5a, 6, 6a, 7, 7a · 2,5 mm² · FC1 / FC2 7,5 A przy OUT+</text>
-<text class="nt" x="620" y="1723">B · 4 mm² ≤ 1 m · F12 15 A (MIDI/ANL) przy bloku L+</text>
-<text class="nt" x="620" y="1742">8 · 6 mm² · F7 20 A (MIDI/ANL) przy bloku L+</text>
-<text class="nt" x="620" y="1761">9 · 6 mm² · 10 · 4 mm² · 11, 12 · 4 mm² (F8 10 A, 5 A na wyjściu)</text>
+<text class="nt" x="620" y="1723">B · 6 mm² ≤ 1 m · F12 MIDI 30 A przy bloku L+</text>
+<text class="nt" x="620" y="1742">8 · 10 mm² OFC ~4,5–5 m · F7 MIDI 40 A przy bloku L+</text>
+<text class="nt" x="620" y="1761">9, 10 · 6 mm² · 9a · 10 mm² · 11, 12 · 4 mm² (F8 10 A, 5 A)</text>
 <text class="nt" x="620" y="1780">13, 14 · 1,5 mm² (F9 2 A) · 13a, 25 · 0,75 mm² (F10 3 A)</text>
 <text class="nt" x="620" y="1799">15–24 · 0,5 mm² · pakiety: FLRY-B 2,5 mm² + FB 10 A</text>
 <text class="ntb" x="620" y="1818">Masy bez numeru w §10 — przekroje wg §2 i ZB §8.2:</text>
-<text class="nt" x="620" y="1837">TVS/C1, XY-SK120, XH-M603 → PM 2,5 mm² · K1 85, LVD VIN− 0,75 mm²</text>
-<text class="nt" x="620" y="1856">step-up IN− 4 mm² · PM → nadwozie: jeden przewód 6 mm²</text>
+<text class="nt" x="620" y="1837">TVS/C1, XY-SK120, XH-M603 → PM 2,5 mm² · K1 85 0,75 mm²</text>
+<text class="nt" x="620" y="1856">LVD VIN− 0,75 · step-up IN− 4 mm² → GP · PM → nadwozie 6 mm²</text>
 <text class="nt" x="620" y="1875">Tylko miedź (FLRY / OFC), nie CCA. Końcówki zaciskane</text>
 <text class="nt" x="620" y="1894">zaciskarką zapadkową + koszulka termokurczliwa z klejem.</text>
-<text class="nt" x="620" y="1913">Wkładki przed LVD (F1, F7, F12) — klasa MIDI/AMI lub ANL;</text>
-<text class="nt" x="620" y="1932">za LVD i w gałęziach ładowarek wystarczą ATO (ZB §8.1).</text>
+<text class="nt" x="620" y="1913">F1, F7, F12 — MIDI/AMI (2 kA @ 32 V, ZB §7.4) lub ANL;</text>
+<text class="nt" x="620" y="1932">pod deską i w gałęziach ładowarek wystarczą ATO (ZB §8.1).</text>
 <rect class="note" x="1204" y="1620" width="572" height="350"/>
 <text class="nh" x="1220" y="1644">Masy i to, czego w tym wariancie nie ma</text>
-<text class="nt" x="1220" y="1666">Wszystkie masy zestawu schodzą się w JEDNYM punkcie PM przy</text>
-<text class="nt" x="1220" y="1685">banku. P− dochodzi do niego wyłącznie przez S1 — nic nie</text>
-<text class="nt" x="1220" y="1704">ląduje na P− i nie ma mostka P− → PM (§7).</text>
+<text class="nt" x="1220" y="1666">Masy bagażnika → PM przy banku, masy spod deski → GP;</text>
+<text class="nt" x="1220" y="1685">GP → PM tylko czarnym 10 mm² (9a). P− dochodzi do PM</text>
+<text class="nt" x="1220" y="1704">wyłącznie przez S1 — nic nie ląduje na P− (§7).</text>
 <text class="nt" x="1220" y="1723">Brak osobnego przewodu masy do klemy „−” rozruchowego —</text>
 <text class="nt" x="1220" y="1742">prąd wraca przez PM i nadwozie (ZB §5.6).</text>
 <text class="ntb" x="1220" y="1761">Wyjątek: 16 / 16a idą do masy instalacji auta (optoizolacja).</text>
@@ -726,8 +726,8 @@
 <text class="ntb" x="1220" y="1818">odbiornikami ani termistora szeregowego; limit RAPL zbędny.</text>
 <text class="nt" x="1220" y="1837">Zapłon jest tylko SYGNAŁEM (przewód 15) — M910q usypia impuls</text>
 <text class="nt" x="1220" y="1856">z A0 na przycisk zasilania (250 ms: S3 / wybudzenie; 5 s: twarde</text>
-<text class="nt" x="1220" y="1875">wyłączenie). Wersja docelowa dokłada F11 (AUX), F13 (telefon)</text>
-<text class="nt" x="1220" y="1894">i wzmacniacz na osobnej gałęzi z rozruchowego — tu ich nie ma.</text>
+<text class="nt" x="1220" y="1875">wyłączenie). Wersja docelowa dokłada pod deską F11, F13, F15</text>
+<text class="nt" x="1220" y="1894">i wzmacniacz (F14 ATO 20 A → KA) — ZB §8a.</text>
 <text class="nt" x="1220" y="1913">Wariant PCB: 3, 5, 5a, TVS, C1, K1, D6 na płytce A</text>
 <text class="nt" x="1220" y="1932">(docs/PCB_ZASILANIE.md §1).</text>
 </svg>

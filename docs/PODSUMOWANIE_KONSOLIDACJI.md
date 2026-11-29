@@ -12,9 +12,22 @@ wraz ze schematami zasilania buforowanego.
 > Obowiązuje [`ZASILANIE_BUFOROWANE.md`](ZASILANIE_BUFOROWANE.md): zalewana
 > przetwornica step-up 12 → 20 V / 200 W zamiast posiadanego wtedy XL6019,
 > ładowanie z dwóch XY-SK120 zamiast dawnych wariantów A/B, bank 7 × HR1221W
-> w dwóch koszach w bagażniku. §3.1, §3.1a, §3.2, §4 i §5 niżej są
+> w dwóch koszach w bagażniku, a z bagażnika do skrzynki pod deską (LVD,
+> dystrybucja, step-up przy M910q) **jedna para 10 mm²** z F7 MIDI 40 A
+> przy banku (ZB §8a). §3.1, §3.1a, §3.2, §4 i §5 niżej są
 > zaktualizowane do tego stanu (22.11.2026); reszta raportu to zapis
 > z chwili konsolidacji.
+>
+> **Audio też się zmieniło.** Wzmianki niżej o „osobnej gałęzi wzmacniaczy”
+> dotyczą dawnego wariantu (gotowy wzmacniacz z akumulatora rozruchowego,
+> REM ze stacyjki, osobna masa lokalna). Obowiązuje: płytka DIY na TDA7850
+> (zapas: TDA7388) **pod deską**, zasilana z banku przez parę 10 mm²:
+> blok wejściowy skrzynki (przed LVD) → F14 ATO 20 A → przekaźnik KA,
+> masa do gwiazdy masy przodu, włączana razem z BCM (cewka KA przez
+> F15 1 A za LVD i moduł 5 V z portu USB M910q); głośniki przez adapter
+> ISO na fabryczną wiązkę (ISO B), DAC USB ES9038Q2M wpięty wprost
+> w M910q z krótkim RCA — ZB §2, §2.2 i [`LISTA_ZAKUPOWA.md`](LISTA_ZAKUPOWA.md)
+> sekcja E.
 
 ---
 
@@ -127,7 +140,7 @@ procedura pierwszego uruchomienia w siedmiu etapach, plan serwisowy.
 |------|-----------|
 | `power_buffered_m910q.svg` | tor główny: akumulator → rozdział ładowania → CC-CV → blokada przeładowania → bank CSB HR1221W → LVD → wyłącznik główny → step-up → M910q, z tabelą przekrojów i bezpieczników |
 | `charging_lvd.svg` | cztery warstwy ochrony, nastawy dla CSB HR1221W (AGM), dwie tabele kompensacji temperaturowej, wpływ temperatury na żywotność, przebieg CC → CV (bez float) |
-| `power_domains_m910q.svg` | rozdział odbiorników, bezpieczniki odgałęzień, budżet poboru w trzech stanach maszyny, tabela czasu postoju, osobna gałąź wzmacniaczy |
+| `power_domains_m910q.svg` | rozdział odbiorników, bezpieczniki odgałęzień, budżet poboru w trzech stanach maszyny, tabela czasu postoju, gałąź wzmacniacza pod deską (F7 40 A → para 10 mm² → skrzynka pod deską, F14 ATO 20 A → KA → TDA7850 → ISO B) |
 | `README.md` | indeks, kolejność czytania przy montażu, konwencje rysunkowe |
 
 ---
@@ -260,9 +273,11 @@ LVD" to rezerwa awaryjna kosztem żywotności, a nie tryb normalnej pracy.
 
 **20 V, nie 19 V.** Dokumentacja produkcyjna w repozytorium podaje, że M910q
 pracuje w oknie **19–21 V i nie wystartuje poza nim**. Przetwornica stoi
-w bagażniku, ok. 4 m od komputera: na pętli 2 × 4 m przewodu 4 mm² przy 65 W
-spada ok. 0,11 V, więc z 20,0 V na wtyku zostaje ok. 19,9 V. Moduł 19 V
-zszedłby w tym samym rachunku poniżej dolnej granicy (ZB §3.1).
+w skrzynce pod deską, 0,5–1 m od komputera: na pętli 2 × 1 m przewodu 4 mm²
+przy 65 W spada ok. 0,03 V, więc na wtyku zostaje praktycznie 20,0 V.
+(W chwili konsolidacji stała w bagażniku, ok. 4 m od komputera, i spadek
+wynosił ok. 0,11 V.) Moduł 19 V zostawiałby za mały zapas nad dolną
+granicą (ZB §3.1).
 
 **Obciążalność — wymaganie policzone, nie przepisane z naklejki** (sprawność
 przyjęta konserwatywnie 90 %, ZB §3.2):
@@ -301,10 +316,10 @@ w `ZASILANIE_BUFOROWANE.md` §10. Rdzeń (stan z 22.11.2026):
 |-------|----------|
 | **Ładowanie** | 2 × XY-SK120 (CV 14,40 V, CC 5,0 A każda), przekaźnik ładowania K1 30 A z zapłonu / D+ |
 | **Ochrona** | 2 × XH-M603 (15,30 / 14,00 V, po jednym na ładowarkę), LVD XH-M609 11,00 / 12,60 V (posiadany) |
-| **Zabezpieczenia** | F1 20 A przy klemie, 7 × FB 10 A na pakiety, FC1/FC2 7,5 A, FK 1 A, F7 20 A i F12 15 A w klasie MIDI/ANL, dystrybucja F8–F11 i F13 |
+| **Zabezpieczenia** | F1 20 A przy klemie, 7 × FB 10 A na pakiety, FC1/FC2 7,5 A, FK 1 A, F7 MIDI 40 A (para 10 mm² do przodu) i F12 w klasie MIDI/ANL przy banku, dystrybucja F8–F11, F13 i F15 pod deską, F14 ATO 20 A (wzmacniacz) |
 | **Przetwornice** | step-up 1200 W / 20 A ustawiony na 20 V, MP1584 (logika, Arduino), LM2596 (wyświetlacze) |
 | **Ochrona wejścia** | dioda TVS SMCJ20CA, kondensator 470 µF/35 V, dioda gaszeniowa 1N4007 |
-| **Okablowanie** | 6 mm² OFC (F1, łącznik koszy, odbiór, masa), 4 mm², FLRY-B 2,5 mm², 0,5–1,5 mm², 4 bloki zbiorcze M6, oczka, nasuwki w pełni izolowane, peszel, przelotki |
+| **Okablowanie** | 10 mm² OFC czerwony + czarny (bagażnik → skrzynka pod deską), 6 mm² OFC (F1, łącznik koszy, odbiór, masa), 4 mm², FLRY-B 2,5 mm², 0,5–1,5 mm², 4 bloki zbiorcze M6, oczka, nasuwki w pełni izolowane, peszel, przelotki |
 | **Mechanika** | dwa kosze stalowe 4 + 3 ([`mechanika/kosze_HR1221W_4+3.pdf`](mechanika/kosze_HR1221W_4+3.pdf)), rozłącznik masy 100 A |
 
 **Orientacyjnie:** ~735–1265 PLN bez pozycji „do wyceny” (wkładki MIDI/ANL,

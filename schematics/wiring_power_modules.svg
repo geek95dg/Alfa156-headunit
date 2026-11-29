@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1640" height="2680" viewBox="0 0 1640 2680" font-family="DejaVu Sans, Verdana, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1640" height="2765" viewBox="0 0 1640 2765" font-family="DejaVu Sans, Verdana, sans-serif">
   <title>BCM v8.5 — Schemat połączeniowy modułów zasilania (zacisk po zacisku)</title>
 <style>
  .bg{fill:#ffffff}
@@ -56,11 +56,11 @@
  .tdb{font-size:11px;font-weight:bold;fill:#10202b;text-anchor:middle}
  .tdl{font-size:11px;font-weight:bold;fill:#10202b}
 </style>
-<rect class="bg" x="0" y="0" width="1640" height="2680"/>
+<rect class="bg" x="0" y="0" width="1640" height="2765"/>
 <text class="ttl" x="24" y="34">BCM v8.5 — Schemat połączeniowy modułów zasilania (zacisk po zacisku)</text>
-<text class="sub" x="24" y="56">Wersja docelowa, stan 22.11.2026: 2 × XY-SK120 + 2 × XH-M603, bank 7 × CSB HR1221W w dwóch koszach 4 + 3 na lince, LVD XH-M609, step-up 1200 W / 20 A ustawiony na 20 V. Wartości: docs/ZASILANIE_BUFOROWANE.md (ZB).</text>
+<text class="sub" x="24" y="56">Wersja docelowa, stan 11.2026: w bagażniku bank 7 × CSB HR1221W (kosze 4 + 3) i ładowanie (2 × XY-SK120 + 2 × XH-M603), do przodu jedna para 10 mm² (F7 MIDI 40 A); pod deską LVD, płytka B, step-up 20 V, wzmacniacz. Wartości: ZB.</text>
 <text class="sub" x="24" y="73">Czerwony = „+” · czarny = masa · niebieski przerywany = sterowanie · w białych ramkach numery przewodów z tabel §2 docs/SCHEMATY_POLACZEN.md (zgodność z §10 na dole) · przy przewodach przekrój.</text>
-<text class="sub" x="24" y="90">Symbol masy „PM” = JEDEN punkt masy przy banku (blok masowy, ramka B). Szary symbol „31” = wspólny powrót z przodu. Brązowy = nadwozie / masa lokalna.</text>
+<text class="sub" x="24" y="90">Symbol masy „PM” = JEDEN punkt masy przy banku (blok masowy, ramka B). Szary „GW” = punkt gwiazdy pod deską — do PM tylko przewodem 19a. Brązowy = nadwozie.</text>
 <line x1="24" y1="100" x2="1616" y2="100" stroke="#c8d2da" stroke-width="1.5"/>
 <rect class="secb" x="24" y="114" width="24" height="24" rx="4" fill="#2d4150"/>
 <text class="sn" x="36" y="131">A</text>
@@ -82,8 +82,8 @@
 <path class="ch" d="M151 342 L145 351"/>
 <text class="chl" x="140" y="366">nadwozie</text>
 <rect class="modP" x="320" y="245" width="200" height="80"/>
-<text class="mt" x="420.0" y="267">F1 · 20 A</text>
-<text class="ms" x="420.0" y="284">MIDI/AMI lub ANL ≥ 2,5 kA</text>
+<text class="mt" x="420.0" y="267">F1 · MIDI 30 A</text>
+<text class="ms" x="420.0" y="284">MIDI 2 kA (ZB §7.4) / ANL</text>
 <text class="ms" x="420.0" y="301">≤ 30 cm od klemy „+”</text>
 <path class="plus" d="M249.2 285 L320 285"/>
 <rect class="wtag" x="274.0" y="277" width="20.0" height="16"/>
@@ -135,7 +135,7 @@
 <path class="g" d="M1168 362 L1192 362 M1172 367 L1188 367 M1176 372 L1184 372"/>
 <text class="gl" x="1180" y="386">PM</text>
 <rect class="mod" x="1340" y="128" width="270" height="66"/>
-<text class="mt" x="1475.0" y="150">Zapłon albo D+ alternatora</text>
+<text class="mt" x="1475.0" y="150">Zapłon (ISO A7) albo D+</text>
 <text class="ms" x="1475.0" y="167">z przodu · przewód zielony</text>
 <rect class="term" x="1322.4" y="166.0" width="35.1" height="18"/>
 <text class="tp" x="1340" y="179">12 V</text>
@@ -449,16 +449,16 @@
 <rect class="fuse" x="772" y="882" width="36" height="16"/>
 <line class="g" x1="778" y1="890" x2="802" y2="890" style="stroke-width:1.2"/>
 <text class="fl" x="790" y="876">F12</text>
-<text class="fv" x="790" y="913">15 A · MIDI/ANL</text>
+<text class="fv" x="790" y="913">MIDI 30 A</text>
 <path class="plus" d="M1060 575 L1100 575 L1100 890 L808 890"/>
 <path class="plus" d="M772 890 L640 890 L640 994"/>
 <rect class="wtag" x="1090.0" y="792" width="20.0" height="16"/>
 <text class="wnum" x="1100" y="804">9</text>
-<text class="wl" x="1118" y="790">4 mm², ≤ 1 m</text>
+<text class="wl" x="1118" y="790">6 mm², ≤ 1 m</text>
 <text class="wl" x="1118" y="806">ładowanie → L+</text>
 <rect class="noteb" x="380" y="908" width="230" height="36"/>
-<text class="wnc" x="495" y="922">18 · pomiar napięcia banku → Nano #2</text>
-<text class="wnc" x="495" y="937">0,5 mm², opcja (ZB §13.4)</text>
+<text class="wnc" x="495" y="922">18 · pomiar banku → J1 płytki B</text>
+<text class="wnc" x="495" y="937">0,5 mm², ~4,5–5 m, bez prądu</text>
 <rect class="fuse" x="487" y="949" width="16" height="36"/>
 <line class="g" x1="495" y1="955" x2="495" y2="979" style="stroke-width:1.2"/>
 <text class="flse" x="481" y="964">1 A</text>
@@ -467,14 +467,15 @@
 <rect class="fuse" x="52" y="1042" width="16" height="36"/>
 <line class="g" x1="60" y1="1048" x2="60" y2="1072" style="stroke-width:1.2"/>
 <text class="fls" x="74" y="1057">F7</text>
-<text class="fvs" x="74" y="1071">20 A</text>
-<text class="fvs" x="74" y="1084">MIDI/ANL</text>
+<text class="fvs" x="74" y="1071">40 A</text>
+<text class="fvs" x="74" y="1084">MIDI</text>
 <path class="plus" d="M180 1002 L60 1002 L60 1042"/>
-<path class="plus" d="M60 1078 L60 1440 L126 1440"/>
+<path class="plus" d="M60 1078 L60 1460"/>
 <rect class="wtag" x="48.5" y="1152" width="22.9" height="16"/>
 <text class="wnum" x="60" y="1164">19</text>
-<text class="wl" x="72" y="1188">6 mm²</text>
-<text class="wl" x="72" y="1203">≤ 0,5 m</text>
+<text class="wl" x="72" y="1188">10 mm²</text>
+<text class="wl" x="72" y="1203">czerwony</text>
+<text class="wl" x="72" y="1218">~4,5–5 m</text>
 <rect class="modP" x="1310" y="1180" width="140" height="84"/>
 <text class="mt" x="1380.0" y="1202">S1 · rozłącznik</text>
 <text class="ms" x="1380.0" y="1219">masy 100 A</text>
@@ -492,9 +493,9 @@
 <text class="ms" x="1458.0" y="996">goły metal, wazelina, nie nad zbiornikiem</text>
 <text class="ms" x="1458.0" y="1014"></text>
 <text class="ms" x="1458.0" y="1032">Lądują tu: 5 (K1:85) · 10 (TVS/C1,</text>
-<text class="ms" x="1458.0" y="1050">XY-SK120, XH-M603) · 17 · 20 (LVD)</text>
-<text class="ms" x="1458.0" y="1068">22 (dystrybucja) · 24 (step-up IN−)</text>
-<text class="ms" x="1458.0" y="1086">31 (wspólny powrót z przodu) · masa audio</text>
+<text class="ms" x="1458.0" y="1050">XY-SK120, XH-M603) · 17</text>
+<text class="ms" x="1458.0" y="1068">19a — czarny 10 mm² z GW pod deską</text>
+<text class="ms" x="1458.0" y="1086">(jedyny powrót z przodu)</text>
 <text class="ms" x="1458.0" y="1104">Z przodu żadnej masy do karoserii.</text>
 <path class="minus" d="M1450 1222 L1530 1222 L1530 1140"/>
 <text class="wlc" x="1490" y="1214">6 mm²</text>
@@ -507,102 +508,123 @@
 <path class="ch" d="M1601 1168 L1595 1177"/>
 <text class="chl" x="1590" y="1192">karoseria</text>
 <text class="warn" x="84" y="1318">ODBIÓR PO PRZEKĄTNEJ: „+” z bloku L+ (przewody 9, 19), „−” z bloku P− (przewód 17) → rozrzut prądów pakietów ok. 4 %. Oba bieguny z jednego kosza: ok. 24 % — ZAKAZ (ZB §4.3).</text>
-<rect class="secb" x="84" y="1344" width="24" height="24" rx="4" fill="#2d4150"/>
-<text class="sn" x="96" y="1361">C</text>
-<text class="sec" x="118" y="1362">LVD, DYSTRYBUCJA I ODBIORNIKI — szyna buforowana, zasilana stale  (ZB §3, §7, §8; SCHEMATY §2.3–§2.5)</text>
-<rect class="mod" x="150" y="1400" width="290" height="130"/>
-<text class="mt" x="295.0" y="1472">M3 · XH-M609 (LVD)</text>
-<text class="ms" x="295.0" y="1489">odcina 11,00 V · wraca 12,60 V</text>
-<text class="ms" x="295.0" y="1506">przekaźnik 20 A — przerywa „+”</text>
-<text class="ms" x="295.0" y="1523">VOUT− zostaje wolny</text>
-<rect class="term" x="130.9" y="1431.0" width="38.2" height="18"/>
-<text class="tp" x="150" y="1444">VIN+</text>
-<rect class="term" x="130.9" y="1491.0" width="38.2" height="18"/>
-<text class="tp" x="150" y="1504">VIN−</text>
-<rect class="term" x="415.3" y="1431.0" width="49.4" height="18"/>
-<text class="tp" x="440" y="1444">VOUT+</text>
-<rect class="term" x="415.3" y="1491.0" width="49.4" height="18"/>
-<text class="tp" x="440" y="1504">VOUT−</text>
-<path class="minus" d="M130.9 1500 L100 1500 L100 1532"/>
-<rect class="wtag" x="88.5" y="1508" width="22.9" height="16"/>
-<text class="wnum" x="100" y="1520">20</text>
-<text class="wle" x="88" y="1520">0,75 mm²</text>
-<path class="g" d="M88 1532 L112 1532 M92 1537 L108 1537 M96 1542 L104 1542"/>
-<text class="gl" x="100" y="1556">PM</text>
-<rect class="regD" x="560" y="1400" width="220" height="640"/>
-<text class="mt" x="680.0" y="1468">Dystrybucja za LVD</text>
-<text class="ms" x="680.0" y="1485">skrzynka ATO z pokrywą</text>
-<text class="ms" x="680.0" y="1500">albo płytka B (X8–X12)</text>
-<rect class="term" x="542.3" y="1431.0" width="35.4" height="18"/>
-<text class="tp" x="560" y="1444">X8.1</text>
-<rect class="term" x="622.3" y="2031.0" width="35.4" height="18"/>
-<text class="tp" x="640" y="2044">X8.2</text>
-<path class="plus" d="M464.7 1440 L542.3 1440"/>
-<rect class="wtag" x="480.5" y="1432" width="22.9" height="16"/>
-<text class="wnum" x="492" y="1444">21</text>
-<text class="wlc" x="492" y="1427">4 mm², ≤ 0,5 m</text>
-<path class="minus" d="M640 2049.0 L640 2080"/>
-<rect class="wtag" x="628.5" y="2055" width="22.9" height="16"/>
-<text class="wnum" x="640" y="2067">22</text>
-<text class="wl" x="654" y="2067">2,5 mm²</text>
-<path class="g" d="M628 2080 L652 2080 M632 2085 L648 2085 M636 2090 L644 2090"/>
-<text class="gl" x="640" y="2104">PM</text>
-<path class="plus" d="M582 1440 L585 1440 L585 2010"/>
-<circle class="dotp" cx="585" cy="1560" r="4"/>
-<rect class="fuse" x="672" y="1552" width="36" height="16"/>
-<line class="g" x1="678" y1="1560" x2="702" y2="1560" style="stroke-width:1.2"/>
-<text class="fl" x="690" y="1546">F8</text>
-<text class="fv" x="690" y="1583">10 A</text>
-<path class="plus" d="M585 1560 L672 1560"/>
-<circle class="dotp" cx="585" cy="1680" r="4"/>
-<rect class="fuse" x="672" y="1672" width="36" height="16"/>
-<line class="g" x1="678" y1="1680" x2="702" y2="1680" style="stroke-width:1.2"/>
-<text class="fl" x="690" y="1666">F9</text>
-<text class="fv" x="690" y="1703">2 A</text>
-<path class="plus" d="M585 1680 L672 1680"/>
-<circle class="dotp" cx="585" cy="1800" r="4"/>
-<rect class="fuse" x="672" y="1792" width="36" height="16"/>
-<line class="g" x1="678" y1="1800" x2="702" y2="1800" style="stroke-width:1.2"/>
-<text class="fl" x="690" y="1786">F10</text>
-<text class="fv" x="690" y="1823">3 A</text>
-<path class="plus" d="M585 1800 L672 1800"/>
-<circle class="dotp" cx="585" cy="1912" r="4"/>
-<rect class="fuse" x="672" y="1904" width="36" height="16"/>
-<line class="g" x1="678" y1="1912" x2="702" y2="1912" style="stroke-width:1.2"/>
-<text class="fl" x="690" y="1898">F11</text>
-<text class="fv" x="690" y="1935">5 A</text>
-<path class="plus" d="M585 1912 L672 1912"/>
-<circle class="dotp" cx="585" cy="2010" r="4"/>
-<rect class="fuse" x="672" y="2002" width="36" height="16"/>
-<line class="g" x1="678" y1="2010" x2="702" y2="2010" style="stroke-width:1.2"/>
-<text class="fl" x="690" y="1996">F13</text>
-<text class="fv" x="690" y="2033">2 A · opcja</text>
-<path class="plus" d="M585 2010 L672 2010"/>
-<rect class="mod" x="860" y="1500" width="270" height="130"/>
-<text class="mt" x="995.0" y="1562">M4 · step-up 12 → 20 V</text>
-<text class="ms" x="995.0" y="1579">1200 W / 20 A, nast. 20,0 V</text>
-<text class="ms" x="995.0" y="1596">bez obciążenia 19,9–20,5 V</text>
-<text class="ms" x="995.0" y="1613">czkawka? 470 µF na OUT</text>
-<rect class="term" x="844.8" y="1551.0" width="30.5" height="18"/>
-<text class="tp" x="860" y="1564">IN+</text>
-<rect class="term" x="844.8" y="1591.0" width="30.5" height="18"/>
-<text class="tp" x="860" y="1604">IN−</text>
+<rect class="secb" x="84" y="1338" width="24" height="24" rx="4" fill="#2d4150"/>
+<text class="sn" x="96" y="1355">C</text>
+<text class="sec" x="118" y="1356">POD DESKĄ — blok wejściowy, LVD, płytka B, step-up, wzmacniacz  (ZB §2, §7, §8, §8a; SCHEMATY §2.3–§2.6)</text>
+<rect class="regF" x="40" y="1374" width="1576" height="876"/>
+<text class="rt" x="80" y="1394">SKRZYNKA POD DESKĄ (strona pasażera) i odbiorniki przy M910q — ok. 4,5–5 m od bagażnika</text>
+<rect class="modP" x="90" y="1410" width="130" height="110"/>
+<text class="mt" x="155.0" y="1450">BW · blok</text>
+<text class="ms" x="155.0" y="1466">wejściowy</text>
+<text class="ms" x="155.0" y="1482">kołek M8</text>
+<text class="ms" x="155.0" y="1498">przed LVD</text>
+<rect class="term" x="79.0" y="1451.0" width="22.1" height="18"/>
+<text class="tp" x="90" y="1464">IN</text>
+<rect class="term" x="203.3" y="1451.0" width="33.5" height="18"/>
+<text class="tp" x="220" y="1464">OUT</text>
+<rect class="term" x="138.3" y="1511.0" width="33.5" height="18"/>
+<text class="tp" x="155" y="1524">OUT</text>
+<path class="plus" d="M60 1460 L79.0 1460"/>
+<rect class="mod" x="290" y="1410" width="230" height="130"/>
+<text class="mt" x="405.0" y="1482">M3 · XH-M609 (LVD)</text>
+<text class="ms" x="405.0" y="1499">odcina 11,00 V · wraca 12,60 V</text>
+<text class="ms" x="405.0" y="1516">przekaźnik 20 A na „+”</text>
+<text class="ms" x="405.0" y="1533">VOUT− wolny</text>
+<rect class="term" x="270.9" y="1451.0" width="38.2" height="18"/>
+<text class="tp" x="290" y="1464">VIN+</text>
+<rect class="term" x="270.9" y="1501.0" width="38.2" height="18"/>
+<text class="tp" x="290" y="1514">VIN−</text>
+<rect class="term" x="495.3" y="1451.0" width="49.4" height="18"/>
+<text class="tp" x="520" y="1464">VOUT+</text>
+<rect class="term" x="495.3" y="1501.0" width="49.4" height="18"/>
+<text class="tp" x="520" y="1514">VOUT−</text>
+<path class="plus" d="M236.8 1460 L270.9 1460"/>
+<rect class="wtag" x="241.5" y="1452" width="22.9" height="16"/>
+<text class="wnum" x="253" y="1464">20</text>
+<text class="wlc" x="253" y="1447">6 mm²</text>
+<path class="minus" d="M270.9 1510 L262 1510 L262 1560"/>
+<rect class="wtag" x="247.2" y="1527" width="29.7" height="16"/>
+<text class="wnum" x="262" y="1539">20a</text>
+<path class="gr" d="M250 1560 L274 1560 M254 1565 L270 1565 M258 1570 L266 1570"/>
+<text class="grl" x="262" y="1584">GW</text>
+<rect class="regD" x="600" y="1410" width="200" height="710"/>
+<text class="mt" x="710.0" y="1488">Płytka B za LVD</text>
+<text class="ms" x="710.0" y="1505">X8–X14 (albo listwa</text>
+<text class="ms" x="710.0" y="1520">ATO z pokrywą)</text>
+<rect class="term" x="582.3" y="1451.0" width="35.4" height="18"/>
+<text class="tp" x="600" y="1464">X8.1</text>
+<rect class="term" x="662.3" y="2111.0" width="35.4" height="18"/>
+<text class="tp" x="680" y="2124">X8.2</text>
+<path class="plus" d="M544.7 1460 L582.3 1460"/>
+<rect class="wtag" x="550.5" y="1452" width="22.9" height="16"/>
+<text class="wnum" x="562" y="1464">21</text>
+<text class="wlc" x="562" y="1447">4 mm²</text>
+<path class="minus" d="M680 2129.0 L680 2160"/>
+<rect class="wtag" x="668.5" y="2135" width="22.9" height="16"/>
+<text class="wnum" x="680" y="2147">22</text>
+<text class="wl" x="694" y="2147">2,5 mm²</text>
+<path class="gr" d="M668 2160 L692 2160 M672 2165 L688 2165 M676 2170 L684 2170"/>
+<text class="grl" x="680" y="2184">GW</text>
+<path class="plus" d="M622 1460 L625 1460 L625 2090"/>
+<circle class="dotp" cx="625" cy="1560" r="4"/>
+<rect class="fuse" x="712" y="1552" width="36" height="16"/>
+<line class="g" x1="718" y1="1560" x2="742" y2="1560" style="stroke-width:1.2"/>
+<text class="fl" x="730" y="1546">F8</text>
+<text class="fv" x="730" y="1583">10 A</text>
+<path class="plus" d="M625 1560 L712 1560"/>
+<circle class="dotp" cx="625" cy="1680" r="4"/>
+<rect class="fuse" x="712" y="1672" width="36" height="16"/>
+<line class="g" x1="718" y1="1680" x2="742" y2="1680" style="stroke-width:1.2"/>
+<text class="fl" x="730" y="1666">F9</text>
+<text class="fv" x="730" y="1703">2 A</text>
+<path class="plus" d="M625 1680 L712 1680"/>
+<circle class="dotp" cx="625" cy="1800" r="4"/>
+<rect class="fuse" x="712" y="1792" width="36" height="16"/>
+<line class="g" x1="718" y1="1800" x2="742" y2="1800" style="stroke-width:1.2"/>
+<text class="fl" x="730" y="1786">F10</text>
+<text class="fv" x="730" y="1823">3 A</text>
+<path class="plus" d="M625 1800 L712 1800"/>
+<circle class="dotp" cx="625" cy="1912" r="4"/>
+<rect class="fuse" x="712" y="1904" width="36" height="16"/>
+<line class="g" x1="718" y1="1912" x2="742" y2="1912" style="stroke-width:1.2"/>
+<text class="fl" x="730" y="1898">F11</text>
+<text class="fv" x="730" y="1935">5 A</text>
+<path class="plus" d="M625 1912 L712 1912"/>
+<circle class="dotp" cx="625" cy="2010" r="4"/>
+<rect class="fuse" x="712" y="2002" width="36" height="16"/>
+<line class="g" x1="718" y1="2010" x2="742" y2="2010" style="stroke-width:1.2"/>
+<text class="fl" x="730" y="1996">F13</text>
+<text class="fv" x="730" y="2033">2 A · opcja</text>
+<path class="plus" d="M625 2010 L712 2010"/>
+<circle class="dotp" cx="625" cy="2090" r="4"/>
+<rect class="fuse" x="712" y="2082" width="36" height="16"/>
+<line class="g" x1="718" y1="2090" x2="742" y2="2090" style="stroke-width:1.2"/>
+<text class="fl" x="730" y="2076">F15</text>
+<text class="fv" x="730" y="2113">1 A · KA</text>
+<path class="plus" d="M625 2090 L712 2090"/>
+<rect class="mod" x="880" y="1500" width="250" height="130"/>
+<text class="mt" x="1005.0" y="1562">M4 · step-up 12 → 20 V</text>
+<text class="ms" x="1005.0" y="1579">1200 W / 20 A, nast. 20,0 V</text>
+<text class="ms" x="1005.0" y="1596">bez obciążenia 19,9–20,5 V</text>
+<text class="ms" x="1005.0" y="1613">czkawka? 470 µF na OUT</text>
+<rect class="term" x="864.8" y="1551.0" width="30.5" height="18"/>
+<text class="tp" x="880" y="1564">IN+</text>
+<rect class="term" x="864.8" y="1591.0" width="30.5" height="18"/>
+<text class="tp" x="880" y="1604">IN−</text>
 <rect class="term" x="1109.1" y="1531.0" width="41.8" height="18"/>
 <text class="tp" x="1130" y="1544">OUT+</text>
 <rect class="term" x="1109.1" y="1591.0" width="41.8" height="18"/>
 <text class="tp" x="1130" y="1604">OUT−</text>
-<path class="plus" d="M708 1560 L844.8 1560"/>
-<rect class="wtag" x="798.5" y="1552" width="22.9" height="16"/>
-<text class="wnum" x="810" y="1564">23</text>
-<text class="wlc" x="810" y="1547">4 mm²</text>
-<path class="minus" d="M844.8 1600 L826 1600 L826 1640"/>
-<rect class="wtag" x="814.5" y="1612" width="22.9" height="16"/>
-<text class="wnum" x="826" y="1624">24</text>
-<text class="wl" x="842" y="1648">4 mm²</text>
-<path class="g" d="M814 1640 L838 1640 M818 1645 L834 1645 M822 1650 L830 1650"/>
-<text class="gl" x="826" y="1664">PM</text>
-<rect class="regF" x="1214" y="1440" width="402" height="740"/>
-<text class="rt" x="1228" y="1462">Z PRZODU — przy desce, ok. 4 m od bagażnika</text>
+<path class="plus" d="M748 1560 L864.8 1560"/>
+<rect class="wtag" x="820.5" y="1552" width="22.9" height="16"/>
+<text class="wnum" x="832" y="1564">23</text>
+<text class="wlc" x="832" y="1547">4 mm²</text>
+<path class="minus" d="M864.8 1600 L846 1600 L846 1640"/>
+<rect class="wtag" x="834.5" y="1612" width="22.9" height="16"/>
+<text class="wnum" x="846" y="1624">24</text>
+<text class="wl" x="862" y="1648">4 mm²</text>
+<path class="gr" d="M834 1640 L858 1640 M838 1645 L854 1645 M842 1650 L850 1650"/>
+<text class="grl" x="846" y="1664">GW</text>
 <rect class="modA" x="1380" y="1490" width="228" height="130"/>
 <text class="mt" x="1494.0" y="1516">Lenovo M910q</text>
 <text class="ms" x="1494.0" y="1533">zasilany stale</text>
@@ -620,11 +642,11 @@
 <path class="plus" d="M1198 1540 L1349.9 1540"/>
 <rect class="wtag" x="1234.5" y="1532" width="22.9" height="16"/>
 <text class="wnum" x="1246" y="1544">25</text>
-<text class="wl" x="1262" y="1528">4 mm², ~4 m</text>
+<text class="wl" x="1262" y="1528">4 mm², ~0,5–1 m</text>
 <path class="minus" d="M1150.9 1600 L1352.9 1600"/>
 <rect class="wtag" x="1234.5" y="1592" width="22.9" height="16"/>
 <text class="wnum" x="1246" y="1604">26</text>
-<text class="wl" x="1262" y="1618">4 mm², ~4 m</text>
+<text class="wl" x="1262" y="1618">4 mm², ~0,5–1 m</text>
 <rect class="modA" x="1256" y="1640" width="140" height="100"/>
 <text class="mt" x="1326.0" y="1658">M5 · LM2596</text>
 <text class="ms" x="1326.0" y="1675">wyświetlacze</text>
@@ -637,13 +659,13 @@
 <text class="tp" x="1396" y="1684">OUT+</text>
 <rect class="term" x="1375.1" y="1721.0" width="41.8" height="18"/>
 <text class="tp" x="1396" y="1734">OUT−</text>
-<path class="plus" d="M708 1680 L1240.8 1680"/>
+<path class="plus" d="M748 1680 L1240.8 1680"/>
 <rect class="wtag" x="988.5" y="1672" width="22.9" height="16"/>
 <text class="wnum" x="1000" y="1684">27</text>
-<text class="wl" x="1020" y="1670">1,0 mm², ~4 m</text>
+<text class="wl" x="1020" y="1670">1,0 mm², ≤ 1,5 m</text>
 <path class="minus" d="M1240.8 1716 L1232 1716 L1232 1728"/>
 <path class="gr" d="M1220 1728 L1244 1728 M1224 1733 L1240 1733 M1228 1738 L1236 1738"/>
-<text class="grl" x="1232" y="1752">31</text>
+<text class="grl" x="1232" y="1752">GW</text>
 <rect class="modA" x="1510" y="1640" width="98" height="100"/>
 <text class="mt" x="1559.0" y="1658">Panele</text>
 <rect class="term" x="1490.4" y="1671.0" width="39.1" height="18"/>
@@ -674,13 +696,13 @@
 <text class="tp" x="1396" y="1804">OUT+</text>
 <rect class="term" x="1375.1" y="1841.0" width="41.8" height="18"/>
 <text class="tp" x="1396" y="1854">OUT−</text>
-<path class="plus" d="M708 1800 L1240.8 1800"/>
+<path class="plus" d="M748 1800 L1240.8 1800"/>
 <rect class="wtag" x="988.5" y="1792" width="22.9" height="16"/>
 <text class="wnum" x="1000" y="1804">28</text>
-<text class="wl" x="1020" y="1790">0,75 mm², ~4 m</text>
+<text class="wl" x="1020" y="1790">0,75 mm², ≤ 1,5 m</text>
 <path class="minus" d="M1240.8 1836 L1232 1836 L1232 1848"/>
 <path class="gr" d="M1220 1848 L1244 1848 M1224 1853 L1240 1853 M1228 1858 L1236 1858"/>
-<text class="grl" x="1232" y="1872">31</text>
+<text class="grl" x="1232" y="1872">GW</text>
 <rect class="modA" x="1510" y="1760" width="98" height="100"/>
 <text class="mt" x="1559.0" y="1778">Logika</text>
 <rect class="term" x="1490.4" y="1791.0" width="39.1" height="18"/>
@@ -706,13 +728,13 @@
 <text class="tp" x="1256" y="1916">VCC</text>
 <rect class="term" x="1238.6" y="1931.0" width="34.9" height="18"/>
 <text class="tp" x="1256" y="1944">GND</text>
-<path class="plus" d="M708 1912 L1239.8 1912"/>
+<path class="plus" d="M748 1912 L1239.8 1912"/>
 <rect class="wtag" x="988.5" y="1904" width="22.9" height="16"/>
 <text class="wnum" x="1000" y="1916">29</text>
 <text class="wl" x="1020" y="1902">1,5 mm²</text>
 <path class="minus" d="M1238.6 1940 L1232 1940 L1232 1952"/>
 <path class="gr" d="M1220 1952 L1244 1952 M1224 1957 L1240 1957 M1228 1962 L1236 1962"/>
-<text class="grl" x="1232" y="1976">31</text>
+<text class="grl" x="1232" y="1976">GW</text>
 <rect class="modA" x="1256" y="1984" width="220" height="66"/>
 <text class="mt" x="1366.0" y="2008">Wstrzykiwacz 5 V</text>
 <text class="ms" x="1366.0" y="2025">telefon w aucie · opcja</text>
@@ -720,162 +742,214 @@
 <text class="tp" x="1256" y="2014">IN+</text>
 <rect class="term" x="1238.6" y="2027.0" width="34.9" height="18"/>
 <text class="tp" x="1256" y="2040">GND</text>
-<path class="plus" d="M708 2010 L1240.8 2010"/>
+<path class="plus" d="M748 2010 L1240.8 2010"/>
 <rect class="wtag" x="988.5" y="2002" width="22.9" height="16"/>
 <text class="wnum" x="1000" y="2014">30</text>
-<text class="wl" x="1020" y="2000">0,75 mm², ~4 m</text>
+<text class="wl" x="1020" y="2000">0,75 mm², ≤ 1,5 m</text>
 <path class="minus" d="M1238.6 2036 L1232 2036 L1232 2048"/>
 <path class="gr" d="M1220 2048 L1244 2048 M1224 2053 L1240 2053 M1228 2058 L1236 2058"/>
-<text class="grl" x="1232" y="2072">31</text>
-<text class="note" x="1228" y="2098">31 = wspólny powrót 2,5 mm², ~4 m do PM;</text>
-<text class="note" x="1228" y="2113">z przodu żadnej masy do karoserii.</text>
-<text class="note" x="1228" y="2128">32, 34: 0,75 mm² · 33: 0,5 mm² · 35–37: 1,0 mm²</text>
-<text class="note" x="1228" y="2143">35/36: podświetlenie przez MOSFET (PWM</text>
-<text class="note" x="1228" y="2158">Nano #1); 6,86″ opcjonalny. Nano: pin 5V.</text>
-<path class="minus" d="M1196 2050 L880 2050 L880 2080"/>
-<rect class="wtag" x="998.5" y="2042" width="22.9" height="16"/>
-<text class="wnum" x="1010" y="2054">31</text>
-<text class="wlc" x="1010" y="2038">← z przodu</text>
-<path class="g" d="M868 2080 L892 2080 M872 2085 L888 2085 M876 2090 L884 2090"/>
-<text class="gl" x="880" y="2104">PM</text>
-<rect class="secb" x="24" y="2207" width="24" height="24" rx="4" fill="#2d4150"/>
-<text class="sn" x="36" y="2224">D</text>
-<text class="sec" x="58" y="2225">GAŁĄŹ WZMACNIACZA · KOLEJNOŚĆ PODŁĄCZANIA · NUMERY PRZEWODÓW</text>
-<rect class="reg" x="40" y="2245" width="720" height="260"/>
-<text class="rt" x="54" y="2267">Gałąź niezależna od bufora — z klemy akumulatora rozruchowego (SCHEMATY §2.6)</text>
-<rect class="mod" x="60" y="2295" width="150" height="60"/>
-<text class="mt" x="135.0" y="2319">BT0 „+”</text>
-<text class="ms" x="135.0" y="2336">przy klemie</text>
-<rect class="term" x="200.8" y="2316.0" width="18.4" height="18"/>
-<text class="tp" x="210" y="2329">+</text>
-<rect class="fuse" x="252" y="2317" width="36" height="16"/>
-<line class="g" x1="258" y1="2325" x2="282" y2="2325" style="stroke-width:1.2"/>
-<text class="fl" x="270" y="2311">wg karty</text>
-<text class="fv" x="270" y="2348">20–30 A</text>
-<text class="fv" x="270" y="2361">klasa jak F1</text>
-<path class="plus" d="M219.2 2325 L252 2325"/>
-<rect class="mod" x="470" y="2287" width="270" height="150"/>
-<text class="mt" x="605.0" y="2309">Wzmacniacz samochodowy</text>
-<text class="ms" x="605.0" y="2326">gotowy moduł, wejścia RCA</text>
-<text class="ms" x="605.0" y="2343">REM z zapłonu, nie z komputera</text>
-<rect class="term" x="450.0" y="2316.0" width="40.0" height="18"/>
-<text class="tp" x="470" y="2329">+12V</text>
-<rect class="term" x="452.8" y="2401.0" width="34.5" height="18"/>
-<text class="tp" x="470" y="2414">REM</text>
-<rect class="term" x="542.6" y="2428.0" width="34.9" height="18"/>
-<text class="tp" x="560" y="2441">GND</text>
-<path class="plus" d="M288 2325 L450.0 2325"/>
-<rect class="wtag" x="368.5" y="2317" width="22.9" height="16"/>
-<text class="wnum" x="380" y="2329">44</text>
-<text class="wlc" x="380" y="2312">6 mm², ~4 m</text>
-<path class="minus" d="M560 2446.0 L560 2475"/>
-<rect class="wtag" x="548.5" y="2451" width="22.9" height="16"/>
-<text class="wnum" x="560" y="2463">45</text>
-<path class="ch" d="M548 2475 L572 2475"/>
-<path class="ch" d="M550 2475 L544 2484"/>
-<path class="ch" d="M557 2475 L551 2484"/>
-<path class="ch" d="M564 2475 L558 2484"/>
-<path class="ch" d="M571 2475 L565 2484"/>
-<text class="wl" x="578" y="2463">6 mm², masa lokalna ≤ 1 m</text>
-<rect class="mod" x="60" y="2385" width="150" height="50"/>
-<text class="mt" x="135.0" y="2415">ACC (zapłon)</text>
-<rect class="term" x="192.4" y="2401.0" width="35.1" height="18"/>
-<text class="tp" x="210" y="2414">12 V</text>
-<rect class="fuse" x="252" y="2402" width="36" height="16"/>
-<line class="g" x1="258" y1="2410" x2="282" y2="2410" style="stroke-width:1.2"/>
-<text class="fl" x="270" y="2396">2 A</text>
-<text class="fv" x="270" y="2433"></text>
-<path class="sig" d="M227.5 2410 L252 2410"/>
-<path class="sig" d="M288 2410 L452.8 2410"/>
-<rect class="wtag" x="368.5" y="2402" width="22.9" height="16"/>
-<text class="wnum" x="380" y="2414">46</text>
-<text class="wlc" x="380" y="2397">0,75 mm²</text>
-<rect class="noteb" x="800" y="2245" width="816" height="246"/>
-<text class="nh" x="814" y="2269">Kolejność podłączania (SCHEMATY §8, §9; ZB §11)</text>
-<text class="note" x="814" y="2289">1. Punkt masy PM przy banku — &lt; 0,5 Ω do klemy „−” rozruchowego.</text>
-<text class="note" x="814" y="2309">2. Dystrybucja i moduły przykręcone, zaciski dokręcone — BEZ wkładek i zasilania.</text>
-<text class="note" x="814" y="2329">3. Nastawy na stole: XY-SK120 CV 14,40 V / CC 5,0 A, XH-M603 15,30 / 14,00 V,</text>
-<text class="note" x="814" y="2349">    XH-M609 11,00 / 12,60 V, step-up 19,9–20,5 V bez obciążenia, MP1584 5,0 V.</text>
-<text class="note" x="814" y="2369">4. Bank: 7 pakietów zmierzonych i wyrównanych, bloki L+/L−/P+/P− z pokrywami,</text>
-<text class="note" x="814" y="2389">    odcinki 11–14 równej długości, FB1…FB7, łączniki 15–16. S1 ROZWARTY.</text>
-<text class="note" x="814" y="2409">5. 17: P− przez S1 do PM, S1 ZWARTY. Potem 19 przez F7 do LVD i 21–37;</text>
-<text class="note" x="814" y="2429">    step-up zmierz PRZED podłączeniem M910q.</text>
-<text class="note" x="814" y="2449">6. Tor ładowania 1–10 przy zgaszonym silniku; F1 20 A wkładany JAKO OSTATNI.</text>
-<text class="note" x="814" y="2469">7. Silnik: ok. 10 A przy F12; zgaszony — prąd w stronę ładowarek &lt; 1 mA.</text>
-<text class="nh" x="40" y="2545">Zgodność numerów: ten arkusz = SCHEMATY §2 (wersja docelowa); wariant testowy (§10, schematic_test_power.svg) numeruje te same przewody inaczej:</text>
-<rect class="tbh" x="40" y="2557" width="190" height="22"/>
-<text class="tdl" x="48" y="2572">§2 — ten arkusz</text>
-<rect class="tbl" x="40" y="2579" width="190" height="22"/>
-<text class="tdl" x="48" y="2594">§10 — wariant testowy</text>
-<rect class="tbh" x="230" y="2557" width="81" height="22"/>
-<rect class="tbl" x="230" y="2579" width="81" height="22"/>
-<text class="tdb" x="270.5" y="2572">1</text>
-<text class="td" x="270.5" y="2594">1</text>
-<rect class="tbh" x="311" y="2557" width="81" height="22"/>
-<rect class="tbl" x="311" y="2579" width="81" height="22"/>
-<text class="tdb" x="351.5" y="2572">2</text>
-<text class="td" x="351.5" y="2594">2</text>
-<rect class="tbh" x="392" y="2557" width="81" height="22"/>
-<rect class="tbl" x="392" y="2579" width="81" height="22"/>
-<text class="tdb" x="432.5" y="2572">3</text>
-<text class="td" x="432.5" y="2594">3</text>
-<rect class="tbh" x="473" y="2557" width="81" height="22"/>
-<rect class="tbl" x="473" y="2579" width="81" height="22"/>
-<text class="tdb" x="513.5" y="2572">4</text>
-<text class="td" x="513.5" y="2594">4</text>
-<rect class="tbh" x="554" y="2557" width="81" height="22"/>
-<rect class="tbl" x="554" y="2579" width="81" height="22"/>
-<text class="tdb" x="594.5" y="2572">6 / 6a</text>
-<text class="td" x="594.5" y="2594">5 / 5a</text>
-<rect class="tbh" x="635" y="2557" width="81" height="22"/>
-<rect class="tbl" x="635" y="2579" width="81" height="22"/>
-<text class="tdb" x="675.5" y="2572">7 / 7a</text>
-<text class="td" x="675.5" y="2594">6 / 6a</text>
-<rect class="tbh" x="716" y="2557" width="81" height="22"/>
-<rect class="tbl" x="716" y="2579" width="81" height="22"/>
-<text class="tdb" x="756.5" y="2572">8 / 8a</text>
-<text class="td" x="756.5" y="2594">7 / 7a</text>
-<rect class="tbh" x="797" y="2557" width="81" height="22"/>
-<rect class="tbl" x="797" y="2579" width="81" height="22"/>
-<text class="tdb" x="837.5" y="2572">9</text>
-<text class="td" x="837.5" y="2594">B</text>
-<rect class="tbh" x="878" y="2557" width="81" height="22"/>
-<rect class="tbl" x="878" y="2579" width="81" height="22"/>
-<text class="tdb" x="918.5" y="2572">19</text>
-<text class="td" x="918.5" y="2594">8</text>
-<rect class="tbh" x="959" y="2557" width="81" height="22"/>
-<rect class="tbl" x="959" y="2579" width="81" height="22"/>
-<text class="tdb" x="999.5" y="2572">17</text>
-<text class="td" x="999.5" y="2594">9</text>
-<rect class="tbh" x="1040" y="2557" width="81" height="22"/>
-<rect class="tbl" x="1040" y="2579" width="81" height="22"/>
-<text class="tdb" x="1080.5" y="2572">21</text>
-<text class="td" x="1080.5" y="2594">10</text>
-<rect class="tbh" x="1121" y="2557" width="81" height="22"/>
-<rect class="tbl" x="1121" y="2579" width="81" height="22"/>
-<text class="tdb" x="1161.5" y="2572">23</text>
-<text class="td" x="1161.5" y="2594">11</text>
-<rect class="tbh" x="1202" y="2557" width="81" height="22"/>
-<rect class="tbl" x="1202" y="2579" width="81" height="22"/>
-<text class="tdb" x="1242.5" y="2572">25 / 26</text>
-<text class="td" x="1242.5" y="2594">12</text>
-<rect class="tbh" x="1283" y="2557" width="81" height="22"/>
-<rect class="tbl" x="1283" y="2579" width="81" height="22"/>
-<text class="tdb" x="1323.5" y="2572">27</text>
-<text class="td" x="1323.5" y="2594">13</text>
-<rect class="tbh" x="1364" y="2557" width="81" height="22"/>
-<rect class="tbl" x="1364" y="2579" width="81" height="22"/>
-<text class="tdb" x="1404.5" y="2572">35 / 37</text>
-<text class="td" x="1404.5" y="2594">14</text>
-<rect class="tbh" x="1445" y="2557" width="81" height="22"/>
-<rect class="tbl" x="1445" y="2579" width="81" height="22"/>
-<text class="tdb" x="1485.5" y="2572">28</text>
-<text class="td" x="1485.5" y="2594">13a</text>
-<rect class="tbh" x="1526" y="2557" width="81" height="22"/>
-<rect class="tbl" x="1526" y="2579" width="81" height="22"/>
-<text class="tdb" x="1566.5" y="2572">32</text>
-<text class="td" x="1566.5" y="2594">25</text>
-<text class="note" x="40" y="2623">Bez numeru w §10: 5 i 10 (masy toru ładowania, §10.6), 11–16 (bank). Tylko w wersji docelowej: 18, 20, 22, 24, 29–31, 33, 34, 36, 44–46.</text>
-<text class="note" x="40" y="2640">Numeracja zacisków K1 wg ISO 280: 30 = wspólny, 87 = zwierny (NO), 87a = rozwierny (NC), 85/86 = cewka. Na tanich podstawkach opisy bywają inne — sprawdź omomierzem.</text>
-<text class="note" x="40" y="2657">Wariant testowy (SCHEMATY §10.3) celowo: przewody 13 i 14 · 1,5 mm² (zapas na bezpieczniku 2 A) i panel 7″. Wersja docelowa (ten arkusz, ZB §8.2 / §8a.2): 1,0 mm² i panel 10,1″.</text>
+<text class="grl" x="1232" y="2072">GW</text>
+<text class="note" x="1240" y="2110">31 = masy odbiorników → GW, krótko, 0,75–1,5 mm².</text>
+<text class="note" x="1240" y="2125">GW z karoserią NIE łączysz — do PM tylko 19a.</text>
+<text class="note" x="1240" y="2140">32, 34: 0,75 mm² · 33: 0,5 mm² · 35–37: 1,0 mm²</text>
+<text class="note" x="1240" y="2155">35/36: podświetlenie przez MOSFET (PWM</text>
+<text class="note" x="1240" y="2170">Nano #1); 6,86″ opcjonalny. Nano: pin 5V.</text>
+<rect class="fuse" x="147" y="1567" width="16" height="36"/>
+<line class="g" x1="155" y1="1573" x2="155" y2="1597" style="stroke-width:1.2"/>
+<text class="fls" x="169" y="1582">F14</text>
+<text class="fvs" x="169" y="1596">20 A ATO</text>
+<text class="fvs" x="169" y="1609">inline</text>
+<path class="plus" d="M155 1529.0 L155 1567"/>
+<rect class="modP" x="90" y="1660" width="250" height="120"/>
+<text class="mt" x="215.0" y="1706">KA · Bosch 0 332 209 150</text>
+<text class="ms" x="215.0" y="1723">12 V / 30 A · podstawka 5-pin</text>
+<text class="ms" x="215.0" y="1740">1N4007: katoda → 86</text>
+<rect class="term" x="143.0" y="1651.0" width="23.9" height="18"/>
+<text class="tp" x="155" y="1664">30</text>
+<rect class="term" x="143.0" y="1771.0" width="23.9" height="18"/>
+<text class="tp" x="155" y="1784">87</text>
+<rect class="term" x="328.0" y="1681.0" width="23.9" height="18"/>
+<text class="tp" x="340" y="1694">86</text>
+<rect class="term" x="328.0" y="1741.0" width="23.9" height="18"/>
+<text class="tp" x="340" y="1754">85</text>
+<path class="plus" d="M155 1603 L155 1651.0"/>
+<rect class="wtag" x="143.5" y="1622" width="22.9" height="16"/>
+<text class="wnum" x="155" y="1634">44</text>
+<text class="wl" x="169" y="1640">4–6 mm²</text>
+<path class="minus" d="M351.9 1750 L385 1750 L385 1790"/>
+<rect class="wtag" x="370.6" y="1762" width="28.8" height="16"/>
+<text class="wnum" x="385" y="1774">46c</text>
+<path class="gr" d="M373 1790 L397 1790 M377 1795 L393 1795 M381 1800 L389 1800"/>
+<text class="grl" x="385" y="1814">GW</text>
+<rect class="mod" x="420" y="1660" width="150" height="110"/>
+<text class="mt" x="495.0" y="1682">Moduł 5 V</text>
+<text class="ms" x="495.0" y="1699">SRD-05VDC</text>
+<text class="ms" x="495.0" y="1716">VCC/IN/GND:</text>
+<text class="ms" x="495.0" y="1733">USB M910q (46d)</text>
+<rect class="term" x="406.6" y="1681.0" width="26.9" height="18"/>
+<text class="tp" x="420" y="1694">NO</text>
+<rect class="term" x="532.1" y="1761.0" width="35.8" height="18"/>
+<text class="tp" x="550" y="1774">COM</text>
+<path class="plus" d="M351.9 1690 L406.6 1690"/>
+<rect class="wtag" x="370.0" y="1682" width="30.1" height="16"/>
+<text class="wnum" x="385" y="1694">46b</text>
+<path class="plus" d="M748 2090 L850 2090 L850 2215 L550 2215 L550 1779.0"/>
+<rect class="wtag" x="811.2" y="2082" width="29.7" height="16"/>
+<text class="wnum" x="826" y="2094">46a</text>
+<text class="wl" x="862" y="2205">0,75 mm² · = 30a</text>
+<rect class="modP" x="90" y="1840" width="260" height="130"/>
+<text class="mt" x="220.0" y="1880">Wzmacniacz TDA7850</text>
+<text class="ms" x="220.0" y="1897">4 × 30 W / 4 Ω · zapas TDA7388</text>
+<text class="ms" x="220.0" y="1914">radiator ~1 °C/W · bez REM</text>
+<text class="ms" x="220.0" y="1931">gra, gdy KA zwarty</text>
+<rect class="term" x="135.0" y="1831.0" width="40.0" height="18"/>
+<text class="tp" x="155" y="1844">+12V</text>
+<rect class="term" x="327.8" y="1871.0" width="44.5" height="18"/>
+<text class="tp" x="350" y="1884">IN 1–4</text>
+<rect class="term" x="72.6" y="1921.0" width="34.9" height="18"/>
+<text class="tp" x="90" y="1934">GND</text>
+<rect class="term" x="132.7" y="1961.0" width="44.6" height="18"/>
+<text class="tp" x="155" y="1974">CH1–4</text>
+<path class="plus" d="M155 1789.0 L155 1831.0"/>
+<rect class="wtag" x="143.5" y="1804" width="22.9" height="16"/>
+<text class="wnum" x="155" y="1816">45</text>
+<path class="minus" d="M72.6 1930 L60 1930 L60 1980"/>
+<rect class="wtag" x="48.5" y="1947" width="22.9" height="16"/>
+<text class="wnum" x="60" y="1959">46</text>
+<path class="gr" d="M48 1980 L72 1980 M52 1985 L68 1985 M56 1990 L64 1990"/>
+<text class="grl" x="60" y="2004">GW</text>
+<rect class="modB" x="420" y="1840" width="110" height="70"/>
+<text class="mt" x="475.0" y="1862">DAC USB</text>
+<text class="ms" x="475.0" y="1878">ES9038Q2M</text>
+<text class="ms" x="475.0" y="1894">(47) USB</text>
+<rect class="term" x="403.6" y="1871.0" width="32.8" height="18"/>
+<text class="tp" x="420" y="1884">RCA</text>
+<path class="sig" d="M403.6 1880 L372.3 1880"/>
+<rect class="wtag" x="385.5" y="1872" width="22.9" height="16"/>
+<text class="wnum" x="397" y="1884">48</text>
+<rect class="modB" x="90" y="2040" width="260" height="64"/>
+<text class="mt" x="220.0" y="2064">Przejściówka ISO → ISO B</text>
+<text class="ms" x="220.0" y="2081">4 × KFC-S1756 w drzwiach</text>
+<rect class="term" x="132.9" y="2031.0" width="44.2" height="18"/>
+<text class="tp" x="155" y="2044">B1–B8</text>
+<path class="plus" d="M155 1979.0 L155 2031.0"/>
+<rect class="wtag" x="143.5" y="2002" width="22.9" height="16"/>
+<text class="wnum" x="155" y="2014">49</text>
+<text class="wl" x="169" y="2024">1,5 mm²</text>
+<rect class="modB" x="90" y="2140" width="260" height="70"/>
+<text class="mt" x="220.0" y="2160">GW · punkt gwiazdy</text>
+<text class="ms" x="220.0" y="2176">blok na izolowanej podstawie</text>
+<text class="ms" x="220.0" y="2192">masy przodu: 20a, 22, 24, 31, 46</text>
+<rect class="term" x="334.7" y="2166.0" width="30.7" height="18"/>
+<text class="tp" x="350" y="2179">19a</text>
+<path class="minus" d="M365.4 2175 L420 2175 L420 2195"/>
+<path class="g" d="M408 2195 L432 2195 M412 2200 L428 2200 M416 2205 L424 2205"/>
+<text class="gl" x="420" y="2219">PM</text>
+<text class="wl" x="436" y="2170">10 mm² czarny,</text>
+<text class="wl" x="436" y="2186">~4,5–5 m → PM</text>
+<rect class="secb" x="24" y="2272" width="24" height="24" rx="4" fill="#2d4150"/>
+<text class="sn" x="36" y="2289">D</text>
+<text class="sec" x="58" y="2290">ZŁĄCZE ISO RADIA · KOLEJNOŚĆ PODŁĄCZANIA · NUMERY PRZEWODÓW</text>
+<rect class="noteb" x="40" y="2310" width="720" height="266"/>
+<text class="nh" x="54" y="2334">Fabryczna wtyczka radia ISO 10487 (ZB §2.2, SCHEMATY §2.6)</text>
+<text class="note" x="54" y="2354">ISO B — głośniki (przejściówka ISO, bez nowych przewodów do drzwi):</text>
+<text class="note" x="54" y="2374">• B1/B2 tył prawy +/− ← CH4 · B3/B4 przód prawy ← CH2</text>
+<text class="note" x="54" y="2394">• B5/B6 przód lewy ← CH1 · B7/B8 tył lewy ← CH3</text>
+<text class="note" x="54" y="2414">• Pary i polaryzację sprawdź baterią 1,5 V (klik, membrana do przodu).</text>
+<text class="note" x="54" y="2434">• Wyjścia BTL: żadnego „−” głośnika do masy.</text>
+<text class="note" x="54" y="2454">ISO A — zasilanie radia:</text>
+<text class="note" x="54" y="2474">• A7 ACC/zapłon → PC817 Nano #2 (sygnał zapłonu; FK 1 A → K1)</text>
+<text class="note" x="54" y="2494">• A6 światła → wolny kanał PC817 (opcja, tryb nocny)</text>
+<text class="note" x="54" y="2514">• A8 masa auta — tylko strona LED PC817, nie do GW</text>
+<text class="note" x="54" y="2534">• A4 +12 V stałe (bezpiecznik radia) — NIE zasila wzmacniacza ani bufora</text>
+<text class="note" x="54" y="2554">• A5 (antena / remote z radia) — nieużywane</text>
+<rect class="noteb" x="800" y="2310" width="816" height="266"/>
+<text class="nh" x="814" y="2334">Kolejność podłączania (SCHEMATY §8, §9; ZB §11)</text>
+<text class="note" x="814" y="2354">1. Punkt masy PM przy banku — &lt; 0,5 Ω do klemy „−” rozruchowego.</text>
+<text class="note" x="814" y="2374">2. Skrzynka pod deską i moduły przykręcone, zaciski dokręcone — BEZ wkładek. GW</text>
+<text class="note" x="814" y="2394">    (punkt gwiazdy) izolowany: przy odpiętym 19a przerwa do karoserii.</text>
+<text class="note" x="814" y="2414">3. Nastawy na stole: XY-SK120 CV 14,40 V / CC 5,0 A, XH-M603 15,30 / 14,00 V,</text>
+<text class="note" x="814" y="2434">    XH-M609 11,00 / 12,60 V, step-up 19,9–20,5 V bez obciążenia, MP1584 5,0 V.</text>
+<text class="note" x="814" y="2454">4. Bank: 7 pakietów zmierzonych i wyrównanych, bloki L+/L−/P+/P− z pokrywami,</text>
+<text class="note" x="814" y="2474">    odcinki 11–14 równej długości, FB1…FB7, łączniki 15–16. S1 ROZWARTY.</text>
+<text class="note" x="814" y="2494">5. 17: P− przez S1 do PM, 19a GW → PM, S1 ZWARTY. Potem F7 40 A: 19 do BW,</text>
+<text class="note" x="814" y="2514">    20–37; step-up zmierz PRZED podłączeniem M910q. F14 i KA (44–46d) na końcu.</text>
+<text class="note" x="814" y="2534">6. Tor ładowania 1–10 przy zgaszonym silniku; F1 20 A wkładany JAKO OSTATNI.</text>
+<text class="note" x="814" y="2554">7. Silnik: ok. 10 A przy F12; zgaszony — prąd w stronę ładowarek &lt; 1 mA.</text>
+<text class="nh" x="40" y="2630">Zgodność numerów: ten arkusz = SCHEMATY §2 (wersja docelowa); wariant testowy (§10, schematic_test_power.svg) numeruje te same przewody inaczej:</text>
+<rect class="tbh" x="40" y="2642" width="190" height="22"/>
+<text class="tdl" x="48" y="2657">§2 — ten arkusz</text>
+<rect class="tbl" x="40" y="2664" width="190" height="22"/>
+<text class="tdl" x="48" y="2679">§10 — wariant testowy</text>
+<rect class="tbh" x="230" y="2642" width="81" height="22"/>
+<rect class="tbl" x="230" y="2664" width="81" height="22"/>
+<text class="tdb" x="270.5" y="2657">1</text>
+<text class="td" x="270.5" y="2679">1</text>
+<rect class="tbh" x="311" y="2642" width="81" height="22"/>
+<rect class="tbl" x="311" y="2664" width="81" height="22"/>
+<text class="tdb" x="351.5" y="2657">2</text>
+<text class="td" x="351.5" y="2679">2</text>
+<rect class="tbh" x="392" y="2642" width="81" height="22"/>
+<rect class="tbl" x="392" y="2664" width="81" height="22"/>
+<text class="tdb" x="432.5" y="2657">3</text>
+<text class="td" x="432.5" y="2679">3</text>
+<rect class="tbh" x="473" y="2642" width="81" height="22"/>
+<rect class="tbl" x="473" y="2664" width="81" height="22"/>
+<text class="tdb" x="513.5" y="2657">4</text>
+<text class="td" x="513.5" y="2679">4</text>
+<rect class="tbh" x="554" y="2642" width="81" height="22"/>
+<rect class="tbl" x="554" y="2664" width="81" height="22"/>
+<text class="tdb" x="594.5" y="2657">6 / 6a</text>
+<text class="td" x="594.5" y="2679">5 / 5a</text>
+<rect class="tbh" x="635" y="2642" width="81" height="22"/>
+<rect class="tbl" x="635" y="2664" width="81" height="22"/>
+<text class="tdb" x="675.5" y="2657">7 / 7a</text>
+<text class="td" x="675.5" y="2679">6 / 6a</text>
+<rect class="tbh" x="716" y="2642" width="81" height="22"/>
+<rect class="tbl" x="716" y="2664" width="81" height="22"/>
+<text class="tdb" x="756.5" y="2657">8 / 8a</text>
+<text class="td" x="756.5" y="2679">7 / 7a</text>
+<rect class="tbh" x="797" y="2642" width="81" height="22"/>
+<rect class="tbl" x="797" y="2664" width="81" height="22"/>
+<text class="tdb" x="837.5" y="2657">9</text>
+<text class="td" x="837.5" y="2679">B</text>
+<rect class="tbh" x="878" y="2642" width="81" height="22"/>
+<rect class="tbl" x="878" y="2664" width="81" height="22"/>
+<text class="tdb" x="918.5" y="2657">19</text>
+<text class="td" x="918.5" y="2679">8</text>
+<rect class="tbh" x="959" y="2642" width="81" height="22"/>
+<rect class="tbl" x="959" y="2664" width="81" height="22"/>
+<text class="tdb" x="999.5" y="2657">17</text>
+<text class="td" x="999.5" y="2679">9</text>
+<rect class="tbh" x="1040" y="2642" width="81" height="22"/>
+<rect class="tbl" x="1040" y="2664" width="81" height="22"/>
+<text class="tdb" x="1080.5" y="2657">21</text>
+<text class="td" x="1080.5" y="2679">10</text>
+<rect class="tbh" x="1121" y="2642" width="81" height="22"/>
+<rect class="tbl" x="1121" y="2664" width="81" height="22"/>
+<text class="tdb" x="1161.5" y="2657">23</text>
+<text class="td" x="1161.5" y="2679">11</text>
+<rect class="tbh" x="1202" y="2642" width="81" height="22"/>
+<rect class="tbl" x="1202" y="2664" width="81" height="22"/>
+<text class="tdb" x="1242.5" y="2657">25 / 26</text>
+<text class="td" x="1242.5" y="2679">12</text>
+<rect class="tbh" x="1283" y="2642" width="81" height="22"/>
+<rect class="tbl" x="1283" y="2664" width="81" height="22"/>
+<text class="tdb" x="1323.5" y="2657">27</text>
+<text class="td" x="1323.5" y="2679">13</text>
+<rect class="tbh" x="1364" y="2642" width="81" height="22"/>
+<rect class="tbl" x="1364" y="2664" width="81" height="22"/>
+<text class="tdb" x="1404.5" y="2657">35 / 37</text>
+<text class="td" x="1404.5" y="2679">14</text>
+<rect class="tbh" x="1445" y="2642" width="81" height="22"/>
+<rect class="tbl" x="1445" y="2664" width="81" height="22"/>
+<text class="tdb" x="1485.5" y="2657">28</text>
+<text class="td" x="1485.5" y="2679">13a</text>
+<rect class="tbh" x="1526" y="2642" width="81" height="22"/>
+<rect class="tbl" x="1526" y="2664" width="81" height="22"/>
+<text class="tdb" x="1566.5" y="2657">32</text>
+<text class="td" x="1566.5" y="2679">25</text>
+<text class="note" x="40" y="2708">Bez numeru w §10: 5 i 10 (masy toru ładowania, §10.6), 11–16 (bank). Tylko w wersji docelowej: 18, 19a, 20, 20a, 22, 24, 29–31, 30a, 33, 34, 36, 44–49.</text>
+<text class="note" x="40" y="2725">Numeracja zacisków K1 wg ISO 280: 30 = wspólny, 87 = zwierny (NO), 87a = rozwierny (NC), 85/86 = cewka. Na tanich podstawkach opisy bywają inne — sprawdź omomierzem.</text>
+<text class="note" x="40" y="2742">Wariant testowy (SCHEMATY §10.3) celowo: przewody 13 i 14 · 1,5 mm² (zapas na bezpieczniku 2 A) i panel 7″. Wersja docelowa (ten arkusz, ZB §8.2 / §8a.2): 1,0 mm² i panel 10,1″.</text>
 </svg>

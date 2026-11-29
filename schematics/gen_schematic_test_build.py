@@ -309,7 +309,7 @@ s = Sheet(W, H,
           "BCM v8.5 — schemat elektryczny wariantu testowo-rozwojowego, "
           "wersja skrócona (M910q)",
           "Ładowanie 2 × XY-SK120 przez K1 · bank 7 × CSB HR1221W w dwóch koszach "
-          "(4 + 3) · LVD XH-M609 · step-up 20 V / 200 W · M910q zasilany stale. "
+          "(4 + 3) · F7 40 A → para 10 mm² → LVD i step-up 20 V pod deską · M910q zasilany stale. "
           "Do montażu: schematic_test_power.svg i schematic_test_signals.svg.")
 
 # ------------------------------------------------------------------ A
@@ -409,7 +409,7 @@ s.dot(1180, YB2)
 s.txt(1192, 220, "złączenie", "lbl")
 s.txt(1192, 235, "gałęzi", "lbl")
 s.w(1180, YB2, 1180, 425, "wp")
-s.txt(1196, 330, "4 mm² · ≤ 1 m", "lbl")
+s.txt(1196, 330, "6 mm² · ≤ 1 m", "lbl")
 s.txt(1196, 345, "do F12 przy L+", "lbl")
 
 s.note(1320, 92, 256, 238, "Tor ładowania — co tu jest",
@@ -425,12 +425,12 @@ s.note(1320, 92, 256, 238, "Tor ładowania — co tu jest",
         "≈ 5 A; z instalacji 11,9–13,0 A.",
         "Oba XH-M603 widzą bank: przy",
         "15,30 V rozwierają obie gałęzie.",
-        "F1, F7, F12: klasa ≥ 2,5 kA (ZB §8.1)."], step=15)
+        "F1, F7, F12: MIDI 2 kA (ZB §7.4)."], step=15)
 
 s.sep(395)
 
 # ------------------------------------------------------------------ B
-s.txt(24, 420, "B · BANK W DWÓCH KOSZACH 4 + 3 · LVD · ROZŁĄCZNIK MASY (ZB §4.3, §7)", "sec")
+s.txt(24, 420, "B · BANK 4 + 3 · F7 → PARA 10 mm² → LVD POD DESKĄ · S1 (ZB §4.3, §8a)", "sec")
 YP, YN = 500, 640             # bloki zbiorcze „+" i „−"
 # doprowadzenie ładowania (przewód B) do L+
 s.w(1180, 425, 1180, 440, "wp")
@@ -438,10 +438,10 @@ s.w(1180, 440, 130, 440, "wp")
 s.w(130, 440, 130, 446, "wp")
 s.fuse_v(130, 446, "wp")
 s.w(130, 496, 130, YP, "wp")
-s.txt(106, 466, "F12 · 15 A", "refe")
-s.txt(106, 481, "MIDI/ANL", "lbe")
+s.txt(106, 466, "F12 · 30 A", "refe")
+s.txt(106, 481, "MIDI", "lbe")
 s.txt(106, 496, "≤ 30 cm", "lbe")
-s.txt(760, 434, "przewód B: ładowanie 4 mm² → F12 → blok L+", "lbc")
+s.txt(760, 434, "przewód B: ładowanie 6 mm² → F12 → blok L+", "lbc")
 
 # kosze
 s.box(110, 470, 400, 220, "grp")
@@ -486,14 +486,14 @@ s.w(150, YP, 150, 458, "wp")
 s.dot(150, YP)
 s.w(150, 458, 160, 458, "wp")
 s.fuse_h(160, 458, "wp")
-s.txt(196, 484, "F7 · 20 A", "refc")
+s.txt(196, 484, "F7 · 40 A", "refc")
 s.w(210, 458, 1075, 458, "wp")
 s.w(1075, 458, 1075, 540, "wp")
 s.w(1075, 540, 1100, 540, "wp")
-s.txt(560, 453, "odbiór „+” z L+: F7 MIDI/ANL ≤ 30 cm od L+, dalej 6 mm² · ≤ 0,5 m do M3", "lbc")
+s.txt(560, 453, "F7 MIDI ≤ 30 cm od L+ → para 10 mm² OFC ~4,5–5 m pod deskę → M3", "lbc")
 s.module(1100, 515, 210, 96, "blkb",
-         [("M3 · XH-M609 (LVD)", "lbb"), ("odcięcie 11,00 V", "lbc"),
-          ("powrót 12,60 V", "lbc"), ("przekaźnik 20 A, tnie „+”", "lbc")])
+         [("M3 · XH-M609 (LVD)", "lbb"), ("pod deską", "lbc"),
+          ("11,00 / 12,60 V", "lbc"), ("przekaźnik 20 A, tnie „+”", "lbc")])
 s.w(1205, 611, 1205, 630, "wg")
 s.gnd(1205, 630)
 s.txt(1226, 646, "VIN−", "lbl")
@@ -524,13 +524,13 @@ s.w(1310, 540, 1325, 540, "wp")
 s.w(1325, 540, 1325, 660, "wp")
 s.w(1325, 660, 1560, 660, "wp")
 s.w(1560, 660, 1560, 790, "wp")
-s.txt(1440, 652, "VOUT+ · 4 mm²", "lbc")
+s.txt(1440, 652, "VOUT+ · 6 mm²", "lbc")
 
 s.sep(740)
 
 # ------------------------------------------------------------------ C
 YS = 790
-s.txt(24, 765, "C · ODBIORNIKI — szyna +12 V za LVD, zasilana STALE (zapłon niczego nie odcina)", "secb")
+s.txt(24, 765, "C · ODBIORNIKI POD DESKĄ — szyna +12 V za LVD, zasilana STALE (zapłon niczego nie odcina)", "secb")
 s.w(150, YS, 1560, YS, "wp")
 s.dot(1560, YS)
 s.txt(160, 782, "SZYNA ODBIORNIKÓW +12 V", "lbbs")
@@ -552,7 +552,7 @@ s.txt(375, 884, "5 A", "refc")
 s.txt(375, 924, "wyjście", "lbc")
 s.w(400, 900, 470, 900, "wp")
 s.txt(435, 940, "4 mm²", "lbc")
-s.txt(435, 955, "~4 m", "lbc")
+s.txt(435, 955, "0,5–1 m", "lbc")
 s.module(470, 852, 220, 96, "blk",
          [("M910q · 20 V, do 65 W", "lbb"), ("zasilany stale", "lbc"),
           ("USB: panel 7\" (logika + dotyk),", "lbc"),
@@ -670,17 +670,17 @@ s.note(24, 1252, 520, 132, "Impuls na A0 (ZB §2.1, SCHEMATY_POLACZEN §10.5)",
         "postój w S3: 200–460 mA + I_jał step-upu",
         "po wyłączeniu: 50–150 mA + I_jał (WDROŻENIE_TESTOWE §3.1a)",
         "styki M7 równolegle do przycisku — przycisk działa dalej"])
-s.note(560, 1252, 500, 132, "Masa — jeden punkt przy banku (ZB §8.3)",
-       ["Symbole masy (trzy kreski) to JEDEN punkt — gwiazda przy P−:",
-        "S1, IN−/OUT− ładowarek, DC-IN− XH-M603, VIN− LVD, M4–M6,",
-        "K1:85, TVS/C1, powrót 20 V z M910q, wspólny powrót 12 V z przodu.",
-        "Z punktu JEDEN przewód 6 mm² do karoserii; z przodu bez mas.",
+s.note(560, 1252, 500, 132, "Masa — punkt przy banku + gwiazda przodu (ZB §8.3)",
+       ["Trzy kreski w bagażniku: punkt masy (S1, ładowarki, XH-M603, K1:85,",
+        "TVS/C1); pod deską: gwiazda przodu (VIN− LVD, M4–M6, M910q).",
+        "Gwiazda → punkt masy tylko czarnym 10 mm²; z punktu 6 mm² do",
+        "karoserii. Gwiazdy przodu NIE łącz z karoserią.",
         "Masa auta (kreskowana): „−” BT0 przez nadwozie, LED transoptorów."])
 s.note(1076, 1252, 500, 132, "Czego na tym arkuszu celowo nie ma",
        ["przekaźnika zapłonu przed odbiornikami — K1 jest tylko w ładowaniu",
-        "wzmacniacza: osobna gałąź z rozruchowego, własna masa",
-        "F11 (AUX 12 V) i F13 (wstrzykiwacz 5 V telefonu, opcja) —",
-        "tylko wersja docelowa (ZB §8.1); tu telefon na USB M910q",
+        "wzmacniacza — w wersji docelowej pod deską: F14 → KA, przed LVD",
+        "F11, F13, F15 — tylko wersja docelowa (ZB §8.1, §8a);",
+        "tu telefon na USB M910q",
         "autokompensacji temp.: CV ręcznie, 14,40 V / lato 13,95 V (ZB §5.5)"])
 
 s.check_overlaps()

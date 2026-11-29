@@ -119,13 +119,17 @@ wspornik. Wszystkie kable spinaj opaskami, bo na dziurach będzie grzechotać.
 |---|---------|--------------|------|-----------|
 | 1 | Mini-PC | Lenovo M910q Tiny (i5-6400T, 8 GB, 256 GB) — używany | 1 | 200–400 |
 | 2 | Karta WiFi + BT | Fenvi FU-AX1800 (MT7921, WiFi 6 + BT 5.2) | 1 | 120–180 |
-| 3 | Przetwornica step-up | **1200 W / 20 A, 8–60 V → 12–80 V**, ustawiona na 20,0 V — test po zakupie: `ZASILANIE_BUFOROWANE.md` §3.4 | 1 | 45–60 |
+| 3 | Przetwornica step-up | **1200 W / 20 A, 8–60 V → 12–80 V**, ustawiona na 20,0 V, w skrzynce pod deską obok M910q (odcinek 20 V ~0,5–1 m, 4 mm²) — test po zakupie: `ZASILANIE_BUFOROWANE.md` §3.4 | 1 | 45–60 |
 | 4 | Wyświetlacz główny | **Waveshare 10.1HP-CAPLCD** (10,1" IPS 1280×800, dotyk USB, DDC/CI) albo 10.1DP-CAPLCD | 1 | 330–750 |
 | 5 | Wyświetlacz drugi *(opcjonalny)* | **6,86" widescreen 1280×480**, bez dotyku | 0–1 | 150–300 |
 | 6 | Przejściówki DP → HDMI | pasywne, kablowe | 2 | 20–30 |
-| 7 | DAC USB | ES9038Q2M, wyjście RCA | 1 | 45–75 |
-| 8 | Wzmacniacz | **gotowy 4-kanałowy samochodowy, używany** (JBL / Alpine itp.), wejścia RCA, REM, 4 × 50–75 W RMS | 1 | 150–450 |
-| 9 | Kabel zasilający wzmacniacza | 10 mm² OFC + MIDI 40 A przy klemie; REM z przekaźnika na USB M910q | kpl. | 120–220 |
+| 7 | DAC USB | pudełko **ES9038Q2M** z wyjściem RCA (USB Audio Class 2, bez sterowników) — [AliExpress](https://www.aliexpress.com/w/wholesale-ES9038Q2M-USB-DAC-RCA.html), [Allegro](https://allegro.pl/listing?string=DAC%20ES9038Q2M%20USB%20RCA); zapas budżetowy: [Behringer UCA202](https://www.thomann.pl/behringer_ucontrol_uca_202.htm) (75–115 zł) | 1 | 120–200 |
+| 8 | Wzmacniacz | płytka **TDA7850** 4-kanałowa (4 × 30 W / 4 Ω przy 14,4 V, 10 % THD; często z BA3121) — [Allegro](https://allegro.pl/listing?string=TDA7850%20wzmacniacz%204x50W), [AliExpress](https://www.aliexpress.com/w/wholesale-TDA7850-4x50W-amplifier-board.html); zapas: płytka **TDA7388** (15–40 zł, [Allegro](https://allegro.pl/listing?string=TDA7388%20wzmacniacz), [AliExpress](https://www.aliexpress.com/w/wholesale-TDA7388-amplifier-board.html)); radiator ~1 °C/W (w cenie) | 1 | 60–130 |
+| 9 | Zasilanie i sterowanie wzmacniacza (pod deską) | **F14** ATO 20 A w hermetycznej oprawce inline na 4–6 mm² przy bloku wejściowym skrzynki, krótki przewód 4–6 mm², przekaźnik **KA** Bosch 0 332 209 150 (12 V / 30 A) z podstawką 5-pin i 1N4007, **F15** 1 A na płytce B, moduł przekaźnika 5 V SRD-05VDC z transoptorem (zasilany z USB M910q) | kpl. | 60–150 |
+| 9a | Okablowanie audio | krótki RCA ekranowany 2 × 0,5–1 m, rozgałęźniki Y, krótki przewód 1,5 mm² od wzmacniacza do przejściówki ISO; w razie przydźwięku izolator masy RCA 1:1 ([Allegro](https://allegro.pl/listing?string=izolator%20masy%20RCA%20separator), 20–40 zł) | kpl. | 40–90 |
+| 9b | Przejściówka ISO radia | męski wtyk ISO A + B z przewodami albo przejściówka ISO męsko-żeńska — głośniki przez fabryczne **ISO B**, sygnał zapłonu z **ISO A7** ([Allegro](https://allegro.pl/listing?string=przej%C5%9Bci%C3%B3wka%20ISO%20radio%20m%C4%99ska)) | 1 | 15–30 |
+| 9c | Para zasilająca bagażnik → deska | **10 mm² OFC** czerwony ~5 m + czarny ~5 m ([Allegro](https://allegro.pl/listing?string=przew%C3%B3d%2010mm2%20OFC%20miedziany)), **F7 MIDI 40 A** z oprawką przy banku ([Allegro](https://allegro.pl/listing?string=bezpiecznik%20midival%2040A)), oczka M8/M6 na 10 mm², zaciskarka młotkowa / hydrauliczna do 10 mm²; szczegóły: `ZASILANIE_BUFOROWANE.md` §8a.2 | kpl. | 150–300 |
+| 9d | Skrzynka pod deską | mała obudowa ABS albo aluminiowa z wentylacją, blok rozdzielczy (np. 4 × M6 albo 2 wejścia / 4 wyjścia) na wejście 10 mm², kołek punktu gwiazdy | 1 | 40–90 |
 | 10 | Interfejs K-Line | FT232RL albo CP2102 (USB-UART) + L9637D (SO-8) + rezystor 510 Ω | 1 | 30–60 |
 | 11 | Hub USB | 7-portowy USB 3.0 **z własnym zasilaniem** | 1 | 40–60 |
 | 12 | Kable | 2× DP-HDMI, USB-A, zasilanie, RCA | — | 50–80 |
@@ -138,25 +142,33 @@ przyciski, wzmacniacz): [`LISTA_ZAKUPOWA.md`](LISTA_ZAKUPOWA.md).
 
 ### 2.3 Rozmieszczenie USB
 
-Dwa urządzenia idą **bezpośrednio w port M910q**, reszta przez hub:
+Trzy urządzenia i moduł przekaźnika KA idą **bezpośrednio w port M910q**,
+reszta przez hub. Wszystko to siedzi z przodu, przy nogach pasażera — obok
+skrzynki pod deską i wzmacniacza:
 
 ```
 Porty USB M910q
   ├── Hub USB (zasilany, 7 portów)
   │     ├── Arduino Pro Micro   (wejścia: SWC, przyciski, enkoder)
   │     ├── Arduino Nano #1     (wyjścia: przekaźniki, PWM podświetlenia)
-  │     ├── Arduino Nano #2     (sensor hub: drzwi, zapłon, deszcz, DS18B20)
+  │     ├── Arduino Nano #2     (sensor hub: drzwi, zapłon z ISO A7, deszcz, DS18B20, napięcie banku)
   │     ├── CP2102              (K-Line / OBD)
   │     ├── GPS NEO-M8N
   │     ├── Modem LTE Huawei E3372
   │     └── Mikrofon USB
   ├── DAC USB (ES9038Q2M)       ← bezpośrednio, nie przez hub
+  │     └── RCA 0,5–1 m → rozgałęźniki Y → wzmacniacz TDA7850 (obok)
+  ├── moduł przekaźnika KA (zasilanie z portu USB) ← bezpośrednio, nie przez hub
+  │     └── styk NO: F15 (płytka B, za LVD) → cewka KA
   └── Graber AHD 4-kanałowy     ← bezpośrednio, nie przez hub
 ```
 
 **Dlaczego bezpośrednio:** DAC to urządzenie USB Audio Class 2 — hub dokłada
 opóźnienie i rywalizację o pasmo. Graber przesyła cztery strumienie 720p
-jednocześnie; na hubie zaczyna gubić klatki.
+jednocześnie; na hubie zaczyna gubić klatki. Moduł przekaźnika KA bierze
+z portu tylko 5 V: musi to być port M910q, bo hub jest zasilany z bufora
+i trzymałby 5 V w S3 — wzmacniacz grałby dalej. DAC też jest zasilany z USB
+M910q, więc i on gaśnie razem z BCM.
 
 ---
 
@@ -174,10 +186,13 @@ odbiornika — jest sygnałem, który Arduino zamienia na impuls na styki
 | Stan | Pobór z banku | Postój (7 pakietów, 35,7 Ah) |
 |------|---------------|------------------------------|
 | Praca | ≈ 50–75 W, czyli ≈ 4–6 A z banku (przyjęte 5 A) | ~3,6 h przy zgaszonym silniku |
+| Praca + muzyka | ≈ 7–9 A (5 A + 2–4 A wzmacniacz) | ~2,0–2,6 h, potem LVD gasi M910q i KA |
 | **S3** (kluczyk OFF) | 200–460 mA + prąd jałowy step-upu | ~1,6–3,7 dnia (bez prądu jałowego) |
 | **Wyłączony** (impuls 5 s po 2 h) | 50–150 mA + prąd jałowy step-upu | ~5,0–14,9 dnia (bez prądu jałowego) |
 
-Jedyny przekaźnik w torze mocy siedzi w **ładowaniu**, nie w odbiornikach.
+Przekaźnik zapłonu przed odbiornikami nie istnieje: w torze mocy są K1
+(ładowanie), przekaźnik LVD i KA (gałąź wzmacniacza, załączany pracą BCM,
+nie zapłonem — §14).
 Uzasadnienie i porównanie z porzuconym dawniej modelem z przekaźnikiem
 odcinającym komputer: [`ZASILANIE_BUFOROWANE.md`](ZASILANIE_BUFOROWANE.md) §2.2.
 
@@ -190,7 +205,22 @@ przy suficie katalogowym 14,7 A), każda z własnym rozłącznikiem
 nadnapięciowym **XH-M603** (15,30 V); przed głębokim rozładowaniem chroni
 **XH-M609** jako LVD (11,0 / 12,60 V). M910q zasila — **stale**, bez
 przekaźnika zapłonu — **przetwornica step-up 1200 W / 20 A ustawiona na 20 V**,
-stojąca w bagażniku przy koszach.
+stojąca pod deską obok niego.
+
+**Co gdzie stoi** (szczegóły:
+[`SCHEMATY_POLACZEN.md`](SCHEMATY_POLACZEN.md) §2,
+[`ZASILANIE_BUFOROWANE.md`](ZASILANIE_BUFOROWANE.md) §8a):
+
+| Miejsce | Elementy |
+|---------|----------|
+| Bagażnik | bank 7 × HR1221W z FB1…FB7 i blokami L+/L−/P+/P−, tor ładowania (F1 przy rozruchowym, K1, 2 × XY-SK120, 2 × XH-M603, FC1/FC2, F12, płytka A), rozłącznik masy S1, punkt masy przy banku, **F7 MIDI 40 A** |
+| Trasa do przodu | **jedna para 10 mm² OFC** (czerwony z F7, czarny powrót do punktu masy przy banku) + cienkie: sygnał cewki K1 (FK 1 A z przodu) i pomiar napięcia banku 0,5 mm² (1 A przy banku) |
+| Skrzynka pod deską (strona pasażera) | blok wejściowy, **XH-M609** (LVD), płytka B z F8–F11, F13, F15, step-up 20 V, **F14 ATO 20 A + KA** (gałąź wzmacniacza przed LVD), punkt gwiazdy mas przodu — **bez** połączenia z karoserią |
+| Przy M910q | DAC USB, wzmacniacz TDA7850 → przejściówka ISO → fabryczne głośniki, buki LM2596 / MP1584, Arduino, hub USB |
+
+Spadek na parze 10 mm² (pętla ≈ 15,5 mΩ) to ≈ 0,31 V przy 20 A
+i ≈ 0,1 V przy samym PC — LVD z przodu odcina więc odrobinę wcześniej, po
+bezpiecznej stronie; nastawy 11,00 / 12,60 V zostają.
 
 **Konsekwencje dla software'u:**
 
@@ -201,7 +231,7 @@ stojąca w bagażniku przy koszach.
 - przycisk zasilania jest przechwycony przez `acpid` i wykonuje czysty
   suspend do S3 (§9), a nie shutdown,
 - limit poboru pakietu CPU (RAPL) **nie jest potrzebny** — przetwornica
-  200 W ma zapas na pełne 65 W; usługa `bcm-power-cap` zostaje jako opcja
+  1200 W / 20 A ma zapas na pełne 65 W; usługa `bcm-power-cap` zostaje jako opcja
   (cichsza praca, niższa temperatura) —
   [`ZASILANIE_BUFOROWANE.md`](ZASILANIE_BUFOROWANE.md) §3.5a.
 
@@ -219,6 +249,7 @@ Wejście: **F1** przy starcie.
 | **USB Legacy** | USB Setup | Disabled | skraca POST |
 | **Wake on USB** | Power | **Disabled** | M910q w S3 odcina zasilanie portów USB, więc nic na USB (klawisze HID z Arduino, telefon w aucie) go nie obudzi — zostają tylko fałszywe wybudzenia. Budzi przekaźnik Nano #2 na przycisku zasilania |
 | **Wake on LAN** | Power | **Disabled** | port Ethernet nie jest używany |
+| **Ładowanie USB w S3/S5** (np. „USB Charging” / „Always On USB”) | Power / USB Setup | **Disabled** | port z modułem przekaźnika KA musi mieć 0 V w S3, inaczej wzmacniacz gra dalej — sprawdź multimetrem ([`SCHEMATY_POLACZEN.md`](SCHEMATY_POLACZEN.md) §2.6); jeśli żaden port nie ma 0 V — nie montuj, patrz [`ZASILANIE_BUFOROWANE.md`](ZASILANIE_BUFOROWANE.md) §2.2 |
 
 > ⚠ **After Power Loss = Power On to ustawienie krytyczne.** Przy „Last
 > State" albo „Power Off" M910q nie wstanie po chwilowym zaniku napięcia
@@ -790,8 +821,11 @@ journalctl -u bcm-headunit | grep -i openauto
 
 ## 14. Audio
 
-Tor: **ES9038Q2M (DAC USB) → RCA → gotowy wzmacniacz samochodowy →
-głośniki 4 Ω**. Schemat: [`../schematics/audio_system.svg`](../schematics/audio_system.svg).
+Tor: **ES9038Q2M (DAC USB) → 2 × RCA (0,5–1 m) → rozgałęźniki Y →
+wzmacniacz TDA7850 (płytka DIY, pod deską) → przejściówka ISO → fabryczne
+złącze ISO B → 4 głośniki Kenwood KFC-S1756 w drzwiach**. Cały tor jest
+z przodu, przy M910q.
+Schemat: [`../schematics/audio_system.svg`](../schematics/audio_system.svg).
 
 > **DAC USB nie jest warunkiem uruchomienia.** `src/audio/pipewire_ctrl.py`
 > na x86 używa **domyślnego sinka PipeWire**, więc wbudowane wyjście analogowe
@@ -799,32 +833,110 @@ głośniki 4 Ω**. Schemat: [`../schematics/audio_system.svg`](../schematics/aud
 > i tyle. DAC to podniesienie jakości, nie wymóg. Wariant na samym mini-jacku:
 > [`WDROZENIE_TESTOWE.md`](WDROZENIE_TESTOWE.md).
 
-Wzmacniacz to **kupiony moduł samochodowy**, nie układ DIY: 4 kanały,
-wejścia RCA, klasa D, 4 × 50–75 W RMS na 4 Ω. Podłączany jak radio —
-zasilanie wprost z akumulatora rozruchowego, własna masa, wyzwalanie REM.
+| Element | Dobór | Uwagi |
+|---------|-------|-------|
+| Głośniki (są w aucie) | **Kenwood KFC-S1756**, 16,5/17 cm, dwudrożne koaksjalne | 30 W RMS / 250 W szczyt, 4 Ω, 89 dB/W/m, 35–18 000 Hz, głębokość ~44 mm |
+| Wzmacniacz — podstawowy | płytka **TDA7850** 4-kanałowa, wyjście MOSFET, często ze stopniem BA3121 | wg karty ST 4 × 30 W / 4 Ω przy 14,4 V, 10 % THD (≈ 4 × 50 W „max”), znosi 2 Ω |
+| Wzmacniacz — zapasowy | płytka **TDA7388** („4 × 41 W” to moc max) | wg karty 26 W typ. przy 10 % THD, 14,4 V, 4 Ω |
+| DAC — podstawowy | pudełko USB **ES9038Q2M**, wyjście RCA | USB Audio Class 2, bez sterowników w Linuksie |
+| DAC — zapas budżetowy | **Behringer UCA202** | 16 bit / 48 kHz, UAC1 full-speed; słabsza odporność na przydźwięk wg recenzji |
+
+Obie płytki dają ok. **20–26 W czystej mocy na kanał** przy 13,8–14,4 V —
+dobre dopasowanie do głośników 30 W RMS: czysta moc nie przekracza ich
+30 W RMS. Nie graj na przesterowanym wzmacniaczu — clipping szkodzi
+wysokotonowym.
+Prąd spoczynkowy układu ok. 190 mA typowo. Płytka na radiatorze ~1 °C/W lub
+lepszym (płyta albo obudowa aluminiowa), opcjonalnie mały wentylator 12 V
+(z linii za KA przez własną wkładkę 1 A ATO przy odczepie);
+pod deską albo przy nogach pasażera, obok M910q i skrzynki pod deską,
+z przepływem powietrza — **nie na wykładzinie**, z dala od modułu poduszki
+i od pedałów; radiator nie może dotykać karoserii.
+
+Konfiguracja już pasuje: `audio.dac: ES9038Q2M`, `audio.sink:
+alsa_output.usb-` — kod bez zmian. DAC wpinasz **bezpośrednio w port
+M910q** (§2.3). Sprawdzenie: `aplay -l` i `cat /proc/asound/cardX/stream0`.
+**Nie wstawiaj izolatora USB ADuM3160** przed ES9038Q2M — izolator jest
+tylko full-speed, a DAC to urządzenie high-speed UAC2. Karta USB 7.1
+(CM6206) nie jest warta zachodu — przeciętna jakość, gniazda 3,5 mm; ma
+sens tylko, gdyby kiedyś naprawdę potrzebny był fader przód/tył.
 
 Software: PipeWire + WirePlumber, 10-pasmowy EQ, analizator widma, ducking
-(`src/audio/`). Profil EQ: `config/pipewire/eq-profile.json`.
+(`src/audio/`). Profil EQ: `config/pipewire/eq-profile.json`. Przód i tył
+dostają ten sam sygnał stereo przez rozgałęźniki Y — balans L/P w software,
+bez fadera.
 
 Bluetooth: profil HFP przez oFono (`config/systemd/ofono.service.d/`,
 `config/wireplumber/wireplumber.conf.d/51-bcm-hfp-ofono.conf`), z wymuszeniem
 BR/EDR (`config/scripts/bt-prefer-bredr.sh`) — BLE-only powodowało problemy
 z parowaniem telefonów.
 
-> **Zasilanie wzmacniacza idzie osobną gałęzią** prosto z akumulatora
-> rozruchowego (bezpiecznik wg karty modułu, zwykle 20–30 A), **nie z banku
-> buforowego** — patrz [`ZASILANIE_BUFOROWANE.md`](ZASILANIE_BUFOROWANE.md) §2.
-> Szczyty 20–30 A przekroczyłyby przekaźnik LVD (20 A) — i to jest argument
-> rozstrzygający, bo nie zależy od pojemności banku.
+> **Zasilanie wzmacniacza idzie z banku buforowego** parą 10 mm² do
+> skrzynki pod deską, a stamtąd z bloku wejściowego (**przed** LVD) przez
+> **F14** (ATO 20 A w hermetycznej oprawce, krótki przewód 4–6 mm²) i styk
+> przekaźnika **KA** (Bosch 0 332 209 150, 30 A). ATO wystarcza, bo na końcu
+> pary prąd zwarciowy to szacunkowo 500–600 A, poniżej ok. 1 kA zdolności
+> wyłączania ATO. Gałąź mocy **omija przekaźnik LVD** — XH-M609 ma
+> 20 A, a szczyty wzmacniacza ~8–10 A dodałyby się do ~6,6 A M910q przy 11 V
+> (razem ~15–17 A, a z resztą odbiorników ~18,5–20,5 A — ZB §7.4)
+> ([`ZASILANIE_BUFOROWANE.md`](ZASILANIE_BUFOROWANE.md) §2.2).
 
-Z systemem buforowanym łączy wzmacniacz wyłącznie **sygnał REM i ekran kabla
-RCA**. REM daje przekaźnik 5 V zasilany z portu USB M910q — wzmacniacz gra
-tylko, gdy BCM działa ([`SCHEMATY_POLACZEN.md`](SCHEMATY_POLACZEN.md) §2.6). Masę prowadź lokalnie, przy wzmacniaczu — wspólna masa
-z komputerem daje pętlę i przydźwięk alternatora.
+> **Włączanie razem z BCM, bez REM.** Płytki TDA nie mają wejścia REM —
+> grają, gdy tylko mają zasilanie — więc włącznikiem jest KA na „+”.
+> Cewka KA jest zasilana z płytki B **za LVD** (F15 1 A, X14) przez styk modułu
+> przekaźnika 5 V zasilanego z portu USB M910q. 5 V na USB jest tylko, gdy
+> M910q pracuje: w S3 (zapłon wyłączony, długi PLAY na panelu, bezczynność),
+> po wyłączeniu i po odcięciu przez LVD przy 11,0 V KA puszcza i wzmacniacz
+> traci zasilanie. W BIOS wyłącz ładowanie USB w S3/S5 (§4) i sprawdź
+> multimetrem, że port ma 0 V w S3. Szczegóły:
+> [`SCHEMATY_POLACZEN.md`](SCHEMATY_POLACZEN.md) §2.6.
 
-Kabel RCA prowadź **po przeciwnej stronie auta niż kabel zasilania**.
-Kolejność diagnozy przy buczeniu i procedura ustawiania wzmocnienia:
-[`SCHEMATY_POLACZEN.md`](SCHEMATY_POLACZEN.md) §5.4.
+> **Masa we wspólnym punkcie.** Masa wzmacniacza 4–6 mm² idzie krótko do
+> **punktu gwiazdy pod deską**, tak jak M910q (przez „−” step-upu), DAC
+> i buki. Gwiazda łączy się z resztą wyłącznie czarnym 10 mm² do punktu
+> masy przy banku — **nie** z karoserią z przodu (pętla przez nadwozie).
+> Jedna gwiazda to najmniejsza pętla masy z komputerem i DAC-iem.
+
+> **Trzaski.** Układy TDA mają miękkie wyciszenie przy włączeniu, a przy
+> usypianiu `bcm-power-toggle.sh` najpierw zatrzymuje `bcm-headunit` (§9.2),
+> więc dźwięk milknie, zanim zniknie 5 V z USB. Jeżeli trzask zostaje —
+> opcjonalnie MUTE (pin 22) sterowany przez RC.
+
+> **Energia.** Muzyka na umiarkowanej głośności to ~2–4 A średnio z banku,
+> szczyty ~8–10 A. W jeździe dwie XY-SK120 dają ~10 A brutto, a PC (4–6 A)
+> i wzmacniacz (2–4 A) zostawiają **~0–4 A netto na ładowanie** — przy
+> głośnej muzyce bank może się w jeździe powoli rozładowywać. Na postoju
+> z muzyką wzmacniacz drenuje bank, aż LVD przy 11,0 V odetnie PC — wtedy
+> gaśnie też wzmacniacz. W S3 i po wyłączeniu gałąź wzmacniacza bierze 0 A.
+> Bilans: [`ZASILANIE_BUFOROWANE.md`](ZASILANIE_BUFOROWANE.md) §9.
+
+Kabel RCA jest krótki (2 × ekranowany, 0,5–1 m) — prowadź go **z dala
+od pary 10 mm², przewodów step-upu i wyjść wzmacniacza**. Przy buczeniu:
+pasywny izolator masy RCA 1:1 (transformatorowy) przed wzmacniaczem; płytka
+TDA7850 z BA3121 też pomaga.
+
+**Głośniki przez złącze ISO radia.** Wyjścia wzmacniacza idą krótkim
+1,5 mm² do przejściówki ISO wpiętej w fabryczne złącze **ISO B** (ISO 10487:
+B1/B2 tył prawy, B3/B4 przód prawy, B5/B6 przód lewy, B7/B8 tył lewy,
+„+” / „−”) — bez nowych przewodów przez przepusty drzwiowe. Pary
+i polaryzację sprawdź baterią 1,5 V (klik, membrana do przodu przy „+” na
+„+”); wyjścia TDA są mostkowe, więc żaden „−” głośnika nie idzie do masy.
+Z **ISO A** bierzesz tylko sygnały: **A7** (zapłon) przez PC817 na Nano #2,
+opcjonalnie **A6** (światła) na przyszły tryb nocny; **A8** to masa strony
+auta PC817. **A4** (+12 V stałe radia, bezpiecznik 7,5–15 A) zostaje
+nieużywane — wzmacniacza z niego nie zasilasz. Tabele pinów:
+[`SCHEMATY_POLACZEN.md`](SCHEMATY_POLACZEN.md) §2.6 i §3.2. Kolejność diagnozy przy buczeniu i procedura
+ustawiania wzmocnienia: [`SCHEMATY_POLACZEN.md`](SCHEMATY_POLACZEN.md) §5.4.
+
+**Subwoofer (przyszłość, osobny obwód):** płytka mono **TPA3116D2**
+z filtrem NE5532 ([Allegro](https://allegro.pl/listing?string=TPA3116%20subwoofer%20NE5532),
+30–60 zł), zasilana z tej samej linii za KA przez własny bezpiecznik 15 A
+ATO, sygnał z tego samego DAC-a przez rozgałęźnik Y. Przy 14 V daje ok.
+25 W na 4 Ω (PBTL) albo ok. 45 W na 2 Ω; „100 W” wymaga ok. 24 V (step-up
+12 → 24 V ≥ 150 W) — decyzja później. **F14 20 A nie wystarcza na
+wzmacniacz + subwoofer** (szczyty ~12–17 A): podnieś F14 do ATO 25–30 A
+na przewodzie 6 mm² i sprawdź KA 30 A oraz F7 40 A, które w szczytach
+zbliżają się do granicy (ZB §13.5); wariant 24 V wymaga ponownego
+przeliczenia.
 
 ---
 
@@ -876,7 +988,7 @@ za zakończone.
 [ ] Splash znika w momencie pojawienia się dashboardu
 [ ] Podczas bootu nie ma ANI JEDNEJ linii komunikatów kernela
 [ ] Przycisk zasilania → S3; ponowne wciśnięcie → wybudzenie w ~3 s
-[ ] Audio wychodzi przez DAC USB na głośniki
+[ ] Audio wychodzi przez DAC USB na głośniki (aplay -l pokazuje DAC USB)
 [ ] Telefon widzi sieć ALFA_AA i dostaje adres IP
 [ ] Android Auto łączy się (jeśli openauto skompilowany)
 ```
@@ -905,6 +1017,15 @@ za zakończone.
 [ ] Napięcie banku nie przekracza 14,40 V (wg kompensacji temperaturowej)
 [ ] Po 48 h postoju auto normalnie odpala
 [ ] BCM wstaje automatycznie po włączeniu zapłonu
+[ ] Wzmacniacz: KA zwiera przy działającym BCM, puszcza w S3 (także po
+    długim PLAY na panelu); port USB modułu KA ma 0 V w S3
+[ ] Para 10 mm²: F7 MIDI 40 A przy banku; spadek bank → blok wejściowy
+    pod deską przy pracy PC ≈ 0,1 V (zmierz oba końce naraz)
+[ ] Punkt gwiazdy pod deską nie ma połączenia z karoserią z przodu
+[ ] Głośniki przez ISO B: każdy kanał gra na właściwym głośniku,
+    polaryzacja sprawdzona baterią 1,5 V; wzmacniacz nie wisi na ISO A4
+[ ] Zapłon z ISO A7 → PC817 → Nano #2: IGN:1 / IGN:0 w picocom
+[ ] Brak przydźwięku zależnego od obrotów przy włączonym silniku
 ```
 
 Pełna procedura pomiarowa dla zasilania:
@@ -1061,18 +1182,25 @@ Liczba w `X86_PLATFORM_SETUP.md` § 2.3 pochodzi z pełnego rozładowania banku,
 mimo adnotacji o ograniczeniu do 50 % DoD. Poprawione wartości:
 [`ZASILANIE_BUFOROWANE.md`](ZASILANIE_BUFOROWANE.md) §9.2.
 
-### 19.5 Tor audio: gotowy wzmacniacz zamiast układów TDA
+### 19.5 Tor audio: płytka TDA7850 z banku zamiast gotowego wzmacniacza
 
-Projekt rezygnuje z budowania wzmacniacza na TDA7388 + TDA2050 na rzecz
-**gotowego 4-kanałowego wzmacniacza samochodowego** z wejściami RCA,
-zasilanego wprost z akumulatora rozruchowego i odseparowanego od systemu
-buforowanego (§14, [`../schematics/audio_system.svg`](../schematics/audio_system.svg)).
+Historia: pierwotnie wzmacniacz DIY na TDA7388 + TDA2050, potem **gotowy
+4-kanałowy wzmacniacz samochodowy** zasilany wprost z akumulatora
+rozruchowego, z REM i osobną masą lokalną. Obecny projekt to znów płytka
+na układzie TDA — **TDA7850** (zapas TDA7388) — ale **zasilana z banku
+buforowego** parą 10 mm² do skrzynki pod deską, przez F14 (ATO 20 A)
+i przekaźnik KA, włączana razem z BCM, z masą w punkcie gwiazdy pod deską
+i z głośnikami przez fabryczne złącze ISO B (§14,
+[`SCHEMATY_POLACZEN.md`](SCHEMATY_POLACZEN.md) §2.6). Wcześniejsze wydanie
+stawiało wzmacniacz w bagażniku (F14 MIDI 30 A przy banku, RCA ~4–5 m,
+osobne przewody do drzwi) — to też jest nieaktualne.
+Wariant z akumulatora rozruchowego i REM jest **nieaktualny**.
 
 Dokumenty HTML (`x86-production/01-bom.html`, `02-assembly.html`,
-`10-power-suspend.html`, `index.html`, `bcm_v85_docs.html`) są już poprawione
-do gotowego wzmacniacza; stara ścieżka DIY została w nich tylko w szarych
-blokach „Historyczne (nieaktualne)”. Przy rozbieżności **obowiązuje opis
-z §14 i schemat toru audio**.
+`10-power-suspend.html`, `index.html`, `bcm_v85_docs.html`) i schemat
+[`../schematics/audio_system.svg`](../schematics/audio_system.svg) mogą
+jeszcze opisywać gotowy wzmacniacz z akumulatora rozruchowego. Przy
+rozbieżności **obowiązuje opis z §14**.
 
 Po stronie software'u nic się nie zmienia — PipeWire widzi wyłącznie DAC USB,
 a co jest za gniazdem RCA, jest dla niego niewidoczne.
@@ -1081,7 +1209,7 @@ a co jest za gniazdem RCA, jest dla niego niewidoczne.
 
 Poprzednie wydanie zasilało M910q z posiadanego modułu XL6019 (realnie
 ok. 45 W) i wymagało usługi `bcm-power-cap` (pakiet CPU 28 W). Obowiązuje
-przetwornica 12 → 20 V / 200 W, przy której M910q może brać pełne 65 W —
+przetwornica 12 → 20 V 1200 W / 20 A, przy której M910q może brać pełne 65 W —
 `bcm-power-cap` zostaje jako opcja, instrukcja w
 [`ZASILANIE_BUFOROWANE.md`](ZASILANIE_BUFOROWANE.md) §3.5a.
 

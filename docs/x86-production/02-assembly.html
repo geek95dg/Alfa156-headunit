@@ -57,7 +57,7 @@
         <p>
           Disconnect the car's negative battery terminal before doing any wiring. Use properly rated
           fuses on all power lines, each at the source end of its wire. The M910q draws up to 65 W at 20 V
-          (6.6 A from the bank at 11 V) &mdash; the 200 W step-up and the 4 mm&sup2; wiring in section 2
+          (6.6 A from the bank at 11 V) &mdash; the 1200 W / 20 A step-up and the wiring in section 2
           are sized for that. The AGM bank can deliver ~2.2 kA into a short: cover its terminal blocks.
         </p>
       </div>
@@ -141,9 +141,13 @@
       </div>
 
       <p>
-        The buffer bank, chargers, LVD and the 20 V step-up live in the trunk, not next to the PC. The
-        wire sizes in section 2 assume about <strong>4 m</strong> from the trunk to the M910q (passenger
-        footwell or behind the console); measure your route and re-check the voltage drop if it is longer.
+        Only the buffer bank, the chargers, the ground disconnect S1 and the main fuse F7 live in the
+        trunk. <strong>One 10 mm&sup2; OFC pair</strong> (red + black, ~4.5&ndash;5 m) runs to a
+        ventilated <strong>under-dash box</strong> on the passenger side next to the M910q, holding the
+        LVD, distribution board B, the 20 V step-up, the amplifier branch and the front star ground.
+        Mount the box to metal, away from the passenger airbag module and the pedals, not on the carpet.
+        The wire sizes in section 2 assume about 4.5 m of route; measure yours and re-check the voltage
+        drop if it is longer (ZB &sect;8a).
       </p>
 
       <h3>1.3 Ventilation Requirements</h3>
@@ -193,51 +197,61 @@
       <p>
         The M910q requires <strong>20 V DC</strong> on its Lenovo slim-tip plug and works only in the
         <strong>19&ndash;21 V window &mdash; it will not boot outside it</strong>. An adjustable
-        <strong>1200 W / 20 A step-up converter (8&ndash;60 V in), set to 20.0 V</strong> in the trunk feeds it from a
+        <strong>1200 W / 20 A step-up converter (8&ndash;60 V in), set to 20.0 V</strong> in the under-dash box feeds it from a
         <strong>bank of seven CSB HR1221W AGM batteries</strong> (35.7 Ah) in two steel baskets
-        (4 + 3) bolted to the bulkhead behind the rear seat. Everything hangs on <strong>one buffered
-        bus</strong> behind the LVD: there is no ignition relay in front of the loads. Ignition is only
+        (4 + 3) bolted to the bulkhead behind the rear seat, through one 10 mm&sup2; pair. Everything
+        hangs on <strong>one buffered bus</strong> behind the LVD: there is no ignition relay in front of the loads. Ignition is only
         a signal &mdash; Nano #2 (sensor hub) turns it into a power-button pulse for S3 suspend and
         wake. See <a href="10-power-suspend.html">10 &mdash; Power / Suspend</a>.
       </p>
 
       <pre class="ascii-art"><code>Starter battery +12 V
  │
- ├─[F1 20 A, ≤ 30 cm from the terminal]── 6 mm² OFC, ~5 m to the trunk
- │     │
- │     ▼  TVS SMCJ20CA + 470 µF ── K1 charge relay 30 A (coil: ignition / D+ via FK 1 A)
- │                                  │ open with the engine off: the starter battery
- │                                  │ never feeds the head unit while parked
- │                     ┌────────────┴────────────┐
- │                XY-SK120 #1               XY-SK120 #2      buck-boost CC-CV,
- │                     │                         │           CV 14.40 V, CC 5.0 A each
- │                XH-M603 #1                XH-M603 #2       open above 15.30 V
- │                 [FC1 7.5 A]              [FC2 7.5 A]
- │                     └────────────┬────────────┘
- │                             [F12 15 A]
- │                                  ▼
- │   ┌───────────────────────────────────────────────────────────┐
- │   │ Bank: 7 × CSB HR1221W AGM in parallel = 35.7 Ah           │
- │   │ steel baskets 4 + 3 in the trunk, linked by 6 mm² cable   │
- │   │ FB1…FB7 10 A on every pack                                │
- │   └───────────────────────────┬───────────────────────────────┘
- │                          L+ [F7 20 A]
- │                               ▼
- │                 XH-M609 LVD  11.00 V off / 12.60 V on
- │                               │  buffered bus (always on)
- │     ┌────────────┬────────────┼────────────┬─────────────┐
- │ [F8 10 A]    [F9 2 A]    [F10 3 A]    [F11 5 A]    [F13 2 A] (option)
- │ step-up      LM2596      MP1584       AUX 12 V     phone 5 V
- │ 12 → 20 V    5 V         5 V          relay        injector
- │ 20 A boost   displays    Nano #1/#2,  module
- │ [5 A out]                HM-10, RXB6
- │   │ 2 × 4 mm², ~4 m
- │   ▼
- │ M910q — powered all the time; ignition is only a signal:
- │ Nano #2 (sensor hub) pulses the power button → S3 / wake
- │
- └─[fuse per amplifier datasheet, at the terminal]── 6 mm² ── amplifier
-       own branch, local ground, REM from terminal 87 — never through the bank or the LVD</code></pre>
+ └─[F1 20 A, ≤ 30 cm from the terminal]── 6 mm² OFC, ~5 m to the trunk
+       │
+       ▼  TVS SMCJ20CA + 470 µF ── K1 charge relay 30 A (coil: ignition / D+ via FK 1 A)
+                                    │ open with the engine off: the starter battery
+                                    │ never feeds the head unit while parked
+                       ┌────────────┴────────────┐
+                  XY-SK120 #1               XY-SK120 #2      buck-boost CC-CV,
+                       │                         │           CV 14.40 V, CC 5.0 A each
+                  XH-M603 #1                XH-M603 #2       open above 15.30 V
+                   [FC1 7.5 A]              [FC2 7.5 A]
+                       └────────────┬────────────┘
+                               [F12 15 A]
+                                    ▼
+     ┌───────────────────────────────────────────────────────────┐
+     │ Bank: 7 × CSB HR1221W AGM in parallel = 35.7 Ah           │
+     │ steel baskets 4 + 3 in the trunk, linked by 6 mm² cable   │
+     │ FB1…FB7 10 A on every pack                                │
+     └───────────────────────────┬───────────────────────────────┘
+                        L+ block [F7 MIDI 40 A]       TRUNK
+ ════════════════════════════════╪══════════════════════════════════════════
+         10 mm² OFC red + 10 mm² OFC black, ~4.5–5 m   (+ K1 signal, bank sense 0.5 mm²)
+ ════════════════════════════════╪══════════════════════════════════════════
+                   input block   │                     UNDER-DASH BOX
+                 ┌───────────────┤
+          [F14 ATO 20 A]         │
+           KA 30 A ── TDA7850 amp ── ISO adapter → ISO B → door speakers
+           (before the LVD; KA coil: [F15 1 A] after the LVD + 5 V relay
+            on an M910q USB port; amp GND short → front star point)
+                                 ▼
+                   XH-M609 LVD  11.00 V off / 12.60 V on
+                                 │  buffered bus (always on), board B
+       ┌────────────┬────────────┼────────────┬─────────────┬────────────┐
+   [F8 10 A]    [F9 2 A]    [F10 3 A]    [F11 5 A]    [F13 2 A]    [F15 1 A]
+   step-up      LM2596      MP1584       AUX 12 V     phone 5 V    KA coil
+   12 → 20 V    5 V         5 V          relay        injector
+   20 A boost   displays    Nano #1/#2,  module
+   [5 A out]                HM-10, RXB6
+     │ 2 × 4 mm², ~0.5–1 m
+     ▼
+   M910q — powered all the time; ignition is only a signal:
+   Nano #2 (sensor hub) pulses the power button → S3 / wake
+   All front grounds → one front star point → black 10 mm² → bank ground point
+
+ Amplifier: on only while BCM runs and the bank is above the LVD threshold
+ (S3, power-off and an LVD cut all drop USB 5 V → KA opens → 0 A).</code></pre>
 
       <h3>2.2 Component Details</h3>
       <div class="table-wrap">
@@ -252,7 +266,7 @@
           <tbody>
             <tr>
               <td><strong>F1 &mdash; charging feed fuse</strong></td>
-              <td>The only link from the starter battery to the head-unit kit (the amplifier has its own branch). Two XY-SK120 draw 11.9&ndash;13.0 A from the car, so 15 A would sit at 80&ndash;87 % all trip</td>
+              <td>The only link from the starter battery to the head-unit kit (the amplifier is fed from the bank too). Two XY-SK120 draw 11.9&ndash;13.0 A from the car, so 15 A would sit at 80&ndash;87 % all trip</td>
               <td>20 A, &le; 30 cm from the battery terminal</td>
             </tr>
             <tr>
@@ -287,17 +301,17 @@
             </tr>
             <tr>
               <td><strong>F7</strong></td>
-              <td>Bank block L+ to the LVD</td>
-              <td>20 A, MIDI/AMI or ANL class (bank short-circuit current ~2.2 kA)</td>
+              <td>Bank block L+ to the 10 mm&sup2; pair to the front; the first thing bolted to L+</td>
+              <td>MIDI 40 A (MTA MIDIVAL / Littelfuse MIDI 498, 2 kA @ 32 V; bank short-circuit current ~2.2 kA)</td>
             </tr>
             <tr>
               <td><strong>XH-M609 LVD</strong></td>
-              <td>Cuts the whole buffered bus before the AGM bank is damaged; must switch the positive line</td>
+              <td>In the under-dash box. Cuts the whole buffered bus before the AGM bank is damaged; must switch the positive line. It sees the bank voltage minus the pair drop (&asymp; 0.1 V with the PC alone, &asymp; 5 mV in S3), so it cuts slightly early &mdash; the safe side; settings unchanged (ZB &sect;8a)</td>
               <td>11.00 V off / 12.60 V on, 20 A relay</td>
             </tr>
             <tr>
               <td><strong>Step-up 12 &rarr; 20 V</strong></td>
-              <td>Feeds the M910q all the time, from the trunk (20 V over ~4 m loses less than 12 V would, and the LVD measures the bank, not a long wire)</td>
+              <td>Feeds the M910q all the time, from the under-dash box right next to it (20 V run of 0.5&ndash;1 m)</td>
               <td>1200 W / 20 A boost, 8&ndash;60 V in, set to 20.0 V, UVLO 10.5 V; F8 10 A in, 5 A out; 4 mm&sup2;</td>
             </tr>
             <tr>
@@ -306,9 +320,9 @@
               <td>F9 2 A / F10 3 A</td>
             </tr>
             <tr>
-              <td><strong>Amplifier branch</strong></td>
-              <td>Straight from the starter battery, not from the bank: amplifier peaks would exceed the 20 A LVD relay</td>
-              <td>Fuse per the amplifier datasheet (typically 20&ndash;30 A), 6 mm&sup2;</td>
+              <td><strong>Amplifier branch (F14 + KA)</strong></td>
+              <td>From the under-dash input block (fed by the 10 mm&sup2; pair), before the LVD contacts (amp peaks of ~8&ndash;10 A on top of the M910q would crowd the 20 A LVD relay). Relay KA switches the amp supply; its coil is fed after the LVD via F15 and the NO contact of a 5 V relay module powered from an M910q USB port, so the LVD still turns the amp off. 1N4007 across the KA coil</td>
+              <td>F14 ATO 20 A in a sealed inline holder (prospective short-circuit current at the end of the pair &asymp; 12.8 V / (&asymp; 15 m&Omega; loop + &asymp; 5 m&Omega; bank + contacts) &asymp; 500&ndash;650 A, an estimate, below the ~1 kA ATO rating), KA Bosch 0 332 209 150 12 V / 30 A, F15 1 A on board B; 4&ndash;6 mm&sup2;, short, ground to the front star point</td>
             </tr>
           </tbody>
         </table>
@@ -321,8 +335,9 @@
           lock the pots with varnish. Before connecting the M910q, measure the unit on the bench
           (ZB &sect;3.4): no-load output must not exceed <strong>20.5 V</strong>, 21 V is the top of the
           M910q window. Load it to ~60 W and check its temperature, then lower the input to 11 V and
-          see whether it still regulates. Over ~4 m of 4 mm&sup2; about 0.1 V is lost, so ~19.9 V
-          reaches the plug; a 19 V module would end up below 19 V &mdash; do not buy one.
+          see whether it still regulates. Over 0.5&ndash;1 m of 4 mm&sup2; only a few tens of mV are
+          lost, so ~20.0 V reaches the plug; a 19 V module would leave no margin above the 19 V floor
+          &mdash; do not buy one.
         </p>
       </div>
 
@@ -349,7 +364,8 @@
   │     ├── USB GPS (NEO-M8N)
   │     ├── USB LTE modem (Huawei E3372)
   │     └── USB microphone
-  ├── USB DAC (ES9038Q2M) → RCA → ready-made car amplifier
+  ├── USB DAC (ES9038Q2M) → short RCA → TDA7850 amplifier board (under the dash)
+  ├── 5 V relay module (amp on/off: NO contact in the KA coil feed)
   └── USB 4-ch AHD grabber (cameras)</code></pre>
 
       <h3>3.1 Port Assignment Rationale</h3>
@@ -358,7 +374,15 @@
         <li>
           <strong>USB DAC — direct port:</strong> Connects directly to an M910q USB 3.0 port (not through
           the hub) to avoid audio latency and USB bandwidth contention. The ES9038Q2M is a USB Audio
-          Class 2 device.
+          Class 2 device. Being USB-powered, it switches on and off together with BCM. Do not put an
+          ADuM3160 isolator in front of it (full-speed only; this DAC is high-speed UAC2).
+        </li>
+        <li>
+          <strong>Amplifier relay module — direct port:</strong> the 1-channel 5 V relay module (SRD-05VDC
+          with optocoupler) that closes the KA coil feed takes 5 V straight from an M910q port,
+          <strong>not from the hub</strong>: the hub is on the buffer and keeps 5 V in S3, which would keep
+          the amplifier on. In the BIOS disable USB charging in S3/S5 and check with a multimeter that the
+          chosen port reads 0 V in S3.
         </li>
         <li>
           <strong>4-ch AHD grabber — direct port:</strong> Also connects directly. Four simultaneous
@@ -493,33 +517,50 @@
        │
    RCA stereo out
        │
+  2 × RCA, shielded, 0.5–1 m (DAC → amp, both under the dash)
+       │
+  RCA Y-splitters (+ optional 1:1 ground-loop isolator)
   ┌────┴──────────────────────────────┐
   │                                    │
-  │  Ready-made 4-ch car amplifier     │  Mono car amplifier
-  │  class D, 4 × 50–75 W RMS          │  (optional, Stage 4)
-  │                                    │
-  ├──── FL speaker                     └──── Subwoofer
-  ├──── FR speaker
-  ├──── RL speaker
-  └──── RR speaker
+  │  DIY TDA7850 4-ch board            │  TPA3116D2 mono board + NE5532
+  │  (backup: TDA7388), ~20–26 W clean │  low-pass (optional, Stage 4)
+  │  per channel at 13.8–14.4 V        │
+  ├──── FL  ISO adapter → ISO B        └──── Subwoofer
+  ├──── FR  → factory harness → Kenwood KFC-S1756
+  ├──── RL    in the doors (30 W RMS, 4 Ω, 89 dB)
+  └──── RR
 
-  Amplifier power: own fused branch straight from the starter battery,
-  local ground, REM from terminal 87 — not from the buffer bank.</code></pre>
+  Amplifier power: under-dash input block (10 mm² pair from the bank, before
+  the LVD) → F14 ATO 20 A → relay KA → amp +12 V, 4–6 mm², short; GND short
+  to the front star point. KA closes only while the M910q runs
+  (coil via F15 1 A after the LVD + 5 V relay on an M910q USB port).</code></pre>
 
       <h3>5.2 Wiring Details</h3>
 
       <ul>
         <li>
-          <strong>USB DAC &rarr; RCA:</strong> The ES9038Q2M outputs line-level stereo via RCA jacks
-          (red/white). Use shielded RCA cables to avoid alternator whine.
+          <strong>USB DAC &rarr; RCA:</strong> The ES9038Q2M box outputs line-level stereo via RCA jacks
+          (red/white). The amp sits next to the M910q, so a short shielded 2&times;RCA cable
+          (0.5&ndash;1 m) is enough; keep it away from the power cables. Budget backup DAC: Behringer UCA202 (reviewers
+          report weaker hum rejection). Check with <code>aplay -l</code> and
+          <code>cat /proc/asound/cardX/stream0</code>.
         </li>
         <li>
-          <strong>Amplifier input:</strong> RCA stereo in. The amplifier has 4 channels — front pair driven
-          directly from left/right, rear pair from a Y-splitter (same signal) or via a balance control.
+          <strong>Amplifier input:</strong> the TDA7850 board has 4 inputs; RCA Y-splitters feed the same
+          stereo to the front and rear pairs. Left/right balance is done in software; there is no
+          front/rear fader. The board has <strong>no REM input</strong> (ST-BY/MUTE are tied to VCC through
+          an RC on the board), so it plays whenever it has supply &mdash; that is why relay KA switches its
+          supply. The TDA chips soft-mute at turn-on, and on suspend <code>bcm-power-toggle.sh</code> stops
+          <code>bcm-headunit</code> before USB 5 V drops; if a pop remains, an RC on MUTE (pin 22) is an
+          optional fix.
         </li>
         <li>
-          <strong>Amplifier outputs:</strong> 4 pairs of speaker wires to the car's existing speaker harness.
-          Use the Alfa 156 ISO connector pinout:
+          <strong>Amplifier outputs:</strong> short 1.5 mm&sup2; leads to an <strong>ISO adapter</strong>
+          (male ISO A+B plug with leads, or a male&ndash;female pass-through) plugged into the car's
+          factory radio harness, which already runs to the Kenwood KFC-S1756 in the doors &mdash; no new
+          speaker wire through the door grommets. Speaker pins follow the standard ISO 10487 B pinout;
+          verify polarity and colours on your car with a 1.5 V battery &ldquo;click&rdquo; test (the cone
+          moves forward on correct polarity):
         </li>
       </ul>
 
@@ -528,64 +569,95 @@
           <thead>
             <tr>
               <th>Channel</th>
-              <th>Amplifier Output</th>
-              <th>Speaker Location</th>
-              <th>Wire Colour (Alfa 156)</th>
+              <th>Amplifier output</th>
+              <th>ISO B pins (+ / &minus;)</th>
+              <th>Speaker</th>
             </tr>
           </thead>
           <tbody>
             <tr>
               <td>CH1</td>
               <td>OUT1+/OUT1&minus;</td>
-              <td>Front Left</td>
-              <td>White / White-Black</td>
+              <td>B5 / B6</td>
+              <td>Front left</td>
             </tr>
             <tr>
               <td>CH2</td>
               <td>OUT2+/OUT2&minus;</td>
-              <td>Front Right</td>
-              <td>Grey / Grey-Black</td>
+              <td>B3 / B4</td>
+              <td>Front right</td>
             </tr>
             <tr>
               <td>CH3</td>
               <td>OUT3+/OUT3&minus;</td>
-              <td>Rear Left</td>
-              <td>Green / Green-Black</td>
+              <td>B7 / B8</td>
+              <td>Rear left</td>
             </tr>
             <tr>
               <td>CH4</td>
               <td>OUT4+/OUT4&minus;</td>
-              <td>Rear Right</td>
-              <td>Violet / Violet-Black</td>
+              <td>B1 / B2</td>
+              <td>Rear right</td>
             </tr>
           </tbody>
         </table>
       </div>
 
+      <p>
+        <strong>The TDA7850/TDA7388 outputs are bridged (BTL)</strong> &mdash; both speaker wires are
+        &ldquo;hot&rdquo;. Never tie a speaker &minus; to ground, to the car body or to another channel&rsquo;s
+        &minus;. With the ISO plug disconnected, check with an ohmmeter that none of pins B1&ndash;B8 has
+        continuity to the body; otherwise the chip goes into protection, the channel mutes or the output
+        stage is damaged.
+      </p>
+
+      <p>
+        <strong>ISO A</strong> (radio power connector, ISO 10487 A): A4 = +12 V permanent (radio fuse,
+        typically 7.5&ndash;15 A &mdash; check the value in the 156 fuse box), A5 = antenna / amp remote
+        output (from a radio &mdash; unused), A6 = illumination (lights on), A7 = +12 V ACC / ignition,
+        A8 = ground. Use <strong>A7</strong> as the ignition sense for Nano #2 through its existing PC817
+        input; <strong>A6</strong> may later feed a free PC817 channel as a &ldquo;lights on&rdquo; signal
+        (night mode &mdash; future, optional); A8 is only the car-side reference of the PC817 inputs.
+        Check with a meter that A7 is 12 V only with the key at ACC/ON and 0 V with the key out &mdash; in
+        Fiat/Alfa harnesses A4 and A7 are sometimes swapped or bridged, and a permanent A7 would keep the
+        M910q awake and drain the bank. A7 is a sense signal only: do not feed the K1 charging-relay coil
+        from it (use D+/L, ZB &sect;5.4).
+        <strong>Never power the amplifier from A4</strong> &mdash; the radio fuse would blow on amp peaks;
+        nothing in the buffered system uses A4, everything buffered comes from the bank (ZB &sect;2.2).
+      </p>
+
       <h3>5.3 Subwoofer (Optional — Stage 4)</h3>
 
       <ul>
-        <li>A ready-made mono car amplifier takes the same RCA signal as the main amplifier (Y-splitter).</li>
-        <li>Use the amplifier&#39;s own low-pass crossover if it has one (check your unit); without a subwoofer, set a ~80 Hz high-pass on all main channels instead.</li>
-        <li>Power it like the main amplifier: its own fused branch from the starter battery, never from the buffer bank.</li>
+        <li>A TPA3116D2 mono board with an NE5532 low-pass filter takes the same RCA signal from the DAC (Y-splitter).</li>
+        <li>Power it from the same KA-switched line as the main amplifier, through its own ATO fuse at the split (ATO is fine behind the 10 mm&sup2; pair); F14 20 A must be re-checked before adding a sub, a 24 V / &ge;150 W sub variant needs recalculating (F14, KA, wire, sub fuse) &mdash; ZB &sect;13.5.</li>
+        <li>Honest numbers: at 14 V it gives ~25 W into 4 &Omega; (PBTL) or ~45 W into 2 &Omega;; the advertised 100 W needs ~24 V (a &ge; 150 W 12&rarr;24 V boost) &mdash; decide later.</li>
         <li>Output drives a single 8 &Omega; or 4 &Omega; subwoofer driver.</li>
       </ul>
 
       <div class="box box-warning">
-        <div class="box-title">Grounding &mdash; one star point, amplifier separate</div>
+        <div class="box-title">Grounding &mdash; two star points, one link, amplifier included</div>
         <p>
-          The head unit has <strong>one ground point</strong>, in the trunk next to the bank (ZB &sect;8.3):
-          bank, chargers, XH-M603, LVD, distribution, step-up, the 20 V return from the M910q and the
-          common 12 V return from the front all meet there, and one 6 mm&sup2; lead goes to bare body
-          metal (not the floor above the fuel tank). The M910q, panels and front modules get
-          <strong>no ground of their own</strong> to the body.
+          The <strong>bank ground point</strong> sits in the trunk next to the bank (ZB &sect;8.3): the
+          bank (through the disconnect S1), the chargers, XH-M603 and the <strong>black 10 mm&sup2;</strong>
+          from the front meet there, and one 6 mm&sup2; lead goes to bare body metal (not the floor above
+          the fuel tank). That is the only place the buffered system is referenced to the car body.
         </p>
         <p>
-          The <strong>amplifier is the exception</strong>: it has its own local ground, close to the
-          amplifier, and is linked to the head unit only by the REM wire and the RCA screen. Run the RCA
-          cable on the opposite side of the car from the amplifier power cable. If you hear whine that
-          follows engine speed: fix the amplifier ground first, re-route the RCA second, and only then try
-          a ground-loop isolator (it costs bandwidth).
+          The <strong>front star point</strong> is a ground block in the under-dash box: the LVD, board B,
+          the step-up &ldquo;&minus;&rdquo; (and through it the M910q), the DAC (via M910q USB), LM2596,
+          MP1584, the Arduinos, the relay modules and the <strong>amplifier</strong> (short 4&ndash;6
+          mm&sup2;) all go there. It is connected <strong>only</strong> through the black 10 mm&sup2; to the
+          bank ground point &mdash; do <strong>not</strong> also bond it to the body (insulated block, no
+          ground strap): a second body connection would close a ground loop through the car body and bring
+          hum. The M910q case or the amp heatsink touching metal is such a second path too &mdash; check
+          that first if you hear whine. ISO A8 is only the car-side reference of the PC817 inputs.
+        </p>
+        <p>
+          One front star point gives the smallest ground loop between PC, DAC and amplifier, and the RCA
+          is only 0.5&ndash;1 m. If you still hear whine that follows engine speed: check the amplifier
+          ground and second body paths first, then fit a passive 1:1 RCA ground-loop isolator
+          (transformer) in front of the amplifier; a TDA7850 board with a BA3121 input stage helps too.
         </p>
       </div>
 
@@ -703,7 +775,7 @@ iw list | grep -A2 "Supported interface modes"
             </tr>
             <tr>
               <td>3</td>
-              <td>Set and check XY-SK120, XH-M603 and XH-M609 on the bench, then mount the AGM bank (7&times; HR1221W, baskets 4 + 3), chargers and LVD in the trunk (ZB &sect;11)</td>
+              <td>Set and check XY-SK120, XH-M603 and XH-M609 on the bench, then mount the AGM bank (7&times; HR1221W, baskets 4 + 3) and the chargers in the trunk, F7 MIDI 40 A at the L+ block first, the 10 mm&sup2; pair to the under-dash box, LVD in the box (ZB &sect;8a, &sect;11)</td>
               <td>Bus voltage after the LVD at rest; F1 still out</td>
             </tr>
             <tr>
@@ -733,8 +805,8 @@ iw list | grep -A2 "Supported interface modes"
             </tr>
             <tr>
               <td>9</td>
-              <td>Wire USB DAC RCA &rarr; amplifier input; amplifier power from its own branch at the starter battery</td>
-              <td>Test tone audible on all 4 speakers</td>
+              <td>Wire USB DAC short RCA &rarr; Y-splitters &rarr; amplifier inputs; amplifier outputs &rarr; ISO adapter &rarr; ISO B; amplifier power from the under-dash input block via F14 ATO 20 A &rarr; KA, KA coil via F15 and the 5 V relay module on an M910q USB port</td>
+              <td>Test tone audible on all 4 speakers; in S3 the relay port reads 0 V and the amp is silent</td>
             </tr>
             <tr>
               <td>10</td>
@@ -753,7 +825,7 @@ iw list | grep -A2 "Supported interface modes"
             </tr>
             <tr>
               <td>13</td>
-              <td>Insert the fuses per ZB &sect;8.1 (F8 10 A in / 5 A out for the step-up, branch fuses F9&ndash;F13), F1 20 A at the starter battery last</td>
+              <td>Insert the fuses per ZB &sect;8.1 (F7 MIDI 40 A at the bank; under the dash F8 10 A in / 5 A out for the step-up, branch fuses F9&ndash;F13, F14 ATO 20 A and F15 1 A for the amplifier), F1 20 A at the starter battery last</td>
               <td>Fuses accessible for replacement; F1 within 30 cm of the terminal</td>
             </tr>
             <tr>
