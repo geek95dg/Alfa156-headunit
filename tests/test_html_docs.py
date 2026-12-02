@@ -55,7 +55,8 @@ RETIRED_HTML = {
     "TP4056": re.compile(r"TP4056"),
     "MT3608": re.compile(r"MT3608"),
     "Li-ion": re.compile(r"\bLi-ion\b", re.I),
-    "TDA7388": re.compile(r"TDA7388"),
+    # TDA7388 is NOT retired any more: it is the backup 4-channel board of the
+    # current DIY amplifier (TDA7850 primary, ZB §13.5). Only TDA2050 is.
     "TDA2050": re.compile(r"TDA2050"),
     "SLA": re.compile(r"\bSLA\b"),
     "single AGM": re.compile(r"single\s+AGM", re.I),

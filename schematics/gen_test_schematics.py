@@ -412,8 +412,8 @@ for gi, top in enumerate((148, 430)):
     s.txt(1055, top + 200, f"zasilany z wyjścia M1{'ab'[gi]} — na postoju martwy", "vc")
 s.dot(JX, 522)
 s.w(JX, RAIL, JX, 600)
-yy = s.fuse_v(JX, 600, "F12", "15 A")
-s.txt(JX + 15, 690, "MIDI/ANL ≥ 2,5 kA,", "v")
+yy = s.fuse_v(JX, 600, "F12", "30 A")
+s.txt(JX + 15, 690, "MIDI (2 kA, ZB §7.4),", "v")
 s.txt(JX + 15, 706, "przy bloku L+ banku", "v")
 # przewód B schodzi do banku nad modułami pasa A i obok nagłówka pasa B,
 # żeby nie przeciąć XH-M609 (M3)
@@ -423,7 +423,7 @@ s.txt(1340, 520, "złączenie gałęzi", "lbl")
 s.a('<line class="wd" x1="40" y1="800" x2="1580" y2="800"/>')
 
 # ---------------- BAND B
-s.sect(40, 852, "B", "BANK W DWÓCH KOSZACH 4 + 3 · LVD · ROZŁĄCZNIK MASY")
+s.sect(40, 852, "B", "BANK 4 + 3 · F7 40 A → PARA 10 mm² → LVD POD DESKĄ · S1")
 PB, NB = 950, 1170
 LX = [220, 320, 420, 520]          # kosz L — 4 pakiety
 PX = [700, 800, 900]               # kosz P — 3 pakiety
@@ -460,22 +460,25 @@ s.txt(550, 1262,
 s.path([(650, 880), (270, 880), (270, PB)])
 s.dot(270, PB)
 s.wn(650, 860, "B")
-s.txt(290, 872, "przewód B 4 mm² — ładowanie do L+", "lbl")
+s.txt(290, 872, "przewód B 6 mm² — ładowanie do L+", "lbl")
 s.txt(200, PB - 8, "L+", "pin")
 
-# odbiór „+” z L+ → F7 → LVD
-s.path([(470, PB), (470, 905), (1000, 905)])
+# odbiór „+” z L+ → F7 → para 10 mm² → LVD pod deską
+# F7 stoi przy bloku L+ (≤ 30 cm, ZB §8a.3), dalej para do przodu
+s.path([(470, PB), (470, 905), (581, 905)])
 s.dot(470, PB)
-x = s.fuse_h(1000, 905, "F7", "20 A")
+x = s.fuse_h(581, 905, "", "")
+s.txt(610, 929, "F7 40 A", "rc")
 s.wn(1072, 890, 8)
-s.txt(1029, 948, "MIDI/ANL", "vc")
-m3 = s.module(1110, 860, 214, 200, "M3", "XH-M609", "ochrona głębokiego rozładowania",
+s.txt(830, 897, "MIDI · para 10 mm² OFC ~4,5–5 m → pod deskę", "vc")
+m3 = s.module(1110, 860, 214, 200, "M3", "XH-M609", "LVD — pod deską",
               left=[("vin+", "VIN+"), ("vin-", "VIN−")],
               right=[("vout+", "VOUT+"), ("vout-", "VOUT−")])
 s.txt(1217, 1082, "odcina 11,00 V · wraca 12,60 V", "vc")
 s.path([(x, 905), (1080, 905), (1080, m3["vin+"][1]), (m3["vin+"][0], m3["vin+"][1])])
 s.path([(m3["vin-"][0], m3["vin-"][1]), (1062, m3["vin-"][1]), (1062, 1010)])
 s.star_gnd(1062, 1010)
+s.txt(1062, 1046, "gwiazda przodu", "vc")
 # VOUT− celowo wolny: w XH-M609 jest zwarty z VIN− (przekaźnik przerywa
 # plus), a powroty odbiorników idą wprost do punktu masy — SCHEMATY §2.3.
 s.txt(m3["vout-"][0] + 14, m3["vout-"][1] + 4, "wolny", "v")
@@ -512,7 +515,7 @@ s.sect(40, 1392, "C", "ODBIORNIKI — zasilane stale, niezależnie od zapłonu")
 LB, LG = 1440, 1800
 s.a(f'<line class="wp" x1="180" y1="{LB}" x2="1540" y2="{LB}"/>')
 s.dot(1540, LB)
-s.txt(186, LB - 14, "SZYNA ODBIORNIKÓW +12 V (za LVD)", "nh")
+s.txt(186, LB - 14, "SZYNA ODBIORNIKÓW +12 V (za LVD, skrzynka pod deską)", "nh")
 
 conv = [
     (240, "F8", "10 A", 11, "M4", "STEP-UP 20 V", "1200 W / 20 A, nast. 20 V"),
@@ -532,7 +535,7 @@ for bx, fr, fv, wnum, mr, mn, ms in conv:
     s.star_gnd(bx - 22, LG)
     mo[mr] = m
 
-# step-up → wkładka 5 A → wtyk M910q (4 mm², do ~4 m)
+# step-up → wkładka 5 A → wtyk M910q (4 mm², ~0,5–1 m)
 m4 = mo["M4"]
 s.w(m4["out+"][0], m4["out+"][1], 500, m4["out+"][1])
 x = s.fuse_h(500, m4["out+"][1], "5 A", "wyjście")
@@ -576,11 +579,11 @@ for _bx, _t in ((240, "do 6,6 A przy 11 V — F8 = 10 A"),
     s.leader(_bx + 60, 1842, _bx + 60, 1720)
 
 s.box(60, 1890, 1500, 74, "note")
-s.txt(80, 1914, "MASA — jeden punkt przy banku (ZB §5.6, §8.3)", "nh")
-s.txt(80, 1934, "Wszystkie symbole masy na tym arkuszu to JEDEN punkt: „−” D5 i C1, K1:85, "
-                "IN−/OUT− M1a/M1b (bez izolacji: wejście = wyjście), DC-IN− M2a/M2b, S1 (masa banku),", "nt")
-s.txt(80, 1952, "VIN− M3 (VOUT− wolny), IN−/OUT− M4/M5/M6; „−” BT0 przez nadwozie. "
-                "Numery w ramkach = numery przewodów z tabel §10 docs/SCHEMATY_POLACZEN.md.", "nt")
+s.txt(80, 1914, "MASA — punkt masy przy banku + gwiazda przodu pod deską (ZB §5.6, §8.3)", "nh")
+s.txt(80, 1934, "Bagażnik → punkt masy: „−” D5 i C1, K1:85, "
+                "IN−/OUT− M1a/M1b (bez izolacji: wejście = wyjście), DC-IN− M2a/M2b, S1 (masa banku); „−” BT0 przez nadwozie.", "nt")
+s.txt(80, 1952, "Pod deską → gwiazda przodu: VIN− M3 (VOUT− wolny), IN−/OUT− M4/M5/M6; gwiazda → punkt masy "
+                "tylko czarnym 10 mm² (przewód 9a), nie do karoserii.", "nt")
 
 s.box(60, 1980, 1500, 74, "note")
 s.txt(80, 2004, "KIERUNKI DIOD — sprawdź przed lutowaniem", "nh")

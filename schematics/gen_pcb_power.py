@@ -10,8 +10,10 @@ Uruchomienie (z katalogu głównego repo):
     python3 schematics/gen_pcb_power.py
 
 Opis projektu, BOM i procedura trawienia: docs/PCB_ZASILANIE.md.
-Numery przewodów i oznaczenia elementów są zgodne z §10
-docs/SCHEMATY_POLACZEN.md (K1, D5, D6, C1, F8–F11, M1a/M1b, M2a/M2b, M3–M6).
+Numery przewodów i oznaczenia elementów są zgodne z §2 (wersja docelowa)
+docs/SCHEMATY_POLACZEN.md (K1, D5, D6, C1, F8–F11, F13, F15, M1a/M1b,
+M2a/M2b, M3–M6). Płytka A stoi w bagażniku przy banku, płytka B w skrzynce
+pod deską za LVD (ZB §8a).
 Źródło nastaw i wartości wkładek: docs/ZASILANIE_BUFOROWANE.md.
 Po zmianie projektu popraw ten plik i wygeneruj SVG ponownie — nie
 edytuj SVG ręcznie.
@@ -321,8 +323,8 @@ def build_schematic(out_path):
     s = Sheet(1660, 2210,
               "PCB zasilania buforowanego — schemat ideowy dwóch płytek",
               "Płytka A: tor ładowania — strona pojazdu (D5, C1, K1) i dwa wyjścia na 2 × XY-SK120. "
-              "Płytka B: dystrybucja szyny za LVD (F8–F11, dzielnik pomiaru banku). "
-              "Oznaczenia i numery przewodów zgodne z §10 SCHEMATY_POLACZEN.md.")
+              "Płytka B (pod deską): dystrybucja za LVD (F8–F11, F13, F15), dzielnik z przewodu pomiarowego. "
+              "Numery przewodów wg §2 SCHEMATY_POLACZEN.md.")
 
     # ------------------------------------------------------------------
     s.sect(40, 122, "A", "PŁYTKA A — TOR ŁADOWANIA (100 × 75 mm, jednostronna)")
@@ -392,8 +394,8 @@ def build_schematic(out_path):
 
     # --- dwie gałęzie poza płytką: XY-SK120 → XH-M603 → FC → złączenie
     JX = 1570                     # pion złączenia gałęzi
-    for gi, (ry, py, x2y, wnum) in enumerate(((R1Y, P1, RAIL, "5"),
-                                              (R2Y, P2, P2, "5a"))):
+    for gi, (ry, py, x2y, wnum) in enumerate(((R1Y, P1, RAIL, "6"),
+                                              (R2Y, P2, P2, "6a"))):
         n = gi + 1
         mc = s.module(1060, ry, 170, 170, f"M1{'ab'[gi]}", f"XY-SK120 #{n}",
                       "CV 14,40 V · CC 5,0 A",
@@ -419,15 +421,15 @@ def build_schematic(out_path):
         s.path([(x, py), (JX, py)])
     s.dot(JX, P2)
     s.path([(JX, P1), (JX, 600)])
-    y = s.fuse_v(JX, 600, "F12", "15 A", side=-1)
+    y = s.fuse_v(JX, 600, "F12", "30 A", side=-1)
     s.path([(JX, y), (JX, 690), (1600, 690)])
     s.wn(JX, 676, "B")
-    s.txt(1640, 714, "4 mm² → BLOK L+ BANKU", "te")
-    s.txt(1640, 730, "F12: MIDI/ANL ≥ 2,5 kA, przy bloku", "ve")
+    s.txt(1640, 714, "6 mm² → BLOK L+ BANKU", "te")
+    s.txt(1640, 730, "F12: MIDI 30 A przy bloku (ZB §8.1)", "ve")
 
     # --- cewka K1 + D6, zasilana z zapłonu albo D+ (X6) przez FK 1 A
     s.term(BXL, ACCY, "", None)
-    s.txt(BXL + 12, ACCY - 14, "X6.1 ZAPŁON / D+", "pin")
+    s.txt(BXL + 12, ACCY - 14, "X6.1", "pin")  # źródło opisane z lewej; dłuższy napis wchodził na pion masy
     s.wn(216, ACCY - 15, 4)
     s.path([(190, ACCY), (BXL, ACCY)])
     # Oba napisy są kotwiczone końcem (text-anchor:end) — x=164 stawia lewy
@@ -455,7 +457,7 @@ def build_schematic(out_path):
     s.term(BXL, ACCY + 44, "", None)
     s.txt(BXL - 14, ACCY + 49, "X6.2 przelot dalej", "pine")
     s.txt(470, 540, "X6.2 = przelot tylko przy X6.1 z zapłonu/ACC", "v")
-    s.txt(470, 556, "(przy D+: wolny — PC817 i REM z zapłonu osobno)", "v")
+    s.txt(470, 556, "(przy D+: wolny — PC817 zapłonu z ISO A7 osobno)", "v")
 
     # --- masa płytki A
     s.path([(300, GMA), (930, GMA)], "wg")
@@ -473,64 +475,93 @@ def build_schematic(out_path):
     s.txt(560, GMA + 112, "punkcie masy przy banku (ZB §5.6, §8.3) — bez osobnego przewodu masy do klemy „−” "
                           "akumulatora rozruchowego.", "v")
     # ------------------------------------------------------------------
-    s.sect(40, 900, "B", "PŁYTKA B — DYSTRYBUCJA SZYNY BUFOROWANEJ (100 × 60 mm, jednostronna)")
+    s.sect(40, 900, "B", "PŁYTKA B — DYSTRYBUCJA POD DESKĄ, ZA LVD (100 × 60 mm, jednostronna)")
 
     BUS, GB = 1000, 1272
     BBL, BBR = 250, 1340
-    # ramka sięga 32 px pod szynę masy, żeby opisy X8.2 / J1.2 były w niej,
-    # a nie na przerywanej krawędzi; moduły M4–M6 stoją pod ramką
+    # ramka sięga 32 px pod szynę masy, żeby opisy X8.2 / J1.3 były w niej,
+    # a nie na przerywanej krawędzi; moduły odbiorników stoją pod ramką
     s.a(f'<rect class="brd" x="{BBL}" y="936" width="{BBR-BBL}" height="{GB+32-936}"/>')
     s.txt(BBL + 12, 926, "PŁYTKA B", "brdl")
 
-    # łańcuch przed płytką: blok L+ banku → F7 → LVD → X8. Wyłącznik główny
-    # S1 to rozłącznik masy banku (ZB §8.4) — siedzi w przewodzie P− → punkt
-    # masy, nie w torze „+”, więc tu go nie ma.
-    s.box(20, BUS - 30, 80, 60, "blkc")
-    s.txt(60, BUS - 6, "BLOK L+", "lbb")
-    s.txt(60, BUS + 12, "banku", "vc")
-    s.w(100, BUS, 106, BUS)
-    s.wn(103, BUS - 40, 8)
-    x = s.fuse_h(106, BUS, "F7", "20 A")
-    s.txt(135, BUS + 43, "MIDI/ANL", "vc")
-    s.box(x + 4, BUS - 26, 60, 52, "blkr")
-    s.txt(x + 34, BUS - 4, "M3", "rc")
-    s.txt(x + 34, BUS + 14, "LVD", "vc")
-    s.w(x + 64, BUS, BBL, BUS)
-    s.wn(BBL - 11, BUS + 24, 10)
-    s.txt(20, BUS + 66, "S1 = rozłącznik masy (P−)", "v")
+    # łańcuch przed płytką, w skrzynce pod deską: para 10 mm² z bagażnika
+    # (F7 MIDI 40 A przy bloku L+ banku) → blok wejściowy → LVD → X8.
+    # Rozłącznik masy S1 i F7 zostają w bagażniku (ZB §8a).
+    s.txt(20, 948, "z bagażnika: F7 MIDI 40 A,", "v")
+    s.txt(20, 962, "10 mm² czerwony (przewód 19)", "v")
+    s.box(20, BUS - 30, 90, 60, "blkc")
+    s.txt(65, BUS - 6, "BLOK", "lbb")
+    s.txt(65, BUS + 12, "wejściowy", "vc")
+    s.w(110, BUS, 140, BUS)
+    s.wn(125, BUS - 16, 20)
+    s.box(140, BUS - 26, 64, 52, "blkr")
+    s.txt(172, BUS - 4, "M3", "rc")
+    s.txt(172, BUS + 14, "LVD", "vc")
+    s.txt(172, BUS + 46, "11,00 / 12,60 V", "vc")
+    s.w(204, BUS, BBL, BUS)
+    s.wn(227, BUS + 24, 21)
     s.term(BBL, BUS, "", None)
     s.txt(BBL + 12, BUS - 14, "X8.1 SZYNA+", "pin")
 
-    # szyna na płytce + odgałęzienia
-    DVX = 1200                    # pion dzielnika R5/R6
-    s.path([(BBL, BUS), (DVX, BUS)], "wp")
+    # gałąź wzmacniacza — z bloku wejściowego, PRZED LVD, poza płytką
+    # (prąd szczytowy ~8–10 A, inline; ZB §2.2, §8.1)
+    s.w(45, BUS + 30, 45, 1044)
+    y = s.fuse_v(45, 1044, "F14", "ATO 20 A")
+    s.w(45, y, 45, 1116)
+    s.box(20, 1116, 90, 44, "blkr")
+    s.txt(65, 1134, "KA 30 A", "rc")
+    s.txt(65, 1152, "cewka ← X14", "vc")
+    s.w(45, 1160, 45, 1186)
+    s.box(20, 1186, 150, 58, "blkm")
+    s.txt(95, 1206, "WZMACNIACZ", "mname")
+    s.txt(95, 1222, "TDA7850 → ISO B", "vc")
+    s.txt(95, 1238, "4–6 mm², krótko", "vc")
+    s.txt(20, 1266, "poza płytką, przed LVD", "v")
+    s.txt(20, 1282, "(ZB §2.2, §8.1)", "v")
+
+    # szyna na płytce + sześć odgałęzień
+    DVX = 1210                    # pion dzielnika R5/R6
+    s.path([(BBL, BUS), (1080, BUS)], "wp")
     drops = [
-        (360, "F8", "10 A", "X9", "M4 · STEP-UP 12 → 20 V",
-         "1200 W / 20 A, nast. 20 V (ZB §3)",
-         "→ M910q, bezp. 5 A w linii"),
-        (590, "F9", "2 A", "X10", "M5 · LM2596 → 5 V",
-         "podświetlenie panelu 7\"", "→ PWM+ / GND panelu"),
-        (820, "F10", "3 A", "X11", "M6 · MP1584 → 5 V",
-         "zasilanie Arduino Nano", "→ Nano 5V/GND (przew. 25)"),
-        (1050, "F11", "5 A", "X12", "AUX 12 V",
-         "rezerwa: moduł przekaźników", ""),
+        (330, "F8", "10 A", "X9", 23, "M4 · STEP-UP 20 V",
+         "1200 W, nast. 20,0 V", "→ M910q, 0,5–1 m"),
+        (480, "F9", "2 A", "X10", 27, "M5 · LM2596 5 V",
+         "podświetlenie", "→ panel PWM+ / GND"),
+        (630, "F10", "3 A", "X11", 28, "M6 · MP1584 5 V",
+         "logika, Arduino", "→ Nano 5V / GND"),
+        (780, "F11", "5 A", "X12", 29, "AUX 12 V",
+         "moduł przekaźników", "hub USB"),
+        (930, "F13", "2 A", "X13", 30, "WSTRZYK. 5 V",
+         "VBUS telefonu", "(opcja, ZB §14.6)"),
+        (1080, "F15", "1 A", "X14", "30a", "CEWKA KA",
+         "przez moduł 5 V", "na USB M910q"),
     ]
-    for dx, fr, fv, xr, mn, ms, ml in drops:
+    for dx, fr, fv, xr, wnum, mn, ms, ml in drops:
         s.dot(dx, BUS)
         yy = s.fuse_v(dx, BUS, fr, fv)
         s.path([(dx, yy), (dx, 1252)])
+        s.wn(dx, 1200, wnum)
         s.term(dx, 1252, "", None)
         s.txt(dx + 12, 1248, xr, "pin")
         s.path([(dx, 1262), (dx, 1322)])
-        s.box(dx - 100, 1322, 200, 62, "blkm")
+        s.box(dx - 70, 1322, 140, 62, "blkm")
         s.txt(dx, 1344, mn, "mname")
         s.txt(dx, 1362, ms, "vc")
         if ml:
             s.txt(dx, 1378, ml, "vc")
 
-    # dzielnik pomiaru napięcia banku
-    s.dot(DVX, BUS)
-    yy = s.res_v(DVX, BUS, "R5", "100 kΩ 1 %", side=-1)
+    # dzielnik pomiaru napięcia banku — z osobnego przewodu 18 (bez prądu),
+    # nie z lokalnej szyny: LVD i szyna widzą bank minus spadek na parze
+    # 10 mm² (do ~0,3 V przy 20 A, ZB §8a.1)
+    SNY = 1040
+    s.term(BBR, SNY, "", None)
+    s.txt(BBR + 14, SNY - 10, "J1.1 SENSE", "pin")
+    s.path([(BBR, SNY), (1440, SNY)])
+    s.txt(1450, SNY + 4, "← przewód 18 z bloku L+", "tb")
+    s.txt(1450, SNY + 20, "(0,5 mm², 1 A przy banku)", "v")
+    s.path([(DVX, SNY), (BBR, SNY)])
+    s.dot(DVX, SNY)
+    yy = s.res_v(DVX, SNY, "R5", "100 kΩ 1 %", side=-1)
     s.dot(DVX, yy + 12)
     sig = yy + 12
     s.path([(DVX, yy), (DVX, sig)])
@@ -539,7 +570,7 @@ def build_schematic(out_path):
     s.path([(DVX, yy), (DVX, GB)])
     s.path([(DVX, sig), (BBR, sig)])
     s.term(BBR, sig, "", None)
-    s.txt(BBR + 14, sig - 10, "J1.1 V_BANK", "pin")
+    s.txt(BBR + 14, sig - 10, "J1.2 V_BANK", "pin")
     s.path([(BBR, sig), (1440, sig)])
     s.txt(1450, sig + 4, "→ ADC sensor-huba", "tb")
     s.txt(1450, sig + 20, "(dzielnik: 15 V → 3,2 V)", "v")
@@ -549,17 +580,16 @@ def build_schematic(out_path):
     s.dot(cx7, sig)
     s.path([(cx7, yy2), (cx7, GB)])
 
-    # masa płytki B
+    # masa płytki B — pas górny i prawy (nie dolny pas jak na płytce A);
+    # opis między pionami F8 i F9
     s.path([(BBL, GB), (BBR, GB)], "wg")
-    # na płytce B masa to obwódka górą i prawą krawędzią (nie dolny pas —
-    # ten jest tylko na płytce A); opis między pionami F8 i F9
-    s.txt(475, GB + 16, "MASA PŁYTKI B — obwódka", "gl")
+    s.txt(405, GB + 16, "MASA PŁYTKI B", "gl")
     s.term(BBL, GB, "", None)
     s.txt(BBL + 14, GB + 26, "X8.2 GND", "pin")
     s.w(BBL, GB, 200, GB, "wg")
-    s.star_gnd(200, GB, "punkt masy przy banku")
+    s.star_gnd(200, GB, "gwiazda przodu")
     s.term(BBR, GB, "", None)
-    s.txt(BBR - 14, GB + 26, "J1.2 GND", "pine")
+    s.txt(BBR - 14, GB + 26, "J1.3 GND", "pine")
 
     # ------------------------------------------------------------------
     s.sect(40, 1470, "C", "ZACISKI — CO POD CO")
@@ -567,19 +597,19 @@ def build_schematic(out_path):
     rows_a = [
         ("PŁYTKA A", ""),
         ("X1.1 / X1.2", "„+” z F1 20 A (przewód 2, 6 mm²) · masa (opcjonalna)"),
-        ("X2.1 / X2.2", "K1:87 → IN+ XY-SK120 #1 / #2 (przewody 5 i 5a, 2,5 mm²)"),
-        ("poza płytką", "XY-SK120 → XH-M603 → FC1/FC2 7,5 A → złączenie → F12 15 A → L+"),
+        ("X2.1 / X2.2", "K1:87 → IN+ XY-SK120 #1 / #2 (przewody 6 i 6a, 2,5 mm²)"),
+        ("poza płytką", "XY-SK120 → XH-M603 → FC1/FC2 7,5 A → złączenie → F12 MIDI 30 A → L+"),
         ("X6.1 / X6.2", "zapłon albo D+ przez FK 1 A (przewód 4) · przelot tylko przy zapłonie"),
         ("GND M4", "oczko 6 mm² → punkt masy przy banku"),
     ]
     rows_b = [
-        ("PŁYTKA B", ""),
-        ("X8.1 / X8.2", "XH-M609 VOUT+ (przewód 10) · masa → punkt masy"),
-        ("X9", "step-up 20 V IN+ (za F8 10 A, przewód 11, 4 mm²)"),
-        ("X10", "LM2596 IN+ (za F9, przewód 13)"),
-        ("X11", "MP1584 IN+ (za F10 3 A, przewód 13a)"),
-        ("X12", "AUX 12 V (za F11) — moduł przekaźników"),
-        ("J1.1 / J1.2", "V_BANK → ADC sensor-huba · GND sygnałowa"),
+        ("PŁYTKA B (pod deską)", ""),
+        ("X8.1 / X8.2", "XH-M609 VOUT+ (przewód 21, 4 mm²) · masa → gwiazda przodu (22)"),
+        ("X9", "step-up 20 V IN+ (za F8 10 A, przewód 23, 4 mm²)"),
+        ("X10 / X11", "LM2596 IN+ (F9 2 A, 27) · MP1584 IN+ (F10 3 A, 28)"),
+        ("X12", "AUX 12 V (F11 5 A, 29) — moduł przekaźników, hub"),
+        ("X13 / X14", "wstrzykiwacz 5 V (F13 2 A, 30) · cewka KA (F15 1 A, 30a)"),
+        ("J1.1–J1.3", "pomiar z banku (18) · V_BANK → ADC · GND sygnałowa"),
     ]
     y0 = 1500
     for i, (a, b) in enumerate(rows_a):
@@ -607,11 +637,11 @@ def build_schematic(out_path):
          "drutem 2,5 mm². Płytka B i bank pracują bez płytki A (ładowanie pominięte); ładowarek bez XH-M603 "
          "nie podłączaj do banku w aucie — to jedyna warstwa nadnapięciowa."),
         ("Czego celowo NIE ma na płytkach.",
-         "XH-M603, FC1/FC2 i ładowarek (moduły i oprawki inline przy banku), F7/F12 (MIDI/ANL ≥ 2,5 kA przy bloku "
-         "L+), drugiego TVS, kondensatora na szynie (bank to bufor), 470 µF na wyjściu step-upu (tylko przy "
-         "czkawce, ZB §3.2b — w linii), kompensacji temperaturowej (sezonowa zmiana CV, ZB §5.5)."),
-        ("Masy.", "Każda płytka ma jeden odpływ masy do punktu masy (A: śruba M4, B: X8.2). Otwory montażowe są "
-         "odizolowane — słupki nylonowe, żeby nie zrobić drugiej drogi masy przez karoserię."),
+         "XH-M603, FC1/FC2, ładowarek, F7 MIDI 40 A i F12 (inline przy banku, ZB §8.1), gałęzi F14 ATO 20 A → KA "
+         "(~10 A szczytowo, inline pod deską, przed LVD), drugiego TVS, kondensatora na szynie, kompensacji temperatury."),
+        ("Masy i pomiar.", "A: śruba M4 → punkt masy przy banku. B: X8.2 → gwiazda przodu, połączona z bankiem tylko "
+         "czarnym 10 mm² (ZB §8.3); otwory na słupkach nylonowych. J1.1 = przewód 18 z bloku L+ — bez spadku "
+         "na czerwonym 10 mm²; spadek na czarnym powrocie (≤ ~0,15 V przy 20 A) zostaje, dokładnie w S3 (ZB §8a.2)."),
     ]
     yn = 1748
     for h, t in notes:
@@ -636,7 +666,7 @@ def build_schematic(out_path):
         raise SystemExit(f"notatki wychodzą poza ramkę (y = {yn - 30})")
 
     s.txt(40, 2140, "Nastawy: M1a/M1b CV 14,40 V / CC 5,0 A · M2a/M2b 15,30 / 14,00 V · "
-                    "M3 (XH-M609) 11,00 / 12,60 V · step-up 20 V (bez regulacji, ZB §3.4).", "nh")
+                    "M3 (XH-M609) 11,00 / 12,60 V · step-up 20,0 V, próg wejścia 10,5 V (ZB §3, §3.4).", "nh")
     s.txt(40, 2164, "Montaż i trawienie: docs/PCB_ZASILANIE.md · mozaika: pcb_power_etch.svg · "
                     "rozmieszczenie: pcb_power_layout.svg", "nt")
     s.save(out_path)
@@ -892,7 +922,7 @@ def build_board_a():
     # --- pole masy + śruba M4 + otwory montażowe
     p.pour("GND", 3, 66, 94, 6)
     p.pour("GND", 46, 62, 16, 10)
-    p.pad(54, 68.5, "c", 11, 11, 4.5, "GND", "GND M4 → gwiazda")
+    p.pad(54, 68.5, "c", 11, 11, 4.5, "GND", "GND M4 → PM banku")
     for hx, hy in ((4, 4), (96, 4), (4, 71), (96, 71)):
         p.hole(hx, hy, 3.2)
     p.ctext.append((57, 59.5, "BCM-A", 3.2))
@@ -900,54 +930,70 @@ def build_board_a():
 
 
 def build_board_b():
-    p = Pcb("PŁYTKA B — DYSTRYBUCJA", 100, 60)
+    """Płytka B: dystrybucja szyny za LVD, w skrzynce pod deską (ZB §8a).
+
+    Sześć odgałęzień z jednej szyny: F8 (step-up), F9 (LM2596), F10 (MP1584),
+    F11 (AUX), F13 (wstrzykiwacz 5 V telefonu) i F15 (cewka KA przez moduł
+    5 V z USB M910q). Dzielnik R5/R6 bierze napięcie z osobnego przewodu
+    pomiarowego z banku (J1.1, bez prądu), nie z szyny — szyna widzi bank
+    minus spadek na parze 10 mm². Gałąź wzmacniacza (F14 ATO 20 A + KA)
+    zostaje poza płytką: prąd szczytowy ~10 A, inline przy bloku wejściowym.
+    """
+    p = Pcb("PŁYTKA B — DYSTRYBUCJA (pod deską)", 100, 60)
 
     footprint_kf(p, 9, 10, 2, 7.62, True, ["GND", "BUS"],
-                 ["X8.2 GND → gwiazda", "X8.1 SZYNA+ (za LVD)"], 1.5, 4.4)
-    footprint_fuse_ato(p, 24, 27, "BUS", "F8O", "F8")
-    footprint_fuse_ato(p, 42, 27, "BUS", "F9O", "F9")
-    footprint_fuse_ato(p, 58, 27, "BUS", "F10O", "F10")
-    footprint_fuse_ato(p, 74, 27, "BUS", "F11O", "F11")
-    footprint_kf(p, 20.2, 52, 2, 7.62, False, ["F8O", "F8O"],
-                 ["X9 → M4 IN+", "X9 (drugi)"], 1.5, 4.4)
-    footprint_kf(p, 39.5, 52, 2, 5.0, False, ["F9O", "F9O"],
-                 ["X10 → M5 IN+", ""], 1.3, 3.0)
-    footprint_kf(p, 55.5, 52, 2, 5.0, False, ["F10O", "F10O"],
-                 ["X11 → M6 IN+", ""], 1.3, 3.0)
-    footprint_kf(p, 71.5, 52, 2, 5.0, False, ["F11O", "F11O"],
-                 ["X12 AUX 12 V", ""], 1.3, 3.0)
-    footprint_kf(p, 83, 52, 2, 5.0, False, ["SIG", "GND"],
-                 ["J1.1 V_BANK", "J1.2 GND"], 1.3, 3.0)
+                 ["X8.2 GND → gwiazda przodu", "X8.1 SZYNA+ (za LVD)"], 1.5, 4.4)
+    # sześć oprawek ATO co 12 mm, każda wprost pod szyną BUS
+    fuses = (("F8", 16), ("F9", 28), ("F10", 40), ("F11", 52),
+             ("F13", 64), ("F15", 76))
+    for ref, x in fuses:
+        footprint_fuse_ato(p, x, 27, "BUS", f"{ref}O", ref)
+    # zaciski wyjściowe w dolnym rzędzie, pierwszy pad pod osią wkładki
+    footprint_kf(p, 12.19, 52, 2, 7.62, False, ["F8O", "F8O"],
+                 ["X9 → M4 IN+", ""], 1.5, 4.4)
+    outs = (("F9O", 28, "X10 → M5 IN+"), ("F10O", 40, "X11 → M6 IN+"),
+            ("F11O", 52, "X12 AUX 12 V"), ("F13O", 64, "X13 → telefon 5 V"),
+            ("F15O", 76, "X14 → cewka KA"))
+    for net, x, lab in outs:
+        footprint_kf(p, x, 52, 2, 5.0, False, [net, net], [lab, ""], 1.3, 3.0)
+    # J1 pionowo przy prawej krawędzi: wejście pomiaru, wyjście do ADC, masa
+    footprint_kf(p, 95, 24, 3, 5.0, True, ["SENSE", "SIG", "GND"],
+                 ["J1.1 SENSE ← bank (przew. 18)", "J1.2 V_BANK → ADC",
+                  "J1.3 GND"], 1.3, 3.0)
 
-    p.pad(86, 17.62, "c", 2.2, 2.2, 1.0, "BUS", "R5:a")
-    p.pad(86, 27.78, "c", 2.2, 2.2, 1.0, "SIG", "R5:b")
-    p.silk.append(("rect", 84.4, 19.4, 3.2, 6.6, "R5"))
-    p.pad(86, 32, "c", 2.2, 2.2, 1.0, "SIG", "R6:a")
-    p.pad(86, 42.16, "c", 2.2, 2.2, 1.0, "GND", "R6:b")
-    p.silk.append(("rect", 84.4, 33.8, 3.2, 6.6, "R6"))
-    p.pad(93, 32, "c", 2.4, 2.4, 1.0, "SIG", "C7:1")
-    p.pad(93, 40, "c", 2.4, 2.4, 1.0, "GND", "C7:2")
-    p.silk.append(("rect", 91.4, 33.6, 3.2, 4.8, "C7"))
+    p.pad(86, 24, "c", 2.2, 2.2, 1.0, "SENSE", "R5:a")
+    p.pad(86, 34.16, "c", 2.2, 2.2, 1.0, "SIG", "R5:b")
+    p.silk.append(("rect", 84.4, 25.8, 3.2, 6.6, "R5"))
+    p.pad(86, 36, "c", 2.2, 2.2, 1.0, "SIG", "R6:a")
+    p.pad(86, 46.16, "c", 2.2, 2.2, 1.0, "GND", "R6:b")
+    p.silk.append(("rect", 84.4, 37.8, 3.2, 6.6, "R6"))
+    p.pad(91, 38, "c", 2.4, 2.4, 1.0, "SIG", "C7:1")
+    p.pad(91, 46.16, "c", 2.4, 2.4, 1.0, "GND", "C7:2")
+    p.silk.append(("rect", 89.4, 39.7, 3.2, 4.8, None))
+    p.silk.append(("label", 93.0, 43.2, "C7"))
 
-    p.trace("BUS", 8, [(9, 17.62), (86, 17.62)])
-    for x, net in ((24, "F8O"), (42, "F9O"), (58, "F10O"), (74, "F11O")):
+    # szyna 8 mm; odgałęzienia 6 mm do wkładek, za wkładkami 6 mm (F8)
+    # albo 4 mm (pozostałe — do 5 A)
+    p.trace("BUS", 8, [(9, 17.62), (76, 17.62)])
+    for ref, x in fuses:
         p.trace("BUS", 6, [(x, 17.62), (x, 27)])
-        p.trace(net, 6, [(x, 36.2), (x, 52)])
-    p.trace("F8O", 6, [(20.2, 52), (27.8, 52)])
-    p.trace("F9O", 4, [(39.5, 52), (44.5, 52)])
-    p.trace("F10O", 4, [(55.5, 52), (60.5, 52)])
-    p.trace("F11O", 4, [(71.5, 52), (76.5, 52)])
-    p.trace("SIG", 1.5, [(86, 27.78), (86, 32)])
-    p.trace("SIG", 1.5, [(86, 30), (93, 30), (93, 32)])
-    p.trace("SIG", 1.5, [(86, 30), (83, 30), (83, 52)])
-    p.trace("GND", 2, [(93, 40), (93, 42.16)])
-    p.trace("GND", 2, [(86, 42.16), (97, 42.16)])
-    p.trace("GND", 2, [(88, 42.16), (88, 52)])
-    p.trace("GND", 2, [(9, 10), (14, 5), (97, 5), (97, 42.16)])
+        p.trace(f"{ref}O", 6 if ref == "F8" else 4, [(x, 36.2), (x, 52)])
+    p.trace("F8O", 6, [(12.19, 52), (19.81, 52)])
+    for net, x, _ in outs:
+        p.trace(net, 4, [(x, 52), (x + 5, 52)])
+    # pomiar: J1.1 → R5 → SIG → R6 → GND, C7 na SIG, SIG → J1.2
+    p.trace("SENSE", 1.5, [(95, 24), (86, 24)])
+    p.trace("SIG", 1.5, [(86, 34.16), (86, 36)])
+    p.trace("SIG", 1.5, [(86, 35), (91, 35), (91, 29), (95, 29)])
+    p.trace("SIG", 1.5, [(91, 35), (91, 38)])
+    # masa: pas górny od X8.2, pion między F15 a dzielnikiem, dół dzielnika
+    # i J1.3
+    p.trace("GND", 2, [(9, 10), (14, 5), (82, 5), (82, 46.16)])
+    p.trace("GND", 2, [(82, 46.16), (95, 46.16), (95, 34)])
 
-    for hx, hy in ((4, 4), (4, 56), (96, 49)):
+    for hx, hy in ((4, 4), (96, 4), (4, 56), (96, 55)):
         p.hole(hx, hy, 3.2)
-    p.ctext.append((29, 47.5, "BCM-B", 3.0))
+    p.ctext.append((30, 11.6, "BCM-B", 3.0))
     return p
 
 
@@ -1069,6 +1115,9 @@ class MmSheet:
                        f'height="{h}" rx="0.8"/>')
                 if ref:
                     self.txt(x + 0.8, y - 0.7, ref, "r")
+            elif item[0] == "label":
+                _, x, y, ref = item
+                self.txt(x, y, ref, "r")
             elif item[0] == "circle":
                 _, x, y, d, ref = item
                 self.a(f'<circle class="sk" cx="{x}" cy="{y}" r="{d/2}"/>')
@@ -1088,10 +1137,10 @@ def build_pcb_sheets(layout_path, etch_path):
     s = MmSheet(210, 297, "PCB zasilania — rozmieszczenie elementów 1:1")
     s.txt(12, 12, "PCB ZASILANIA — ROZMIESZCZENIE 1:1 (od strony elementów)", "ttl")
     s.txt(12, 17, "Miedź (szara) jest na spodzie. Opisy X• zgodne ze schematem "
-                  "pcb_power_schematic.svg i §10 SCHEMATY_POLACZEN.md.", "sub")
+                  "pcb_power_schematic.svg i §2 SCHEMATY_POLACZEN.md.", "sub")
 
     ax, ay = 42, 26
-    s.txt(ax, ay - 2.5, "PŁYTKA A — ŁADOWANIE · 100 × 75 mm · laminat jednostronny", "h")
+    s.txt(ax, ay - 2.5, "PŁYTKA A — ŁADOWANIE (bagażnik) · 100 × 75 mm · laminat jednostronny", "h")
     s.assembly(A, ax, ay)
     for (x, y, kind, a, bb, drill, net, lab) in A.pads:
         if not lab or ":" in lab and not lab.startswith(("X", "GND M4")):
@@ -1108,11 +1157,11 @@ def build_pcb_sheets(layout_path, etch_path):
                               "D5 (SMC) lutuj od strony miedzi.", "n")
     s.txt(ax, ay + A.h + 8, "K1: T90/SLA-12VDC-SL-A — pady COM-A i NC wiercone, zostają wolne "
                             "(warianty 4/5/6-pin). C1: 470 µF, raster 5,0 mm.", "n")
-    s.txt(ax, ay + A.h + 11.5, "GND M4: śruba M4 z oczkiem 6 mm² do punktu gwiazdowego. Otwory "
+    s.txt(ax, ay + A.h + 11.5, "GND M4: śruba M4 z oczkiem 6 mm² do punktu masy przy banku. Otwory "
                                "montażowe Φ3,2 odizolowane — słupki nylonowe.", "n")
 
     bx, by = 42, 130
-    s.txt(bx, by - 2.5, "PŁYTKA B — DYSTRYBUCJA · 100 × 60 mm · laminat jednostronny", "h")
+    s.txt(bx, by - 2.5, "PŁYTKA B — DYSTRYBUCJA (pod deską, za LVD) · 100 × 60 mm · jednostronna", "h")
     s.assembly(B, bx, by)
     for (x, y, kind, a, bb, drill, net, lab) in B.pads:
         if not lab.startswith(("X", "J1")):
@@ -1122,22 +1171,28 @@ def build_pcb_sheets(layout_path, etch_path):
                 f'x2="{bx+x}" y2="{by+B.h+2.5}"/>')
             s.a(f'<g transform="translate({bx+x-0.8},{by+B.h+4}) rotate(45)">'
                 f'<text class="w" x="0" y="0">{lab}</text></g>')
+        elif x > 50:
+            s.a(f'<line class="ldr" x1="{bx+x+a/2+0.4}" y1="{by+y}" '
+                f'x2="{bx+B.w+2.5}" y2="{by+y}"/>')
+            s.txt(bx + B.w + 3, by + y + 0.8, lab, "w")
         else:
             s.a(f'<line class="ldr" x1="{bx+x-a/2-0.4}" y1="{by+y}" '
                 f'x2="{bx-2.5}" y2="{by+y}"/>')
             s.txt(bx - 3, by + y + 0.8, lab, "we")
-    s.txt(bx, by + B.h + 22, "F8: 10 A (step-up 20 V / 200 W). F9: 2 A · F10: 3 A · "
-                             "F11: 5 A. Oprawki ATO 2-pin: otwory Φ2,0 co 9,2 mm + czop Φ2,4", "n")
-    s.txt(bx, by + B.h + 25.5, "albo bezpiecznik wlutowany wprost (pady rozwierć w slot 6×2 mm). "
-                               "R5/R6: dzielnik 100/27 kΩ 1 % — V_BANK do ADC (§13.4).", "n")
+    s.txt(bx, by + B.h + 25, "F8 10 A (step-up 20 V) · F9 2 A · F10 3 A · F11 5 A · F13 2 A (telefon) · "
+                             "F15 1 A (cewka KA). Oprawki ATO 2-pin: Φ2,0 co 9,2 mm", "n")
+    s.txt(bx, by + B.h + 28.5, "+ czop Φ2,4, albo wkładka wlutowana wprost (pady rozwierć w slot 6×2 mm). "
+                               "F14 ATO 20 A + KA — poza płytką (inline).", "n")
+    s.txt(bx, by + B.h + 32, "J1.1 = przewód pomiarowy z banku (bez prądu) → R5/R6 100/27 kΩ 1 % → "
+                             "J1.2 V_BANK do ADC sensor-huba (ZB §13.4).", "n")
 
     s.txt(12, 232, "ELEMENTY LUTOWANE W PŁYTKI (moduły M1–M6 podłączasz do zacisków — nie wlutowujesz):", "h")
     bom = [
         "PŁYTKA A:  K1 = SLA-12VDC-SL-A (T90 30 A) · D5 = SMCJ20CA (SMC, od strony miedzi) · D6 = 1N4007 · "
         "C1 = 470 µF/35 V low-ESR",
         "           X1/X2 = KF7.62-2P · X6 = KF301-2P · śruba M4 + oczko · bez diody blokującej (XY-SK120)",
-        "PŁYTKA B:  4 × oprawka ATO PCB (albo klipsy) · R5 = 100 kΩ 1 % · R6 = 27 kΩ 1 % · C7 = 100 nF · "
-        "X8/X9 = KF7.62-2P · X10–X12, J1 = KF301-2P",
+        "PŁYTKA B:  6 × oprawka ATO PCB (albo klipsy) · R5 = 100 kΩ 1 % · R6 = 27 kΩ 1 % · C7 = 100 nF · "
+        "X8/X9 = KF7.62-2P · X10–X14 = KF301-2P · J1 = KF301-3P",
         "Ścieżki mocy (AKU, CHGIN: do 13 A; BUS, F8) pocynuj grubo i wzmocnij drutem 2,5 mm² "
         "wzdłuż ścieżki. Sieci: patrz pcb_power_etch.svg.",
     ]
@@ -1173,7 +1228,7 @@ def build_pcb_sheets(layout_path, etch_path):
     drills = [
         ("Φ 1,0", "R5, R6, C7, C1, D6"),
         ("Φ 1,2", "cewka K1"),
-        ("Φ 1,3", "KF301 (X6, X10–X12, J1)"),
+        ("Φ 1,3", "KF301 (X6, X10–X14, J1)"),
         ("SMD", "D5 (SMC) — bez wiercenia, od strony miedzi"),
         ("Φ 1,5", "KF7.62 (X1, X2, X8, X9)"),
         ("Φ 2,0", "styki K1 (COM/NO/NC), pady bezpieczników"),
@@ -1201,8 +1256,8 @@ def build_pcb_sheets(layout_path, etch_path):
         e.txt(12, 205 + i * 3.8, t, "n")
     e.txt(12, 240, "Sieci na płytce A: AKU (X1→K1) · CHGIN (styk 87 → X2.1/X2.2 → 2 × XY-SK120 IN+) · "
                    "ACC (cewka K1) · GND (pole dolne).", "n")
-    e.txt(12, 244, "Sieci na płytce B: BUS (X8→bezpieczniki) · F8O–F11O (odgałęzienia) · "
-                   "SIG (dzielnik) · GND (obwódka górna).", "n")
+    e.txt(12, 244, "Sieci na płytce B: BUS (X8→6 wkładek) · F8O–F15O (X9–X14) · SENSE (J1.1→R5) · "
+                   "SIG (dzielnik→J1.2) · GND (pas górny + pion przy dzielniku).", "n")
     e.txt(12, 252, "Wygenerowano: schematics/gen_pcb_power.py — nie edytuj SVG ręcznie.", "sub")
     e.save(etch_path)
 

@@ -447,8 +447,8 @@ rachunku poniżej.
 
 | Źródło | Kto z niego żyje | Panel |
 |--------|------------------|-------|
-| **Akumulator rozruchowy** (60–70 Ah) | rozrusznik, wzmacniacz, instalacja auta | przypadek opisany zaraz niżej |
-| **Bank buforowy** — 7 × CSB HR1221W, **35,7 Ah** ([`ZASILANIE_BUFOROWANE.md`](ZASILANIE_BUFOROWANE.md) §4.2) | cały head unit, non stop | osobny rachunek — **wariant 4** |
+| **Akumulator rozruchowy** (60–70 Ah) | rozrusznik, instalacja auta, tor ładowania banku (F1) | przypadek opisany zaraz niżej |
+| **Bank buforowy** — 7 × CSB HR1221W, **35,7 Ah** ([`ZASILANIE_BUFOROWANE.md`](ZASILANIE_BUFOROWANE.md) §4.2) | cały head unit, non stop; wzmacniacz (F14 → KA) | osobny rachunek — **wariant 4** |
 
 **Z akumulatora rozruchowego: nie, nie za samą przetwornicą step-down.**
 Przy ~60 mA ciągłego poboru to 1,44 Ah na dobę. Akumulator w 156 to ok.

@@ -39,7 +39,7 @@
 
   <rect class="bg" x="0" y="0" width="1200" height="1800"/>
   <text class="ttl" x="24" y="32">Wariant testowo-rozwojowy — tor zasilania z buforem (przegląd blokowy)</text>
-  <text class="sub" x="24" y="52">Ten sam tor co w wersji docelowej (ZB); różnice tylko po stronie odbiorników: jeden panel 7", bez domeny stałej logiki i bez wzmacniacza.</text>
+  <text class="sub" x="24" y="52">Ładowanie i bank jak w wersji docelowej (ZB); odbiorniki wg SCHEMATY §10: F7 40 A → para 10 mm² → LVD i step-up pod deską, jeden panel 7", bez wzmacniacza.</text>
   <line x1="24" y1="64" x2="1176" y2="64" stroke="#c8d2da" stroke-width="1.5"/>
   <rect class="boxW" x="24" y="76" width="1152" height="50"/>
   <text class="tb" x="40" y="96">Stan auta testowego dziś: bufora jeszcze nie ma — nic z tego arkusza nie jest zamontowane.</text>
@@ -101,8 +101,8 @@
 
   <!-- B. BANK -->
   <path class="wire" d="M397 668 L397 700 L145 700 L145 744"/>
-  <text class="fuse" x="157" y="721">F12 15 A (MIDI/ANL) przy bloku L+</text>
-  <text class="wl" x="157" y="736">przewód B · 4 mm²</text>
+  <text class="fuse" x="157" y="721">F12 MIDI 30 A (nom. 15 A) przy bloku L+</text>
+  <text class="wl" x="157" y="736">przewód B · 6 mm²</text>
   <text class="sec" x="24" y="724" fill="#9a6b12">BANK</text>
   <rect class="boxB" x="110" y="744" width="70" height="30"/>
   <text class="tbm" x="145" y="764">L+</text>
@@ -147,7 +147,7 @@
   <text class="tbm" x="675" y="946">P−</text>
   <path class="wgnd" d="M180 941 L640 941"/>
   <text class="ntm" x="410" y="935">łącznik „−” 6 mm² OFC (obie żyły równe, 0,4–0,6 m)</text>
-  <text class="tl" x="64" y="978">7 × CSB HR1221W F2 równolegle = 35,7 Ah · ≈ 16,8 kg z koszami · odbiór po przekątnej: „+” z L+, „−” z P−</text>
+  <text class="tl" x="64" y="978">7 × HR1221W F2 równolegle = 35,7 Ah · odbiór po przekątnej: „+” z L+, „−” z P−</text>
   <path class="wgnd" d="M710 941 L800 941"/>
   <text class="wl" x="716" y="934">9 · 6 mm²</text>
   <rect class="boxB" x="800" y="918" width="376" height="46"/>
@@ -157,26 +157,29 @@
   <text class="nh" x="816" y="1008">Punkt masy przy banku — JEDEN (ZB §5.6, §8.3)</text>
   <text class="nt" x="816" y="1029">osobny blok masowy, nie blok P−. Lądują na nim:</text>
   <text class="nt" x="816" y="1046">„−” D5/C1, K1:85, IN−/OUT− obu XY-SK120 (bez izolacji),</text>
-  <text class="nt" x="816" y="1063">DC-IN− obu XH-M603, S1 (masa banku), VIN− XH-M609,</text>
-  <text class="nt" x="816" y="1080">IN− step-upu i powrót 20 V z M910q (żyła „−” przewodu 12),</text>
-  <text class="nt" x="816" y="1097">wspólny powrót 12 V z przodu (LM2596, MP1584) 2,5 mm².</text>
-  <text class="tb" x="816" y="1114">→ karoseria: JEDEN przewód 6 mm² (ok. 13 A).</text>
+  <text class="nt" x="816" y="1063">DC-IN− obu XH-M603, S1 i przewód 9a — czarny 10 mm²</text>
+  <text class="nt" x="816" y="1080">z gwiazdy przodu (wszystkie masy spod deski).</text>
+  <text class="tb" x="816" y="1097">→ karoseria: JEDEN przewód 6 mm² (ok. 13 A).</text>
+  <text class="nt" x="816" y="1114">Gwiazdy przodu NIE łącz z karoserią (ZB §8.3).</text>
   <text class="nt" x="816" y="1131">„−” akumulatora rozruchowego — tylko przez nadwozie.</text>
   <text class="nt" x="816" y="1148">Wyjątek: masa wejść PC817 (U1 pin 2) → masa auta.</text>
 
   <!-- C. ODBIORNIKI -->
   <path class="wire" d="M110 759 L36 759 L36 1032 L60 1032"/>
-  <text class="fuse" x="40" y="752">F7 20 A</text>
+  <text class="fuse" x="40" y="752">F7 40 A</text>
+  <path class="zone" d="M24 990 L772 990"/>
+  <text class="zl" x="640" y="985">▲ BAGAŻNIK</text>
+  <text class="zl" x="640" y="1004">▼ POD DESKĄ</text>
   <text class="sec" x="64" y="1003" fill="#2b4a8a">ODBIORNIKI — zasilane stale, niezależnie od zapłonu</text>
   <rect class="boxL" x="60" y="1010" width="300" height="74"/>
-  <text class="h" x="210" y="1033">M3 XH-M609 — LVD</text>
+  <text class="h" x="210" y="1033">M3 XH-M609 — LVD pod deską</text>
   <text class="t" x="210" y="1052">odcięcie 11,00 V · powrót 12,60 V</text>
-  <text class="t" x="210" y="1070">wejście: F7 przy L+, przewód 8, 6 mm²</text>
+  <text class="t" x="210" y="1070">wejście: przewód 8, para 10 mm² z F7</text>
   <path class="wire" d="M185 1084 L185 1110"/>
   <path class="wire" d="M185 1110 L665 1110"/>
   <circle class="dot" cx="185" cy="1110" r="4.5"/>
   <text class="tb" x="372" y="1048">szyna odbiorników +12 V za LVD</text>
-  <text class="wl" x="372" y="1064">przewód 10 · 4 mm²</text>
+  <text class="wl" x="372" y="1064">przewód 10 · 6 mm²</text>
   <text class="fuse" x="197" y="1131">F8 10 A</text>
   <text class="wl" x="197" y="1146">przewód 11 · 4 mm²</text>
   <text class="fuse" x="462" y="1131">F9 2 A</text>
@@ -192,12 +195,9 @@
   <text class="h" x="185" y="1181">M4 STEP-UP 12 → 20 V</text>
   <text class="t" x="185" y="1200">1200 W / 20 A · nastawa 20,0 V</text>
   <text class="t" x="185" y="1218">do 6,6 A z szyny przy 11 V (65 W)</text>
-  <path class="zone" d="M24 1263 L772 1263"/>
-  <text class="zl" x="28" y="1257">▲ BAGAŻNIK</text>
-  <text class="zl" x="28" y="1280">▼ PRZÓD</text>
   <path class="wire" d="M185 1232 L185 1296"/>
-  <text class="fuse" x="197" y="1250">5 A na wyjściu step-upu (w bagażniku)</text>
-  <text class="wl" x="197" y="1287">12 · 2 × 4 mm², ok. 4 m</text>
+  <text class="fuse" x="197" y="1250">5 A na wyjściu step-upu</text>
+  <text class="wl" x="197" y="1287">12 · 2 × 4 mm², ok. 0,5–1 m</text>
   <rect class="box" x="40" y="1296" width="290" height="128"/>
   <text class="h" x="185" y="1319">M910q — ZASILANY STALE</text>
   <text class="t" x="185" y="1338">20 V, do 3,25 A (65 W) · RAPL niepotrzebny</text>
@@ -297,29 +297,29 @@
   <text class="nt" x="996" y="1415">FC1/FC2 7,5 A</text>
   <text class="nt" x="1096" y="1415">2,5 mm²</text>
   <text class="nt" x="816" y="1432">złączenie → L+ (przewód B)</text>
-  <text class="nt" x="996" y="1432">F12 15 A</text>
-  <text class="nt" x="1096" y="1432">4 mm²</text>
+  <text class="nt" x="996" y="1432">F12 MIDI 30 A</text>
+  <text class="nt" x="1096" y="1432">6 mm²</text>
   <text class="nt" x="816" y="1449">pakiet → blok (× 14)</text>
   <text class="nt" x="996" y="1449">FB 10 A</text>
   <text class="nt" x="1096" y="1449">2,5 mm²</text>
   <text class="nt" x="816" y="1466">łącznik L ↔ P (+ i −)</text>
   <text class="nt" x="996" y="1466">—</text>
   <text class="nt" x="1096" y="1466">6 mm² OFC</text>
-  <text class="nt" x="816" y="1483">L+ → XH-M609</text>
-  <text class="nt" x="996" y="1483">F7 20 A</text>
-  <text class="nt" x="1096" y="1483">6 mm²</text>
-  <text class="nt" x="816" y="1500">P− → S1 → punkt masy</text>
+  <text class="nt" x="816" y="1483">L+ → pod deskę (przewód 8)</text>
+  <text class="nt" x="996" y="1483">F7 MIDI 40 A</text>
+  <text class="nt" x="1096" y="1483">10 mm² OFC</text>
+  <text class="nt" x="816" y="1500">gwiazda przodu → p. masy (9a)</text>
   <text class="nt" x="996" y="1500">—</text>
-  <text class="nt" x="1096" y="1500">6 mm²</text>
-  <text class="nt" x="816" y="1517">punkt masy → karoseria (jeden)</text>
+  <text class="nt" x="1096" y="1500">10 mm² OFC</text>
+  <text class="nt" x="816" y="1517">P− → S1 → punkt masy</text>
   <text class="nt" x="996" y="1517">—</text>
   <text class="nt" x="1096" y="1517">6 mm²</text>
-  <text class="nt" x="816" y="1534">wspólny powrót 12 V z przodu</text>
+  <text class="nt" x="816" y="1534">punkt masy → karoseria (jeden)</text>
   <text class="nt" x="996" y="1534">—</text>
-  <text class="nt" x="1096" y="1534">2,5 mm²</text>
-  <text class="nt" x="816" y="1551">LVD → szyna odbiorników</text>
-  <text class="nt" x="996" y="1551">—</text>
-  <text class="nt" x="1096" y="1551">4 mm²</text>
+  <text class="nt" x="1096" y="1534">6 mm²</text>
+  <text class="nt" x="816" y="1551">blok wej. → LVD → szyna</text>
+  <text class="nt" x="996" y="1551">F7</text>
+  <text class="nt" x="1096" y="1551">6 mm²</text>
   <text class="nt" x="816" y="1568">szyna → step-up</text>
   <text class="nt" x="996" y="1568">F8 10 A</text>
   <text class="nt" x="1096" y="1568">4 mm²</text>
@@ -336,10 +336,10 @@
   <text class="nt" x="996" y="1636">FK 1 A</text>
   <text class="nt" x="1096" y="1636">0,75 mm²</text>
   <text class="foot" x="816" y="1657">F7 i F12: ≤ 30 cm od bloku L+ (ZB §8a.3).</text>
-  <text class="foot" x="816" y="1672">Oba przewody masy: bez numeru w SCHEMATY §10.3/§10.6.</text>
-  <text class="foot" x="24" y="1712">Bagażnik: bank, ładowarki, LVD, wkładki F7, F8–F10, F12 i step-up; przód: M910q przy nogach pasażera, panel, LM2596, MP1584 i Nano.</text>
-  <text class="foot" x="24" y="1730">Do przodu idą: 20 V (para 4 mm²), dwie żyły 12 V (F9, F10) i wspólny powrót 12 V 2,5 mm² do punktu masy przy banku (ZB §8.2, §8a).</text>
-  <text class="foot" x="24" y="1748">Wzmacniacz nie występuje w tym wariancie. Gdy dojdzie — osobna gałąź wprost z akumulatora rozruchowego, własny bezpiecznik i własna masa; przez bank nie idzie wtedy żaden prąd mocy.</text>
+  <text class="foot" x="816" y="1672">Punkt masy → karoseria: bez numeru (SCHEMATY §10.6).</text>
+  <text class="foot" x="24" y="1712">Bagażnik: bank, ładowarki, F12, S1, punkt masy i F7 MIDI 40 A przy L+; pod deską: LVD, F8–F10, step-up, LM2596, MP1584, Nano, M910q i panel.</text>
+  <text class="foot" x="24" y="1730">Do przodu idzie jedna para 10 mm² OFC (czerwony z F7, czarny do punktu masy) i cienka żyła cewki K1 — jak w wersji docelowej (ZB §8a, SCHEMATY §10.2).</text>
+  <text class="foot" x="24" y="1748">Wzmacniacz nie występuje w tym wariancie. W wersji docelowej: płytka TDA7850 pod deską, z bloku wejściowego przed LVD przez F14 ATO 20 A i przekaźnik KA (ZB §2.2).</text>
   <text class="foot" x="24" y="1766">Schemat komponentowy tego toru (numery przewodów): schematics/schematic_test_power.svg · tabele: docs/SCHEMATY_POLACZEN.md §10 · nastawy i pomiary: docs/ZASILANIE_BUFOROWANE.md</text>
   <text class="foot" x="24" y="1784">Generator: schematics/gen_power_test_build.py — po zmianie dokumentów popraw generator, nie edytuj SVG ręcznie.</text>
 </svg>

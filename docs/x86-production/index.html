@@ -86,8 +86,8 @@
               no custom kernel builds, no display driver patches, no WiFi firmware
               issues. Debian runs unmodified, VAAPI hardware decode works out of the
               box, and suspend/resume (S3) is rock-solid. The trade-off is a higher
-              power draw (~15 W idle, up to 65 W at 20 V), handled by a 200 W
-              12 V &rarr; 20 V step-up converter and the AGM buffer bank described in
+              power draw (~15 W idle, up to 65 W at 20 V), handled by a 1200 W / 20 A
+              step-up converter set to 20 V and the AGM buffer bank described in
               <a href="10-power-suspend.html">10 &mdash; Power &amp; Suspend</a>.
             </p>
           </div>
@@ -175,13 +175,13 @@
                 </tr>
                 <tr>
                   <td>USB DAC</td>
-                  <td>ES9038Q2M 32-bit module</td>
-                  <td>Hi-fi audio output &rarr; RCA &rarr; amplifiers</td>
+                  <td>ES9038Q2M USB DAC box, RCA out (UAC2)</td>
+                  <td>Direct M910q port; short RCA (0.5&ndash;1 m) &rarr; amplifier; on/off with BCM</td>
                 </tr>
                 <tr>
                   <td>Amplifier</td>
-                  <td>Ready-made 4-channel car amplifier, class D, 4 &times; 50&ndash;75 W RMS (optional mono sub amp)</td>
-                  <td>Own fused branch from the starter battery, not from the buffer bank</td>
+                  <td>DIY TDA7850 4-channel board (backup TDA7388), ~20&ndash;26 W clean per channel into the 4&times; Kenwood KFC-S1756; optional TPA3116D2 sub board later</td>
+                  <td>Under the dash; fed from the bank through the 10 mm&sup2; pair via F14 ATO 20 A and relay KA (before the LVD); KA closed only while BCM runs (coil via a 5 V relay on M910q USB, after the LVD); speakers via an ISO adapter (ISO B)</td>
                 </tr>
                 <tr>
                   <td>Camera set</td>
@@ -234,8 +234,8 @@
 
             <div class="phase-card stage1">
               <h4><span class="badge badge-stage1">Stage 1</span> Core System</h4>
-              <p>M910q + displays + audio (DAC + ready-made amplifier) + K-Line OBD-II + buffered power (AGM bank, 2&times; XY-SK120, XH-M603, XH-M609, 20 V step-up)</p>
-              <div class="phase-cost">~1 830 &ndash; 3 620 PLN</div>
+              <p>M910q + displays + audio (USB DAC + TDA7850 amplifier, both from the buffer) + K-Line OBD-II + buffered power (AGM bank, 2&times; XY-SK120, XH-M603, XH-M609, 20 V step-up)</p>
+              <div class="phase-cost">~1 850 &ndash; 3 530 PLN</div>
             </div>
 
             <div class="phase-card stage2">
@@ -252,7 +252,7 @@
 
             <div class="phase-card stage4">
               <h4><span class="badge badge-stage4">Stage 4</span> Audio Upgrades</h4>
-              <p>Rain sensor + wiper relay (+ optional ready-made subwoofer amp, not priced)</p>
+              <p>Rain sensor + wiper relay (+ optional TPA3116D2 subwoofer board, not in the subtotal)</p>
               <div class="phase-cost">~38 &ndash; 62 PLN</div>
             </div>
 
@@ -280,45 +280,45 @@
                 <tr>
                   <td><span class="badge badge-stage1">1</span></td>
                   <td>Dashboard + audio + OBD + displays + buffered power</td>
-                  <td>1 832</td>
-                  <td>3 617</td>
-                  <td>1 832 &ndash; 3 617</td>
+                  <td>1 847</td>
+                  <td>3 532</td>
+                  <td>1 847 &ndash; 3 532</td>
                 </tr>
                 <tr>
                   <td><span class="badge badge-stage2">2</span></td>
                   <td>4-way cameras, parking sensors, temperature, dashcam</td>
                   <td>450</td>
                   <td>800</td>
-                  <td>2 282 &ndash; 4 417</td>
+                  <td>2 297 &ndash; 4 332</td>
                 </tr>
                 <tr>
                   <td><span class="badge badge-stage3">3</span></td>
                   <td>SWC dual-pod, GPS, LTE modem, microphone</td>
                   <td>260</td>
                   <td>420</td>
-                  <td>2 542 &ndash; 4 837</td>
+                  <td>2 557 &ndash; 4 752</td>
                 </tr>
                 <tr>
                   <td><span class="badge badge-stage4">4</span></td>
-                  <td>Rain sensor, wiper relay (sub amp not priced)</td>
+                  <td>Rain sensor, wiper relay (sub board not in the subtotal)</td>
                   <td>38</td>
                   <td>62</td>
-                  <td>2 580 &ndash; 4 899</td>
+                  <td>2 595 &ndash; 4 814</td>
                 </tr>
                 <tr>
                   <td><span class="badge badge-stage5">5</span></td>
                   <td>Always-on window remote + BLE trunk</td>
                   <td>115</td>
                   <td>195</td>
-                  <td>2 695 &ndash; 5 094</td>
+                  <td>2 710 &ndash; 5 009</td>
                 </tr>
               </tbody>
               <tfoot>
                 <tr>
                   <td colspan="2"><strong>Total (all stages)</strong></td>
-                  <td><strong>2 695</strong></td>
-                  <td><strong>5 094</strong></td>
-                  <td><strong>~2 700 &ndash; 5 100 PLN</strong></td>
+                  <td><strong>2 710</strong></td>
+                  <td><strong>5 009</strong></td>
+                  <td><strong>~2 700 &ndash; 5 000 PLN</strong></td>
                 </tr>
               </tfoot>
             </table>

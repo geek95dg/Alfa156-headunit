@@ -26,8 +26,8 @@
 </style>
 <rect class="bg" x="0" y="0" width="210" height="297"/>
 <text class="ttl" x="12" y="12">PCB ZASILANIA — ROZMIESZCZENIE 1:1 (od strony elementów)</text>
-<text class="sub" x="12" y="17">Miedź (szara) jest na spodzie. Opisy X• zgodne ze schematem pcb_power_schematic.svg i §10 SCHEMATY_POLACZEN.md.</text>
-<text class="h" x="42" y="23.5">PŁYTKA A — ŁADOWANIE · 100 × 75 mm · laminat jednostronny</text>
+<text class="sub" x="12" y="17">Miedź (szara) jest na spodzie. Opisy X• zgodne ze schematem pcb_power_schematic.svg i §2 SCHEMATY_POLACZEN.md.</text>
+<text class="h" x="42" y="23.5">PŁYTKA A — ŁADOWANIE (bagażnik) · 100 × 75 mm · laminat jednostronny</text>
 <g transform="translate(42,26)">
 <rect class="cul" x="3" y="66" width="94" height="6"/>
 <rect class="cul" x="46" y="62" width="16" height="10"/>
@@ -120,147 +120,187 @@
 <line class="ldr" x1="134.6" y1="41.620000000000005" x2="144.5" y2="41.620000000000005"/>
 <text class="w" x="145" y="42.42">X2.2 → XY-SK120 #2 IN+</text>
 <line class="ldr" x1="101.9" y1="94.5" x2="144.5" y2="94.5"/>
-<text class="w" x="145" y="95.3">GND M4 → gwiazda</text>
+<text class="w" x="145" y="95.3">GND M4 → PM banku</text>
 <text class="n" x="42" y="105.5">Ładowarki, XH-M603, FC1/FC2 i F12 stoją przy banku (moduły, oprawki inline). D5 (SMC) lutuj od strony miedzi.</text>
 <text class="n" x="42" y="109">K1: T90/SLA-12VDC-SL-A — pady COM-A i NC wiercone, zostają wolne (warianty 4/5/6-pin). C1: 470 µF, raster 5,0 mm.</text>
-<text class="n" x="42" y="112.5">GND M4: śruba M4 z oczkiem 6 mm² do punktu gwiazdowego. Otwory montażowe Φ3,2 odizolowane — słupki nylonowe.</text>
-<text class="h" x="42" y="127.5">PŁYTKA B — DYSTRYBUCJA · 100 × 60 mm · laminat jednostronny</text>
+<text class="n" x="42" y="112.5">GND M4: śruba M4 z oczkiem 6 mm² do punktu masy przy banku. Otwory montażowe Φ3,2 odizolowane — słupki nylonowe.</text>
+<text class="h" x="42" y="127.5">PŁYTKA B — DYSTRYBUCJA (pod deską, za LVD) · 100 × 60 mm · jednostronna</text>
 <g transform="translate(42,130)">
-<path class="culw" stroke-width="8" d="M 9 17.62 L 86 17.62"/>
-<path class="culw" stroke-width="6" d="M 24 17.62 L 24 27"/>
-<path class="culw" stroke-width="6" d="M 24 36.2 L 24 52"/>
-<path class="culw" stroke-width="6" d="M 42 17.62 L 42 27"/>
-<path class="culw" stroke-width="6" d="M 42 36.2 L 42 52"/>
-<path class="culw" stroke-width="6" d="M 58 17.62 L 58 27"/>
-<path class="culw" stroke-width="6" d="M 58 36.2 L 58 52"/>
-<path class="culw" stroke-width="6" d="M 74 17.62 L 74 27"/>
-<path class="culw" stroke-width="6" d="M 74 36.2 L 74 52"/>
-<path class="culw" stroke-width="6" d="M 20.2 52 L 27.8 52"/>
-<path class="culw" stroke-width="4" d="M 39.5 52 L 44.5 52"/>
-<path class="culw" stroke-width="4" d="M 55.5 52 L 60.5 52"/>
-<path class="culw" stroke-width="4" d="M 71.5 52 L 76.5 52"/>
-<path class="culw" stroke-width="1.5" d="M 86 27.78 L 86 32"/>
-<path class="culw" stroke-width="1.5" d="M 86 30 L 93 30 L 93 32"/>
-<path class="culw" stroke-width="1.5" d="M 86 30 L 83 30 L 83 52"/>
-<path class="culw" stroke-width="2" d="M 93 40 L 93 42.16"/>
-<path class="culw" stroke-width="2" d="M 86 42.16 L 97 42.16"/>
-<path class="culw" stroke-width="2" d="M 88 42.16 L 88 52"/>
-<path class="culw" stroke-width="2" d="M 9 10 L 14 5 L 97 5 L 97 42.16"/>
+<path class="culw" stroke-width="8" d="M 9 17.62 L 76 17.62"/>
+<path class="culw" stroke-width="6" d="M 16 17.62 L 16 27"/>
+<path class="culw" stroke-width="6" d="M 16 36.2 L 16 52"/>
+<path class="culw" stroke-width="6" d="M 28 17.62 L 28 27"/>
+<path class="culw" stroke-width="4" d="M 28 36.2 L 28 52"/>
+<path class="culw" stroke-width="6" d="M 40 17.62 L 40 27"/>
+<path class="culw" stroke-width="4" d="M 40 36.2 L 40 52"/>
+<path class="culw" stroke-width="6" d="M 52 17.62 L 52 27"/>
+<path class="culw" stroke-width="4" d="M 52 36.2 L 52 52"/>
+<path class="culw" stroke-width="6" d="M 64 17.62 L 64 27"/>
+<path class="culw" stroke-width="4" d="M 64 36.2 L 64 52"/>
+<path class="culw" stroke-width="6" d="M 76 17.62 L 76 27"/>
+<path class="culw" stroke-width="4" d="M 76 36.2 L 76 52"/>
+<path class="culw" stroke-width="6" d="M 12.19 52 L 19.81 52"/>
+<path class="culw" stroke-width="4" d="M 28 52 L 33 52"/>
+<path class="culw" stroke-width="4" d="M 40 52 L 45 52"/>
+<path class="culw" stroke-width="4" d="M 52 52 L 57 52"/>
+<path class="culw" stroke-width="4" d="M 64 52 L 69 52"/>
+<path class="culw" stroke-width="4" d="M 76 52 L 81 52"/>
+<path class="culw" stroke-width="1.5" d="M 95 24 L 86 24"/>
+<path class="culw" stroke-width="1.5" d="M 86 34.16 L 86 36"/>
+<path class="culw" stroke-width="1.5" d="M 86 35 L 91 35 L 91 29 L 95 29"/>
+<path class="culw" stroke-width="1.5" d="M 91 35 L 91 38"/>
+<path class="culw" stroke-width="2" d="M 9 10 L 14 5 L 82 5 L 82 46.16"/>
+<path class="culw" stroke-width="2" d="M 82 46.16 L 95 46.16 L 95 34"/>
 <circle class="cul" cx="9" cy="10.0" r="2.2"/>
 <circle class="cul" cx="9" cy="17.62" r="2.2"/>
-<rect class="cul" x="21.0" y="25.0" width="6.0" height="4.0" rx="2.0"/>
-<rect class="cul" x="21.0" y="34.2" width="6.0" height="4.0" rx="2.0"/>
-<rect class="cul" x="39.0" y="25.0" width="6.0" height="4.0" rx="2.0"/>
-<rect class="cul" x="39.0" y="34.2" width="6.0" height="4.0" rx="2.0"/>
-<rect class="cul" x="55.0" y="25.0" width="6.0" height="4.0" rx="2.0"/>
-<rect class="cul" x="55.0" y="34.2" width="6.0" height="4.0" rx="2.0"/>
-<rect class="cul" x="71.0" y="25.0" width="6.0" height="4.0" rx="2.0"/>
-<rect class="cul" x="71.0" y="34.2" width="6.0" height="4.0" rx="2.0"/>
-<circle class="cul" cx="20.2" cy="52" r="2.2"/>
-<circle class="cul" cx="27.82" cy="52" r="2.2"/>
-<circle class="cul" cx="39.5" cy="52" r="1.5"/>
-<circle class="cul" cx="44.5" cy="52" r="1.5"/>
-<circle class="cul" cx="55.5" cy="52" r="1.5"/>
-<circle class="cul" cx="60.5" cy="52" r="1.5"/>
-<circle class="cul" cx="71.5" cy="52" r="1.5"/>
-<circle class="cul" cx="76.5" cy="52" r="1.5"/>
-<circle class="cul" cx="83.0" cy="52" r="1.5"/>
-<circle class="cul" cx="88.0" cy="52" r="1.5"/>
-<circle class="cul" cx="86" cy="17.62" r="1.1"/>
-<circle class="cul" cx="86" cy="27.78" r="1.1"/>
-<circle class="cul" cx="86" cy="32" r="1.1"/>
-<circle class="cul" cx="86" cy="42.16" r="1.1"/>
-<circle class="cul" cx="93" cy="32" r="1.2"/>
-<circle class="cul" cx="93" cy="40" r="1.2"/>
-<circle class="drll" cx="25.2" cy="31.6" r="1.7"/>
-<circle class="drll" cx="43.2" cy="31.6" r="1.7"/>
-<circle class="drll" cx="59.2" cy="31.6" r="1.7"/>
-<circle class="drll" cx="75.2" cy="31.6" r="1.7"/>
+<rect class="cul" x="13.0" y="25.0" width="6.0" height="4.0" rx="2.0"/>
+<rect class="cul" x="13.0" y="34.2" width="6.0" height="4.0" rx="2.0"/>
+<rect class="cul" x="25.0" y="25.0" width="6.0" height="4.0" rx="2.0"/>
+<rect class="cul" x="25.0" y="34.2" width="6.0" height="4.0" rx="2.0"/>
+<rect class="cul" x="37.0" y="25.0" width="6.0" height="4.0" rx="2.0"/>
+<rect class="cul" x="37.0" y="34.2" width="6.0" height="4.0" rx="2.0"/>
+<rect class="cul" x="49.0" y="25.0" width="6.0" height="4.0" rx="2.0"/>
+<rect class="cul" x="49.0" y="34.2" width="6.0" height="4.0" rx="2.0"/>
+<rect class="cul" x="61.0" y="25.0" width="6.0" height="4.0" rx="2.0"/>
+<rect class="cul" x="61.0" y="34.2" width="6.0" height="4.0" rx="2.0"/>
+<rect class="cul" x="73.0" y="25.0" width="6.0" height="4.0" rx="2.0"/>
+<rect class="cul" x="73.0" y="34.2" width="6.0" height="4.0" rx="2.0"/>
+<circle class="cul" cx="12.19" cy="52" r="2.2"/>
+<circle class="cul" cx="19.81" cy="52" r="2.2"/>
+<circle class="cul" cx="28.0" cy="52" r="1.5"/>
+<circle class="cul" cx="33.0" cy="52" r="1.5"/>
+<circle class="cul" cx="40.0" cy="52" r="1.5"/>
+<circle class="cul" cx="45.0" cy="52" r="1.5"/>
+<circle class="cul" cx="52.0" cy="52" r="1.5"/>
+<circle class="cul" cx="57.0" cy="52" r="1.5"/>
+<circle class="cul" cx="64.0" cy="52" r="1.5"/>
+<circle class="cul" cx="69.0" cy="52" r="1.5"/>
+<circle class="cul" cx="76.0" cy="52" r="1.5"/>
+<circle class="cul" cx="81.0" cy="52" r="1.5"/>
+<circle class="cul" cx="95" cy="24.0" r="1.5"/>
+<circle class="cul" cx="95" cy="29.0" r="1.5"/>
+<circle class="cul" cx="95" cy="34.0" r="1.5"/>
+<circle class="cul" cx="86" cy="24" r="1.1"/>
+<circle class="cul" cx="86" cy="34.16" r="1.1"/>
+<circle class="cul" cx="86" cy="36" r="1.1"/>
+<circle class="cul" cx="86" cy="46.16" r="1.1"/>
+<circle class="cul" cx="91" cy="38" r="1.2"/>
+<circle class="cul" cx="91" cy="46.16" r="1.2"/>
+<circle class="drll" cx="17.2" cy="31.6" r="1.7"/>
+<circle class="drll" cx="29.2" cy="31.6" r="1.7"/>
+<circle class="drll" cx="41.2" cy="31.6" r="1.7"/>
+<circle class="drll" cx="53.2" cy="31.6" r="1.7"/>
+<circle class="drll" cx="65.2" cy="31.6" r="1.7"/>
+<circle class="drll" cx="77.2" cy="31.6" r="1.7"/>
 <circle class="drll" cx="4" cy="4" r="3.5"/>
+<circle class="drll" cx="96" cy="4" r="3.5"/>
 <circle class="drll" cx="4" cy="56" r="3.5"/>
-<circle class="drll" cx="96" cy="49" r="3.5"/>
-<g transform="translate(29,47.5) scale(-1,1)"><text x="-9.6" y="0" font-size="3.0" font-weight="bold" fill="#d8dde2">BCM-B</text></g>
+<circle class="drll" cx="96" cy="55" r="3.5"/>
+<g transform="translate(30,11.6) scale(-1,1)"><text x="-9.6" y="0" font-size="3.0" font-weight="bold" fill="#d8dde2">BCM-B</text></g>
 <circle class="drll" cx="9" cy="10.0" r="0.75"/>
 <circle class="drll" cx="9" cy="17.62" r="0.75"/>
-<circle class="drll" cx="24" cy="27" r="1.0"/>
-<circle class="drll" cx="24" cy="36.2" r="1.0"/>
-<circle class="drll" cx="42" cy="27" r="1.0"/>
-<circle class="drll" cx="42" cy="36.2" r="1.0"/>
-<circle class="drll" cx="58" cy="27" r="1.0"/>
-<circle class="drll" cx="58" cy="36.2" r="1.0"/>
-<circle class="drll" cx="74" cy="27" r="1.0"/>
-<circle class="drll" cx="74" cy="36.2" r="1.0"/>
-<circle class="drll" cx="20.2" cy="52" r="0.75"/>
-<circle class="drll" cx="27.82" cy="52" r="0.75"/>
-<circle class="drll" cx="39.5" cy="52" r="0.65"/>
-<circle class="drll" cx="44.5" cy="52" r="0.65"/>
-<circle class="drll" cx="55.5" cy="52" r="0.65"/>
-<circle class="drll" cx="60.5" cy="52" r="0.65"/>
-<circle class="drll" cx="71.5" cy="52" r="0.65"/>
-<circle class="drll" cx="76.5" cy="52" r="0.65"/>
-<circle class="drll" cx="83.0" cy="52" r="0.65"/>
-<circle class="drll" cx="88.0" cy="52" r="0.65"/>
-<circle class="drll" cx="86" cy="17.62" r="0.5"/>
-<circle class="drll" cx="86" cy="27.78" r="0.5"/>
-<circle class="drll" cx="86" cy="32" r="0.5"/>
-<circle class="drll" cx="86" cy="42.16" r="0.5"/>
-<circle class="drll" cx="93" cy="32" r="0.5"/>
-<circle class="drll" cx="93" cy="40" r="0.5"/>
-<circle class="drll" cx="25.2" cy="31.6" r="1.2"/>
-<circle class="drll" cx="43.2" cy="31.6" r="1.2"/>
-<circle class="drll" cx="59.2" cy="31.6" r="1.2"/>
-<circle class="drll" cx="75.2" cy="31.6" r="1.2"/>
+<circle class="drll" cx="16" cy="27" r="1.0"/>
+<circle class="drll" cx="16" cy="36.2" r="1.0"/>
+<circle class="drll" cx="28" cy="27" r="1.0"/>
+<circle class="drll" cx="28" cy="36.2" r="1.0"/>
+<circle class="drll" cx="40" cy="27" r="1.0"/>
+<circle class="drll" cx="40" cy="36.2" r="1.0"/>
+<circle class="drll" cx="52" cy="27" r="1.0"/>
+<circle class="drll" cx="52" cy="36.2" r="1.0"/>
+<circle class="drll" cx="64" cy="27" r="1.0"/>
+<circle class="drll" cx="64" cy="36.2" r="1.0"/>
+<circle class="drll" cx="76" cy="27" r="1.0"/>
+<circle class="drll" cx="76" cy="36.2" r="1.0"/>
+<circle class="drll" cx="12.19" cy="52" r="0.75"/>
+<circle class="drll" cx="19.81" cy="52" r="0.75"/>
+<circle class="drll" cx="28.0" cy="52" r="0.65"/>
+<circle class="drll" cx="33.0" cy="52" r="0.65"/>
+<circle class="drll" cx="40.0" cy="52" r="0.65"/>
+<circle class="drll" cx="45.0" cy="52" r="0.65"/>
+<circle class="drll" cx="52.0" cy="52" r="0.65"/>
+<circle class="drll" cx="57.0" cy="52" r="0.65"/>
+<circle class="drll" cx="64.0" cy="52" r="0.65"/>
+<circle class="drll" cx="69.0" cy="52" r="0.65"/>
+<circle class="drll" cx="76.0" cy="52" r="0.65"/>
+<circle class="drll" cx="81.0" cy="52" r="0.65"/>
+<circle class="drll" cx="95" cy="24.0" r="0.65"/>
+<circle class="drll" cx="95" cy="29.0" r="0.65"/>
+<circle class="drll" cx="95" cy="34.0" r="0.65"/>
+<circle class="drll" cx="86" cy="24" r="0.5"/>
+<circle class="drll" cx="86" cy="34.16" r="0.5"/>
+<circle class="drll" cx="86" cy="36" r="0.5"/>
+<circle class="drll" cx="86" cy="46.16" r="0.5"/>
+<circle class="drll" cx="91" cy="38" r="0.5"/>
+<circle class="drll" cx="91" cy="46.16" r="0.5"/>
+<circle class="drll" cx="17.2" cy="31.6" r="1.2"/>
+<circle class="drll" cx="29.2" cy="31.6" r="1.2"/>
+<circle class="drll" cx="41.2" cy="31.6" r="1.2"/>
+<circle class="drll" cx="53.2" cy="31.6" r="1.2"/>
+<circle class="drll" cx="65.2" cy="31.6" r="1.2"/>
+<circle class="drll" cx="77.2" cy="31.6" r="1.2"/>
 <circle class="drll" cx="4" cy="4" r="1.6"/>
+<circle class="drll" cx="96" cy="4" r="1.6"/>
 <circle class="drll" cx="4" cy="56" r="1.6"/>
-<circle class="drll" cx="96" cy="49" r="1.6"/>
+<circle class="drll" cx="96" cy="55" r="1.6"/>
 <rect class="brd" x="0" y="0" width="100" height="60"/>
 </g>
 <g transform="translate(42,130)">
 <rect class="sk" x="4.2" y="6.09" width="9.6" height="15.44" rx="0.8"/>
-<rect class="sk" x="20.8" y="24.0" width="6.4" height="15.2" rx="0.8"/>
-<text class="r" x="21.6" y="23.3">F8</text>
-<rect class="sk" x="38.8" y="24.0" width="6.4" height="15.2" rx="0.8"/>
-<text class="r" x="39.599999999999994" y="23.3">F9</text>
-<rect class="sk" x="54.8" y="24.0" width="6.4" height="15.2" rx="0.8"/>
-<text class="r" x="55.599999999999994" y="23.3">F10</text>
-<rect class="sk" x="70.8" y="24.0" width="6.4" height="15.2" rx="0.8"/>
-<text class="r" x="71.6" y="23.3">F11</text>
-<rect class="sk" x="16.29" y="47.2" width="15.44" height="9.6" rx="0.8"/>
-<rect class="sk" x="36.9" y="47.2" width="10.2" height="9.6" rx="0.8"/>
-<rect class="sk" x="52.9" y="47.2" width="10.2" height="9.6" rx="0.8"/>
-<rect class="sk" x="68.9" y="47.2" width="10.2" height="9.6" rx="0.8"/>
-<rect class="sk" x="80.4" y="47.2" width="10.2" height="9.6" rx="0.8"/>
-<rect class="sk" x="84.4" y="19.4" width="3.2" height="6.6" rx="0.8"/>
-<text class="r" x="85.2" y="18.7">R5</text>
-<rect class="sk" x="84.4" y="33.8" width="3.2" height="6.6" rx="0.8"/>
-<text class="r" x="85.2" y="33.099999999999994">R6</text>
-<rect class="sk" x="91.4" y="33.6" width="3.2" height="4.8" rx="0.8"/>
-<text class="r" x="92.2" y="32.9">C7</text>
+<rect class="sk" x="12.8" y="24.0" width="6.4" height="15.2" rx="0.8"/>
+<text class="r" x="13.600000000000001" y="23.3">F8</text>
+<rect class="sk" x="24.8" y="24.0" width="6.4" height="15.2" rx="0.8"/>
+<text class="r" x="25.6" y="23.3">F9</text>
+<rect class="sk" x="36.8" y="24.0" width="6.4" height="15.2" rx="0.8"/>
+<text class="r" x="37.599999999999994" y="23.3">F10</text>
+<rect class="sk" x="48.8" y="24.0" width="6.4" height="15.2" rx="0.8"/>
+<text class="r" x="49.599999999999994" y="23.3">F11</text>
+<rect class="sk" x="60.8" y="24.0" width="6.4" height="15.2" rx="0.8"/>
+<text class="r" x="61.599999999999994" y="23.3">F13</text>
+<rect class="sk" x="72.8" y="24.0" width="6.4" height="15.2" rx="0.8"/>
+<text class="r" x="73.6" y="23.3">F15</text>
+<rect class="sk" x="8.28" y="47.2" width="15.44" height="9.6" rx="0.8"/>
+<rect class="sk" x="25.4" y="47.2" width="10.2" height="9.6" rx="0.8"/>
+<rect class="sk" x="37.4" y="47.2" width="10.2" height="9.6" rx="0.8"/>
+<rect class="sk" x="49.4" y="47.2" width="10.2" height="9.6" rx="0.8"/>
+<rect class="sk" x="61.4" y="47.2" width="10.2" height="9.6" rx="0.8"/>
+<rect class="sk" x="73.4" y="47.2" width="10.2" height="9.6" rx="0.8"/>
+<rect class="sk" x="90.2" y="21.4" width="9.6" height="15.2" rx="0.8"/>
+<rect class="sk" x="84.4" y="25.8" width="3.2" height="6.6" rx="0.8"/>
+<text class="r" x="85.2" y="25.1">R5</text>
+<rect class="sk" x="84.4" y="37.8" width="3.2" height="6.6" rx="0.8"/>
+<text class="r" x="85.2" y="37.099999999999994">R6</text>
+<rect class="sk" x="89.4" y="39.7" width="3.2" height="4.8" rx="0.8"/>
+<text class="r" x="93.0" y="43.2">C7</text>
 </g>
 <line class="ldr" x1="48.4" y1="140.0" x2="39.5" y2="140.0"/>
-<text class="we" x="39" y="140.8">X8.2 GND → gwiazda</text>
+<text class="we" x="39" y="140.8">X8.2 GND → gwiazda przodu</text>
 <line class="ldr" x1="48.4" y1="147.62" x2="39.5" y2="147.62"/>
 <text class="we" x="39" y="148.42000000000002">X8.1 SZYNA+ (za LVD)</text>
-<line class="ldr" x1="62.2" y1="184.6" x2="62.2" y2="192.5"/>
-<g transform="translate(61.400000000000006,194) rotate(45)"><text class="w" x="0" y="0">X9 → M4 IN+</text></g>
-<line class="ldr" x1="69.82" y1="184.6" x2="69.82" y2="192.5"/>
-<g transform="translate(69.02,194) rotate(45)"><text class="w" x="0" y="0">X9 (drugi)</text></g>
-<line class="ldr" x1="81.5" y1="183.9" x2="81.5" y2="192.5"/>
-<g transform="translate(80.7,194) rotate(45)"><text class="w" x="0" y="0">X10 → M5 IN+</text></g>
-<line class="ldr" x1="97.5" y1="183.9" x2="97.5" y2="192.5"/>
-<g transform="translate(96.7,194) rotate(45)"><text class="w" x="0" y="0">X11 → M6 IN+</text></g>
-<line class="ldr" x1="113.5" y1="183.9" x2="113.5" y2="192.5"/>
-<g transform="translate(112.7,194) rotate(45)"><text class="w" x="0" y="0">X12 AUX 12 V</text></g>
-<line class="ldr" x1="125.0" y1="183.9" x2="125.0" y2="192.5"/>
-<g transform="translate(124.2,194) rotate(45)"><text class="w" x="0" y="0">J1.1 V_BANK</text></g>
-<line class="ldr" x1="130.0" y1="183.9" x2="130.0" y2="192.5"/>
-<g transform="translate(129.2,194) rotate(45)"><text class="w" x="0" y="0">J1.2 GND</text></g>
-<text class="n" x="42" y="212">F8: 10 A (step-up 20 V / 200 W). F9: 2 A · F10: 3 A · F11: 5 A. Oprawki ATO 2-pin: otwory Φ2,0 co 9,2 mm + czop Φ2,4</text>
-<text class="n" x="42" y="215.5">albo bezpiecznik wlutowany wprost (pady rozwierć w slot 6×2 mm). R5/R6: dzielnik 100/27 kΩ 1 % — V_BANK do ADC (§13.4).</text>
+<line class="ldr" x1="54.19" y1="184.6" x2="54.19" y2="192.5"/>
+<g transform="translate(53.39,194) rotate(45)"><text class="w" x="0" y="0">X9 → M4 IN+</text></g>
+<line class="ldr" x1="70.0" y1="183.9" x2="70.0" y2="192.5"/>
+<g transform="translate(69.2,194) rotate(45)"><text class="w" x="0" y="0">X10 → M5 IN+</text></g>
+<line class="ldr" x1="82.0" y1="183.9" x2="82.0" y2="192.5"/>
+<g transform="translate(81.2,194) rotate(45)"><text class="w" x="0" y="0">X11 → M6 IN+</text></g>
+<line class="ldr" x1="94.0" y1="183.9" x2="94.0" y2="192.5"/>
+<g transform="translate(93.2,194) rotate(45)"><text class="w" x="0" y="0">X12 AUX 12 V</text></g>
+<line class="ldr" x1="106.0" y1="183.9" x2="106.0" y2="192.5"/>
+<g transform="translate(105.2,194) rotate(45)"><text class="w" x="0" y="0">X13 → telefon 5 V</text></g>
+<line class="ldr" x1="118.0" y1="183.9" x2="118.0" y2="192.5"/>
+<g transform="translate(117.2,194) rotate(45)"><text class="w" x="0" y="0">X14 → cewka KA</text></g>
+<line class="ldr" x1="138.9" y1="154.0" x2="144.5" y2="154.0"/>
+<text class="w" x="145" y="154.8">J1.1 SENSE ← bank (przew. 18)</text>
+<line class="ldr" x1="138.9" y1="159.0" x2="144.5" y2="159.0"/>
+<text class="w" x="145" y="159.8">J1.2 V_BANK → ADC</text>
+<line class="ldr" x1="138.9" y1="164.0" x2="144.5" y2="164.0"/>
+<text class="w" x="145" y="164.8">J1.3 GND</text>
+<text class="n" x="42" y="215">F8 10 A (step-up 20 V) · F9 2 A · F10 3 A · F11 5 A · F13 2 A (telefon) · F15 1 A (cewka KA). Oprawki ATO 2-pin: Φ2,0 co 9,2 mm</text>
+<text class="n" x="42" y="218.5">+ czop Φ2,4, albo wkładka wlutowana wprost (pady rozwierć w slot 6×2 mm). F14 ATO 20 A + KA — poza płytką (inline).</text>
+<text class="n" x="42" y="222">J1.1 = przewód pomiarowy z banku (bez prądu) → R5/R6 100/27 kΩ 1 % → J1.2 V_BANK do ADC sensor-huba (ZB §13.4).</text>
 <text class="h" x="12" y="232">ELEMENTY LUTOWANE W PŁYTKI (moduły M1–M6 podłączasz do zacisków — nie wlutowujesz):</text>
 <text class="n" x="12" y="237.0">PŁYTKA A:  K1 = SLA-12VDC-SL-A (T90 30 A) · D5 = SMCJ20CA (SMC, od strony miedzi) · D6 = 1N4007 · C1 = 470 µF/35 V low-ESR</text>
 <text class="n" x="12" y="240.6">           X1/X2 = KF7.62-2P · X6 = KF301-2P · śruba M4 + oczko · bez diody blokującej (XY-SK120)</text>
-<text class="n" x="12" y="244.2">PŁYTKA B:  4 × oprawka ATO PCB (albo klipsy) · R5 = 100 kΩ 1 % · R6 = 27 kΩ 1 % · C7 = 100 nF · X8/X9 = KF7.62-2P · X10–X12, J1 = KF301-2P</text>
+<text class="n" x="12" y="244.2">PŁYTKA B:  6 × oprawka ATO PCB (albo klipsy) · R5 = 100 kΩ 1 % · R6 = 27 kΩ 1 % · C7 = 100 nF · X8/X9 = KF7.62-2P · X10–X14 = KF301-2P · J1 = KF301-3P</text>
 <text class="n" x="12" y="247.8">Ścieżki mocy (AKU, CHGIN: do 13 A; BUS, F8) pocynuj grubo i wzmocnij drutem 2,5 mm² wzdłuż ścieżki. Sieci: patrz pcb_power_etch.svg.</text>
 <line x1="12" y1="258" x2="62" y2="258" stroke="#111" stroke-width="0.3"/>
 <line x1="12" y1="258" x2="12" y2="261" stroke="#111" stroke-width="0.3"/>

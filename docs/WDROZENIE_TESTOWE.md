@@ -69,7 +69,9 @@ hardware'u produkuje tylko szum w logach.
 **Dźwięk nie wymaga DAC-a USB.** `src/audio/pipewire_ctrl.py` na x86 używa
 **domyślnego sinka PipeWire** — czyli tego, co ustawisz w systemie. Wyjście
 analogowe M910q (mini-jack) działa bez żadnych zmian w kodzie. DAC USB
-ES9038Q2M to podniesienie jakości, nie warunek uruchomienia.
+(w wersji docelowej pudełko ES9038Q2M z wyjściem RCA, zapas: Behringer
+UCA202 — [`LISTA_ZAKUPOWA.md`](LISTA_ZAKUPOWA.md) sekcja E) to podniesienie
+jakości, nie warunek uruchomienia.
 
 **Modem LTE nie wymaga konfiguracji w BCM.** `src/network/lte.py` na x86
 tylko **raportuje** stan łącza (`lte.connected`, `lte.signal`, `lte.ip`);
@@ -143,7 +145,7 @@ TVS SMCJ20CA + kondensator 470 µF/35 V      ← ochrona wejścia (ZB §5.8)
 przekaźnik ładowania K1 30 A                ← cewka z zapłonu albo D+ (FK 1 A), dioda 1N4007
    │
    ├── XY-SK120 #1 (CV 14,40 V / CC 5,0 A) ── XH-M603 #1 ── FC1 7,5 A ──┐
-   └── XY-SK120 #2 (CV 14,40 V / CC 5,0 A) ── XH-M603 #2 ── FC2 7,5 A ──┴── 4 mm² ── F12 15 A
+   └── XY-SK120 #2 (CV 14,40 V / CC 5,0 A) ── XH-M603 #2 ── FC2 7,5 A ──┴── 6 mm² ── F12 MIDI 30 A
                                                                               │
    ┌──────────────────────────────────────────────────────────────────────────┘
    ▼
@@ -151,9 +153,12 @@ BANK AGM 7 × HR1221W — dwa kosze w bagażniku: L (4) + P (3), bloki zbiorcze,
 FB1…FB7 10 A na „+" każdego pakietu, łącznik L ↔ P 6 mm², odbiór „+" z L, „−" z P
    │
    ▼
-F7 20 A (MIDI/ANL) → XH-M609 (LVD)  — odcięcie 11,00 V · powrót 12,60 V
-   │                                     (masa banku P− → S1 rozłącznik masy → punkt masy)
-   ├── F8 10 A → step-up 1200 W / 20 A → 20 V → 4 mm², ~4 m → M910q   ← ZASILANY STALE
+F7 40 A (MIDI) przy bloku L+ ══ 10 mm² OFC czerwony + czarny, ~4,5–5 m ══► skrzynka pod deską
+   │                                     (masa: gwiazda przodu → czarny 10 mm² → P− → S1 → punkt masy banku)
+   ▼
+XH-M609 (LVD, pod deską)  — odcięcie 11,00 V · powrót 12,60 V
+   │
+   ├── F8 10 A → step-up 1200 W / 20 A → 20 V → 4 mm², ~0,5–1 m → M910q   ← ZASILANY STALE
    │                                                    └── USB: panel 7", dotyk,
    │                                                        Pro Micro, modem LTE
    ├── F9 2 A → LM2596 12 → 5 V → podświetlenie panelu (§3.1b)
@@ -173,13 +178,15 @@ Pięć rzeczy warto tu zauważyć:
 - **Panel 7" wisi na USB M910q** — dotyk i zasilanie logiki idą tym samym
   kablem, więc USB musi zostać. Osobno idzie tylko **podświetlenie**, przez
   LM2596 na złącze PWM + GND panelu (§3.1b).
-- **Przetwornica 200 W, a nie 45 W.** Poprzedni plan zasilał M910q
-  z posiadanego XL6019 (realnie ok. 45 W) i wymagał limitu RAPL. Zalewany
-  moduł 20 V / 10 A daje pełne 65 W z zapasem; F8 to 10 A, bo przy 65 W
+- **Przetwornica 1200 W / 20 A, a nie 45 W.** Poprzedni plan zasilał M910q
+  z posiadanego XL6019 (realnie ok. 45 W) i wymagał limitu RAPL. Otwarty
+  moduł 1200 W / 20 A ustawiony na 20,0 V daje pełne 65 W z zapasem; F8 to 10 A, bo przy 65 W
   i banku tuż nad progiem LVD wejście bierze ok. 6,6 A (ZB §3.2).
-- **Wszystko oprócz komputera i panelu stoi w bagażniku** — bank, ładowarki,
-  LVD, dystrybucja i step-up; do przodu idą 20 V (4 mm²) i dwie żyły 12 V
-  dla bucków, z wkładkami w bagażniku na początku trasy (ZB §8a).
+- **W bagażniku zostaje tylko bank i ładowanie** (plus S1 i F7 40 A przy
+  bloku L+); do przodu idzie jedna para 10 mm² OFC (czerwony + czarny),
+  a LVD, płytka B z wkładkami F8–F11, F13, F15 i step-up siedzą w skrzynce
+  pod deską przy M910q (ZB §8a). Wszystkie masy przodu idą do jednej
+  gwiazdy w skrzynce, a ta — tylko czarnym 10 mm² — do punktu masy banku.
 
 ### 3.1a Stałe zasilanie i S3 — co to kosztuje
 
@@ -559,9 +566,9 @@ w osobnym dokumencie: **[`LISTA_ZAKUPOWA.md`](LISTA_ZAKUPOWA.md)**.
 
 | | |
 |---|---|
-| **Razem do kupienia** | **~790–1380 PLN** bez pozycji „do wyceny” (wkładki MIDI/ANL, bloki zbiorcze, stal na kosze) |
-| Największe pozycje | 2 × XY-SK120 (120–180), 2 × XH-M603 (80–160), przetwornica step-up 20 V (60–130), przewód 6 mm² OFC (90–135), przewód 4 mm² (65–110) |
-| Czego **nie** kupujesz | boost z diodą, przetwornica 19 V, przewód CCA, płaskowniki na szyny, VSR, DAC USB, karta WiFi — pełna lista z powodami tamże |
+| **Razem do kupienia** | **~1110–1970 PLN** — suma pozycji sekcji A [`LISTA_ZAKUPOWA.md`](LISTA_ZAKUPOWA.md) (bez zapasowego zasilacza A1z i bez stali na kosze); wariant testowy kupuje praktycznie ten sam komplet, łącznie z parą 10 mm², skrzynką pod deską i blokami |
+| Największe pozycje | 2 × XY-SK120 (120–200), przewód 6 mm² (120–170), para 10 mm² OFC do przodu (100–180), 2 × XH-M603 (40–100), bloki zbiorcze banku (80–140), przetwornica step-up 1200 W / 20 A (45–60) |
+| Czego **nie** kupujesz | boost z diodą, przetwornica 19 V, przewód CCA, płaskowniki na szyny, VSR, karta WiFi — pełna lista z powodami tamże; DAC USB i wzmacniacz (sekcja E listy) dochodzą dopiero w kroku 2–3 §9 |
 | Warto dołożyć | multimetr z pomiarem prądu DC 10 A — bez niego nie odbierzesz instalacji |
 
 Masz już: M910q, ekran 7", MT7921, pody SWC, modem LTE, 8 × HR1221W
@@ -626,12 +633,18 @@ bezpieczna ręczna edycja `local.yaml`, migracja starego
 make -C arduino rotary_encoder-upload PORT=/dev/ttyACM0
 ```
 
-Pody SWC podłącz do **A0** (Pod 1) i **A6** (Pod 2), dekoder: czerwony → ACC,
-czarny → masa. **Uwaga: na płytce nie ma pola „A6" — to pad opisany `4`**
-(na 32U4 kanały A6–A11 siedzą pod numerami cyfrowymi; opisane analogowo są
-tylko A0–A3). Kalibracja: przytrzymaj HOME + BACK przy starcie płytki
-i naciskaj kolejne przyciski wg podpowiedzi na porcie szeregowym. Progi
-zapisują się w EEPROM.
+Adapter SWC kierownicy podłącz do **A0**, panel z pokrętłem (biały KEY1
+kostki odbiornika) do **A6** — oba z **pull-upem 1 kΩ do 5 V**, kostki:
+czerwony → +12 V (bezpiecznik 1 A), czarny → masa wspólna z Arduino.
+**Uwaga: na płytce nie ma pola „A6" — to pad opisany `4`** (na 32U4 kanały
+A6–A11 siedzą pod numerami cyfrowymi; opisane analogowo są tylko A0–A3).
+Progi panelu na A6: rezystancje zmierzone na stole wpisujesz w tabelę
+`PANEL_R_OHM` w `rotary_encoder.ino` (firmware przelicza je na ADC); `VAL2`
+na porcie szeregowym (115200) je pokazuje. Zapasowo kalibracja: `CAL` —
+adapter na A0, `CAL2` — panel (EEPROM, `RESET2` wraca do tabeli), `ADC2` —
+podgląd odczytu panelu.
+Schemat, wartości i długie PLAY (uśpienie):
+[`SCHEMATY_POLACZEN.md`](SCHEMATY_POLACZEN.md#44-panel-z-pokrętłem-przycisk-na-manetce-czujnik-paliwa--podłączenie).
 
 Szczegóły: [`ARDUINO_SETUP_GUIDE.md`](ARDUINO_SETUP_GUIDE.md).
 
@@ -1967,6 +1980,8 @@ przejścia.
 
 - **Dźwigienka** (akcja SWC „Brightness”, klawisz F9 →
   `input.brightness_cycle`): 6 stopni 15 / 30 / 45 / 60 / 80 / 100 %.
+  Od firmware v8.6 przycisk na manetce domyślnie przełącza **ekrany** (F14);
+  cykl jasności wraca po odkomentowaniu `STALK_F9` w `rotary_encoder.ino`.
   Pierwsze naciśnięcie wybiera stopień najbliższy obecnej jasności.
 - **Suwak** w Ustawieniach → „Jasność ekranu” (zapis
   `display.dashboard.brightness`).
@@ -2214,7 +2229,7 @@ docelową — §7–§8 [`WDROZENIE_M910Q.md`](WDROZENIE_M910Q.md).
     ZB §11 Etap 1
  3. Kosze przykręcone, bezpieczniki na pakietach założone, bank złożony
     na blokach i zmierzony (odbiór L+ / P−)
- 4. Bank → XH-M609 (F7 20 A MIDI/ANL)
+ 4. Bank → F7 40 A (MIDI) → para 10 mm² → XH-M609 w skrzynce pod deską
  5. Pomiar napięcia na wyjściu step-upu BEZ podłączonego M910q → 19,9–20,5 V
  6. Dopiero teraz M910q
  7. Tor ładowania podłączany JAKO OSTATNI, przy zgaszonym silniku
@@ -2297,7 +2312,7 @@ razem pamiętać o wyłączniku głównym (§3.1a).
 | Drugiego ekranu | panelu 6,86" — hot-plug, ale **nie na USB M910q**: dwa panele nie zmieszczą się w budżecie portu USB (§3.1b) |
 | OBD / K-Line | CP2102 + L9637D |
 | Kamer, parkowania, czujników | grabera, HC-SR04, DS18B20, obu Nano |
-| Wzmacniacza i głośników | zakupie gotowego modułu (osobna gałąź) |
+| Wzmacniacza (głośniki Kenwood KFC-S1756 są już w drzwiach) | płytce TDA7850 pod deską, zasilanej z bloku wejściowego skrzynki (przed LVD) przez F14 ATO 20 A + przekaźnik KA, włączanej razem z BCM; głośniki przez adapter ISO (ISO B) (ZB §2.2, [`LISTA_ZAKUPOWA.md`](LISTA_ZAKUPOWA.md) sekcja E) |
 | Współdzielenia internetu (ALFA-NET) | osobnym dongle'u WiFi — §5.6 |
 
 ---
@@ -2310,8 +2325,8 @@ i weryfikowalny osobno:
 | Krok | Co dochodzi | Co włączyć w configu |
 |------|-------------|---------------------|
 | 1 | ekran 10,1" 1280×800 | `display.dashboard` → 1280×800 (czyli `bcm_config.yaml`) — sprawdź pobór, 10,1" częściej wychodzi poza budżet USB niż 7" |
-| 2 | wzmacniacz + głośniki | bez zmian w configu — osobna gałąź zasilania |
-| 3 | DAC USB ES9038Q2M | bez zmian — zmiana domyślnego sinka PipeWire |
+| 2 | wzmacniacz TDA7850 pod deską (głośniki już są): blok wejściowy skrzynki → F14 ATO 20 A → KA → +12 V, cewka KA przez F15 1 A za LVD i moduł 5 V z portu USB M910q; wyjścia przez adapter ISO na fabryczną wiązkę (ISO B), RCA z DAC 0,5–1 m (ZB §2.2, §8.1) | bez zmian w configu — wzmacniacz ma zasilanie tylko, gdy M910q pracuje (S3, wyłączenie i LVD go gaszą); w BIOS wyłącz ładowanie USB w S3/S5 i sprawdź multimetrem 0 V na porcie w S3 |
+| 3 | DAC USB ES9038Q2M (RCA, UAC2) wprost w port M910q, nie w hub; krótkie RCA + rozgałęźniki Y do 4 wejść wzmacniacza | bez zmian w kodzie — `bcm_config.yaml` ma już `audio.dac: ES9038Q2M` i `audio.sink: alsa_output.usb-`; w configu testowym (`audio.sink: auto`) wystarczy ustawić DAC jako domyślny sink PipeWire; sprawdź `aplay -l` i `cat /proc/asound/cardX/stream0` |
 | 4 | CP2102 + L9637D | `obd`, `obd.use_real_hardware: true` |
 | 5 | Nano #2 (sensor hub) | `environment`, `rain_sensor`, `blinker_monitor` |
 | 6 | Nano #1 + przekaźniki + MP1584 domeny A | `central_lock`, `lighting` — wtedy dopina się też **regulacja jasności** z §3.1c |

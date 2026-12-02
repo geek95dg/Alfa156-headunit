@@ -4,8 +4,9 @@
 Rysuje:
     schematics/wiring_test_build.svg — jeden arkusz, zacisk po zacisku:
     tor ładowania (2 × XY-SK120 → 2 × XH-M603 → FC1/FC2 → F12), bank
-    7 × HR1221W w dwóch koszach z blokami zbiorczymi, LVD, rozłącznik masy,
-    punkt masy, odbiorniki (step-up 20 V, LM2596, MP1584) oraz sygnały
+    7 × HR1221W w dwóch koszach z blokami zbiorczymi, F7 MIDI 40 A i para
+    10 mm² pod deskę, LVD, rozłącznik masy, punkt masy i gwiazda przodu,
+    odbiorniki (step-up 20 V, LM2596, MP1584) oraz sygnały
     (dwa PC817, Arduino Nano, moduł przekaźnika na przycisku M910q).
 
 Uruchomienie (z katalogu głównego repo):
@@ -486,14 +487,14 @@ s.txt(1712, 328, "obie równe", "xs")
 YB = 500
 LPX = 770          # gdzie B wchodzi na blok L+
 s.wire([(JX, Y2), (JX, YB), (LPX, YB), (LPX, 514)])
-f12 = s.fuse(LPX, 525, "F12 · 15 A", w=88)
+f12 = s.fuse(LPX, 525, "F12 · 30 A", w=88)
 s.pill(1500, YB, "B")
-s.txt(1500, YB - 14, "4 mm² · ≤ 1 m", "xsc")
-s.txt(LPX - 52, 530, "MIDI/ANL, przy L+", "xse")
+s.txt(1500, YB - 14, "6 mm² · ≤ 1 m", "xsc")
+s.txt(LPX - 52, 530, "MIDI, przy L+", "xse")
 
 # =====================================================================
 # 2 · BANK
-s.sect(24, 496, "2 · BANK 7 × CSB HR1221W W DWÓCH KOSZACH · LVD · ROZŁĄCZNIK MASY (§10.2)")
+s.sect(24, 496, "2 · BANK 7 × HR1221W W DWÓCH KOSZACH · F7 → PARA 10 mm² → LVD POD DESKĄ · S1 (§10.2)")
 
 KL_X, KP_X = 300, 920
 KY0, KY1 = 538, 800
@@ -535,18 +536,18 @@ s.txt(815, 842, "pakiet → blok: 14 odcinków FLRY-B 2,5 mm² równej długośc
 
 # LVD + przewód 8
 lvd = s.module(24, 538, 180, 170, "blko",
-               [("M3 · XH-M609", "mh"), ("LVD · przełącza „+”", "ms"),
-                ("odcięcie 11,00 V", "ms"), ("powrót 12,60 V", "ms")],
+               [("M3 · XH-M609", "mh"), ("LVD POD DESKĄ", "ms"),
+                ("11,00 / 12,60 V", "ms"), ("przełącza „+”", "ms")],
                [("vin", "R", BUS_P + 11, "VIN+"), ("vinm", "R", 640, "VIN−"),
                 ("vout", "B", 60, "VOUT+"), ("voutm", "B", 140, "VOUT−")], ly0=40)
-f7 = s.fuse(238, BUS_P + 11, "F7 · 20 A", w=60)
+f7 = s.fuse(238, BUS_P + 11, "F7 · 40 A", w=60)
 s.wire([lvd["vin"], (f7[0], BUS_P + 11)])
 s.wire([(f7[1], BUS_P + 11), (KL_X + 14, BUS_P + 11)])
 s.pill(283, BUS_P + 11, "8")
-s.txt(238, BUS_P - 14, "6 mm²", "xsc")
-s.txt(238, BUS_P + 39, "MIDI/ANL", "xsc")
+s.txt(238, BUS_P - 14, "10 mm²", "xsc")
+s.txt(238, BUS_P + 39, "MIDI", "xsc")
 s.wire([lvd["vinm"], (240, 640), (240, 728)], "wg")
-s.gnd_tag(240, 728, "PM · 0,75 mm²")
+s.gnd_tag(240, 728, "GP · 0,75 mm²")
 s.txt(140, 724, "wolny", "xsc")
 
 # S1 i punkt masy
@@ -561,9 +562,9 @@ pm = s.module(1590, 520, 186, 300, "blk",
                ("przy banku (§10.6)", "ms")],
               [("s1", "L", 790, "← 9 (S1)"), ("ch", "B", 1683, "")])
 for i, ln in enumerate(["TVS / C1 „−”", "K1 zacisk 85", "IN−/OUT− XY-SK120 ×2",
-                        "DC-IN− XH-M603 ×2", "XH-M609 VIN−", "step-up IN−",
-                        "powrót z przodu:", "LM2596 + MP1584 IN−", "bank: P− przez S1"]):
-    # wiersz 7 to ciąg dalszy punktu „powrót z przodu:” — wcięty pod tekst
+                        "DC-IN− XH-M603 ×2", "bank: P− przez S1", "9a · czarny 10 mm²",
+                        "z gwiazdy przodu", "GP:", "LVD, przetwornice"]):
+    # wiersz 7 to ciąg dalszy punktu „9a” — wcięty pod tekst
     s.txt(1604 + (_measure("• ", 11, False) if i == 7 else 0), 594 + i * 17,
           ("• " if i != 7 else "") + ln, "nt")
 s.wire([s1["b"], pm["s1"]], "wg")
@@ -575,14 +576,14 @@ s.txt(1683, 882, "nadwozie (bagażnik)", "go")
 
 # =====================================================================
 # 3 · ODBIORNIKI
-s.sect(84, 900, "3 · ODBIORNIKI — zasilane stale, za LVD; wkładki w bagażniku (§10.3)", "secb")
+s.sect(84, 900, "3 · ODBIORNIKI — zasilane stale, za LVD; skrzynka pod deską (§10.3)", "secb")
 YBUS = 950
 s.wire([lvd["vout"], (60, YBUS)])
 s.pill(60, 818, "10")
-s.txt(76, 822, "4 mm²", "xs")
+s.txt(76, 822, "6 mm²", "xs")
 s.wire([(60, YBUS), (1440, YBUS)])
 s.dot(60, YBUS)
-s.txt(470, YBUS - 8, "szyna odbiorników 12 V — dystrybucja w bagażniku, za LVD", "xsc")
+s.txt(470, YBUS - 8, "szyna odbiorników 12 V — skrzynka pod deską, za LVD", "xsc")
 
 YM, YMa, YMb = 1030, 1110, 1140
 
@@ -600,12 +601,12 @@ def branch(x, fz, num, xsec, mod_left_x, last=False):
 # step-up → wtyk M910q
 su = s.module(150, YM, 190, 130, "blkb",
               [("M4 · step-up 12 → 20 V", "mh"), ("1200 W / 20 A → 20 V", "ms"),
-               ("bagażnik", "ms")],
+               ("pod deską", "ms")],
               [("in", "L", YMa, "IN+"), ("inm", "L", YMb, "IN−"),
                ("out", "R", YMa, "OUT+"), ("outm", "R", YMb, "OUT−")])
 branch(90, "F8 · 10 A", "11", "4 mm²", su["in"][0])
 s.wire([su["inm"], (115, YMb), (115, 1185)], "wg")
-s.gnd_tag(115, 1185, "PM · 4 mm²")
+s.gnd_tag(115, 1185, "GP · 4 mm²")
 f5 = s.fuse(400, YMa, "5 A", w=60)
 s.wire([su["out"], (f5[0], YMa)])
 s.wire([(f5[1], YMa), (600, YMa)])
@@ -613,7 +614,7 @@ s.wire([su["outm"], (600, YMb)], "wg")
 s.txt(400, YMa - 18, "przy wyjściu", "xsc")
 s.pill(500, YMa, "12")
 s.pill(500, YMb, "12", "g")
-s.txt(500, YMb + 26, "4 mm² · ~4 m", "xsc")
+s.txt(500, YMb + 26, "4 mm² · 0,5–1 m", "xsc")
 s.txt(500, YMb + 40, "„+” i „−”", "xsc")
 s.module(600, YM, 200, 130, "blkb",
          [("WTYK M910q", "mh"), ("20 V · do 3,25 A (65 W)", "ms"), ("zasilany STALE", "ms")],
@@ -621,12 +622,12 @@ s.module(600, YM, 200, 130, "blkb",
 
 # LM2596 → podświetlenie panelu
 lm = s.module(940, YM, 170, 130, "blkb",
-              [("M5 · LM2596", "mh"), ("12 → 5 V · przód", "ms"), ("nastaw wg panelu", "ms")],
+              [("M5 · LM2596", "mh"), ("12 → 5 V", "ms"), ("nastaw wg panelu", "ms")],
               [("in", "L", YMa, "IN+"), ("inm", "L", YMb, "IN−"),
                ("out", "R", YMa, "OUT+"), ("outm", "R", YMb, "OUT−")])
 branch(880, "F9 · 2 A", "13", "1,5 mm²", lm["in"][0])
 s.wire([lm["inm"], (905, YMb), (905, 1185)], "wg")
-s.gnd_tag(905, 1185, "PM · powrót 2,5 mm²")
+s.gnd_tag(905, 1185, "GP · 1,5 mm²")
 pn = s.module(1200, YM, 170, 130, "blkb",
               [("Panel 7\"", "mh"), ("podświetlenie", "ms"), ("logika + dotyk: USB", "ms")],
               [("p", "L", YMa, "PWM+"), ("m", "L", YMb, "GND")])
@@ -638,14 +639,14 @@ s.txt(1155, YMb + 26, "1,5 mm²", "xsc")
 
 # MP1584 → Nano (przewód 25 w sekcji 4)
 mp = s.module(1500, YM, 170, 130, "blkb",
-              [("M6 · MP1584", "mh"), ("12 → 5,0 V · przód", "ms"), ("logika: Nano", "ms")],
+              [("M6 · MP1584", "mh"), ("12 → 5,0 V", "ms"), ("logika: Nano", "ms")],
               [("in", "L", YMa, "IN+"), ("inm", "L", YMb, "IN−"),
                ("out", "R", YMa, "OUT+"), ("outm", "R", YMb, "OUT−")])
 branch(1440, "F10 · 3 A", "13a", "0,75 mm²", mp["in"][0], last=True)
 s.wire([mp["inm"], (1465, YMb), (1465, 1185)], "wg")
-s.gnd_tag(1465, 1185, "PM · powrót 2,5 mm²")
-s.txt(1040, 1226, "IN− obu bucków z przodu: jeden wspólny powrót 2,5 mm² do PM (ZB §8.2) · "
-                  "przewody 13 i 13a idą ~4 m do przodu", "xsc")
+s.gnd_tag(1465, 1185, "GP · 0,75 mm²")
+s.txt(1040, 1226, "GP = gwiazda masy przodu w skrzynce pod deską; do PM przy banku tylko "
+                  "czarnym 10 mm² (przewód 9a), nigdy do karoserii (ZB §8.3)", "xsc")
 # =====================================================================
 # 4 · SYGNAŁY
 s.sect(24, 1262, "4 · SYGNAŁY — zapłon, bieg wsteczny, przycisk M910q (§10.4, §10.5) · "
@@ -758,7 +759,7 @@ s.note(24, NY, 560, 350, "Kolejność podłączania (§10.7)", [
     "    2 × XH-M603 15,30 / 14,00 V · XH-M609 11,00 / 12,60 V.",
     "3. Punkt masy przy banku — komplet z §10.6.",
     "4. Bank w koszach, bloki, FB1…FB7, łączniki; pomiar L+ / P−.",
-    "5. Przewody 8, 9, 10 — bank przez F7 do LVD, P− przez S1.",
+    "5. Przewody 8, 9, 9a, 10 — F7, para 10 mm², LVD; P− przez S1.",
     "6. Przewody 11 i 12 — step-up. POMIAR 19,9–20,5 V BEZ M910q.",
     "7. Dopiero teraz M910q, potem 13–14 (podświetlenie) oraz 13a",
     "    i 25 (MP1584 → Nano; POMIAR 5,0 V przed podłączeniem Nano).",
@@ -770,23 +771,23 @@ s.note(604, NY, 580, 350, "Przekroje i wkładki", [
     "1, 2, 3 · 6 mm² (2: ~5 m do bagażnika) · F1 20 A MIDI/ANL",
     "4 · 0,75 mm² ~4–5 m · FK 1 A z przodu, przy wpięciu",
     "5, 5a, 6, 6a, 7, 7a · 2,5 mm² · FC1 / FC2 7,5 A przy OUT+",
-    "B · 4 mm² ≤ 1 m · F12 15 A (MIDI/ANL) przy bloku L+",
-    "8 · 6 mm² · F7 20 A (MIDI/ANL) przy bloku L+",
-    "9 · 6 mm² · 10 · 4 mm² · 11, 12 · 4 mm² (F8 10 A, 5 A na wyjściu)",
+    "B · 6 mm² ≤ 1 m · F12 MIDI 30 A przy bloku L+",
+    "8 · 10 mm² OFC ~4,5–5 m · F7 MIDI 40 A przy bloku L+",
+    "9, 10 · 6 mm² · 9a · 10 mm² · 11, 12 · 4 mm² (F8 10 A, 5 A)",
     "13, 14 · 1,5 mm² (F9 2 A) · 13a, 25 · 0,75 mm² (F10 3 A)",
     "15–24 · 0,5 mm² · pakiety: FLRY-B 2,5 mm² + FB 10 A",
     ("Masy bez numeru w §10 — przekroje wg §2 i ZB §8.2:", "ntb"),
-    "TVS/C1, XY-SK120, XH-M603 → PM 2,5 mm² · K1 85, LVD VIN− 0,75 mm²",
-    "step-up IN− 4 mm² · PM → nadwozie: jeden przewód 6 mm²",
+    "TVS/C1, XY-SK120, XH-M603 → PM 2,5 mm² · K1 85 0,75 mm²",
+    "LVD VIN− 0,75 · step-up IN− 4 mm² → GP · PM → nadwozie 6 mm²",
     "Tylko miedź (FLRY / OFC), nie CCA. Końcówki zaciskane",
     "zaciskarką zapadkową + koszulka termokurczliwa z klejem.",
-    "Wkładki przed LVD (F1, F7, F12) — klasa MIDI/AMI lub ANL;",
-    "za LVD i w gałęziach ładowarek wystarczą ATO (ZB §8.1).",
+    "F1, F7, F12 — MIDI/AMI (2 kA @ 32 V, ZB §7.4) lub ANL;",
+    "pod deską i w gałęziach ładowarek wystarczą ATO (ZB §8.1).",
 ], step=19)
 s.note(1204, NY, 572, 350, "Masy i to, czego w tym wariancie nie ma", [
-    "Wszystkie masy zestawu schodzą się w JEDNYM punkcie PM przy",
-    "banku. P− dochodzi do niego wyłącznie przez S1 — nic nie",
-    "ląduje na P− i nie ma mostka P− → PM (§7).",
+    "Masy bagażnika → PM przy banku, masy spod deski → GP;",
+    "GP → PM tylko czarnym 10 mm² (9a). P− dochodzi do PM",
+    "wyłącznie przez S1 — nic nie ląduje na P− (§7).",
     "Brak osobnego przewodu masy do klemy „−” rozruchowego —",
     "prąd wraca przez PM i nadwozie (ZB §5.6).",
     ("Wyjątek: 16 / 16a idą do masy instalacji auta (optoizolacja).", "ntb"),
@@ -795,8 +796,8 @@ s.note(1204, NY, 572, 350, "Masy i to, czego w tym wariancie nie ma", [
     ("odbiornikami ani termistora szeregowego; limit RAPL zbędny.", "ntb"),
     "Zapłon jest tylko SYGNAŁEM (przewód 15) — M910q usypia impuls",
     "z A0 na przycisk zasilania (250 ms: S3 / wybudzenie; 5 s: twarde",
-    "wyłączenie). Wersja docelowa dokłada F11 (AUX), F13 (telefon)",
-    "i wzmacniacz na osobnej gałęzi z rozruchowego — tu ich nie ma.",
+    "wyłączenie). Wersja docelowa dokłada pod deską F11, F13, F15",
+    "i wzmacniacz (F14 ATO 20 A → KA) — ZB §8a.",
     "Wariant PCB: 3, 5, 5a, TVS, C1, K1, D6 na płytce A",
     "(docs/PCB_ZASILANIE.md §1).",
 ], step=19)

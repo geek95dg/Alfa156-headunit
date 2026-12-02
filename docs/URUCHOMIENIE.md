@@ -7,7 +7,7 @@ przez produkcyjną instalację w aucie (Lenovo M910q), po firmware Arduino.
 > dokumentacja wdrożeniowa: [`WDROZENIE_M910Q.md`](WDROZENIE_M910Q.md).
 > Wariant minimalny do bieżącej weryfikacji (Android Auto + dźwięk + SWC,
 > reszta wyłączona): [`WDROZENIE_TESTOWE.md`](WDROZENIE_TESTOWE.md).
-> Zasilanie buforowane (step-up 19/20 V, bank AGM CSB HR1221W, ładowanie,
+> Zasilanie buforowane (step-up 20 V, bank AGM CSB HR1221W, ładowanie,
 > blokada przeładowania): [`ZASILANIE_BUFOROWANE.md`](ZASILANIE_BUFOROWANE.md).
 > Materiały dla Orange Pi 5 Pro / 5 Plus, stanowiska Orange Pi PC i testów
 > na VM-ce są zarchiwizowane w [`Archive/`](../Archive/README.md).
@@ -78,8 +78,9 @@ Materiały źródłowe, z których korzysta powyższa instrukcja:
 Kolejność prac w skrócie:
 
 1. **Sprzęt i zasilanie** — M910q Tiny (i5-6400T, 2× DisplayPort), jedna
-   szyna buforowana (bank 7 × CSB HR1221W AGM w dwóch koszach w bagażniku,
-   ładowanie 2 × XY-SK120, step-up 20 V); zapłon jest tylko sygnałem, który
+   szyna buforowana (bank 7 × CSB HR1221W AGM w dwóch koszach i ładowanie
+   2 × XY-SK120 w bagażniku, jedna para 10 mm² do skrzynki pod deską z LVD,
+   dystrybucją i step-upem 20 V przy M910q); zapłon jest tylko sygnałem, który
    usypia i budzi M910q. Szczegóły: `ZASILANIE_BUFOROWANE.md`, §1–§2
    X86_PLATFORM_SETUP.md.
 2. **OS** — Debian 13 (Trixie) netinst, minimalny (tylko SSH + standard
