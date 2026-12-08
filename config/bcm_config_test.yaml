@@ -436,6 +436,27 @@ audio:
   rear_mode: ambience
   rear_width: 60
   rear_delay_ms: 10
+  # ── Ustawienia dźwięku w stylu JVC (src/audio/dsp.py, docs/WDROZENIE_M910Q.md
+  # § 14.3). Na stanowisku wszystko NEUTRALNE: efekty wyłączone, filtry
+  # górnoprzepustowe wyłączone (0 = pełne pasmo), DTA wyłączone, 0 dB na
+  # źródło — graf z tymi stopniami gra tak samo jak bez nich (poza zapasem
+  # przed przesterowaniem, gdy preset EQ coś podbija). Opis kluczy i wartości
+  # auta: config/bcm_config.yaml.
+  dsp_enabled: true
+  mid: 0
+  loudness: 0
+  bass_boost: 0
+  vol_link: false
+  sound_response: 0
+  sound_lift: 'off'
+  space_enhance: 'off'
+  hpf_front_hz: 0
+  hpf_front_slope: 12
+  hpf_rear_hz: 0
+  hpf_rear_slope: 12
+  dta_position: 'off'
+  dta_car: alfa156_sedan
+  volume_adjust: {android_auto: 0, bluetooth: 0, fm_radio: 0}
   # Głośność po starcie. default = startup_volume (zmienialne na ekranie Audio),
   # last = ostatnia głośność, ale nie więcej niż startup_volume_max (żeby rano
   # nie przywitał cię wczorajszy koncert). Stare master_volume z local.yaml

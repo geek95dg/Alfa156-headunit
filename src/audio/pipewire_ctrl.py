@@ -36,7 +36,9 @@ docs/ZASILANIE_BUFOROWANE.md and schematics/audio_system.svg. Nothing here
 depends on which amplifier it is.
 """
 
+import copy
 import json
+import math
 import re
 import subprocess
 import threading
@@ -47,23 +49,25 @@ from src.audio.audio_state import (
     BALANCE_MAX, BALANCE_MIN, DEFAULT_REAR_DELAY_MS, DEFAULT_REAR_WIDTH, EQ_BANDS,
     FADER_MAX, FADER_MIN, REAR_DELAY_MAX_MS, REAR_DELAY_MIN_MS, REAR_SHELF_FREQ_HZ,
     REAR_WIDTH_MAX, REAR_WIDTH_MIN, TONE_MAX, TONE_MIN, clamp_float, clamp_int,
-    compute_startup_volume, fader_balance_gains, rear_matrix_params, valid_rear_mode,
-    validate_custom_gains,
+    compute_startup_volume, fader_balance_gains, load_dsp_settings, parse_dsp_changes,
+    rear_matrix_params, valid_rear_mode, validate_custom_gains,
 )
+from src.audio import dsp
 from src.audio.ducking import DUCK_LEVELS, Priority
 from src.core.event_bus import EventBus
 from src.core.logger import get_logger
 
 log = get_logger("audio.pipewire")
 
-# EQ preset definitions (10-band parametric)
-EQ_PRESETS = {
-    "flat": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-    "rock": [4, 3, 1, -1, -2, 0, 2, 3, 4, 3],
-    "jazz": [3, 2, 1, 2, -1, -1, 0, 1, 2, 3],
-    "bass_boost": [6, 5, 4, 2, 0, 0, 0, 0, 0, 0],
-    "custom": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-}
+# EQ preset definitions (10-band parametric): the JVC-like set (flat,
+# drive_1..3, hard_rock, hip_hop, jazz, pop, rnb, classical — curves and
+# their reasoning in src/audio/dsp.py), then the older names that may be
+# saved in a user's local.yaml (rock, bass_boost), then "custom" = JVC
+# "USER" (the API also accepts "user" for it, dsp.PRESET_ALIASES). The order
+# is the order of the preset buttons.
+EQ_PRESETS = {name: list(gains) for name, gains in dsp.JVC_PRESETS.items()}
+EQ_PRESETS.update({name: list(gains) for name, gains in dsp.LEGACY_PRESETS.items()})
+EQ_PRESETS["custom"] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 
 # Standard 10-band center frequencies (Hz)
 EQ_FREQUENCIES = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
@@ -146,15 +150,82 @@ REAR_MAX_DELAY_S = 0.05
 REAR_SHELF_Q = 0.7
 #: First PipeWire release whose filter-chain has the builtin "invert".
 REAR_MATRIX_MIN_PW = (1, 0, 0)
+#: Controls that depend on the volume / the active source (preamp: headroom
+#: and source adjust; effect shelves: loudness / vol-link) plus the DTA
+#: delays (a distance knob turned 1 cm at a time): re-sent by the debounced
+#: update, and only when their value changed.
+_DYNAMIC_PREFIXES = ("pre_", "fxl_", "fxh_", "td_")
+#: Debounce of that update after the last volume / source / distance change
+#: (seconds).
+DYNAMIC_DELAY_S = 0.3
+#: ... but never later than this after the first unsent change. Long on
+#: purpose: every changed shelf gain resets a biquad (a pop, see
+#: src/audio/dsp.py), so the shelves should follow the knob once it rests,
+#: not while it turns. The preamp does not wait for this when the volume
+#: rises (see _schedule_preamp_now).
+DYNAMIC_MAX_WAIT_S = 3.0
+#: A DSP graph that died at start is retried once with the DSP (a one-off
+#: hiccup such as the USB card dropping out), the DSP_MAX_FAILS-th death
+#: drops the DSP stages for the run (same layout, plain graph).
+DSP_MAX_FAILS = 2
+
+# JVC-style DSP stages (audio.dsp_enabled, see the signal chain in
+# src/audio/dsp.py). Node names; every live control is listed in
+# _PARAM_NAME_RE below.
+#: Preamp per side (builtin mixer, "Gain 1" = -headroom + source adjust).
+PREAMP_NODES = {"L": "pre_l", "R": "pre_r"}
+#: Effect nodes per side: 80 Hz low shelf, 2.5 kHz peak, 8 kHz high shelf.
+FX_LOW_NODES = {"L": "fxl_l", "R": "fxl_r"}
+FX_MID_NODES = {"L": "fxm_l", "R": "fxm_r"}
+FX_HIGH_NODES = {"L": "fxh_l", "R": "fxh_r"}
+#: Space enhance (matrix graph only): side difference mixer, side high-pass,
+#: widened front mixer — per front side.
+SPACE_DIFF_NODES = {"L": "sd_l", "R": "sd_r"}
+SPACE_HP_NODES = {"L": "sh_l", "R": "sh_r"}
+SPACE_WIDE_NODES = {"L": "sw_l", "R": "sw_r"}
+#: Sound lift (front only): 500 Hz dip and 4 kHz presence peak.
+LIFT_DIP_NODES = {"fl": "lc_fl", "fr": "lc_fr"}
+LIFT_PRESENCE_NODES = {"fl": "lp_fl", "fr": "lp_fr"}
+#: Two cascaded high-passes per output channel (see dsp.hpf_node_freqs).
+HPF_A_NODES = {ch: f"hpa_{ch}" for ch in ("fl", "fr", "rl", "rr")}
+HPF_B_NODES = {ch: f"hpb_{ch}" for ch in ("fl", "fr", "rl", "rr")}
+#: DTA delay per output channel. Separate from the rear ambience delay
+#: (dl_rl / dl_rr): on the rear both run in series, so the ambience Haas
+#: delay is ADDED on top of the DTA delay.
+DTA_DELAY_NODES = {ch: f"td_{ch}" for ch in ("fl", "fr", "rl", "rr")}
 
 # Graph controls the live update may touch (see _set_graph_params) — and
 # nothing else; the names go into a pw-cli argument.
 _PARAM_NAME_RE = re.compile(
     r"^(eq[LR]_(10|[1-9]):Gain|g_(fl|fr|rl|rr):Gain 1"
-    r"|mx_(rl|rr):Gain [12]|hc_(rl|rr):Gain|dl_(rl|rr):Delay \(s\))$")
+    r"|mx_(rl|rr):Gain [12]|hc_(rl|rr):Gain|dl_(rl|rr):Delay \(s\)"
+    r"|pre_[lr]:Gain 1|fx[lmh]_[lr]:Gain|s[dw]_[lr]:Gain [12]"
+    r"|l[cp]_(fl|fr):Gain|hp[ab]_(fl|fr|rl|rr):Freq|td_(fl|fr|rl|rr):Delay \(s\))$")
 # `pipewire --version`: "Compiled with libpipewire 1.4.2" / "Linked with ...".
 _PW_LINKED_RE = re.compile(r"Linked with libpipewire\s+(\d+)\.(\d+)\.(\d+)")
 _PW_ANY_VERSION_RE = re.compile(r"\b(\d{1,3})\.(\d{1,3})\.(\d{1,4})\b")
+
+
+#: Graph nodes each JVC-style setting changes (set_dsp sends only those;
+#: the preamp always goes with them because its headroom follows the boosts).
+_DSP_KEY_PREFIXES: dict[str, tuple[str, ...]] = {
+    "loudness": ("fxl_", "fxh_"), "bass_boost": ("fxl_",), "vol_link": ("fxl_", "fxh_"),
+    "sound_response": ("fxl_", "fxm_"), "sound_lift": ("lc_", "lp_"),
+    "space_enhance": ("sd_", "sw_"),
+    "hpf_front_hz": ("hpa_f", "hpb_f"), "hpf_front_slope": ("hpa_f", "hpb_f"),
+    "hpf_rear_hz": ("hpa_r", "hpb_r"), "hpf_rear_slope": ("hpa_r", "hpb_r"),
+    "dta_position": ("td_", "g_"), "dta_car": ("td_", "g_"),
+    "dta_distances": ("td_",), "dta_gains": ("g_",), "volume_adjust": (),
+}
+
+
+def _dsp_prefixes(keys: list[str]) -> tuple[str, ...]:
+    out: list[str] = ["pre_"]
+    for key in keys:
+        for prefix in _DSP_KEY_PREFIXES.get(key, ()):
+            if prefix not in out:
+                out.append(prefix)
+    return tuple(out)
 
 
 def parse_pipewire_version(text: Any) -> Optional[tuple[int, int, int]]:
@@ -174,12 +245,28 @@ def parse_pipewire_version(text: Any) -> Optional[tuple[int, int, int]]:
 
 def _param_range(name: str) -> tuple[float, float]:
     """Allowed value range of a (whitelisted) graph control."""
-    if name.startswith(("g_", "mx_")):
+    if name.startswith(("g_", "mx_", "sd_", "sw_")):
         return 0.0, 1.0                     # attenuation-only gains
     if name.startswith("hc_"):
         return -24.0, 0.0                   # the rear shelf only cuts
     if name.startswith("dl_"):
         return 0.0, REAR_DELAY_MAX_MS / 1000.0
+    if name.startswith("pre_"):
+        return 0.0, dsp.PREAMP_MAX_LIN      # -inf .. +6 dB (source adjust)
+    if name.startswith("fxl_"):
+        return 0.0, dsp.FX_LOW_MAX_DB       # the effects only boost, capped
+    if name.startswith("fxm_"):
+        return 0.0, dsp.FX_MID_MAX_DB
+    if name.startswith("fxh_"):
+        return 0.0, dsp.FX_HIGH_MAX_DB      # fragile stock tweeters
+    if name.startswith("lp_"):
+        return 0.0, dsp.LIFT_MAX_BOOST_DB
+    if name.startswith("lc_"):
+        return dsp.LIFT_MAX_CUT_DB, 0.0
+    if name.startswith("hp"):
+        return dsp.HPF_THROUGH_HZ, float(max(dsp.HPF_FREQS))
+    if name.startswith("td_"):
+        return 0.0, dsp.DTA_DELAY_NODE_MAX_S   # the node's max-delay
     return -24.0, 24.0                      # EQ bands
 # A sink name goes into the generated config between quotes — anything with
 # quotes, braces or whitespace is refused rather than escaped.
@@ -198,7 +285,8 @@ def _build_filter_chain_conf(gains: list[float],
                              target_sink: Optional[str] = None,
                              *, channels: int = 2,
                              channel_gains: Optional[dict[str, float]] = None,
-                             rear: Optional[dict[str, float]] = None) -> str:
+                             rear: Optional[dict[str, float]] = None,
+                             dsp_values: Optional[dict[str, float]] = None) -> str:
     """Render a PipeWire filter-chain config: 10-band EQ + per-channel gains.
 
     Graph (explicit per channel, never PipeWire's implicit per-channel copy):
@@ -215,6 +303,14 @@ def _build_filter_chain_conf(gains: list[float],
                              mx_rl -> hc_rl -> dl_rl -> g_rl -> RL
                              (RR the same with the sides swapped)
 
+    ``dsp_values`` (a dict "node:control" -> value, from
+    ``PipeWireController._dsp_params``) adds the JVC-style DSP stages around
+    the same EQ — preamp, effect shelves, space enhance (matrix graph only),
+    sound lift, high-pass filters and DTA delays; the full signal chain is
+    drawn in src/audio/dsp.py. Missing values start neutral. Without it the
+    graph is exactly the one above (``audio.dsp_enabled: false``, or the
+    DSP graph failed to start).
+
     ``rear`` (from :func:`rear_matrix_params`: own / cross / shelf_db /
     delay_s) selects the matrix topology and its start values. The topology
     is the same for every width, delay and for "mirror" (own 1, cross 0,
@@ -229,10 +325,11 @@ def _build_filter_chain_conf(gains: list[float],
     (FL FR RL RR) in quad mode, aimed at the card's surround-40 sink.
 
     ``channel_gains`` (``fl``/``fr``/``rl``/``rr`` → 0..1, from
-    :func:`fader_balance_gains`) sets the start values of the gain nodes;
-    they are later changed live with ``pw-cli set-param`` (see
-    ``PipeWireController._set_graph_params``). In stereo mode the rear gains
-    are ignored and the balance still works through g_fl/g_fr.
+    :func:`fader_balance_gains`, times the DTA gain with the DSP) sets the
+    start values of the gain nodes; they are later changed live with
+    ``pw-cli set-param`` (see ``PipeWireController._set_graph_params``). In
+    stereo mode the rear gains are ignored and the balance still works
+    through g_fl/g_fr.
 
     ``target_sink`` pins the chain's playback side to a specific hardware
     sink. Without it the chain follows whatever WirePlumber currently calls
@@ -240,65 +337,15 @@ def _build_filter_chain_conf(gains: list[float],
     good way to end up feeding HDMI.
     """
     quad = channels == 4
-    cg = channel_gains or {}
-    nodes = []
-    links = []
-    for side in ("L", "R"):
-        for i, freq in enumerate(EQ_FREQUENCIES):
-            gain = gains[i] if i < len(gains) else 0.0
-            nodes.append(
-                f'          {{ type = builtin name = eq{side}_{i + 1} label = {_eq_label(i)} '
-                f'control = {{ "Freq" = {float(freq)} "Q" = 1.4 '
-                f'"Gain" = {clamp_float(gain, -24.0, 24.0, 0.0)} }} }}'
-            )
-            if i > 0:
-                links.append(
-                    f'          {{ output = "eq{side}_{i}:Out" input = "eq{side}_{i + 1}:In" }}'
-                )
-    last = len(EQ_FREQUENCIES)
-    used = ("fl", "fr", "rl", "rr") if quad else ("fl", "fr")
     matrix = quad and isinstance(rear, dict)
-    if matrix:
-        own = clamp_float(rear.get("own"), 0.0, 1.0, 1.0)
-        cross = clamp_float(rear.get("cross"), 0.0, 1.0, 0.0)
-        shelf = clamp_float(rear.get("shelf_db"), -24.0, 0.0, 0.0)
-        delay = clamp_float(rear.get("delay_s"), 0.0, REAR_DELAY_MAX_MS / 1000.0, 0.0)
-        for side, inv in REAR_INV_NODES.items():
-            nodes.append(f'          {{ type = builtin name = {inv} label = invert }}')
-            links.append(f'          {{ output = "eq{side}_{last}:Out" input = "{inv}:In" }}')
-        for ch, own_side, other_side in (("rl", "L", "R"), ("rr", "R", "L")):
-            mx, hc, dl = REAR_MIX_NODES[ch], REAR_SHELF_NODES[ch], REAR_DELAY_NODES[ch]
-            nodes.append(
-                f'          {{ type = builtin name = {mx} label = mixer '
-                f'control = {{ "Gain 1" = {own:.6f} "Gain 2" = {cross:.6f} }} }}')
-            nodes.append(
-                f'          {{ type = builtin name = {hc} label = bq_highshelf '
-                f'control = {{ "Freq" = {REAR_SHELF_FREQ_HZ} "Q" = {REAR_SHELF_Q} '
-                f'"Gain" = {shelf:.6f} }} }}')
-            nodes.append(
-                f'          {{ type = builtin name = {dl} label = delay '
-                f'config = {{ "max-delay" = {REAR_MAX_DELAY_S} }} '
-                f'control = {{ "{DELAY_CONTROL}" = {delay:.6f} }} }}')
-            links.append(f'          {{ output = "eq{own_side}_{last}:Out" input = "{mx}:In 1" }}')
-            links.append(
-                f'          {{ output = "{REAR_INV_NODES[other_side]}:Out" input = "{mx}:In 2" }}')
-            links.append(f'          {{ output = "{mx}:Out" input = "{hc}:In" }}')
-            links.append(f'          {{ output = "{hc}:Out" input = "{dl}:In" }}')
-    for ch in used:
-        node = GAIN_NODES[ch]
-        value = clamp_float(cg.get(ch, 1.0), 0.0, 1.0, 1.0)
-        nodes.append(
-            f'          {{ type = builtin name = {node} label = mixer '
-            f'control = {{ "{GAIN_CONTROL}" = {value:.6f} }} }}'
-        )
-        if matrix and ch in REAR_DELAY_NODES:
-            src = f"{REAR_DELAY_NODES[ch]}:Out"
-        else:
-            side = "L" if ch.endswith("l") else "R"
-            src = f"eq{side}_{last}:Out"
-        links.append(f'          {{ output = "{src}" input = "{node}:In 1" }}')
-    inputs = '"eqL_1:In" "eqR_1:In"'
-    outputs = " ".join(f'"{GAIN_NODES[ch]}:Out"' for ch in used)
+    if isinstance(dsp_values, dict):
+        nodes, links, inputs, outputs = _dsp_graph(
+            gains, quad=quad, matrix=matrix, channel_gains=channel_gains or {},
+            rear=rear if matrix else None, values=dsp_values)
+    else:
+        nodes, links, inputs, outputs = _plain_graph(
+            gains, quad=quad, matrix=matrix, channel_gains=channel_gains or {},
+            rear=rear if matrix else None)
     out_positions = " ".join(QUAD_POSITIONS if quad else QUAD_POSITIONS[:2])
     nodes_s = "\n".join(nodes)
     links_s = "\n".join(links)
@@ -310,6 +357,8 @@ def _build_filter_chain_conf(gains: list[float],
                 if target_sink else "")
     mode = ("quad FL FR RL RR, rear matrix" if matrix else
             "quad FL FR RL RR, rear mirror" if quad else "stereo")
+    if isinstance(dsp_values, dict):
+        mode += ", JVC DSP"
     return f"""# BCM — generated 10-band EQ, {mode} (do not edit; regenerated on change)
 context.properties = {{ log.level = 0 }}
 
@@ -357,6 +406,192 @@ context.modules = [
   }}
 ]
 """
+
+
+def _eq_nodes(gains: list[float], nodes: list[str], links: list[str]) -> None:
+    """The 10-band EQ of both sides (eqL_1..10, eqR_1..10), chained."""
+    for side in ("L", "R"):
+        for i, freq in enumerate(EQ_FREQUENCIES):
+            gain = gains[i] if i < len(gains) else 0.0
+            nodes.append(
+                f'          {{ type = builtin name = eq{side}_{i + 1} label = {_eq_label(i)} '
+                f'control = {{ "Freq" = {float(freq)} "Q" = 1.4 '
+                f'"Gain" = {clamp_float(gain, -24.0, 24.0, 0.0)} }} }}'
+            )
+            if i > 0:
+                links.append(
+                    f'          {{ output = "eq{side}_{i}:Out" input = "eq{side}_{i + 1}:In" }}'
+                )
+
+
+def _rear_values(rear: dict[str, float]) -> tuple[float, float, float, float]:
+    own = clamp_float(rear.get("own"), 0.0, 1.0, 1.0)
+    cross = clamp_float(rear.get("cross"), 0.0, 1.0, 0.0)
+    shelf = clamp_float(rear.get("shelf_db"), -24.0, 0.0, 0.0)
+    delay = clamp_float(rear.get("delay_s"), 0.0, REAR_DELAY_MAX_MS / 1000.0, 0.0)
+    return own, cross, shelf, delay
+
+
+def _plain_graph(gains: list[float], *, quad: bool, matrix: bool,
+                 channel_gains: dict[str, float], rear: Optional[dict[str, float]]):
+    """Nodes / links / inputs / outputs of the graph without the DSP stages."""
+    cg = channel_gains
+    nodes: list[str] = []
+    links: list[str] = []
+    _eq_nodes(gains, nodes, links)
+    last = len(EQ_FREQUENCIES)
+    used = ("fl", "fr", "rl", "rr") if quad else ("fl", "fr")
+    if matrix and rear is not None:
+        own, cross, shelf, delay = _rear_values(rear)
+        for side, inv in REAR_INV_NODES.items():
+            nodes.append(f'          {{ type = builtin name = {inv} label = invert }}')
+            links.append(f'          {{ output = "eq{side}_{last}:Out" input = "{inv}:In" }}')
+        for ch, own_side, other_side in (("rl", "L", "R"), ("rr", "R", "L")):
+            mx, hc, dl = REAR_MIX_NODES[ch], REAR_SHELF_NODES[ch], REAR_DELAY_NODES[ch]
+            nodes.append(
+                f'          {{ type = builtin name = {mx} label = mixer '
+                f'control = {{ "Gain 1" = {own:.6f} "Gain 2" = {cross:.6f} }} }}')
+            nodes.append(
+                f'          {{ type = builtin name = {hc} label = bq_highshelf '
+                f'control = {{ "Freq" = {REAR_SHELF_FREQ_HZ} "Q" = {REAR_SHELF_Q} '
+                f'"Gain" = {shelf:.6f} }} }}')
+            nodes.append(
+                f'          {{ type = builtin name = {dl} label = delay '
+                f'config = {{ "max-delay" = {REAR_MAX_DELAY_S} }} '
+                f'control = {{ "{DELAY_CONTROL}" = {delay:.6f} }} }}')
+            links.append(f'          {{ output = "eq{own_side}_{last}:Out" input = "{mx}:In 1" }}')
+            links.append(
+                f'          {{ output = "{REAR_INV_NODES[other_side]}:Out" input = "{mx}:In 2" }}')
+            links.append(f'          {{ output = "{mx}:Out" input = "{hc}:In" }}')
+            links.append(f'          {{ output = "{hc}:Out" input = "{dl}:In" }}')
+    for ch in used:
+        node = GAIN_NODES[ch]
+        value = clamp_float(cg.get(ch, 1.0), 0.0, 1.0, 1.0)
+        nodes.append(
+            f'          {{ type = builtin name = {node} label = mixer '
+            f'control = {{ "{GAIN_CONTROL}" = {value:.6f} }} }}'
+        )
+        if matrix and ch in REAR_DELAY_NODES:
+            src = f"{REAR_DELAY_NODES[ch]}:Out"
+        else:
+            side = "L" if ch.endswith("l") else "R"
+            src = f"eq{side}_{last}:Out"
+        links.append(f'          {{ output = "{src}" input = "{node}:In 1" }}')
+    inputs = '"eqL_1:In" "eqR_1:In"'
+    outputs = " ".join(f'"{GAIN_NODES[ch]}:Out"' for ch in used)
+    return nodes, links, inputs, outputs
+
+
+def _dsp_graph(gains: list[float], *, quad: bool, matrix: bool,
+               channel_gains: dict[str, float], rear: Optional[dict[str, float]],
+               values: dict[str, float]):
+    """Nodes / links / inputs / outputs of the graph WITH the DSP stages.
+
+    The signal chain and the reasoning behind every stage are in
+    src/audio/dsp.py. Every control that a setting changes is a live
+    control (``_PARAM_NAME_RE``); the frequencies / Q that never change are
+    constants here. Each input port gets exactly one link.
+    """
+    nodes: list[str] = []
+    links: list[str] = []
+
+    def val(name: str, default: float) -> float:
+        lo, hi = _param_range(name)
+        return clamp_float(values.get(name, default), lo, hi, default)
+
+    def node(name: str, label: str, controls: str = "", config: str = "") -> None:
+        cfg = f"config = {{ {config} }} " if config else ""
+        ctl = f"control = {{ {controls} }} " if controls else ""
+        nodes.append(f"          {{ type = builtin name = {name} label = {label} {cfg}{ctl}}}")
+
+    def link(out: str, inp: str) -> None:
+        links.append(f'          {{ output = "{out}" input = "{inp}" }}')
+
+    def bq(name: str, label: str, freq: float, q: float, gain: float = 0.0) -> None:
+        node(name, label, f'"Freq" = {float(freq)} "Q" = {float(q)} "Gain" = {gain:.6f}')
+
+    # Stereo bus: preamp -> 10-band EQ -> effect shelves / peak.
+    _eq_nodes(gains, nodes, links)
+    last = len(EQ_FREQUENCIES)
+    bus: dict[str, str] = {}
+    for side in ("L", "R"):
+        pre = PREAMP_NODES[side]
+        node(pre, "mixer", f'"Gain 1" = {val(f"{pre}:Gain 1", 1.0):.6f}')
+        link(f"{pre}:Out", f"eq{side}_1:In")
+        lo, mid, hi = FX_LOW_NODES[side], FX_MID_NODES[side], FX_HIGH_NODES[side]
+        bq(lo, "bq_lowshelf", dsp.FX_LOW_FREQ_HZ, dsp.FX_SHELF_Q, val(f"{lo}:Gain", 0.0))
+        bq(mid, "bq_peaking", dsp.FX_MID_FREQ_HZ, dsp.FX_MID_Q, val(f"{mid}:Gain", 0.0))
+        bq(hi, "bq_highshelf", dsp.FX_HIGH_FREQ_HZ, dsp.FX_SHELF_Q, val(f"{hi}:Gain", 0.0))
+        link(f"eq{side}_{last}:Out", f"{lo}:In")
+        link(f"{lo}:Out", f"{mid}:In")
+        link(f"{mid}:Out", f"{hi}:In")
+        bus[side] = f"{hi}:Out"
+
+    # Where each output channel's own chain starts.
+    start = {"fl": bus["L"], "fr": bus["R"], "rl": bus["L"], "rr": bus["R"]}
+    if matrix and rear is not None:
+        for side, inv in REAR_INV_NODES.items():
+            node(inv, "invert")
+            link(bus[side], f"{inv}:In")
+        # Space enhance: c * (own + s * HP(own - other)) on each front side.
+        for side, other in (("L", "R"), ("R", "L")):
+            sd, sh, sw = SPACE_DIFF_NODES[side], SPACE_HP_NODES[side], SPACE_WIDE_NODES[side]
+            node(sd, "mixer", f'"Gain 1" = {val(f"{sd}:Gain 1", 0.0):.6f} '
+                              f'"Gain 2" = {val(f"{sd}:Gain 2", 0.0):.6f}')
+            bq(sh, "bq_highpass", dsp.SPACE_SIDE_HPF_HZ, dsp.HPF_Q)
+            node(sw, "mixer", f'"Gain 1" = {val(f"{sw}:Gain 1", 1.0):.6f} '
+                              f'"Gain 2" = {val(f"{sw}:Gain 2", 1.0):.6f}')
+            link(bus[side], f"{sd}:In 1")
+            link(f"{REAR_INV_NODES[other]}:Out", f"{sd}:In 2")
+            link(f"{sd}:Out", f"{sh}:In")
+            link(bus[side], f"{sw}:In 1")
+            link(f"{sh}:Out", f"{sw}:In 2")
+            start["fl" if side == "L" else "fr"] = f"{sw}:Out"
+        # Rear ambience matrix (as without the DSP), up to its 7 kHz shelf.
+        own, cross, shelf, _delay = _rear_values(rear)
+        for ch, own_side, other_side in (("rl", "L", "R"), ("rr", "R", "L")):
+            mx, hc = REAR_MIX_NODES[ch], REAR_SHELF_NODES[ch]
+            node(mx, "mixer", f'"Gain 1" = {own:.6f} "Gain 2" = {cross:.6f}')
+            node(hc, "bq_highshelf", f'"Freq" = {REAR_SHELF_FREQ_HZ} "Q" = {REAR_SHELF_Q} '
+                                     f'"Gain" = {shelf:.6f}')
+            link(bus[own_side], f"{mx}:In 1")
+            link(f"{REAR_INV_NODES[other_side]}:Out", f"{mx}:In 2")
+            link(f"{mx}:Out", f"{hc}:In")
+            start[ch] = f"{hc}:Out"
+
+    used = ("fl", "fr", "rl", "rr") if quad else ("fl", "fr")
+    for ch in used:
+        chain: list[str] = []
+        if ch in LIFT_DIP_NODES:
+            lc, lp = LIFT_DIP_NODES[ch], LIFT_PRESENCE_NODES[ch]
+            bq(lc, "bq_peaking", dsp.LIFT_DIP_HZ, dsp.LIFT_DIP_Q, val(f"{lc}:Gain", 0.0))
+            bq(lp, "bq_peaking", dsp.LIFT_PRESENCE_HZ, dsp.LIFT_PRESENCE_Q,
+               val(f"{lp}:Gain", 0.0))
+            chain += [lc, lp]
+        for hp in (HPF_A_NODES[ch], HPF_B_NODES[ch]):
+            bq(hp, "bq_highpass", val(f"{hp}:Freq", dsp.HPF_THROUGH_HZ), dsp.HPF_Q)
+            chain.append(hp)
+        if matrix and rear is not None and ch in REAR_DELAY_NODES:
+            # Ambience (Haas) delay, then the DTA delay: they add up.
+            dl = REAR_DELAY_NODES[ch]
+            _own, _cross, _shelf, delay = _rear_values(rear)
+            node(dl, "delay", f'"{DELAY_CONTROL}" = {delay:.6f}',
+                 f'"max-delay" = {REAR_MAX_DELAY_S}')
+            chain.append(dl)
+        td = DTA_DELAY_NODES[ch]
+        node(td, "delay", f'"{DELAY_CONTROL}" = {val(f"{td}:{DELAY_CONTROL}", 0.0):.6f}',
+             f'"max-delay" = {dsp.DTA_DELAY_NODE_MAX_S}')
+        chain.append(td)
+        g = GAIN_NODES[ch]
+        value = clamp_float(channel_gains.get(ch, 1.0), 0.0, 1.0, 1.0)
+        node(g, "mixer", f'"{GAIN_CONTROL}" = {value:.6f}')
+        link(start[ch], f"{chain[0]}:In")
+        for a, b in zip(chain, chain[1:]):
+            link(f"{a}:Out", f"{b}:In")
+        link(f"{chain[-1]}:Out", f"{g}:In 1")
+    inputs = " ".join(f'"{PREAMP_NODES[s]}:In 1"' for s in ("L", "R"))
+    outputs = " ".join(f'"{GAIN_NODES[ch]}:Out"' for ch in used)
+    return nodes, links, inputs, outputs
 
 
 def _pipewire_env() -> dict:
@@ -653,7 +888,7 @@ class PipeWireController:
         # User settings. Saved values come back through the config (the
         # local overlay, see audio_state.AudioStateSaver); a hand-edited or
         # broken value falls back to neutral instead of crashing the module.
-        preset = config.get("audio.eq_preset", "flat")
+        preset = dsp.canonical_preset(config.get("audio.eq_preset", "flat"))
         self._current_eq: str = preset if isinstance(preset, str) and preset in EQ_PRESETS \
             else "flat"
         custom = validate_custom_gains(config.get("audio.eq_custom_gains"))
@@ -661,6 +896,9 @@ class PipeWireController:
             EQ_PRESETS["custom"] = custom
         self._bass: int = clamp_int(config.get("audio.bass", 0), TONE_MIN, TONE_MAX, 0)
         self._treble: int = clamp_int(config.get("audio.treble", 0), TONE_MIN, TONE_MAX, 0)
+        # EASY EQ mid (JVC -9..+9 steps, dsp.mid_db), folded into the EQ like
+        # bass / treble — works with and without the DSP stages.
+        self._mid: int = clamp_int(config.get("audio.mid", 0), dsp.MID_MIN, dsp.MID_MAX, 0)
         self._fader: int = clamp_int(config.get("audio.fader", 0), FADER_MIN, FADER_MAX, 0)
         self._balance: int = clamp_int(config.get("audio.balance", 0),
                                        BALANCE_MIN, BALANCE_MAX, 0)
@@ -672,6 +910,36 @@ class PipeWireController:
         self._rear_delay_ms: int = clamp_int(
             config.get("audio.rear_delay_ms", DEFAULT_REAR_DELAY_MS),
             REAR_DELAY_MIN_MS, REAR_DELAY_MAX_MS, DEFAULT_REAR_DELAY_MS)
+        # JVC-style DSP stages (src/audio/dsp.py): settings validated at load,
+        # a garbage value in local.yaml falls back to neutral.
+        self._dsp = load_dsp_settings(config)
+        # audio.dsp_enabled: false = the graph without the DSP stages (kill
+        # switch). _dsp_failed: the DSP graph did not start even as stereo
+        # this run — the last fallback is the plain graph (see _route).
+        self._dsp_enabled: bool = config.get("audio.dsp_enabled", True) is not False
+        self._dsp_failed = False
+        self._dsp_fail_count = 0         # DSP graphs that died at start (DSP_MAX_FAILS)
+        # Active music source for the per-source volume adjust (see
+        # dsp.resolve_active_source); recorded in the bus callbacks, seeded
+        # from the bus's last values at start (a source already playing).
+        self._aa_connected = False
+        self._bt_playing = False
+        self._selected_source: Optional[str] = None
+        # A phone call is active (HFP audio goes through bcm_eq_sink too):
+        # no per-source adjust meanwhile, the caller is not a music source.
+        self._call_busy = False
+        # A preamp-only update is pending on the timer thread (volume rose /
+        # source switched — see _schedule_preamp_now).
+        self._pre_pending = False
+        # Last values sent of the volume/source-dependent controls (preamp,
+        # effect shelves) — the debounced update sends only what changed.
+        self._dyn_sent: dict[str, float] = {}
+        self._dyn_timer: Any = None
+        self._dyn_deadline = 0.0
+        self._dyn_first = 0.0
+        self._dyn_lock = threading.Lock()
+        self._timer_factory = threading.Timer      # seams for the tests
+        self._clock = time.monotonic
         # Debounced persistence (audio_state.AudioStateSaver), attached by
         # start_audio. None = nothing is saved (tests, simulated audio).
         self._saver: Any = None
@@ -700,6 +968,7 @@ class PipeWireController:
         self._matrix_failed = False
         self._matrix_fail_count = 0
         self._eq_running_matrix = False  # the running child has the matrix nodes
+        self._eq_running_dsp = False     # ... and the JVC DSP stages
         self._hw_sink_channels = 0      # channel count of the chosen hw sink, 0 = unknown
         self._eq_running_channels = 0   # what the running EQ child was built with
         # Live control updates (pw-cli set-param) need the EQ node id; cached
@@ -739,6 +1008,13 @@ class PipeWireController:
         # pw-dump workers.
         self._call_check_lock = threading.Lock()
         self._event_bus.subscribe("bt.call_state", self._on_call_state)
+
+        # Which source plays (VOLUME ADJUST per source). The callbacks only
+        # record and schedule; the pw-cli call runs on a timer thread.
+        self._event_bus.subscribe("audio.source_changed", self._on_source_changed)
+        self._event_bus.subscribe("multimedia.openauto_status", self._on_openauto_status)
+        self._event_bus.subscribe("bt.media_playing", self._on_bt_media_playing)
+        self._seed_source_state()
 
         self._check_availability()
 
@@ -1217,6 +1493,13 @@ class PipeWireController:
     # ------------------------------------------------------------------ #
 
     def _on_call_state(self, topic: str, value: Any, timestamp: float) -> None:
+        # Per-source volume adjust: off for the duration of a call (record
+        # and schedule only — no pipewire call on the bus thread).
+        state = value.strip().lower() if isinstance(value, str) else ""
+        busy = state not in _CALL_IDLE_STATES
+        if busy != self._call_busy:
+            self._call_busy = busy
+            self._schedule_preamp_now()
         if value != "active" or not self._available:
             return
         if not self._call_check_lock.acquire(blocking=False):
@@ -1393,8 +1676,20 @@ class PipeWireController:
         if volume_pct is None:
             log.warning("Ignoring a non-numeric volume")
             return False
+        previous = self._fallback_volume()
         self._user_volume = volume_pct
         volume_frac = volume_pct / 100.0
+        # Loudness / vol-link and the preamp follow the volume (the sink
+        # volume acts BEFORE the graph, see the headroom notes in
+        # src/audio/dsp.py): re-sent from a timer (only the changed
+        # controls), never from this call path — it may run inside an
+        # event-bus callback (the knob). Louder: the preamp goes at once (it
+        # may have to take more away); the shelves wait until the knob rests.
+        if self._dsp_active() and (self._dsp.get("loudness") or self._dsp.get("vol_link")
+                                   or self._settings_peak_db() > 0.0):
+            if volume_pct > previous:
+                self._schedule_preamp_now()
+            self._schedule_dynamic()
 
         if not self._available:
             log.debug("Simulated volume: %d%%", volume_pct)
@@ -1455,11 +1750,12 @@ class PipeWireController:
         """Apply an EQ preset.
 
         Args:
-            preset_name: One of: flat, rock, jazz, bass_boost, custom.
+            preset_name: A key of EQ_PRESETS (or an alias, e.g. "user").
 
         Returns:
             True if successful.
         """
+        preset_name = dsp.canonical_preset(preset_name)     # "user" -> "custom"
         if not isinstance(preset_name, str) or preset_name not in EQ_PRESETS:
             log.error("Unknown EQ preset: %r", str(preset_name)[:40])
             return False
@@ -1515,18 +1811,43 @@ class PipeWireController:
     # EQ DSP — PipeWire filter-chain child process
     # ------------------------------------------------------------------
 
+    def set_mid(self, mid: int) -> bool:
+        """EASY EQ mid, -9..+9 steps (1 step = 1 dB on the 500 Hz / 1 kHz /
+        2 kHz bands, see dsp.MID_*), applied live."""
+        mid = clamp_int(mid, dsp.MID_MIN, dsp.MID_MAX)
+        if mid is None:
+            log.warning("Ignoring a non-numeric mid value")
+            return False
+        self._mid = mid
+        self._update_dsp()
+        self._event_bus.publish("audio.mid", mid)
+        self._persist("mid", mid)
+        log.info("Mid: %+d", mid)
+        return True
+
     def _effective_gains(self, gains: list[float]) -> list[float]:
-        """Preset gains with bass (bands 0-2) / treble (bands 7-9) folded in."""
+        """Preset gains with bass (bands 0-2), mid (bands 4-6, EASY EQ) and
+        treble (bands 7-9) folded in, each band clamped to ±12 dB."""
         eff = list(gains)
         for i in (0, 1, 2):
             eff[i] = max(-12, min(12, eff[i] + self._bass))
+        mid = dsp.mid_db(self._mid)
+        if mid:
+            for i in dsp.MID_BANDS:
+                eff[i] = max(-12, min(12, eff[i] + mid))
         for i in (7, 8, 9):
             eff[i] = max(-12, min(12, eff[i] + self._treble))
         return eff
 
     def channel_gains(self) -> dict[str, float]:
-        """Current fader/balance gains of the four outputs (fl/fr/rl/rr)."""
-        return fader_balance_gains(self._fader, self._balance)
+        """Current gains of the four outputs (fl/fr/rl/rr): fader/balance,
+        times the DTA per-speaker gain while the DSP stages run (both only
+        attenuate, so the product stays within 0..1)."""
+        gains = fader_balance_gains(self._fader, self._balance)
+        if self._dsp_active():
+            dta = self._dta()["gain"]
+            gains = {ch: g * dta[ch] for ch, g in gains.items()}
+        return gains
 
     def _wanted_channels(self) -> int:
         """Channels the EQ graph should be built with right now.
@@ -1637,11 +1958,151 @@ class PipeWireController:
             "rear_reason": reason,
             # Why the graph is stereo although 4 channels are configured.
             "reason": self._stereo_reason(),
+            # The JVC-style DSP stages are (to be) in the graph; "" / "disabled"
+            # (audio.dsp_enabled: false) / "dsp_failed" (did not start this run).
+            "dsp": self._dsp_active(),
+            "dsp_reason": ("disabled" if not self._dsp_enabled else
+                           "dsp_failed" if self._dsp_failed else ""),
             "card_profile": str(self._config.get("audio.card_profile", "") or ""),
         }
 
-    def _graph_params(self) -> list[tuple[str, float]]:
-        """Every live control of the graph with its current value."""
+    # ------------------------------------------------------------------
+    # JVC-style DSP stages (src/audio/dsp.py)
+    # ------------------------------------------------------------------
+
+    def _dsp_active(self) -> bool:
+        """Are the DSP stages part of the graph (built now / running)?
+
+        Fixed for a run except for the last-resort fallback (_dsp_failed),
+        which only changes together with a restart of the child — so the
+        running child and the live parameters always agree."""
+        return self._dsp_enabled and not self._dsp_failed
+
+    def _dta(self) -> dict[str, dict[str, float]]:
+        d = self._dsp
+        return dsp.dta_params(d["dta_position"], d["dta_distances"], d["dta_gains"])
+
+    def _effects(self) -> dict[str, float]:
+        return dsp.effect_gains(self._dsp, self._fallback_volume())
+
+    @property
+    def active_source(self) -> Optional[str]:
+        """The source the per-source volume adjust applies to (None = 0 dB)."""
+        return dsp.resolve_active_source(self._aa_connected, self._bt_playing,
+                                         self._selected_source)
+
+    def _source_adjust_db(self) -> int:
+        if self._call_busy:
+            return 0        # call audio: not a music source
+        src = self.active_source
+        return int(self._dsp["volume_adjust"].get(src, 0)) if src else 0
+
+    def _space_in_graph(self) -> bool:
+        """Space enhance needs the matrix graph (the builtin "invert"): the
+        running child, or — nothing running — the graph that would be built."""
+        return self._layout()[1]
+
+    def _layout(self) -> tuple[bool, bool]:
+        """(quad, matrix) of the running child, or — nothing running — of
+        the graph that would be built."""
+        if self._eq_running_channels:
+            quad = self._eq_running_channels == 4
+            return quad, quad and self._eq_running_matrix
+        quad = self._wanted_channels() == 4
+        return quad, quad and self._matrix_possible(probe=False)
+
+    def _headroom(self, effects: dict[str, float], *, quad: bool,
+                  matrix: bool) -> dict[str, float]:
+        """Chain peak, settings headroom and the preamp attenuation (dB) for
+        the current settings, volume and source (see src/audio/dsp.py).
+
+        The peak is taken per output pair: front = bus + sound lift (+ the
+        space-enhance overshoot with the matrix) + front HPF; rear (quad
+        only) = bus + rear shelf (matrix) + rear HPF."""
+        d = self._dsp
+        eq = self._effective_gains(EQ_PRESETS.get(self._current_eq, [0] * EQ_BANDS))
+        stereo = dsp.eq_filters(eq, EQ_FREQUENCIES, 1.4) + [
+            ("lowshelf", dsp.FX_LOW_FREQ_HZ, dsp.FX_SHELF_Q, effects["low_db"]),
+            ("peaking", dsp.FX_MID_FREQ_HZ, dsp.FX_MID_Q, effects["mid_db"]),
+            ("highshelf", dsp.FX_HIGH_FREQ_HZ, dsp.FX_SHELF_Q, effects["high_db"]),
+        ]
+        presence, dip = dsp.sound_lift_db(d["sound_lift"])
+        front = [("peaking", dsp.LIFT_DIP_HZ, dsp.LIFT_DIP_Q, dip),
+                 ("peaking", dsp.LIFT_PRESENCE_HZ, dsp.LIFT_PRESENCE_Q, presence)]
+        front += dsp.hpf_filters(d["hpf_front_hz"], d["hpf_front_slope"])
+        extra = dsp.space_overshoot_db(d["space_enhance"]) if matrix else 0.0
+        rear = None
+        if quad:
+            # The rear never boosts (matrix normalised, shelf only cuts); it
+            # still counts because its HPF may differ from the front one.
+            rear = dsp.hpf_filters(d["hpf_rear_hz"], d["hpf_rear_slope"])
+            if matrix:
+                rear.append(("highshelf", REAR_SHELF_FREQ_HZ, REAR_SHELF_Q,
+                             self._rear_params()["shelf_db"]))
+        peak = dsp.chain_peak_db(stereo, front, extra, rear=rear)
+        adjust = self._source_adjust_db()
+        return {"peak_db": peak, "headroom_db": dsp.headroom_db(peak),
+                "adjust_db": adjust,
+                "attenuation_db": dsp.preamp_attenuation_db(
+                    peak, self._fallback_volume(), adjust)}
+
+    def _settings_peak_db(self) -> float:
+        """Chain peak of the current settings (cheap enough for the knob
+        path: ~1 ms). > 0 means the preamp depends on the volume."""
+        quad, matrix = self._layout()
+        return self._headroom(self._effects(), quad=quad, matrix=matrix)["peak_db"]
+
+    def _dsp_params(self, *, quad: bool, matrix: bool,
+                    cover_sent: bool = False) -> list[tuple[str, float]]:
+        """Every live DSP control with its current value, for a graph layout
+        (quad / matrix as built). Rendering and live updates use this same
+        list, so a restarted child starts exactly where the live one was.
+
+        ``cover_sent`` (a preamp-only update while the shelves still hold
+        older values): the headroom is computed for the larger of the shelf
+        gains in the graph and the current ones, so the preamp is right for
+        both until the debounced shelf update follows."""
+        d = self._dsp
+        fx = self._effects()
+        head_fx = dict(fx)
+        if cover_sent:
+            for key, nodes in (("low_db", FX_LOW_NODES), ("high_db", FX_HIGH_NODES)):
+                for node in nodes.values():
+                    sent = self._dyn_sent.get(f"{node}:Gain")
+                    if sent is not None:
+                        head_fx[key] = max(head_fx[key], sent)
+        head = self._headroom(head_fx, quad=quad, matrix=matrix)
+        pre = dsp.preamp_gain(head["attenuation_db"], head["adjust_db"])
+        params: list[tuple[str, float]] = []
+        for side in ("L", "R"):
+            params.append((f"{PREAMP_NODES[side]}:Gain 1", pre))
+            params.append((f"{FX_LOW_NODES[side]}:Gain", fx["low_db"]))
+            params.append((f"{FX_MID_NODES[side]}:Gain", fx["mid_db"]))
+            params.append((f"{FX_HIGH_NODES[side]}:Gain", fx["high_db"]))
+        if matrix:
+            sp = dsp.space_params(d["space_enhance"])
+            for side in ("L", "R"):
+                params.append((f"{SPACE_DIFF_NODES[side]}:Gain 1", sp["side"]))
+                params.append((f"{SPACE_DIFF_NODES[side]}:Gain 2", sp["side"]))
+                params.append((f"{SPACE_WIDE_NODES[side]}:Gain 1", sp["comp"]))
+                params.append((f"{SPACE_WIDE_NODES[side]}:Gain 2", sp["comp"]))
+        presence, dip = dsp.sound_lift_db(d["sound_lift"])
+        for ch in ("fl", "fr"):
+            params.append((f"{LIFT_DIP_NODES[ch]}:Gain", dip))
+            params.append((f"{LIFT_PRESENCE_NODES[ch]}:Gain", presence))
+        delays = self._dta()["delay_s"]
+        used = ("fl", "fr", "rl", "rr") if quad else ("fl", "fr")
+        for ch in used:
+            pair = "front" if ch in ("fl", "fr") else "rear"
+            a, b = dsp.hpf_node_freqs(d[f"hpf_{pair}_hz"], d[f"hpf_{pair}_slope"])
+            params.append((f"{HPF_A_NODES[ch]}:Freq", a))
+            params.append((f"{HPF_B_NODES[ch]}:Freq", b))
+            params.append((f"{DTA_DELAY_NODES[ch]}:{DELAY_CONTROL}", delays[ch]))
+        return params
+
+    def _graph_params(self, *, cover_sent: bool = False) -> list[tuple[str, float]]:
+        """Every live control of the graph with its current value
+        (``cover_sent``: see _dsp_params)."""
         gains = self._effective_gains(EQ_PRESETS.get(self._current_eq, [0] * EQ_BANDS))
         params: list[tuple[str, float]] = []
         for side in ("L", "R"):
@@ -1658,6 +2119,11 @@ class PipeWireController:
                 params.append((f"{REAR_MIX_NODES[ch]}:Gain 2", rear["cross"]))
                 params.append((f"{REAR_SHELF_NODES[ch]}:Gain", rear["shelf_db"]))
                 params.append((f"{REAR_DELAY_NODES[ch]}:{DELAY_CONTROL}", rear["delay_s"]))
+        if self._dsp_active():
+            params += self._dsp_params(
+                quad=self._eq_running_channels == 4,
+                matrix=self._eq_running_channels == 4 and self._eq_running_matrix,
+                cover_sent=cover_sent)
         return params
 
     def _eq_child_alive(self) -> bool:
@@ -1725,14 +2191,21 @@ class PipeWireController:
             return False
         return True
 
-    def _update_dsp(self, *, only_channels: bool = False, only_rear: bool = False) -> None:
-        """Push the current EQ/tone/fader/rear state to the audio path.
+    def _update_dsp(self, *, only_channels: bool = False, only_rear: bool = False,
+                    only: Optional[tuple[str, ...]] = None,
+                    changed_only: bool = False, cover_sent: bool = False) -> None:
+        """Push the current EQ/tone/fader/rear/DSP state to the audio path.
 
         Live (``pw-cli set-param``) while the EQ child runs in the right
         layout (channels and rear topology); otherwise — or if that fails —
         the existing restart of the child with a freshly rendered config.
         ``only_channels`` / ``only_rear`` send just the fader/balance gains
-        or just the rear matrix controls.
+        or just the rear matrix controls; ``only`` (node name prefixes) any
+        other subset. ``changed_only`` (the volume/source-dependent update)
+        skips controls whose value was already sent to this child, and does
+        nothing at all while no child runs in the right layout (the next
+        start renders the current values anyway). ``cover_sent``: see
+        _dsp_params (the preamp-only update).
         """
         if not (self._available and self._eq_dsp_enabled) or self._stopping:
             return
@@ -1740,13 +2213,24 @@ class PipeWireController:
             wanted = self._wanted_channels()
             if (self._eq_child_alive() and self._eq_running_channels == wanted
                     and (wanted != 4 or self._eq_running_matrix == self._wanted_matrix())):
-                params = self._graph_params()
+                params = self._graph_params(cover_sent=cover_sent)
                 if only_channels:
                     params = [p for p in params if p[0].startswith("g_")]
                 elif only_rear:
                     params = [p for p in params if p[0].startswith(("mx_", "hc_", "dl_"))]
+                elif only is not None:
+                    params = [p for p in params if p[0].startswith(only)]
+                if changed_only:
+                    params = [p for p in params
+                              if p[0] not in self._dyn_sent
+                              or abs(self._dyn_sent[p[0]] - p[1]) > 1e-6]
                 if self._set_graph_params(params):
+                    for name, value in params:
+                        if name.startswith(_DYNAMIC_PREFIXES):
+                            self._dyn_sent[name] = float(value)
                     return
+            elif changed_only:
+                return
             self._apply_eq_dsp(self._effective_gains(EQ_PRESETS[self._current_eq]))
 
     def _apply_eq_dsp(self, gains: list[float]) -> None:
@@ -1776,12 +2260,16 @@ class PipeWireController:
             target = self._eq_target_override or self._hw_sink
             channels = self._wanted_channels()
             matrix = channels == 4 and self._wanted_matrix()
+            with_dsp = self._dsp_active()
+            dsp_values = (dict(self._dsp_params(quad=channels == 4, matrix=matrix))
+                          if with_dsp else None)
             try:
                 with open(EQ_FILTER_CONF, "w") as f:
                     f.write(_build_filter_chain_conf(
                         gains, target, channels=channels,
                         channel_gains=self.channel_gains(),
-                        rear=self._rear_params() if matrix else None))
+                        rear=self._rear_params() if matrix else None,
+                        dsp_values=dsp_values))
             except OSError as e:
                 log.error("EQ: cannot write filter config: %s", e)
                 return
@@ -1793,16 +2281,21 @@ class PipeWireController:
                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                     env=_pipewire_env(),
                 )
-                log.info("EQ filter-chain started (pid=%d, sink=%s, target=%s, %d ch%s)",
+                log.info("EQ filter-chain started (pid=%d, sink=%s, target=%s, %d ch%s%s)",
                          self._eq_proc.pid, EQ_SINK_NAME, target or "default", channels,
-                         ", rear matrix" if matrix else "")
+                         ", rear matrix" if matrix else "", ", JVC DSP" if with_dsp else "")
             except FileNotFoundError:
                 log.warning("EQ: pipewire binary not found — DSP disabled")
                 self._eq_proc = None
                 return
             self._eq_running_channels = channels
             self._eq_running_matrix = matrix
+            self._eq_running_dsp = with_dsp
             self._eq_node_cache = (None, None)
+            # The new child starts with the current values: remember them so
+            # the volume-dependent update sends only real changes.
+            self._dyn_sent = {k: float(v) for k, v in (dsp_values or {}).items()
+                              if k.startswith(_DYNAMIC_PREFIXES)}
             self._publish_channels()
             self._eq_gen += 1
             gen = self._eq_gen
@@ -1832,6 +2325,28 @@ class PipeWireController:
             # built. A live child whose sink was just slow to show up in
             # `wpctl status` (busy boot) is not a reason to give up quad for
             # the whole run — that case takes the generic path below.
+            # A dead DSP graph is checked FIRST: the DSP stages are the newest
+            # and most version-dependent part, and dropping them keeps the
+            # layout (quad, rear matrix, fader). Only a child built WITHOUT
+            # the DSP that also dies goes on to the layout fallbacks below.
+            if died and with_dsp:
+                self._dsp_fail_count += 1
+                if self._dsp_fail_count < DSP_MAX_FAILS:
+                    log.warning(
+                        "EQ graph with the JVC DSP stages did not start — retrying "
+                        "it once (attempt %d of %d)",
+                        self._dsp_fail_count + 1, DSP_MAX_FAILS)
+                else:
+                    # A PipeWire whose builtins differ from the ones the DSP
+                    # graph was written for must not cost the fader / rear.
+                    log.warning(
+                        "EQ graph with the JVC DSP stages did not start — retrying "
+                        "the same layout without them (set audio.dsp_enabled: false "
+                        "to skip them for good). Check `pipewire -c %s` by hand.",
+                        EQ_FILTER_CONF)
+                    self._dsp_failed = True
+                self._apply_eq_dsp(self._effective_gains(EQ_PRESETS[self._current_eq]))
+                return
             # A dead MATRIX graph first falls back to the plain mirror quad
             # graph (the fader keeps working); only a dead mirror graph means
             # stereo.
@@ -1949,6 +2464,7 @@ class PipeWireController:
         # Nothing runs now: the API must not report the old layout as active.
         self._eq_running_channels = 0
         self._eq_running_matrix = False
+        self._eq_running_dsp = False
         self._eq_node_cache = (None, None)
 
     def stop(self) -> None:
@@ -2042,6 +2558,227 @@ class PipeWireController:
         return {"mode": self._rear_mode, "width": self._rear_width,
                 "delay_ms": self._rear_delay_ms}
 
+    # ------------------------------------------------------------------
+    # JVC-style settings (effects, HPF, DTA, per-source volume adjust)
+    # ------------------------------------------------------------------
+
+    def set_dsp(self, **changes: Any) -> bool:
+        """Change JVC-style settings, applied live; True when applied.
+
+        Keys (all optional, see audio_state.DSP_KEYS): loudness 0..2,
+        bass_boost 0..5, vol_link bool, sound_response 0..3, sound_lift
+        off/low/middle/high, space_enhance off/small/medium/large,
+        hpf_front_hz / hpf_rear_hz (dsp.HPF_CHOICES, 0 = THROUGH),
+        hpf_front_slope / hpf_rear_slope 12|24, dta_position, dta_car,
+        dta_distances / dta_gains (partial {position: {speaker: n}}),
+        volume_adjust (partial {source: dB}).
+
+        Everything is validated BEFORE anything changes (an unknown key or
+        a bad value rejects the whole call); numbers are clamped. Only the
+        graph controls a change affects are sent (always with the preamp,
+        whose headroom follows the boosts).
+        """
+        parsed = parse_dsp_changes(changes)
+        if parsed is None:
+            log.warning("Ignoring invalid DSP settings")
+            return False
+        if not parsed:
+            return True
+        new = copy.deepcopy(self._dsp)
+        for key, value in parsed.items():
+            if key in ("dta_distances", "dta_gains"):
+                for pos, row in value.items():
+                    new[key][pos].update(row)
+            elif key == "volume_adjust":
+                new[key].update(value)
+            else:
+                new[key] = value
+        if "dta_car" in parsed and parsed["dta_car"] != self._dsp["dta_car"] \
+                and "dta_distances" not in parsed:
+            # A different car type brings its own distance table.
+            new["dta_distances"] = dsp.default_dta_distances(parsed["dta_car"])
+        changed = [k for k in new if new[k] != self._dsp[k]]
+        self._dsp = new
+        if changed:
+            prefixes = _dsp_prefixes(changed)
+            # The DTA delays go through the debounced update: a changed
+            # "Delay (s)" moves the delay line's read pointer (a tick), and
+            # the distances are knob targets sent on every 1 cm step.
+            self._update_dsp(only=tuple(p for p in prefixes if p != "td_"))
+            if "td_" in prefixes:
+                self._schedule_dynamic()
+        self._event_bus.publish("audio.dsp", self.dsp_settings)
+        for key in changed:
+            self._persist(key, copy.deepcopy(new[key]))
+        log.info("DSP settings changed: %s", ", ".join(changed) or "nothing")
+        return True
+
+    def dta_reset(self) -> bool:
+        """DTA RESET: the car preset's distances and 0 dB gains for the
+        selected listening position (nothing to reset with "off")."""
+        pos = self._dsp["dta_position"]
+        if pos not in dsp.DTA_TABLE_POSITIONS:
+            return True
+        preset = dsp.default_dta_distances(self._dsp["dta_car"])
+        return self.set_dsp(dta_distances={pos: preset[pos]},
+                            dta_gains={pos: {sp: 0 for sp in dsp.SPEAKERS}})
+
+    @property
+    def dsp_settings(self) -> dict[str, Any]:
+        """The JVC-style settings as set (a deep copy, API / UI values)."""
+        return copy.deepcopy(self._dsp)
+
+    @property
+    def dsp_status(self) -> dict[str, Any]:
+        """What the DSP does right now (computed values, for the API)."""
+        fx = self._effects()
+        quad, space = self._layout()
+        head = self._headroom(fx, quad=quad, matrix=space)
+        adjust = head["adjust_db"]
+        dta = self._dta()
+        return {
+            "enabled": self._dsp_enabled,
+            "active": self._dsp_active(),
+            "running": bool(self._eq_running_dsp),
+            "reason": ("disabled" if not self._dsp_enabled else
+                       "dsp_failed" if self._dsp_failed else ""),
+            "space_available": space,
+            "effects_db": {"low": fx["low_db"], "mid": fx["mid_db"], "high": fx["high_db"]},
+            "loudness_amount": round(fx["loudness_amount"], 3),
+            "vol_link_amount": round(fx["vol_link_amount"], 3),
+            "peak_db": round(head["peak_db"], 2),
+            # headroom_db: what the settings need at full scale;
+            # attenuation_db: what the preamp takes away at this volume.
+            "headroom_db": head["headroom_db"],
+            "attenuation_db": head["attenuation_db"],
+            "source": self.active_source,
+            "source_adjust_db": adjust,
+            "call_active": self._call_busy,
+            "preamp_db": round(adjust - head["attenuation_db"], 2),
+            "dta_delay_ms": {ch: round(v * 1000.0, 3) for ch, v in dta["delay_s"].items()},
+            "dta_gain_db": {ch: round(20.0 * math.log10(max(v, 1e-6)), 2)
+                            for ch, v in dta["gain"].items()},
+            "hpf_nodes_hz": {pair: list(dsp.hpf_node_freqs(self._dsp[f"hpf_{pair}_hz"],
+                                                           self._dsp[f"hpf_{pair}_slope"]))
+                             for pair in ("front", "rear")},
+        }
+
+    # Volume / source dependent controls: debounced, off the bus thread.
+
+    def _schedule_dynamic(self) -> None:
+        """(Re)arm the debounced update of the preamp and effect shelves.
+
+        Cheap and non-blocking (safe in an event-bus callback): one timer at
+        a time, a later call only moves the deadline (bounded by
+        DYNAMIC_MAX_WAIT_S), the timer re-arms itself when it fires early."""
+        if not (self._available and self._eq_dsp_enabled and self._dsp_active()):
+            return
+        with self._dyn_lock:
+            now = self._clock()
+            if self._dyn_timer is None:
+                self._dyn_first = now
+                self._dyn_deadline = now + DYNAMIC_DELAY_S
+                self._arm_dynamic_locked(DYNAMIC_DELAY_S)
+            else:
+                self._dyn_deadline = min(now + DYNAMIC_DELAY_S,
+                                         self._dyn_first + DYNAMIC_MAX_WAIT_S)
+
+    def _schedule_preamp_now(self) -> None:
+        """Send the preamp alone, now, from a timer thread (no debounce).
+
+        For changes that may need MORE attenuation right away (the volume
+        rose) or that the listener should hear at once (a source switch, a
+        call): source events are rare and the volume path only calls this
+        when turning up. One pending update at a time; it reads the state
+        when it runs, so a burst of calls is one pw-cli call. The value is
+        sent as one unramped mixer step (no biquad reset, no pop)."""
+        if not (self._available and self._eq_dsp_enabled and self._dsp_active()):
+            return
+        with self._dyn_lock:
+            if self._pre_pending:
+                return
+            self._pre_pending = True
+        timer = self._timer_factory(0.0, self._on_preamp_timer)
+        try:
+            timer.daemon = True
+        except Exception:
+            pass
+        timer.start()
+
+    def _on_preamp_timer(self) -> None:
+        with self._dyn_lock:
+            self._pre_pending = False
+        try:
+            self._update_dsp(only=("pre_",), changed_only=True, cover_sent=True)
+        except Exception:
+            log.exception("DSP: preamp update failed")
+
+    def _arm_dynamic_locked(self, delay: float) -> None:
+        timer = self._timer_factory(max(0.0, delay), self._on_dynamic_timer)
+        try:
+            timer.daemon = True
+        except Exception:
+            pass
+        self._dyn_timer = timer
+        timer.start()
+
+    def _on_dynamic_timer(self) -> None:
+        with self._dyn_lock:
+            remaining = self._dyn_deadline - self._clock()
+            if remaining > 1e-3:
+                self._arm_dynamic_locked(remaining)    # the deadline moved
+                return
+            self._dyn_timer = None
+        try:
+            self._update_dsp(only=_DYNAMIC_PREFIXES, changed_only=True)
+        except Exception:
+            log.exception("DSP: volume-linked update failed")
+
+    # Source callbacks: record, then send the preamp at once (rare events;
+    # the new source should not start at the old source's offset).
+
+    def _on_source_changed(self, topic: str, value: Any, timestamp: float) -> None:
+        self._selected_source = value if isinstance(value, str) and \
+            value in dsp.VOLUME_ADJUST_SOURCES + ("system",) else None
+        self._schedule_preamp_now()
+
+    def _on_openauto_status(self, topic: str, value: Any, timestamp: float) -> None:
+        connected = value == "connected"
+        if connected != self._aa_connected:
+            self._aa_connected = connected
+            self._schedule_preamp_now()
+
+    def _on_bt_media_playing(self, topic: str, value: Any, timestamp: float) -> None:
+        playing = value is True
+        if playing != self._bt_playing:
+            self._bt_playing = playing
+            self._schedule_preamp_now()
+
+    def _seed_source_state(self) -> None:
+        """Take the source state from the bus's last values: the audio
+        module may (re)start after Android Auto connected or A2DP started
+        playing, and the offset must apply now, not at the next event."""
+        get_last = getattr(self._event_bus, "get_last", None)
+        if not callable(get_last):
+            return              # a test double without it
+        for topic, cb in (("multimedia.openauto_status", self._on_openauto_status),
+                          ("bt.media_playing", self._on_bt_media_playing),
+                          ("audio.source_changed", self._on_source_changed)):
+            try:
+                last = get_last(topic)
+                if last:
+                    cb(topic, last[0], last[1])
+            except Exception:
+                log.debug("DSP: cannot seed %s from the bus", topic, exc_info=True)
+        try:
+            # Only the flag: _on_call_state would also start a route check.
+            last = get_last("bt.call_state")
+            if last:
+                state = last[0].strip().lower() if isinstance(last[0], str) else ""
+                self._call_busy = state not in _CALL_IDLE_STATES
+        except Exception:
+            log.debug("DSP: cannot seed the call state from the bus", exc_info=True)
+
     @property
     def bass(self) -> int:
         return self._bass
@@ -2049,6 +2786,10 @@ class PipeWireController:
     @property
     def treble(self) -> int:
         return self._treble
+
+    @property
+    def mid(self) -> int:
+        return self._mid
 
     @property
     def fader(self) -> int:

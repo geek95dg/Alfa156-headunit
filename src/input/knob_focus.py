@@ -67,6 +67,7 @@ import threading
 import time
 from typing import Any, Callable, Hashable, Optional
 
+from src.audio.dsp import SPEAKERS, VOLUME_ADJUST_SOURCES
 from src.core.event_bus import EventBus
 from src.core.logger import get_logger
 from src.input.input_bridge import BUSY_CALL_STATES, LIVE_112_STATES
@@ -75,8 +76,17 @@ log = get_logger("input.knob_focus")
 
 #: Sliders the knob may drive (the Audio screen). A whitelist: the target
 #: comes from a /ws/input message and goes back out in the payload.
+#: Continuous controls only — the JVC-style ones (src/audio/dsp.py): EASY
+#: EQ mid, the DTA distance / gain of each speaker (of the selected
+#: listening position) and the volume adjust of each source. Discrete
+#: selectors (loudness, bass boost, HPF, positions…) are not knob targets.
+#: Speakers and sources come from src/audio/dsp.py so the lists cannot
+#: drift (the JS regexes in knob_focus.js / websocket.js must match them).
 TARGETS: tuple[str, ...] = ("bass", "treble", "fader", "balance") + tuple(
-    f"eq{i}" for i in range(10)) + ("rear_width", "rear_delay")
+    f"eq{i}" for i in range(10)) + ("rear_width", "rear_delay", "mid") + tuple(
+    f"dta_dist_{sp}" for sp in SPEAKERS) + tuple(
+    f"dta_gain_{sp}" for sp in SPEAKERS) + tuple(
+    f"vol_adj_{src}" for src in VOLUME_ADJUST_SOURCES)
 #: Idle time after which the lease ends by itself (seconds).
 DEFAULT_TTL_S = 5.0
 #: Cross-source echo window (seconds), see the module docstring.

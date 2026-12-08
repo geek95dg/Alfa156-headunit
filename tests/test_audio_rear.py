@@ -294,6 +294,9 @@ class TestMatrixFallback:
         monkeypatch.setattr(pc, "EQ_FILTER_CONF", str(tmp_path / "eq.conf"))
         run, _ = _runner(PW_142)
         c, _ = _ctrl(monkeypatch, runner=run)
+        # The layout fallbacks of the PLAIN graph (a dead DSP graph first
+        # drops the DSP stages: tests/test_audio_dsp.py).
+        c._dsp_enabled = False
         c._hw_sink = "alsa_output.usb-Card-00.analog-surround-40"
         c._hw_sink_id = "60"
         started = []
@@ -333,7 +336,9 @@ class TestMatrixFallback:
         c, started, done = self._setup(monkeypatch, tmp_path, alive_from=2, stop_after=2)
         c._apply_eq_dsp([0] * 10)
         assert done.wait(5)
-        for _ in range(100):
+        # Generous: the restart computes the DSP values under the EQ lock,
+        # a loaded test machine must not make this flaky.
+        for _ in range(500):
             if c._eq_running_matrix:
                 break
             threading.Event().wait(0.01)

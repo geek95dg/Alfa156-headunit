@@ -16,6 +16,11 @@
 //  - the volume step selector ([data-volume-steps], in the scrolled part):
 //    every [data-volume-step] button at least 44x44 px, the group not
 //    wider than its box (3 columns, "100 kroków");
+//  - the preset card with the full preset list in the controller's order
+//    (the JVC set, both legacy names and custom: the most buttons the API
+//    can list) and the Polish labels (the real STRINGS["pl"], passed as a
+//    JSON file in argv[2] by the pytest wrapper, else dumped with python3):
+//    every [data-audio-preset] at least 44x44 px, no clipped label;
 //  - no page errors.
 // The rest of the third column (presets, startup volume, Back) may need a
 // scroll of the content area — intended, see the header of audio.js.
@@ -43,9 +48,24 @@ const MIME = {
     ".woff": "font/woff", ".mp4": "video/mp4",
 };
 
+// The real Polish strings: the longest labels are what may clip.
+function loadPl() {
+    if (process.argv[2]) return JSON.parse(fs.readFileSync(process.argv[2], "utf-8"));
+    const root = path.resolve(__dirname, "..", "..");
+    const out = require("child_process").execFileSync("python3", ["-c",
+        "import json, sys; sys.path.insert(0, sys.argv[1]); "
+        + "from src.dashboard.i18n import STRINGS; print(json.dumps(STRINGS['pl']))", root]);
+    return JSON.parse(String(out));
+}
+const PL = loadPl();
+
+// EQ_PRESETS order of src/audio/pipewire_ctrl.py (JVC set, legacy, custom).
+const PRESETS = ["flat", "drive_1", "drive_2", "drive_3", "hard_rock", "hip_hop", "jazz",
+                 "pop", "rnb", "classical", "rock", "bass_boost", "custom"];
+
 const AUDIO = {
     preset: "flat", gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-    presets: ["flat", "rock", "jazz", "bass_boost", "custom"],
+    presets: PRESETS,
     frequencies: [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000],
     bass: 0, treble: 0, fader: 0, balance: 0,
     channels: { configured: 4, active: 4, quad_failed: false, rear_matrix: true, rear_reason: "" },
@@ -82,6 +102,7 @@ async function open(browser, theme, errors) {
             return json({ theme, language: "pl", speed_unit: "km/h", temp_unit: "C" });
         }
         if (p === "/api/audio/eq" && req.method() === "GET") return json(AUDIO);
+        if (p === "/api/i18n/pl") return json(PL);
         if (p === "/api/audio/eq") return json({ ok: false, error: "unavailable" }, 503);
         if (p.startsWith("/api/") || p.startsWith("/bt/") || p.startsWith("/aa/")) {
             return json(p === "/api/boot_mode" ? { boot_mode: "cold" } : {});
@@ -137,9 +158,17 @@ async function run(browser, theme) {
             return e.width < 44 || e.height < 44;
         }).map((b) => b.outerHTML.slice(0, 80));
         const vsCount = document.querySelectorAll("[data-volume-step]").length;
+        const presetBtns = [...document.querySelectorAll("[data-audio-preset]")];
+        const presetSmall = presetBtns.filter((b) => {
+            const e = b.getBoundingClientRect();
+            return e.width < 44 || e.height < 44;
+        }).map((b) => b.outerHTML.slice(0, 80));
+        const presetClipped = presetBtns.filter((b) => b.scrollWidth > b.clientWidth + 1)
+            .map((b) => b.textContent.trim().slice(0, 40));
+        const presetLabels = presetBtns.map((b) => b.textContent.trim());
         const vsOverflow = vsGroup ? vsGroup.scrollWidth > vsGroup.clientWidth + 1 : true;
         return {
-            vsCount, vsSmall, vsOverflow,
+            vsCount, vsSmall, vsOverflow, presetSmall, presetClipped, presetLabels,
             scrollTop: main.scrollTop, main: box(main),
             // The nav bar auto-hides (slides out) but may be swiped in:
             // the content must fit above it as if it were shown.
@@ -166,6 +195,15 @@ async function run(browser, theme) {
     if (g.vsCount !== 6) fail(`${tag}: volume step buttons: ${g.vsCount}`);
     if (g.vsSmall.length) fail(`${tag}: volume step buttons under 44x44 px: ${g.vsSmall.join(" | ")}`);
     if (g.vsOverflow) fail(`${tag}: volume step selector wider than its box`);
+    if (g.presetLabels.length !== PRESETS.length) {
+        fail(`${tag}: preset buttons: ${g.presetLabels.length}`);
+    }
+    const want = PRESETS.map((p) => PL["preset_" + p]);
+    if (want.some((t) => !t) || g.presetLabels.join("|") !== want.join("|")) {
+        fail(`${tag}: preset labels not the Polish ones: ${g.presetLabels.join(" | ")}`);
+    }
+    if (g.presetSmall.length) fail(`${tag}: preset buttons under 44x44 px: ${g.presetSmall.join(" | ")}`);
+    if (g.presetClipped.length) fail(`${tag}: clipped preset labels: ${g.presetClipped.join(" | ")}`);
     if (errors.length) fail(`${tag}: page errors: ${errors.join("; ")}`);
     await ctx.close();
 }

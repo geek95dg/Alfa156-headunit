@@ -426,6 +426,7 @@ class TestQuadFallback:
     def test_dead_quad_child_restarts_as_stereo(self, monkeypatch, tmp_path):
         monkeypatch.setattr(pc, "EQ_FILTER_CONF", str(tmp_path / "eq.conf"))
         c, calls = _ctrl(monkeypatch)
+        c._dsp_enabled = False      # plain-graph fallback (DSP: test_audio_dsp.py)
         c._hw_sink = "alsa_output.usb-Card-00.analog-surround-40"
         c._hw_sink_id = "60"
         started = []
@@ -497,6 +498,7 @@ class TestQuadFallback:
     def test_fallback_uses_current_gains(self, monkeypatch, tmp_path):
         monkeypatch.setattr(pc, "EQ_FILTER_CONF", str(tmp_path / "eq.conf"))
         c, _ = _ctrl(monkeypatch)
+        c._dsp_enabled = False      # plain-graph fallback (DSP: test_audio_dsp.py)
         c._hw_sink = "alsa_output.usb-Card-00.analog-surround-40"
         started = []
         done = threading.Event()

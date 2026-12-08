@@ -49,7 +49,7 @@ const KnobFocus = (() => {
     const CONFIRM_MS = 1500;    // backend must show our lease by then
     const RENEW_MS = 1500;      // touch use re-sends the lease (backend TTL)
     const TICK_MS = 100;        // idle bar / timeout check
-    const TARGET_RE = /^(bass|treble|fader|balance|eq[0-9]|rear_width|rear_delay)$/;
+    const TARGET_RE = /^(bass|treble|fader|balance|eq[0-9]|rear_width|rear_delay|mid|dta_dist_fl|dta_dist_fr|dta_dist_rl|dta_dist_rr|dta_gain_fl|dta_gain_fr|dta_gain_rl|dta_gain_rr|vol_adj_android_auto|vol_adj_bluetooth|vol_adj_fm_radio)$/;
     // Same as BUSY_CALL_STATES in src/input/input_bridge.py.
     const BUSY_CALL = ["incoming", "ringing", "dialing", "alerting", "active", "held"];
 

@@ -1268,6 +1268,252 @@ klawisze VOL+/− zawsze zmieniają głośność (nigdy nie ruszają suwaka).
 > pokrętło, więc gdy suwak jest wybrany, one też nim ruszają (najdłużej 5 s
 > po ostatnim ruchu). Wyciszenie (MUTE) działa zawsze.
 
+### 14.3 Ustawienia dźwięku w stylu JVC
+
+Zestaw ustawień jak w menu audio typowego radia JVC (KD-X382BT i podobne):
+presety EQ, EASY EQ (bas / **środek** / sopran), Loudness, podbicie basu,
+korekcja z głośnością, dynamika, podniesienie i poszerzenie sceny, filtry
+górnoprzepustowe, wyrównanie czasowe (DTA) i głośność osobno dla źródła.
+K2 Technology (zastrzeżony algorytm JVC) i ustawienia subwoofera pominięte —
+w aucie nie ma subwoofera. Kod i uzasadnienie każdej krzywej:
+`src/audio/dsp.py`; graf: `src/audio/pipewire_ctrl.py`.
+
+**Auto, dla którego to jest strojone:** Alfa Romeo 156 sedan, kierownica
+po lewej (kierowca = **lewy przód**), 4 × Kenwood KFC-S1756 (16,5 cm,
+współosiowe) w **czterech drzwiach** (tylne w tylnych drzwiach, nie na
+półce), fabryczne głośniki wysokotonowe w słupkach A na **tym samym**
+kanale co przednie drzwi (pasywnie, bez dodatkowych zwrotnic), **bez
+subwoofera**, 4 kanały FL FR RL RR z TDA7850 przez wtyczkę ISO.
+
+#### Tor sygnału
+
+```
+wejście L/P → przedwzmacniacz (zapas + głośność źródła)
+  → korektor 10-pasmowy (preset + bas / środek / sopran)
+  → efekty: półka 80 Hz (podbicie basu + Loudness + korekcja z głośnością
+            + dynamika), szczyt 2,5 kHz (dynamika), półka 8 kHz (Loudness
+            + korekcja z głośnością)
+  → PRZÓD: poszerzenie (środek/bok, bok powyżej 160 Hz) → podniesienie
+           sceny (500 Hz / 4 kHz) → filtr górnoprzepustowy przodu → DTA
+           → fader × balans × poziom DTA → FL / FR
+  → TYŁ:   matryca „Przestrzeń” (§ 14.1) → półka 7 kHz → filtr
+           górnoprzepustowy tyłu → opóźnienie „Przestrzeni” → DTA
+           → fader × balans × poziom DTA → RL / RR
+```
+
+* **Topologia grafu jest stała** — każde ustawienie to wartość węzła,
+  zmieniana na żywo (`pw-cli set-param`), bez restartu i bez przerwy
+  w dźwięku. „Wyłączone” = te same węzły z wartością neutralną.
+* **Zapas przed przesterowaniem (preamp).** Najwyższy punkt
+  charakterystyki całego toru (preset, bas / środek / sopran, efekty,
+  podniesienie sceny, poszerzenie — liczony z prawdziwych filtrów, osobno
+  dla przodu i tyłu, RAZEM z filtrami górnoprzepustowymi, w krokach
+  0,5 dB) to `status.headroom_db`. Głośność (`wpctl`) działa PRZED grafem,
+  więc przedwzmacniacz ścisza tylko o tyle, ile przy **bieżącej**
+  głośności (i bieżącym `volume_adjust`) przekroczyłoby 0 dBFS
+  (`status.attenuation_db`). Przy cichym słuchaniu nic nie jest ściszane —
+  Loudness i podbicia działają w pełni; dopiero blisko maksimum gałki
+  preamp zaczyna odejmować i dalsze kręcenie w górę już nie zwiększa
+  poziomu (zamiast przesterowania). Przy podgłaśnianiu preamp idzie od
+  razu (bez czekania), przy ściszaniu z małym opóźnieniem.
+  `GET /api/audio/dsp` → `status.headroom_db`, `status.attenuation_db`,
+  `status.preamp_db`.
+* **Koszt CPU:** 62 węzły w kwadro z matrycą (42 filtry biquad, 12
+  mikserów, 6 linii opóźniających, 2 odwracacze) — ok. 10 mln mnożeń na
+  sekundę, poniżej 1 % jednego rdzenia (szacunek; sprawdź `pw-top`).
+* Wyłącznik awaryjny: `audio.dsp_enabled: false` = graf bez tych stopni
+  (jak przed tą zmianą). Gdy graf z efektami nie wstanie (dwa razy pod
+  rząd), BCM **najpierw** rezygnuje z efektów i uruchamia ten sam układ
+  (kwadro, matryca tyłu, fader) bez nich — w logu: `EQ graph with the JVC
+  DSP stages did not start`. Dopiero gdy i taki graf nie wstanie, działają
+  wcześniejsze kroki awaryjne (lustro tyłu, potem stereo).
+
+#### Klucze `audio.` (wszystkie zmienialne przez `/api/audio/dsp`)
+
+| Klucz | Auto | Stanowisko | Wartości / co robi |
+|-------|------|------------|--------------------|
+| `dsp_enabled` | `true` | `true` | stopnie DSP w grafie |
+| `mid` | `0` | `0` | środek −9..+9 kroków (krok = +1 dB na każdym z pasm 500 Hz / 1 kHz / 2 kHz; pasma się nakładają, więc +9 daje szczyt ok. +12,6 dB przy 1 kHz); bas i sopran zostają w dB, −12..+12 (zgodność z zapisanymi ustawieniami) |
+| `loudness` | `0` | `0` | 0 / 1 / 2: bas +4 / +7 dB, sopran +2 / +3 dB przy cichym słuchaniu, zanika liniowo (w dB) od ok. 25 % do ok. 71 % głośności |
+| `bass_boost` | `0` | `0` | 0..5 → +2 / +3 / +4 / +5 / +6 dB na półce 80 Hz |
+| `vol_link` | `false` | `false` | korekcja z głośnością: od ok. 32 % do ok. 79 % głośności bas rośnie do +3 dB, sopran do +1 dB |
+| `sound_response` | `0` | `0` | 0..3: bas +1,5 / +3 / +4 dB i 2,5 kHz +1 / +1,5 / +2 dB |
+| `sound_lift` | `off` | `off` | `off` / `low` / `middle` / `high`: tylko przód, 4 kHz +1 / +2 / +3 dB i 500 Hz −1 / −1,5 / −2 dB |
+| `space_enhance` | `off` | `off` | `off` / `small` / `medium` / `large`: poszerzenie przodu, bok ×0,15 / 0,3 / 0,5 |
+| `hpf_front_hz`, `hpf_rear_hz` | `50` | `0` | `0` = wył. albo 30, 40, 50, 60, 70, 80, 90, 100, 120, 150, 180, 220, 250 Hz |
+| `hpf_front_slope`, `hpf_rear_slope` | `12` | `12` | 12 albo 24 dB/okt |
+| `dta_position` | `driver` | `off` | `off` / `driver` / `passenger` / `front_all` |
+| `dta_car` | `alfa156_sedan` | `alfa156_sedan` | preset odległości („typ auta”) |
+| `dta_distances` | tabela niżej | z presetu | cm 0..610, osobno dla każdego miejsca i głośnika |
+| `dta_gains` | same `0` | same `0` | dB −8..0, osobno dla każdego miejsca i głośnika |
+| `volume_adjust` | same `0` | same `0` | dB −15..+6 dla `android_auto`, `bluetooth`, `fm_radio` (zarezerwowane, patrz niżej) |
+
+Sumy efektów mają sufity: **półka basu najwyżej +9 dB** (tyle zniosą
+głośniki 16,5 cm w drzwiach bez subwoofera — więcej to tylko wychylenie
+membrany i stuki boczków), **półka sopranu najwyżej +4 dB**, podniesienie
+sceny najwyżej +3 dB — fabryczne głośniki wysokotonowe w słupkach są
+pasywne i delikatne. Wartości zależne od głośności (Loudness, korekcja
+z głośnością) zmieniają się w krokach 1 dB, ok. 0,3 s po ostatnim ruchu
+gałki (najpóźniej 3 s przy ciągłym kręceniu; nie przy każdym ząbku):
+zmiana wzmocnienia filtra zeruje jego stan, a na półce basu przy głośnej
+muzyce to słyszalne „pyknięcie”. Pełne Loudness 2 to w całym zakresie
+głośności ok. 7 takich zmian basu i 3 sopranu.
+
+**Dlaczego filtr 50 Hz / 12 dB w aucie.** KFC-S1756 w nieszczelnych
+drzwiach (to nie jest obudowa) poniżej ok. 50 Hz daje głównie wychylenie
+membrany i drgania boczków, a nie ciśnienie akustyczne — a podbicie basu,
+Loudness i najniższe pasmo EQ pchałyby tam najwięcej energii. Łagodne
+12 dB/okt. zostawia „ciepło” basu (wnętrze sedana samo podbija najniższą
+oktawę), a nie ma subwoofera, który przejąłby niższe częstotliwości — więc
+nie ustawiaj wyżej niż 60–70 Hz. 24 dB/okt. (Linkwitz-Riley, −6 dB na
+częstotliwości filtra) tnie ostrzej, gdy przy podbiciu basu drzwi dalej
+stukają. „Wył.” = oba filtry na 10 Hz (niesłyszalne, chronią przed
+podźwiękami).
+
+**Poszerzenie przodu.** `L' = L + s·HP(L − P)`: sygnał bezpośredni
+zostaje bez zmian (wzmocnienie 1), dochodzi tylko różnica kanałów powyżej
+160 Hz. Środek (wokal) i bas grają dokładnie tak głośno jak przedtem,
+a balans przód/tył się nie przesuwa; to, co szerokie w nagraniu
+(instrumenty z boku, pogłos), staje się wyraźniejsze — to daje wrażenie
+szerszej sceny. Najgorszy przypadek (sygnał w przeciwfazie, +1,2..+6 dB)
+pokrywa zapas preampu. Bas poniżej ok. 160 Hz zostaje mono (fale > 1,7 m, w aucie i tak
+nielokalizowalne; różnica w przeciwfazie między drzwiami tylko by się
+znosiła). Wymaga `channels: 4` i PipeWire ≥ 1.0 (węzeł `invert`, jak
+„Przestrzeń”); inaczej `status.space_available` = `false` i ustawienie
+czeka.
+
+#### DTA — wyrównanie czasowe
+
+Każdy głośnik dostaje opóźnienie `(najdalszy − własna odległość) / 343 m/s`
+— dźwięk ze wszystkich czterech dociera do głowy naraz, a scena przesuwa
+się na środek przed słuchaczem. Mniejsza odległość = większe opóźnienie
+tego głośnika. Zmiana odległości jest wysyłana ok. 0,3 s po ostatnim
+ruchu gałki i może raz cicho cyknąć (przesuwa się linia opóźniająca). Najdalszy głośnik ma 0, maks. 610 cm ≈
+17,8 ms. Poziom (−8..0 dB) dodatkowo ścisza bliższe głośniki. Opóźnienie
+„Przestrzeni” (`rear_delay_ms`, § 14.1) **dodaje się** do opóźnienia DTA
+tyłu (dwa węzły po kolei), więc tył przychodzi dokładnie `rear_delay_ms`
+po przodzie.
+
+**Odległość przodu** = punkt między tweeterem w słupku A a głośnikiem
+w drzwiach: oba grają ten sam kanał przez fabryczną zwrotnicę, głośnik
+w drzwiach niesie prawie wszystko, co lokalizuje głos, więc punkt leży
+bliżej niego — zmierz oba i weź ok. `(2 × drzwi + słupek) / 3`.
+
+Preset `alfa156_sedan` (SZACUNKI — zmierz taśmą):
+
+| Miejsce | FL | FR | RL | RR |
+|---------|----|----|----|----|
+| `driver` (kierowca) | 75 | 130 | 105 | 150 |
+| `passenger` (lustro) | 130 | 75 | 150 | 105 |
+| `front_all` (między fotelami) | 95 | 95 | 125 | 125 |
+
+`POST /api/audio/dsp` z `{"dta_reset": true}` przywraca odległości
+z presetu i poziomy 0 dB dla **wybranego** miejsca (inne zostają).
+
+#### Głośność źródła
+
+Przesunięcie −15..+6 dB na przedwzmacniaczu, przełączane samo, gdy zmienia
+się źródło:
+
+* `android_auto` — telefon połączony z Android Auto
+  (`multimedia.openauto_status` = `connected`); ma pierwszeństwo,
+* `bluetooth` — telefon gra przez A2DP (`bt.media_playing`),
+* `fm_radio` — zarezerwowane: w kodzie nie ma modułu radia FM, więc dziś
+  nigdy nie jest aktywne (ustawienie czeka na moduł radia),
+* wszystko inne (dźwięki systemowe, nierozpoznane) — 0 dB. Odtwarzacza
+  plików i AUX w kodzie nie ma.
+
+Przy zmianie źródła nowe przesunięcie idzie od razu (jeden skok poziomu,
+bez narastania). Stan źródła jest odczytywany także przy starcie modułu
+audio (gdy Android Auto już jest połączone albo telefon już gra). W czasie
+rozmowy telefonicznej przesunięcie = 0 dB (rozmowa też idzie przez
+`bcm_eq_sink`, a nie jest źródłem muzyki).
+
+Plus (+1..+6 dB) dla źródeł, które grają za cicho, działa tylko tak
+daleko, jak pozwala zapas: przy niższej głośności w pełni, blisko maksimum
+gałki (szczególnie z podbiciami) preamp go znosi — nic nie przesteruje.
+
+#### API
+
+* `GET /api/audio/dsp` — ustawienia, `status` (co DSP robi teraz:
+  `effects_db`, `headroom_db`, `attenuation_db`, `preamp_db`, `source`,
+  `call_active`, `dta_delay_ms`, `space_available`, `reason`) i `choices`
+  (dozwolone wartości).
+* `POST /api/audio/dsp` — dowolny podzbiór kluczy z tabeli plus
+  `dta_reset`; tabele DTA i `volume_adjust` można podać częściowo
+  (`{"dta_distances": {"driver": {"fl": 80}}}`). Wszystko jest
+  sprawdzane przed zmianą: zła wartość = 400 z listą `fields`, nic się nie
+  zmienia; liczby są obcinane do zakresu, a częstotliwości filtra muszą być
+  z listy (55 Hz = błąd, nie zaokrąglenie). Ciało do 4 KB.
+* `GET/POST /api/audio/eq` — dodatkowo `mid` (z `mid_step_db`; bas i sopran
+  w `tone_unit` = dB), a preset `user` = `custom`. Stare nazwy presetów
+  z `local.yaml` (`rock`, `bass_boost`) działają dalej, ale na liście
+  `presets` (przyciski) są tylko wtedy, gdy jeden z nich jest wybrany —
+  obok efektu BASS BOOST i presetu `hard_rock` byłyby duplikatami.
+* Pokrętło panelu (§ 14.2) może prowadzić `mid`, odległości i poziomy DTA
+  (`dta_dist_fl` … `dta_gain_rr`, dla wybranego miejsca) i głośność źródeł
+  (`vol_adj_android_auto`, `vol_adj_bluetooth`, `vol_adj_fm_radio` —
+  ostatnie zarezerwowane, jak wyżej).
+  Przełączniki (Loudness, filtr, miejsce…) nie są celem pokrętła.
+
+#### Strojenie w Alfie 156 — krok po kroku
+
+Postój, silnik na biegu jałowym (szum jak w trasie, tylko cichszy), drzwi
+zamknięte. Utwór dobrze znany, z wyraźnym wokalem w środku; potem coś
+z basem.
+
+1. **Start od zera:** preset `flat`, bas / środek / sopran 0, efekty
+   wyłączone, fader i balans 0, „Przestrzeń” jak w § 14.1.
+2. **Zmierz odległości taśmą** z fotela kierowcy w normalnej pozycji, od
+   miejsca między uszami (np. zagłówek przesunięty do głowy):
+   * do środka siatki głośnika w lewych i prawych przednich drzwiach oraz
+     do tweetera w lewym i prawym słupku A; przód = `(2 × drzwi + słupek) / 3`,
+   * do środka siatek w tylnych drzwiach,
+   * wpisz w `dta_distances.driver` (cm, zaokrąglone do 1 cm). Pasażer:
+     to samo z jego fotela (albo lustro), `front_all` — z punktu między
+     zagłówkami.
+3. **DTA = `driver`.** Wokal ma stać na środku deski, nie przy lewych
+   drzwiach. Ciągnie w lewo → ZMNIEJSZ odległość FL o 5–10 cm (mniejsza
+   odległość = więcej opóźnienia lewego przodu), w prawo → zmniejsz FR. Gdy środek jest, a jeden
+   bok wciąż głośniejszy — poziom DTA tego głośnika −1..−2 dB.
+4. **Filtry:** przód i tył 50 Hz / 12 dB. Utwór z mocnym basem, gałka do
+   typowej głośności w trasie: boczki drzwi stukają albo bas „trzepocze” →
+   60–70 Hz albo 24 dB/okt. Tył możesz dać wyżej (70–80 Hz) — tylne drzwi
+   mają grać przestrzeń, nie bas.
+5. **Barwa:** preset albo bas / środek / sopran. Za dużo dudnienia przy
+   ~100–200 Hz w drzwiach → środek albo pasmo 125/250 Hz w dół, nie bas.
+6. **Efekty (w trasie):**
+   * Loudness 1 — gdy często słuchasz cicho; przy głośnym słuchaniu i tak
+     zanika,
+   * korekcja z głośnością — przy szybszej jeździe (szum opon), sprawdź na
+     autostradzie, czy bas nie dudni przy wysokiej głośności,
+   * podbicie basu najwyżej 2–3 na tych głośnikach; jeśli drzwi stukają,
+     cofnij albo podnieś filtr,
+   * podniesienie sceny `low`/`middle` — scena ma się podnieść z drzwi na
+     wysokość deski; jeśli sopran zaczyna kłuć / syczeć, zejdź niżej
+     (tweetery są fabryczne i pasywne),
+   * poszerzenie `small` — scena szersza niż słupki, wokal nadal w środku;
+     jeśli wokal „rozjeżdża się” albo słychać fazowe „kręcenie” w głowie,
+     wyłącz.
+7. **Głośność źródeł:** ten sam utwór z telefonu przez Bluetooth i przez
+   Android Auto; cichsze źródło podnieś o kilka dB albo głośniejsze ścisz
+   (lepiej ściszać — minus nigdy nie przesteruje).
+8. **Na koniec posłuchaj z kanapy** (tył: muzyka, nie sam pogłos) i z fotela
+   pasażera z `dta_position: front_all` albo `passenger`.
+
+**Co sprawdzić w aucie (nie dało się na stanowisku):**
+
+* log BCM: `EQ filter-chain started (… 4 ch, rear matrix, JVC DSP)`; brak
+  `, JVC DSP` → `audio.dsp_enabled` albo fallback (patrz wyżej),
+* `pw-top`: obciążenie łańcucha EQ (kolumna BUSY / W/Q) — powinno być
+  pomijalne,
+* brak trzasków przy kręceniu głośnością z włączonym Loudness / korekcją
+  z głośnością (krok 0,5 dB); jeśli słychać — zgłoś, krok zostanie
+  zwiększony,
+* `speaker-test -D pipewire -c 2 -t wav` z DTA `driver`: „Front Left”
+  i „Front Right” z fotela kierowcy w tej samej odległości od środka,
+* odległości z presetu to szacunki — po pomiarze wpisz prawdziwe.
+
 ---
 
 ## 15. Konfiguracja modułów

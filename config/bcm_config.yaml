@@ -456,7 +456,80 @@ audio:
   # kierowcy niż przednie (ok. 3 ms drogi dźwięku). Dodatkowe 10 ms trzyma
   # tył w oknie efektu Haasa (5-20 ms): ucho łączy oba dźwięki w jeden
   # i lokalizuje scenę z przodu, a do echa (> ok. 30 ms) jest daleko.
+  # Z włączonym DTA (dta_position niżej) różnica odległości jest już
+  # wyrównana, więc tył przychodzi dokładnie rear_delay_ms po przodzie.
   rear_delay_ms: 10
+  # ── Ustawienia dźwięku w stylu JVC (src/audio/dsp.py, docs/WDROZENIE_M910Q.md
+  # § 14.3). Wszystko zmienia się na żywo (bez przerwy w dźwięku) przez
+  # /api/audio/dsp i zapisuje samo do config/local.yaml jak preset i fader.
+  # false = graf bez tych stopni (sam korektor, fader, tył) — wyłącznik
+  # awaryjny; gdy graf z efektami nie wstanie, BCM sam spróbuje bez nich
+  # (ten sam układ: kwadro, tył, fader zostają).
+  dsp_enabled: true
+  # Środek (EASY EQ): -9..+9 kroków po 1 dB na KAŻDYM z pasm 500 Hz / 1 kHz /
+  # 2 kHz (nakładają się: +9 = szczyt ok. +12,6 dB przy 1 kHz). Bas i sopran
+  # (bass / treble) zostają w dB, -12..+12.
+  mid: 0
+  # Efekty — w aucie domyślnie wyłączone, dobierz je na ucho wg § 14.3.
+  # Podbicia są automatycznie "zapłacone" ściszeniem na wejściu, ale tylko
+  # o tyle, ile przy bieżącej głośności przekroczyłoby pełną skalę — przy
+  # cichym słuchaniu nic nie jest ściszane, a nic nie przesteruje karty.
+  # Loudness 0/1/2: bas (+4/+7 dB) i sopran (+2/+3 dB) przy cichym słuchaniu,
+  # zanika do zera przy ok. 70 % głośności.
+  loudness: 0
+  # Podbicie basu 0..5 (półka 80 Hz: +2/+3/+4/+5/+6 dB). Najwyżej +6 dB:
+  # głośniki 16,5 cm w drzwiach bez subwoofera — więcej to tylko wychylenie
+  # membrany i drgające boczki, nie więcej basu.
+  bass_boost: 0
+  # Korekcja z głośnością: im głośniej, tym więcej basu (do +3 dB) i trochę
+  # sopranu (+1 dB) — maskuje szum drogi przy wyższej prędkości.
+  vol_link: false
+  # Dynamika 0..3: lekki bas + trochę 2,5 kHz dla skompresowanej muzyki.
+  sound_response: 0
+  # Podniesienie sceny (tylko przód): off/low/middle/high — +1..+3 dB przy
+  # 4 kHz (fabryczne głośniki wysokotonowe w słupkach A) i lekki spadek
+  # 500 Hz w drzwiach. Najwyżej +3 dB: fabryczne tweetery są pasywne i delikatne.
+  sound_lift: 'off'
+  # Poszerzenie przodu: off/small/medium/large (wymaga channels: 4
+  # i PipeWire >= 1.0). Bas poniżej ~160 Hz zostaje mono.
+  space_enhance: 'off'
+  # Filtry górnoprzepustowe (para przód / para tył): 0 = wył. (pełne pasmo)
+  # albo 30, 40, 50, 60, 70, 80, 90, 100, 120, 150, 180, 220, 250 Hz;
+  # nachylenie 12 albo 24 dB/okt. 50 Hz / 12 dB: KFC-S1756 w nieszczelnych
+  # drzwiach poniżej ~50 Hz daje głównie wychylenie i stuki boczków, a nie
+  # ciśnienie — filtr to obcina, a łagodne 12 dB zostawia "ciepło" basu
+  # (wnętrze sedana samo podbija najniższą oktawę). Brak subwoofera = nie
+  # ma czego przejmować poniżej, więc nie wyżej niż ~60-70 Hz.
+  hpf_front_hz: 50
+  hpf_front_slope: 12
+  hpf_rear_hz: 50
+  hpf_rear_slope: 12
+  # Wyrównanie czasowe (DTA): off / driver (kierowca, lewy przód) /
+  # passenger / front_all (punkt między przednimi fotelami). Opóźnienie
+  # każdego głośnika = (najdalszy - własna odległość) / 343 m/s, więc dźwięk
+  # ze wszystkich czterech dociera do głowy naraz. Tylne "przestrzenne"
+  # rear_delay_ms DODAJE SIĘ do opóźnienia DTA tyłu.
+  dta_position: driver
+  dta_car: alfa156_sedan
+  # Odległości w cm (0..610) od głowy słuchacza. SZACUNKI dla 156 sedan —
+  # zmierz taśmą (§ 14.3) i popraw. Przód = punkt między tweeterem w słupku A
+  # a głośnikiem w drzwiach, bliżej głośnika: ok. (2 x drzwi + słupek) / 3.
+  dta_distances:
+    driver: {fl: 75, fr: 130, rl: 105, rr: 150}
+    passenger: {fl: 130, fr: 75, rl: 150, rr: 105}
+    front_all: {fl: 95, fr: 95, rl: 125, rr: 125}
+  # Poziom każdego głośnika w dB (-8..0, tylko ściszanie), osobno dla miejsca.
+  dta_gains:
+    driver: {fl: 0, fr: 0, rl: 0, rr: 0}
+    passenger: {fl: 0, fr: 0, rl: 0, rr: 0}
+    front_all: {fl: 0, fr: 0, rl: 0, rr: 0}
+  # Głośność źródła w dB (-15..+6): wyrównuje ciche / głośne źródła.
+  # Rozpoznawane: android_auto (telefon połączony z AA), bluetooth (A2DP
+  # gra). fm_radio: zarezerwowane — w kodzie nie ma modułu radia FM, więc
+  # dziś nigdy nie jest aktywne. Inne źródła i rozmowa telefoniczna = 0 dB.
+  # Plus (dla źródeł, które grają za cicho) działa tylko tak daleko, jak
+  # pozwala zapas: blisko maksimum gałki preamp go znosi — nic nie przesteruje.
+  volume_adjust: {android_auto: 0, bluetooth: 0, fm_radio: 0}
   # Głośność po starcie. default = startup_volume (zmienialne na ekranie Audio),
   # last = ostatnia głośność, ale nie więcej niż startup_volume_max (żeby rano
   # nie przywitał cię wczorajszy koncert). Stare master_volume z local.yaml

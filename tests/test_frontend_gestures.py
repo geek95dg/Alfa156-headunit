@@ -671,11 +671,15 @@ def test_a1_gauges_in_chromium():
 
 
 @pytest.mark.timeout(150)
-def test_audio_layout_in_chromium():
+def test_audio_layout_in_chromium(tmp_path):
     """Audio screen at 1520x720, quad + Przestrzeń + an error shown: the
     error line and the rear section down to the delay row fit without
-    scrolling, nothing clipped or wider than its card (see the harness)."""
-    res = subprocess.run([NODE, str(JS / "audio_layout_browser_smoke.js")],
+    scrolling, nothing clipped or wider than its card; the full preset list
+    with the Polish labels fits its buttons (see the harness)."""
+    from src.dashboard.i18n import STRINGS
+    pl = tmp_path / "pl.json"
+    pl.write_text(json.dumps(STRINGS["pl"]), encoding="utf-8")
+    res = subprocess.run([NODE, str(JS / "audio_layout_browser_smoke.js"), str(pl)],
                          capture_output=True, text=True, timeout=120)
     out = res.stdout.strip()
     if res.returncode == 0 and out.startswith("SKIP:"):

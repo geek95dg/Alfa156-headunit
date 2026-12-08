@@ -148,7 +148,7 @@ const DataStore = (() => {
          * component lets the focus go again.
          */
         sendKnobFocus(target) {
-            const t = (typeof target === "string" && /^(bass|treble|fader|balance|eq[0-9]|rear_width|rear_delay)$/.test(target))
+            const t = (typeof target === "string" && /^(bass|treble|fader|balance|eq[0-9]|rear_width|rear_delay|mid|dta_dist_fl|dta_dist_fr|dta_dist_rl|dta_dist_rr|dta_gain_fl|dta_gain_fr|dta_gain_rl|dta_gain_rr|vol_adj_android_auto|vol_adj_bluetooth|vol_adj_fm_radio)$/.test(target))
                 ? target : null;
             if (_inputWs && _inputWs.readyState === WebSocket.OPEN) {
                 try {

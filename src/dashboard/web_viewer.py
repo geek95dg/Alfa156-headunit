@@ -1978,7 +1978,8 @@ _TRACKING_ENDPOINTS = frozenset({"trips_page", "api_tracking_trips", "api_tracki
 _READONLY_ENDPOINTS = frozenset({
     "index", "static", "css", "js", "assets", "splash_asset", "api_i18n",
     "api_data", "api_config_get", "api_modules_get", "api_swc_get",
-    "api_swc_learn_status", "api_audio_eq_get", "api_ready_get", "api_boot_mode",
+    "api_swc_learn_status", "api_audio_eq_get", "api_audio_dsp_get",
+    "api_ready_get", "api_boot_mode",
     "api_dvr_list", "api_dvr_play", "api_dvr_usb_status", "api_dvr_usb_browse",
     "aa_status", "aa_config_get", "bt_status", "bt_devices", "bt_connected",
     "bt_pairing_status", "api_radio_status", "api_phone_contacts",
@@ -3852,6 +3853,7 @@ class WebViewer:
 
         @app.route("/api/audio/eq", methods=["GET"])
         def api_audio_eq_get():
+            from src.audio import dsp as _dsp
             from src.audio.pipewire_ctrl import EQ_PRESETS, EQ_FREQUENCIES
             pw = _get_audio_ctrl()
             vol = _get_audio_internal("volume")
@@ -3862,9 +3864,20 @@ class WebViewer:
                 "gains": list(EQ_PRESETS.get(preset, [0] * 10)),
                 "custom_gains": list(EQ_PRESETS.get("custom", [0] * 10)),
                 "frequencies": EQ_FREQUENCIES,
-                "presets": list(EQ_PRESETS.keys()),
+                # Preset buttons: the JVC set + custom. The legacy names
+                # ("rock", "bass_boost") still load and are still accepted
+                # by POST; they are listed only while one is selected, so
+                # the list has no near-duplicates (and no second bass
+                # boost next to the BASS BOOST effect).
+                "presets": [p for p in EQ_PRESETS
+                            if p not in _dsp.LEGACY_PRESETS or p == preset],
+                # bass / treble: dB (-12..+12, unchanged); mid: JVC steps
+                # -9..+9 of mid_step_db on each of 3 bands (src/audio/dsp.py).
                 "bass": pw.bass if pw else 0,
                 "treble": pw.treble if pw else 0,
+                "tone_unit": _dsp.TONE_UNIT,
+                "mid": getattr(pw, "mid", 0) if pw else 0,
+                "mid_step_db": _dsp.MID_STEP_DB,
                 "fader": pw.fader if pw else 0,
                 "balance": pw.balance if pw else 0,
                 "channels": channels if isinstance(channels, dict) else
@@ -3909,7 +3922,9 @@ class WebViewer:
             # else in the body is ignored), then apply — a bad field must not
             # leave a half-applied change behind.
             errors: list = []
-            preset = data.get("preset") if "preset" in data else None
+            from src.audio import dsp as _dsp
+            # "user" (the JVC name) is accepted for "custom".
+            preset = _dsp.canonical_preset(data.get("preset")) if "preset" in data else None
             if "preset" in data and not (isinstance(preset, str) and preset in EQ_PRESETS):
                 errors.append("preset")
             gains = None
@@ -3919,6 +3934,7 @@ class WebViewer:
                     errors.append("gains")
             bass = _audio_num(data, "bass", _as.TONE_MIN, _as.TONE_MAX, errors)
             treble = _audio_num(data, "treble", _as.TONE_MIN, _as.TONE_MAX, errors)
+            mid = _audio_num(data, "mid", _dsp.MID_MIN, _dsp.MID_MAX, errors)
             fader = _audio_num(data, "fader", _as.FADER_MIN, _as.FADER_MAX, errors)
             balance = _audio_num(data, "balance", _as.BALANCE_MIN, _as.BALANCE_MAX, errors)
             rear_mode = None
@@ -3950,7 +3966,8 @@ class WebViewer:
             # Availability checks also come BEFORE any change: a request that
             # will fail must not leave the startup settings half-applied.
             sound_fields = (preset is not None or gains is not None or bass is not None
-                            or treble is not None or fader is not None or balance is not None
+                            or treble is not None or mid is not None
+                            or fader is not None or balance is not None
                             or rear_mode is not None or rear_width is not None
                             or rear_delay is not None)
             pw = _get_audio_ctrl()
@@ -3993,6 +4010,8 @@ class WebViewer:
                     bass if bass is not None else pw.bass,
                     treble if treble is not None else pw.treble,
                 ) and ok
+            if mid is not None:
+                ok = pw.set_mid(mid) and ok
             if fader is not None:
                 ok = pw.set_fader(fader) and ok
             if balance is not None:
@@ -4003,6 +4022,70 @@ class WebViewer:
             if persisted is not None:
                 body["persisted"] = bool(persisted)
             return jsonify(body)
+
+        # --- JVC-style DSP: effects, HPF, time alignment, volume adjust ---
+        # (src/audio/dsp.py). A route of its own: /api/audio/eq keeps the
+        # EQ / tones / fader / rear it always had.
+
+        def _audio_dsp_choices() -> dict:
+            from src.audio import dsp as _dsp
+            return {
+                "loudness": list(range(_dsp.LOUDNESS_MAX + 1)),
+                "bass_boost": list(range(_dsp.BASS_BOOST_MAX + 1)),
+                "sound_response": list(range(_dsp.SOUND_RESPONSE_MAX + 1)),
+                "sound_lift": list(_dsp.SOUND_LIFT_LEVELS),
+                "space_enhance": list(_dsp.SPACE_LEVELS),
+                "hpf_hz": list(_dsp.HPF_CHOICES),
+                "hpf_slope": list(_dsp.HPF_SLOPES),
+                "dta_position": list(_dsp.DTA_POSITIONS),
+                "dta_car": list(_dsp.DTA_CAR_PRESETS),
+                "dta_distance_cm": [_dsp.DTA_DIST_MIN_CM, _dsp.DTA_DIST_MAX_CM],
+                "dta_gain_db": [_dsp.DTA_GAIN_MIN_DB, _dsp.DTA_GAIN_MAX_DB],
+                "volume_adjust_db": [_dsp.VOLUME_ADJUST_MIN_DB, _dsp.VOLUME_ADJUST_MAX_DB],
+                "volume_adjust_sources": list(_dsp.VOLUME_ADJUST_SOURCES),
+            }
+
+        @app.route("/api/audio/dsp", methods=["GET"])
+        def api_audio_dsp_get():
+            from src.audio import audio_state as _as
+            pw = _get_audio_ctrl()
+            settings = getattr(pw, "dsp_settings", None) if pw else None
+            status = getattr(pw, "dsp_status", None) if pw else None
+            # Re-validated through the load-time repair: the controller is
+            # trusted, but nothing odd may reach the UI either way.
+            body = _as.load_dsp_settings(
+                {f"audio.{k}": v for k, v in settings.items()}
+                if isinstance(settings, dict) else {})
+            body["status"] = status if isinstance(status, dict) else None
+            body["choices"] = _audio_dsp_choices()
+            return jsonify(body)
+
+        @app.route("/api/audio/dsp", methods=["POST"])
+        def api_audio_dsp_set():
+            from src.audio import audio_state as _as
+            data, err = _audio_body()
+            if err:
+                return err
+            # Whitelisted fields only (anything else is ignored, like
+            # /api/audio/eq); everything validated before anything changes.
+            fields = {k: data[k] for k in _as.DSP_KEYS if k in data}
+            errors = _as.dsp_change_errors(fields)
+            reset = None
+            if "dta_reset" in data:
+                reset = data["dta_reset"]
+                if reset is not True and reset is not False:
+                    errors.append("dta_reset")
+            if errors:
+                return jsonify({"ok": False, "error": "invalid", "fields": errors}), 400
+            pw = _get_audio_ctrl()
+            if (fields or reset) and not pw:
+                return jsonify({"ok": False, "error": "audio not available"}), 503
+            ok = True
+            if fields:
+                ok = pw.set_dsp(**fields) and ok
+            if reset:
+                ok = pw.dta_reset() and ok
+            return jsonify({"ok": bool(ok)})
 
         @app.route("/api/audio/volume", methods=["POST"])
         def api_audio_volume_set():

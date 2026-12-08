@@ -31,6 +31,7 @@ import threading
 import time
 from typing import Any, Callable, Optional
 
+from src.audio import dsp
 from src.core.logger import get_logger
 
 log = get_logger("audio.state")
@@ -103,10 +104,16 @@ DEFAULT_REAR_DELAY_MS = 10
 REAR_SHELF_FREQ_HZ = 7000.0
 REAR_SHELF_MAX_CUT_DB = -6.0
 
+#: JVC-style settings (src/audio/dsp.py), each saved as ``audio.<key>``.
+DSP_KEYS = ("loudness", "bass_boost", "vol_link", "sound_response", "sound_lift",
+            "space_enhance", "hpf_front_hz", "hpf_front_slope", "hpf_rear_hz",
+            "hpf_rear_slope", "dta_position", "dta_car", "dta_distances", "dta_gains",
+            "volume_adjust")
+
 #: Keys this module persists (all under ``audio.``).
 PERSISTED_KEYS = ("eq_preset", "eq_custom_gains", "bass", "treble",
                   "fader", "balance", "last_volume",
-                  "rear_mode", "rear_width", "rear_delay_ms")
+                  "rear_mode", "rear_width", "rear_delay_ms", "mid") + DSP_KEYS
 
 SAVE_DELAY_S = 3.0
 SAVE_MAX_WAIT_S = 10.0
@@ -158,6 +165,104 @@ def validate_custom_gains(value: Any) -> Optional[list[int]]:
     while len(out) < EQ_BANDS:
         out.append(0)
     return out
+
+
+# ── JVC-style DSP settings ──────────────────────────────────────────────────
+
+def load_dsp_settings(config: Any) -> dict[str, Any]:
+    """All :data:`DSP_KEYS` from the config, repaired (never raises).
+
+    A missing or garbage value (a hand-edited local.yaml) falls back to the
+    NEUTRAL default — effects off, HPF THROUGH / 12 dB, DTA off with the
+    car preset's distances, 0 dB per source — never to something louder.
+    Discrete selectors are whitelisted, numbers clamped.
+    """
+    get = getattr(config, "get", None)
+
+    def raw(key: str) -> Any:
+        if not callable(get):
+            return None
+        try:
+            return get(f"audio.{key}")
+        except Exception:
+            return None
+
+    car = dsp.valid_choice(raw("dta_car"), tuple(dsp.DTA_CAR_PRESETS), dsp.DEFAULT_DTA_CAR)
+    return {
+        "loudness": clamp_int(raw("loudness"), 0, dsp.LOUDNESS_MAX, 0),
+        "bass_boost": clamp_int(raw("bass_boost"), 0, dsp.BASS_BOOST_MAX, 0),
+        "vol_link": raw("vol_link") is True,
+        "sound_response": clamp_int(raw("sound_response"), 0, dsp.SOUND_RESPONSE_MAX, 0),
+        "sound_lift": dsp.valid_choice(raw("sound_lift"), dsp.SOUND_LIFT_LEVELS, "off"),
+        "space_enhance": dsp.valid_choice(raw("space_enhance"), dsp.SPACE_LEVELS, "off"),
+        "hpf_front_hz": dsp.valid_hpf_hz(raw("hpf_front_hz")),
+        "hpf_front_slope": dsp.valid_hpf_slope(raw("hpf_front_slope")),
+        "hpf_rear_hz": dsp.valid_hpf_hz(raw("hpf_rear_hz")),
+        "hpf_rear_slope": dsp.valid_hpf_slope(raw("hpf_rear_slope")),
+        "dta_position": dsp.valid_choice(raw("dta_position"), dsp.DTA_POSITIONS,
+                                         dsp.DEFAULT_DTA_POSITION),
+        "dta_car": car,
+        "dta_distances": dsp.validate_dta_table(
+            raw("dta_distances"), dsp.DTA_DIST_MIN_CM, dsp.DTA_DIST_MAX_CM,
+            dsp.default_dta_distances(car)),
+        "dta_gains": dsp.validate_dta_table(
+            raw("dta_gains"), dsp.DTA_GAIN_MIN_DB, dsp.DTA_GAIN_MAX_DB,
+            dsp.default_dta_gains()),
+        "volume_adjust": dsp.validate_volume_adjust(raw("volume_adjust")),
+    }
+
+
+def parse_dsp_changes(changes: Any) -> Optional[dict[str, Any]]:
+    """Validate a set of JVC-style changes (web API / set_dsp), strictly.
+
+    Returns the cleaned changes ({} for none) or None when ANY key is
+    unknown or ANY value is invalid — nothing may half-apply. Numbers of
+    the level selectors and tables are clamped; strings, the HPF choices
+    and slopes are whitelisted (55 Hz is rejected, not rounded); bools must
+    be real bools. Use :func:`dsp_change_errors` for the failing field names.
+    """
+    errors, out = _dsp_changes(changes)
+    return None if errors else out
+
+
+def dsp_change_errors(changes: Any) -> list[str]:
+    """The field names :func:`parse_dsp_changes` rejects (sorted as given)."""
+    return _dsp_changes(changes)[0]
+
+
+def _dsp_changes(changes: Any) -> tuple[list[str], dict[str, Any]]:
+    if not isinstance(changes, dict):
+        return ["body"], {}
+    errors: list[str] = []
+    out: dict[str, Any] = {}
+    levels = {"loudness": dsp.LOUDNESS_MAX, "bass_boost": dsp.BASS_BOOST_MAX,
+              "sound_response": dsp.SOUND_RESPONSE_MAX}
+    choices = {"sound_lift": dsp.SOUND_LIFT_LEVELS, "space_enhance": dsp.SPACE_LEVELS,
+               "dta_position": dsp.DTA_POSITIONS, "dta_car": tuple(dsp.DTA_CAR_PRESETS)}
+    for key, value in changes.items():
+        if key in levels:
+            v = clamp_int(value, 0, levels[key])
+        elif key == "vol_link":
+            v = value if isinstance(value, bool) else None
+        elif key in choices:
+            v = dsp.valid_choice(value, choices[key], None)
+        elif key in ("hpf_front_hz", "hpf_rear_hz"):
+            v = dsp.valid_hpf_hz(value, None)
+        elif key in ("hpf_front_slope", "hpf_rear_slope"):
+            v = dsp.valid_hpf_slope(value, None)
+        elif key == "dta_distances":
+            v = dsp.parse_dta_patch(value, dsp.DTA_DIST_MIN_CM, dsp.DTA_DIST_MAX_CM)
+        elif key == "dta_gains":
+            v = dsp.parse_dta_patch(value, dsp.DTA_GAIN_MIN_DB, dsp.DTA_GAIN_MAX_DB)
+        elif key == "volume_adjust":
+            v = dsp.parse_volume_adjust_patch(value)
+        else:
+            v = None
+        if v is None:
+            errors.append(str(key)[:40])
+        else:
+            out[key] = v
+    return errors, out
 
 
 # ── Fader / balance gain law ────────────────────────────────────────────────

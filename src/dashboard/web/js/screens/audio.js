@@ -407,7 +407,9 @@ const AudioScreen = (() => {
     function _presetBtn(rawName, current) {
         const name = String(rawName).replace(/[^a-z0-9_]/gi, "").slice(0, 32);
         if (!name) return "";
-        const label = _esc(name.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase()));
+        // Translated name (i18n preset_<name>, e.g. "Jazda 1"), else the key.
+        const label = _esc(_t("preset_" + name.toLowerCase(),
+            name.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase())));
         return `<button type="button" class="audio-btn${name === current ? " is-active" : ""}"
                     data-audio-preset="${name}" style="font-size:15px;padding:0 10px">${label}</button>`;
     }
