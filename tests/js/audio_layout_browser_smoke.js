@@ -8,7 +8,8 @@
 // a failed change on the error line (the tallest third column):
 //  - without scrolling, the error line and the whole rear section (down to
 //    the bottom of [data-knob-row=rear_delay]) are inside the visible
-//    content area: below the app bar, above the nav bar overlay;
+//    content area: below the app bar, above the nav bar overlay (counted
+//    as shown, although it auto-hides);
 //  - no horizontal scroll, nothing of the rear section wider than its card
 //    (the "Opóźnienie" label button does not clip);
 //  - every rear button is at least 44 px tall;
@@ -129,7 +130,9 @@ async function run(browser, theme) {
             .map((b) => b.outerHTML.slice(0, 80));
         return {
             scrollTop: main.scrollTop, main: box(main),
-            navTop: nav ? nav.getBoundingClientRect().top : window.innerHeight,
+            // The nav bar auto-hides (slides out) but may be swiped in:
+            // the content must fit above it as if it were shown.
+            navTop: window.innerHeight - (nav ? nav.offsetHeight : 0),
             error: box(document.querySelector("[data-audio-error]")),
             delay: box(document.querySelector('[data-knob-row="rear_delay"]')),
             rear: box(rear), wide, clipped, small,

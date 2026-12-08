@@ -10,12 +10,12 @@
  * "Przestrzeń" mode on a graph with the matrix and switched in place (no
  * redraw) — then the EQ presets, the volume at start and Back / Reboot.
  *
- * Height at 1520x720 (root 20.4 px, 48 px buttons): the visible content is
- * ~586 px between the app bar and the nav bar overlay. The error line and
- * the whole rear section (last row bottom ~500 px from the screen top in
- * quad + Przestrzeń, see tests/js/audio_layout_browser_smoke.js) fit
- * without scrolling, so a failed rear change is never reported out of
- * view. Presets / startup volume / Back below them, like the left column's
+ * Height at 1520x720 (measured in Chromium, tests/js/
+ * audio_layout_browser_smoke.js): the content area starts at ~71 px under
+ * the app bar and the nav bar overlay (auto-hidden, ~67 px when swiped in)
+ * leaves it until ~653 px. With quad + Przestrzeń and an error shown, the
+ * error line and the whole rear section end at ~530 px — no scrolling, so
+ * a failed rear change is never reported out of view. Presets / startup volume / Back below them, like the left column's
  * second card, are reached by scrolling the content area — intended, as on
  * the Settings screen; the nav bar is always there to leave the screen.
  *
