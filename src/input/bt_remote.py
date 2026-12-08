@@ -115,8 +115,22 @@ class BTRemoteListener:
 def start_input(config: Any, event_bus: EventBus, hal: Any = None,
                 **kwargs) -> None:
     """Entry point called from main.py to start the input module."""
+    # Knob focus (src/input/knob_focus.py): while the kiosk's Audio screen
+    # holds a lease, the panel knob's VOL+/VOL- move a slider instead of the
+    # volume. prefer_evdev is late-bound: arduino_hid is created below, and
+    # whether it is listening decides which copy of a detent counts (evdev
+    # or the kiosk's).
+    from src.input.knob_focus import KnobFocus, dedup_from_config, ttl_from_config
+    hid_ref: dict = {}
+    knob_focus = KnobFocus(
+        event_bus,
+        ttl_s=ttl_from_config(config),
+        dedup_s=dedup_from_config(config),
+        prefer_evdev=lambda: bool(getattr(hid_ref.get("hid"), "listening", False)),
+    )
+
     # Action dispatcher (keycode → event bus actions)
-    dispatcher = ActionDispatcher(event_bus)
+    dispatcher = ActionDispatcher(event_bus, knob_focus=knob_focus)
 
     # Bridge orphaned SWC actions (media skip, phone answer/hangup) to their
     # real handlers. Without this the wheel next/prev/pickup/hangup do nothing.
@@ -126,6 +140,7 @@ def start_input(config: Any, event_bus: EventBus, hal: Any = None,
     # Arduino HID (resistor-ladder buttons → USB HID keycodes)
     arduino_hid = ArduinoHidListener(event_bus)
     arduino_hid.start()
+    hid_ref["hid"] = arduino_hid
 
     # Arduino serial listener (light sensor, sensor_hub telemetry, BATT: +
     # debug). The config picks the port: arduino.sensor_hub_port, or probing
@@ -152,4 +167,5 @@ def start_input(config: Any, event_bus: EventBus, hal: Any = None,
         "arduino_serial": arduino_serial,
         "bt_remote": bt_remote,
         "voice_aa": voice_aa,
+        "knob_focus": knob_focus,
     })

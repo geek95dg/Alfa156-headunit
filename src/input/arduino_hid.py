@@ -72,6 +72,14 @@ class ArduinoHidListener:
         return self._device is not None
 
     @property
+    def listening(self) -> bool:
+        """The device is open AND its reader thread still runs (a device
+        lost mid-drive ends the thread; ``available`` stays True)."""
+        thread = self._thread
+        return bool(self._running and self.available and thread is not None
+                    and thread.is_alive())
+
+    @property
     def device_name(self) -> str:
         if self._device:
             return self._device.name

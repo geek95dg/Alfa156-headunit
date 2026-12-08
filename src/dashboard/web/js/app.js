@@ -127,15 +127,27 @@ const App = (() => {
         return NAV_SCREENS.indexOf(_currentScreen);
     }
 
+    /** Is `el` a field the user types into (text input, textarea,
+     *  contenteditable)? Non-text inputs (range, checkbox, …) are not. */
+    function isTextEntry(el) {
+        if (!el) return false;
+        if (el.tagName === "TEXTAREA" || el.isContentEditable) return true;
+        if (el.tagName !== "INPUT") return false;
+        return !/^(range|button|checkbox|radio|submit|reset|color|file|image)$/i.test(String(el.type || ""));
+    }
+
     /** Handle keyboard navigation */
     function handleKeyDown(e) {
         // Don't hijack keys when the user is typing in a text field —
         // weather/trip search inputs need every printable key (including
         // 'h', 'H' and arrows for cursor navigation), and Escape should
         // dismiss the OSK rather than navigate.
+        // Only TEXT entry counts: a slider (<input type=range>, e.g. on the
+        // Audio screen after a drag), a checkbox or a button keeps focus too,
+        // and must not stop the kiosk keys (volume knob, stalk, HOME) from
+        // reaching the backend.
         const ae = document.activeElement;
-        if (ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA"
-                   || ae.isContentEditable)) {
+        if (isTextEntry(ae)) {
             return;
         }
 

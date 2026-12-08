@@ -974,6 +974,43 @@ wtedy naprawdę.
   started (… 4 ch)`. Tylne głośniki milczą → sprawdź w `alsamixer -c <karta>`
   kontrolki Surround/Rear (BCM odcisza je przy starcie).
 
+### 14.2 Ekran Audio i pokrętło panelu
+
+Ekran Audio jest ułożony pod główny ekran 1520×720: bas/sopran i
+fader/balans jako szerokie suwaki z kreską środka i przyciskami −/+,
+korektor 10-pasmowy jako szerokie suwaki pionowe, obok presety, głośność po
+starcie (tryb **Domyślna / Ostatnia**, wartość domyślna, limit dla trybu
+„ostatnia”) i układ wyjścia (**Kwadro / Stereo**, tylko do odczytu — zmiana
+przez `audio.channels`). Wszystkie pola dotykowe mają co najmniej 44 px.
+Zmiana suwaka nie przerysowuje ekranu i idzie do BCM ok. 0,4 s po ostatnim
+ruchu (na żywo, bez przerwy w dźwięku).
+
+**Pokrętło.** Stuknięcie w nazwę albo wartość suwaka (nie w sam suwak —
+wartość nie skacze) przełącza pokrętło panelu z głośności na ten suwak:
+wiersz dostaje obwódkę, plakietkę „Pokrętło” z dużą wartością i pasek
+odliczania, a górny pasek pokazuje „pokrętło: Bas”. Przeciągnięcie suwaka
+albo −/+ też go wybiera. Pokrętło wraca do głośności:
+
+* po 5 s bez obrotu (`swc.knob_focus_ttl_s`, liczone też w BCM — zawieszony
+  albo przeładowany kiosk nie zostawi martwej głośności; ekran bierze ten
+  czas z BCM, więc pasek odliczania zgadza się z ustawieniem),
+* po drugim stuknięciu w ten sam suwak, stuknięciu obok, zmianie ekranu,
+* od razu przy rozmowie telefonicznej, oknie wypadkowym (odliczanie / SMS /
+  połączenie 112) i wyłączaniu BCM, oraz gdy kiosk rozłączy się z BCM.
+
+Szczegóły: bramka jest w BCM (`src/input/knob_focus.py`,
+`ActionDispatcher.dispatch_keycode`), bo każdy ząbek przychodzi dwiema
+drogami — evdev z Pro Micro i kopia z przeglądarki kiosku. Gdy Pro Micro
+jest podłączony, liczy się tylko kopia evdev; bez niego (stanowisko) kopia
+z przeglądarki. Dodatkowo ten sam kierunek z drugiego źródła w ciągu
+`swc.knob_dedup_ms` (150 ms) jest pomijany. Przejęcie pokrętła przyjmuje
+tylko kiosk (loopback) — telefon w sieci auta nie może go zabrać, a jego
+klawisze VOL+/− zawsze zmieniają głośność (nigdy nie ruszają suwaka).
+
+> **Uwaga:** przyciski VOL+/− na kierownicy wysyłają te same kody co
+> pokrętło, więc gdy suwak jest wybrany, one też nim ruszają (najdłużej 5 s
+> po ostatnim ruchu). Wyciszenie (MUTE) działa zawsze.
+
 ---
 
 ## 15. Konfiguracja modułów

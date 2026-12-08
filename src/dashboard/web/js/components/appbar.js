@@ -77,8 +77,9 @@ const AppBar = (() => {
                 <span class="text-xs font-bold text-zinc-600 uppercase" data-bind="date">${date}</span>
                 ${_phoneCluster(pv)}
             </div>
-            <div class="flex-1 flex justify-center">
+            <div class="flex-1 flex justify-center items-center">
                 ${_logoImg(theme)}
+                ${_knobChip()}
             </div>
             <div class="flex items-center gap-4 w-[220px] justify-end" data-bind="bar_right"${sideStyle}>
                 ${_alertIcon(av)}
@@ -89,6 +90,31 @@ const AppBar = (() => {
                 <span class="material-symbols-outlined text-zinc-600 cursor-pointer hover:text-red-400 p-1" style="font-size:26px;" title="Restart kiosku" onclick="App.restartKioskModal()">restart_alt</span>
             </div>
         </header>`;
+    }
+
+    // "pokrętło: Bas" while the panel knob drives an Audio slider
+    // (components/knob_focus.js). Rendered empty; the text goes in through
+    // textContent in update() / KnobFocus — never into the markup.
+    function _knobChipText() {
+        try {
+            return (typeof KnobFocus !== "undefined" && KnobFocus && KnobFocus.indicator)
+                ? String(KnobFocus.indicator() || "") : "";
+        } catch (e) { return ""; }
+    }
+
+    function _knobChip() {
+        const on = _knobChipText() !== "";
+        return `<span class="knob-chip" data-bind="knob_chip" style="display:${on ? "inline-flex" : "none"}">`
+            + `<span class="material-symbols-outlined" style="font-size:18px;">rotate_right</span>`
+            + `<span data-bind="knob_chip_text"></span></span>`;
+    }
+
+    function _updateKnobChip(container) {
+        const chip = container.querySelector('[data-bind="knob_chip"]');
+        if (!chip) return;
+        const text = _knobChipText();
+        _setStyle(chip, "display", text ? "inline-flex" : "none");
+        _setText(chip.querySelector ? chip.querySelector('[data-bind="knob_chip_text"]') : null, text);
     }
 
     function _formatTime() {
@@ -286,6 +312,7 @@ const AppBar = (() => {
         _setText(container.querySelector('[data-bind="date"]'), _formatDate());
         _setText(container.querySelector('[data-bind="ext_temp"]'), _formatTemp(data || {}));
         _updatePhone(container, data || {});
+        _updateKnobChip(container);
     }
 
     return { render, update, phoneView, signalIcon, batteryIcon, alertView, ALERT_GLYPHS };

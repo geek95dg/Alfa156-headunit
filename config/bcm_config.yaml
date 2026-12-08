@@ -480,6 +480,18 @@ camera:
   controller: true
 swc:
   enabled: true
+  # Pokrętło na ekranie Audio (src/input/knob_focus.py): stuknięcie w nazwę
+  # albo wartość suwaka (bas, sopran, fader, balans, pasmo EQ) przełącza
+  # pokrętło panelu z głośności na ten suwak. Wraca do głośności samo po
+  # knob_focus_ttl_s bez obrotu (1..30 s), przy rozmowie, oknie wypadkowym
+  # (SMS / 112), wyłączaniu i rozłączeniu kiosku. Uwaga: VOL+/- na
+  # kierownicy wysyła te same kody — w tym czasie też rusza suwakiem.
+  knob_focus_ttl_s: 5
+  # Ten sam ząbek przychodzi dwa razy (evdev + przeglądarka kiosku); drugi
+  # w tym samym kierunku z innego źródła w ciągu tylu ms jest pomijany
+  # (0..300; kopia z przeglądarki potrafi przyjść >70 ms później). Okno
+  # dotyczy tylko różnych źródeł — szybkie ząbki z jednego liczą się wszystkie.
+  knob_dedup_ms: 150
   mapping:
     volume_up:
     - SWC_VOLUP

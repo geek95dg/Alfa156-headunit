@@ -2202,6 +2202,14 @@ def _render_trips_html(trips: Optional[list], gps_line: str,
         "</body></html>\n")
 
 
+def _knob_ttl_ms(ttl_s: Any) -> int:
+    """The knob lease TTL in ms for the payload, bounded to 1..30 s
+    (src/input/knob_focus.py TTL_RANGE_S); 5000 for anything else."""
+    if isinstance(ttl_s, bool) or not isinstance(ttl_s, (int, float)) or ttl_s != ttl_s:
+        return 5000
+    return int(min(30000, max(1000, round(float(ttl_s) * 1000))))
+
+
 class WebViewer:
     """HTML5/Tailwind dashboard served via Flask + WebSocket.
 
@@ -2586,6 +2594,10 @@ class WebViewer:
             "audio_treble": _val("audio.treble", 0),
             "audio_fader": _val("audio.fader", 0),
             "audio_balance": _val("audio.balance", 0),
+            # Knob focus (src/input/knob_focus.py): the slider the panel
+            # knob drives and a CUMULATIVE step counter (seq = the lease) —
+            # not edge-triggered, two detents in one frame must both count.
+            "knob_focus": self._knob_focus_payload(),
             # Notifications (src/core/notifications.py) — expired entries are
             # dropped here, the topic itself is only republished on news.
             "notifications": active_notifications(_val("system.notifications", [])),
@@ -2613,12 +2625,19 @@ class WebViewer:
                 bus.publish(_nav, False)
         return data
 
-    def _handle_browser_key(self, key: str) -> None:
-        """Map browser key to event bus input."""
+    def _handle_browser_key(self, key: str, local: bool = True) -> None:
+        """Map browser key to event bus input.
+
+        ``local`` (loopback = the kiosk) keys go to ``input.raw_keyname``.
+        Keys from any other /ws/input client (a phone on the AP) go to
+        ``input.raw_keyname_remote``: the dispatcher treats them as plain
+        keys, so they never move a slider the kiosk's knob focus holds.
+        """
         if self._event_bus is None:
             return
         mapped = _BROWSER_KEY_MAP.get(key, key.lower())
-        self._event_bus.publish("input.raw_keyname", mapped)
+        topic = "input.raw_keyname" if local else "input.raw_keyname_remote"
+        self._event_bus.publish(topic, mapped)
         log.debug("Browser key: %s -> %s", key, mapped)
 
     def _on_aa_voice_trigger(self, topic: str, value, timestamp: float) -> None:
@@ -2807,6 +2826,10 @@ class WebViewer:
           ``{"type": "activity"}`` — the kiosk was touched (sent by
              components/wake_banner.js, throttled, only during a session
              after a remote wake); nothing but :meth:`_note_ui_activity`.
+          ``{"type": "knob_focus", "target": "<slider>" | null}`` — the
+             Audio screen asks for (or gives back) the panel knob
+             (src/input/knob_focus.py). Loopback (the kiosk) only: a phone
+             on the AP must not be able to take the volume knob away.
         Anything else — oversized, not JSON, wrong types — is dropped.
         ``local``: the connection comes from loopback (the kiosk) — only
         then does any of this count as ``ui.activity``.
@@ -2829,7 +2852,7 @@ class WebViewer:
                 key = data.get("key")
                 if not isinstance(key, str) or not key or len(key) > _MAX_KEY_NAME:
                     return False
-                self._handle_browser_key(key)
+                self._handle_browser_key(key, local)
                 self._note_ui_activity("key", local)
                 return True
             if kind == "aa_touch":
@@ -2844,10 +2867,67 @@ class WebViewer:
             if kind == "activity":
                 self._note_ui_activity("touch", local)
                 return local
+            if kind == "knob_focus":
+                return self._handle_knob_focus(data, client_key, local)
             return False
         except Exception:
             log.debug("Dropped malformed /ws/input message", exc_info=True)
             return False
+
+    def _get_knob_focus(self) -> Any:
+        """The running KnobFocus (``input._internals``), or None."""
+        if self._event_bus is None:
+            return None
+        try:
+            result = self._event_bus.get_last("input._internals")
+        except Exception:
+            return None
+        internals = result[0] if result else None
+        if isinstance(internals, dict):
+            return internals.get("knob_focus")
+        return None
+
+    def _handle_knob_focus(self, data: dict, client_key: Hashable,
+                           local: bool) -> bool:
+        """``{"type": "knob_focus", "target": ...}`` from /ws/input.
+
+        Only the ``target`` field is read: a whitelisted slider name takes
+        the lease for this connection, ``null`` gives it back (only if this
+        connection holds it). Anything else is dropped.
+        """
+        if not local:
+            return False
+        from src.input.knob_focus import valid_target
+        knob = self._get_knob_focus()
+        if knob is None:
+            return False
+        target = data.get("target")
+        if target is None:
+            knob.release("kiosk", owner=client_key)
+            return True
+        if not valid_target(target):
+            return False
+        ok = bool(knob.set(target, owner=client_key))
+        if ok:
+            self._note_ui_activity("touch", local)
+        return ok
+
+    def _knob_focus_payload(self) -> dict:
+        """``{"target": str|None, "seq": int, "steps": int, "ttl_ms": int}``
+        for the payload (target None = no lease, or the input module is off;
+        ttl_ms = the backend idle timeout, so the kiosk's timeout bar and
+        release match swc.knob_focus_ttl_s)."""
+        knob = self._get_knob_focus()
+        if knob is not None:
+            try:
+                st = knob.state()
+                if isinstance(st, dict):
+                    return {"target": st.get("target"), "seq": int(st.get("seq", 0)),
+                            "steps": int(st.get("steps", 0)),
+                            "ttl_ms": _knob_ttl_ms(getattr(knob, "ttl_s", None))}
+            except Exception:
+                log.debug("knob_focus.state() failed", exc_info=True)
+        return {"target": None, "seq": 0, "steps": 0, "ttl_ms": _knob_ttl_ms(None)}
 
     def _serve_input_ws(self, ws: Any, local: bool = False) -> None:
         """Read loop of one /ws/input connection.
@@ -2874,6 +2954,15 @@ class WebViewer:
             # A finger still down when the socket drops would leave the AA
             # button pressed — release whatever this client holds.
             self._release_aa_touch(client_key)
+            # A kiosk that reloads or crashes must not keep the volume knob
+            # captured (KnobFocus also times out by itself).
+            if local:
+                knob = self._get_knob_focus()
+                if knob is not None:
+                    try:
+                        knob.release("kiosk disconnected", owner=client_key)
+                    except Exception:
+                        log.debug("Knob focus release failed", exc_info=True)
             log.info("WebSocket client disconnected (input)")
 
     def _aa_stream_alive(self, generation: int) -> bool:

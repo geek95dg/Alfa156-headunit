@@ -37,6 +37,14 @@
   listener, "Wyślij pozycję teraz" = one POST with {}) and "Ostatni postój"
   (time, coordinates, the map URL as text — no navigation away from the
   kiosk) with their update() slots;
+* knob_focus_smoke.js: components/knob_focus.js — the panel knob drives
+  one Audio slider: whitelist, the cumulative step counter (seq/steps),
+  focus by tap without a value change, steps applied in place and clamped,
+  one debounced commit per burst, release on idle / second tap / tap
+  outside / call / backend null / no confirmation / unbind, the app bar
+  chip; audio_screen_smoke.js: screens/audio.js with it (no full redraw per
+  change, startup-volume editor, channel layout, focus kept over a preset
+  redraw). Both use the fake DOM in knob_fake_dom.js;
 * settings_voice_smoke.js: screens/settings.js — the "Komunikaty głosowe"
   row (whitelisted clicks, slider bounds, the fixed-phrase test button);
 * settings_voice_browser_smoke.js: the same row in headless Chromium at
@@ -503,7 +511,7 @@ def test_call112_in_chromium():
                                      "settings_voice_smoke.js",
                                      "settings_traccar_smoke.js",
                                      "a1_gauges_smoke.js", "live_screens_smoke.js",
-                                     "audio_screen_smoke.js"])
+                                     "audio_screen_smoke.js", "knob_focus_smoke.js"])
 def test_screen_harness(harness):
     res = subprocess.run([NODE, str(JS / harness)], capture_output=True, text=True,
                          timeout=60)

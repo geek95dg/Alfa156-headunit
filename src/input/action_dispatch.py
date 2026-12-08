@@ -8,7 +8,7 @@ Handles keycodes from:
 Entry point: start_input() is called from main.py.
 """
 
-from typing import Any
+from typing import Any, Optional
 
 from src.core.event_bus import EventBus
 from src.core.logger import get_logger
@@ -111,32 +111,78 @@ KEYBOARD_MAP: dict[str, int] = {
 }
 
 
+#: Keycodes the knob focus (src/input/knob_focus.py) may turn into knob
+#: steps: VOL+ = +1, VOL- = -1. Mute and every other key are never gated.
+KNOB_STEP_KEYS: dict[int, int] = {KEY_VOLUMEUP: 1, KEY_VOLUMEDOWN: -1}
+
+#: Bus topic with key names from NON-loopback /ws/input clients (published
+#: by web_viewer). Kept apart from ``input.raw_keyname`` (the kiosk) so a
+#: remote client can never move the kiosk's knob-focused slider.
+TOPIC_REMOTE_KEYNAME = "input.raw_keyname_remote"
+#: Sources the knob gate applies to; any other source ("remote") passes.
+KNOB_GATED_SOURCES = ("evdev", "browser")
+
+
 class ActionDispatcher:
     """Maps input keycodes to event bus actions.
 
     Receives keycodes from rotary encoder, BT remote, or keyboard
     and publishes the corresponding action events.
+
+    ``knob_focus`` (optional :class:`src.input.knob_focus.KnobFocus`): while
+    it holds a lease, VOL+/VOL- from either source (evdev or the kiosk
+    browser) become knob steps instead of ``input.volume_up/down``. Keys
+    from non-loopback /ws/input clients (a phone on the AP) arrive on
+    :data:`TOPIC_REMOTE_KEYNAME` with source "remote" and are never knob
+    steps: they stay plain keys (volume) even while the kiosk holds a lease.
     """
 
-    def __init__(self, event_bus: EventBus):
+    def __init__(self, event_bus: EventBus, knob_focus: Optional[Any] = None):
         self._event_bus = event_bus
         self._keymap = dict(KEYCODE_MAP)
+        self._knob_focus = knob_focus
 
         # Subscribe to raw keycode events from input devices
         self._event_bus.subscribe("input.raw_keycode", self._on_keycode)
         self._event_bus.subscribe("input.raw_keyname", self._on_keyname)
+        self._event_bus.subscribe(TOPIC_REMOTE_KEYNAME, self._on_remote_keyname)
 
         log.info("ActionDispatcher initialized (%d mappings)", len(self._keymap))
 
-    def dispatch_keycode(self, keycode: int) -> bool:
+    @property
+    def knob_focus(self) -> Optional[Any]:
+        return self._knob_focus
+
+    def dispatch_keycode(self, keycode: int, source: str = "evdev") -> bool:
         """Dispatch an action for a keycode.
 
         Args:
             keycode: evdev keycode.
+            source: "evdev" (Arduino HID / BT remote), "browser" (the
+                kiosk's copy of the key via /ws/input) — used by the knob
+                focus to drop the second copy of one detent — or "remote"
+                (a non-loopback /ws/input client: never a knob step).
 
         Returns:
-            True if the keycode was mapped to an action.
+            True if the keycode was mapped to an action (or consumed as a
+            knob step).
         """
+        delta = KNOB_STEP_KEYS.get(keycode)
+        knob = self._knob_focus
+        if delta is not None and knob is not None and source in KNOB_GATED_SOURCES:
+            try:
+                captured = knob.active()
+            except Exception:
+                # A broken lease must never take the volume knob away.
+                log.debug("Knob focus check failed", exc_info=True)
+                captured = False
+            if captured:
+                # Consumed either way: a swallowed duplicate must not
+                # change the volume either.
+                counted = knob.step(delta, source)
+                log.debug("Key %d (%s) → knob step %+d%s", keycode, source, delta,
+                          "" if counted else " (duplicate)")
+                return True
         action = self._keymap.get(keycode)
         if action:
             self._event_bus.publish(action, True)
@@ -145,24 +191,30 @@ class ActionDispatcher:
         log.debug("Unmapped keycode: %d", keycode)
         return False
 
-    def dispatch_keyname(self, name: str) -> bool:
+    def dispatch_keyname(self, name: str, source: str = "browser") -> bool:
         """Dispatch an action for a key name (keyboard fallback).
 
         Args:
             name: Key name (e.g. 'up', 'enter', '+').
+            source: see :meth:`dispatch_keycode`; key names come from the
+                kiosk browser.
 
         Returns:
             True if mapped.
         """
         keycode = KEYBOARD_MAP.get(name.lower())
         if keycode is not None:
-            return self.dispatch_keycode(keycode)
+            return self.dispatch_keycode(keycode, source)
         return False
 
     def _on_keycode(self, topic: str, value: Any, timestamp: float) -> None:
-        if isinstance(value, int):
-            self.dispatch_keycode(value)
+        if isinstance(value, int) and not isinstance(value, bool):
+            self.dispatch_keycode(value, "evdev")
 
     def _on_keyname(self, topic: str, value: Any, timestamp: float) -> None:
         if isinstance(value, str):
-            self.dispatch_keyname(value)
+            self.dispatch_keyname(value, "browser")
+
+    def _on_remote_keyname(self, topic: str, value: Any, timestamp: float) -> None:
+        if isinstance(value, str):
+            self.dispatch_keyname(value, "remote")
