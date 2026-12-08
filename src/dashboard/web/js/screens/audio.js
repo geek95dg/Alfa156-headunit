@@ -2,12 +2,22 @@
  * Audio / EQ Settings Screen — laid out for the 1520x720 main screen.
  *
  * Three columns: tones (bass / treble) and fader / balance as wide
- * horizontal sliders; the 10-band EQ as wide vertical sliders; presets,
- * the volume at start and the output layout (stereo / quad, read-only)
- * with, on a running 4-channel graph only, the rear ("Tył") section: mode
- * Lustro (copy of the front) / Przestrzeń (ambience matrix), width (%) and
- * rear delay (ms) — both knob rows, enabled only in "Przestrzeń" mode and
- * switched in place (no redraw) when the mode changes.
+ * horizontal sliders; the 10-band EQ as wide vertical sliders; the third
+ * column, top to bottom: the error line, the output layout (stereo / quad,
+ * read-only) with, on a running 4-channel graph only, the rear ("Tył")
+ * section — mode Lustro (copy of the front) / Przestrzeń (ambience matrix)
+ * on the title line, width (%) and delay (ms) knob rows, enabled only in
+ * "Przestrzeń" mode on a graph with the matrix and switched in place (no
+ * redraw) — then the EQ presets, the volume at start and Back / Reboot.
+ *
+ * Height at 1520x720 (root 20.4 px, 48 px buttons): the visible content is
+ * ~586 px between the app bar and the nav bar overlay. The error line and
+ * the whole rear section (last row bottom ~500 px from the screen top in
+ * quad + Przestrzeń, see tests/js/audio_layout_browser_smoke.js) fit
+ * without scrolling, so a failed rear change is never reported out of
+ * view. Presets / startup volume / Back below them, like the left column's
+ * second card, are reached by scrolling the content area — intended, as on
+ * the Settings screen; the nav bar is always there to leave the screen.
  *
  * Every slider is a "knob row" (components/knob_focus.js): a tap on its
  * name or value pill hands the panel knob to it (no value jump), a drag or
@@ -180,11 +190,22 @@ const AudioSettings = {
     setBalance(val) { return AudioSettings._setNum("balance", val, -10, 10); },
     setRearWidth(val) { return AudioSettings._setNum("rear_width", val, 0, 100); },
     setRearDelay(val) { return AudioSettings._setNum("rear_delay_ms", val, 0, 30); },
-    setRearMode(mode) {
+    /** Optimistic (the toggle and the sliders flip at once); a rejected or
+     *  lost POST puts the previous mode back, so the screen never shows a
+     *  mode the backend does not play. */
+    async setRearMode(mode) {
         if (mode !== "mirror" && mode !== "ambience") return;
-        if (AudioSettings._state) AudioSettings._state.rear_mode = mode;
+        const st = AudioSettings._state;
+        const prev = st ? st.rear_mode : undefined;
+        if (st) st.rear_mode = mode;
         AudioScreen.refreshRear();
-        return AudioSettings._postQuiet({ rear_mode: mode });
+        const ok = await AudioSettings._postQuiet({ rear_mode: mode });
+        // Only undo our own change (not a newer one made meanwhile).
+        if (!ok && st && AudioSettings._state === st && st.rear_mode === mode) {
+            st.rear_mode = prev;
+            AudioScreen.refreshRear();
+        }
+        return ok;
     },
     setStartupVolume(val) { return AudioSettings._setNum("startup_volume", val, 0, 100); },
     setStartupMax(val) { return AudioSettings._setNum("startup_volume_max", val, 0, 100); },
@@ -261,13 +282,15 @@ const AudioScreen = (() => {
 
     /** A horizontal knob row. `target` is a fixed name from this file.
      *  `opts` (optional): fmt(v) for the value pill (default "+3" style),
-     *  step (slider step, default 1), center (false = no centre mark, for
-     *  0..N sliders). */
+     *  center (false = no centre mark, for 0..N sliders), dflt (value drawn
+     *  for a missing / invalid raw value, default 0 — the same fallback as
+     *  the row's knob def, so the first detent does not jump). The range
+     *  input always steps by 1: any integer the API accepts must be shown
+     *  as it is (the knob / +/- step size lives in the knob def). */
     function _hRow(target, label, sub, rawValue, min, max, disabled, opts) {
         const o = opts || {};
         const fmt = typeof o.fmt === "function" ? o.fmt : _fmt;
-        const stepAttr = Number.isInteger(o.step) && o.step > 0 ? o.step : 1;
-        const v = _int(rawValue, min, max, 0);
+        const v = _int(rawValue, min, max, Number.isInteger(o.dflt) ? o.dflt : 0);
         const off = disabled === true;
         const dis = off ? " disabled" : "";
         return `<div class="knob-row" data-knob-row="${target}" style="padding:8px 10px;margin-top:8px${off ? ";opacity:.45" : ""}">
@@ -290,7 +313,7 @@ const AudioScreen = (() => {
                 <div style="position:relative;flex:1;min-width:0">
                     ${o.center === false ? "" : '<span class="audio-center-mark"></span>'}
                     <input type="range" class="audio-range" data-knob-input="${target}"
-                           aria-label="${_esc(label)}" min="${min}" max="${max}" step="${stepAttr}" value="${v}"${dis}>
+                           aria-label="${_esc(label)}" min="${min}" max="${max}" step="1" value="${v}"${dis}>
                 </div>
                 <button type="button" class="audio-btn" data-knob-nudge="${target}" data-dir="1"${dis}
                         aria-label="${_esc(label)} +" style="font-size:26px">+</button>
@@ -384,28 +407,41 @@ const AudioScreen = (() => {
 
     // ── rear (quad only) ──────────────────────────────────────────────
 
-    // Rear width moves 5 % per knob detent / tap (0..100 in 20 steps).
+    // Rear width moves 5 % per knob detent / tap (0..100 in 20 steps); the
+    // slider itself takes any integer (a value set elsewhere, e.g. 63).
     const REAR_WIDTH_STEP = 5;
+    // Fallbacks = audio_state.DEFAULT_REAR_WIDTH / DEFAULT_REAR_DELAY_MS.
+    const REAR_WIDTH_DFLT = 60;
+    const REAR_DELAY_DFLT = 10;
     function _pct(v) { return `${v}%`; }
     function _ms(v) { return `${v} ms`; }
     function _rearMode(st) { return st && st.rear_mode === "ambience" ? "ambience" : "mirror"; }
 
+    /** Ambience known to be impossible: channels.rear_matrix === false WITH
+     *  a reason (old / unknown PipeWire, failed graph). rear_matrix null /
+     *  rear_reason "pending" (the graph not started yet) is transient and
+     *  not shown as a fault. */
+    function _rearUnavailable(ch) {
+        return !!ch && ch.rear_matrix === false && typeof ch.rear_reason === "string"
+            && ch.rear_reason !== "" && ch.rear_reason !== "pending";
+    }
+
     /** The rear sliders do something only in "ambience" mode on a graph
-     *  that carries the matrix (channels.rear_matrix, PipeWire >= 1.0). */
+     *  that carries (or will carry) the matrix (PipeWire >= 1.0). */
     function _rearOff(st, ch) {
-        return _rearMode(st) !== "ambience" || (ch && ch.rear_matrix === false);
+        return _rearMode(st) !== "ambience" || _rearUnavailable(ch);
     }
 
     function _rearNote(st, ch) {
-        if (ch && ch.rear_matrix === false) {
+        if (_rearUnavailable(ch)) {
             const reasons = {
                 pipewire_old: _t("rear_reason_old", "Przestrzeń wymaga PipeWire 1.0 lub nowszego — tył gra kopię przodu"),
-                matrix_failed: _t("rear_reason_failed", "Graf przestrzeni nie wstał — tył gra kopię przodu"),
+                matrix_failed: _t("rear_reason_failed", "Tryb Przestrzeń nie uruchomił się — tył gra kopię przodu"),
             };
             return reasons[ch.rear_reason] || _t("rear_reason_unknown", "Przestrzeń niedostępna — tył gra kopię przodu");
         }
         return _rearMode(st) === "ambience"
-            ? _t("rear_hint_ambience", "Tył: pogłos i szerokość nagrania, wokal zostaje z przodu")
+            ? _t("rear_hint_ambience", "Pogłos i szerokość nagrania, wokal zostaje z przodu")
             : _t("rear_hint_mirror", "Tył gra to samo co przód");
     }
 
@@ -414,18 +450,20 @@ const AudioScreen = (() => {
         const off = _rearOff(st, ch);
         const modeBtn = (m, label) => `<button type="button" class="audio-btn${m === mode ? " is-active" : ""}"
                 data-rear-mode="${m}" aria-pressed="${m === mode ? "true" : "false"}" style="flex:1;font-size:15px">${_esc(label)}</button>`;
-        return `<div data-audio-rear style="margin-top:12px">
-                <p style="${TITLE}">${_esc(_t("rear_title", "Tył"))}</p>
-                <div style="display:flex;gap:8px">
+        // Compact: the title and the mode toggle share one line (saves a
+        // row at 720 px, see the header).
+        return `<div data-audio-rear style="margin-top:10px">
+                <div style="display:flex;align-items:center;gap:8px">
+                    <p style="${TITLE};margin:0;min-width:40px">${_esc(_t("rear_title", "Tył"))}</p>
                     ${modeBtn("mirror", _t("rear_mode_mirror", "Lustro"))}
                     ${modeBtn("ambience", _t("rear_mode_ambience", "Przestrzeń"))}
                 </div>
-                <p data-rear-hint style="font-size:12px;margin:6px 0 0;color:var(--text-dim)">${_esc(_rearNote(st, ch))}</p>
+                <p data-rear-hint style="font-size:12px;margin:4px 0 0;color:var(--text-dim)">${_esc(_rearNote(st, ch))}</p>
                 <div data-rear-sliders aria-disabled="${off ? "true" : "false"}">
                     ${_hRow("rear_width", _t("rear_width", "Szerokość"), "", st.rear_width, 0, 100, off,
-                            { fmt: _pct, step: REAR_WIDTH_STEP, center: false })}
-                    ${_hRow("rear_delay", _t("rear_delay", "Opóźnienie tyłu"), "", st.rear_delay_ms, 0, 30, off,
-                            { fmt: _ms, center: false })}
+                            { fmt: _pct, center: false, dflt: REAR_WIDTH_DFLT })}
+                    ${_hRow("rear_delay", _t("rear_delay", "Opóźnienie"), "", st.rear_delay_ms, 0, 30, off,
+                            { fmt: _ms, center: false, dflt: REAR_DELAY_DFLT })}
                 </div>
             </div>`;
     }
@@ -487,6 +525,12 @@ const AudioScreen = (() => {
                         </div>
                     </section>
                     <div style="display:flex;flex-direction:column;gap:14px">
+                        <p data-audio-error style="display:${AudioSettings._error ? "block" : "none"};font-size:14px;font-weight:800;margin:0;color:#ef4444">${_esc(AudioSettings._error)}</p>
+                        <section data-audio-channels-card style="${CARD}">
+                            <p style="${TITLE}">${_esc(_t("channels_title", "Układ wyjścia"))}</p>
+                            ${_channelsHtml(st)}
+                            ${quad ? _rearHtml(st, ch) : ""}
+                        </section>
                         <section style="${CARD}">
                             <p style="${TITLE}">EQ ${_esc(_t("preset", "Preset"))}</p>
                             <div data-audio-presets style="display:grid;grid-template-columns:1fr 1fr;gap:8px">${_presetsHtml(st)}</div>
@@ -495,12 +539,6 @@ const AudioScreen = (() => {
                             <p style="${TITLE}">${_esc(_t("startup_volume", "Głośność po starcie"))}</p>
                             <div data-audio-startup>${_startupHtml(st)}</div>
                         </section>
-                        <section style="${CARD}">
-                            <p style="${TITLE}">${_esc(_t("channels_title", "Układ wyjścia"))}</p>
-                            ${_channelsHtml(st)}
-                            ${quad ? _rearHtml(st, ch) : ""}
-                        </section>
-                        <p data-audio-error style="display:${AudioSettings._error ? "block" : "none"};font-size:14px;font-weight:800;margin:0;color:#ef4444">${_esc(AudioSettings._error)}</p>
                         <div style="display:flex;gap:8px">
                             <button type="button" class="audio-btn" data-audio-nav="settings" style="flex:1;font-size:14px">← ${_esc(_t("back_to_dash", "Wróć"))}</button>
                             <button type="button" class="audio-btn" data-audio-reboot style="flex:1;font-size:14px;background:#dc2626;color:#fff;border-color:#dc2626"
@@ -537,11 +575,11 @@ const AudioScreen = (() => {
             defs.rear_width = Object.assign(
                 tone("rear_width", _t("rear_width", "Szerokość"), 0, 100, AudioSettings.setRearWidth, off),
                 { step: REAR_WIDTH_STEP, format: _pct });
-            defs.rear_width.get = () => _int(st.rear_width, 0, 100, 60);
+            defs.rear_width.get = () => _int(st.rear_width, 0, 100, REAR_WIDTH_DFLT);
             defs.rear_delay = Object.assign(
-                tone("rear_delay", _t("rear_delay", "Opóźnienie tyłu"), 0, 30, AudioSettings.setRearDelay, off),
+                tone("rear_delay", _t("rear_delay", "Opóźnienie"), 0, 30, AudioSettings.setRearDelay, off),
                 { format: _ms });
-            defs.rear_delay.get = () => _int(st.rear_delay_ms, 0, 30, 10);
+            defs.rear_delay.get = () => _int(st.rear_delay_ms, 0, 30, REAR_DELAY_DFLT);
             defs.rear_delay.preview = v => { st.rear_delay_ms = v; };
         }
         for (let i = 0; i < 10; i++) {
@@ -610,7 +648,8 @@ const AudioScreen = (() => {
         return one ? [one] : [];
     }
 
-    /** Update the rear section in place after a mode change. */
+    /** Update the rear section in place after a mode change or a new
+     *  channels state (rear matrix available or not). */
     function refreshRear() {
         const st = AudioSettings._state;
         const root = AudioSettings._root();
@@ -637,6 +676,83 @@ const AudioScreen = (() => {
         const hint = root.querySelector("[data-rear-hint]");
         if (hint) hint.textContent = _rearNote(st, _channels);
         if (typeof KnobFocus !== "undefined" && KnobFocus && KnobFocus.revalidate) KnobFocus.revalidate();
+    }
+
+    // Last websocket values acted on (payload audio_channels / audio_rear):
+    // each is applied once when it CHANGES, so a payload tick never fights
+    // the slider under the finger with a stale copy.
+    let _seenChannels = null;
+    let _seenRear = null;
+
+    function _showRow(root, target, value, fmt) {
+        const v = String(value);
+        const input = root.querySelector(`[data-knob-input="${target}"]`);
+        if (input && String(input.value) !== v) input.value = v;
+        const text = fmt(value);
+        for (const attr of ["data-knob-value", "data-knob-big"]) {
+            const el = root.querySelector(`[${attr}="${target}"]`);
+            if (el && el.textContent !== text) el.textContent = text;
+        }
+    }
+
+    /** Websocket payload (App → current screen): the rear matrix appearing
+     *  or going away (graph start, matrix failure, version probe) and rear
+     *  settings changed by another client, both applied in place. Values
+     *  were re-validated by web_viewer and are clamped again here. */
+    function update(data) {
+        const st = AudioSettings._state;
+        const root = AudioSettings._root();
+        if (!st || !data || !root || !root.querySelector) return;
+        const raw = data.audio_channels;
+        if (raw && typeof raw === "object") {
+            const next = {
+                active: raw.active === 4 ? 4 : 2,
+                quad_failed: raw.quad_failed === true,
+                rear_matrix: raw.rear_matrix === true ? true : (raw.rear_matrix === false ? false : null),
+                rear_reason: typeof raw.rear_reason === "string" ? raw.rear_reason.slice(0, 32) : "",
+            };
+            const key = JSON.stringify(next);
+            if (key !== _seenChannels) {
+                _seenChannels = key;
+                const cur = (st.channels && typeof st.channels === "object") ? st.channels : {};
+                st.channels = Object.assign({}, cur, next);
+                if ((cur.active === 4) !== (next.active === 4) || (cur.quad_failed === true) !== next.quad_failed) {
+                    // Stereo <-> quad: the fader and the whole rear section
+                    // change — redraw (the knob focus survives it).
+                    AudioSettings._rerender();
+                    return;
+                }
+                _channels = st.channels;
+                refreshRear();
+            }
+        }
+        const r = data.audio_rear;
+        if (r && typeof r === "object") {
+            const mode = r.mode === "ambience" ? "ambience" : "mirror";
+            const width = _int(r.width, 0, 100, REAR_WIDTH_DFLT);
+            const delay = _int(r.delay_ms, 0, 30, REAR_DELAY_DFLT);
+            const key = `${mode}|${width}|${delay}`;
+            if (key !== _seenRear) {
+                _seenRear = key;
+                const cur = (typeof KnobFocus !== "undefined" && KnobFocus && KnobFocus.current)
+                    ? KnobFocus.current() : null;
+                const driven = cur ? cur.target : null;
+                // The slider the knob drives here keeps the local value (its
+                // own commit follows); everything else takes the new one.
+                if (driven !== "rear_width") {
+                    st.rear_width = width;
+                    _showRow(root, "rear_width", width, _pct);
+                }
+                if (driven !== "rear_delay") {
+                    st.rear_delay_ms = delay;
+                    _showRow(root, "rear_delay", delay, _ms);
+                }
+                if (st.rear_mode !== mode) {
+                    st.rear_mode = mode;
+                    refreshRear();
+                }
+            }
+        }
     }
 
     /** Redraw only the preset buttons (after an EQ band became "custom"). */
@@ -685,7 +801,7 @@ const AudioScreen = (() => {
         AudioSettings._state = null;
     }
 
-    return { render, unmount, refreshPresets, refreshStartup, refreshRear };
+    return { render, update, unmount, refreshPresets, refreshStartup, refreshRear };
 })();
 
 App.registerScreen("audio", AudioScreen);

@@ -241,12 +241,56 @@ class TestVersionGuard:
     def test_api_info_does_not_probe(self, monkeypatch):
         run, calls = _runner(PW_142)
         c, _ = _ctrl(monkeypatch, runner=run)
-        assert c.channels_info["rear_matrix"] is False
+        c.channels_info
         assert ["pipewire", "--version"] not in calls
+
+    def test_unprobed_is_pending_not_unavailable(self, monkeypatch):
+        # Screen opened before the first quad child (start race / child
+        # down): "not known yet", never "ambience unavailable".
+        run, _ = _runner(PW_142)
+        c, _ = _ctrl(monkeypatch, runner=run)
+        info = c.channels_info
+        assert info["active"] == 4
+        assert info["rear_matrix"] is None and info["rear_reason"] == "pending"
+
+    def test_unprobed_stereo_is_not_pending(self, monkeypatch):
+        run, _ = _runner(PW_142)
+        c, _ = _ctrl(monkeypatch, Cfg({"audio.channels": 2}), runner=run)
+        info = c.channels_info
+        assert info["rear_matrix"] is False and info["rear_reason"] == ""
+
+    def test_start_publishes_channels(self, monkeypatch, tmp_path):
+        c, _, _ = self._start(monkeypatch, tmp_path, PW_142)
+        got = c._event_bus.get_last("audio.channels")[0]
+        assert got["active"] == 4 and got["rear_matrix"] is True and got["rear_reason"] == ""
+        c, _, _ = self._start(monkeypatch, tmp_path, PW_0365)
+        got = c._event_bus.get_last("audio.channels")[0]
+        assert got["rear_matrix"] is False and got["rear_reason"] == "pipewire_old"
+
+    def test_unknown_version_log_names_the_requirement(self, monkeypatch, tmp_path, caplog):
+        import logging
+        caplog.set_level(logging.INFO)
+        self._start(monkeypatch, tmp_path, "", version_rc=-1)
+        assert "rear ambience needs PipeWire >= 1.0" in caplog.text
+
+
+class _DeadProc:
+    pid = 1
+
+    def poll(self):
+        return 1
+
+    def terminate(self):
+        pass
+
+    def wait(self, timeout=None):
+        return 1
 
 
 class TestMatrixFallback:
-    def test_dead_matrix_child_retries_mirror_then_stereo(self, monkeypatch, tmp_path):
+    def _setup(self, monkeypatch, tmp_path, alive_from=None, stop_after=4):
+        """Children die until start number ``alive_from`` (1-based; None =
+        all die); waits for ``stop_after`` starts."""
         monkeypatch.setattr(pc, "EQ_FILTER_CONF", str(tmp_path / "eq.conf"))
         run, _ = _runner(PW_142)
         c, _ = _ctrl(monkeypatch, runner=run)
@@ -255,35 +299,75 @@ class TestMatrixFallback:
         started = []
         done = threading.Event()
 
-        class DeadProc:
-            pid = 1
-
-            def poll(self):
-                return 1
-
-            def terminate(self):
-                pass
-
-            def wait(self, timeout=None):
-                return 1
-
         def popen(argv, **kw):
             started.append(open(str(tmp_path / "eq.conf")).read())
-            if len(started) >= 3:
+            if len(started) >= stop_after:
                 done.set()
-            return DeadProc()
+            if alive_from is not None and len(started) >= alive_from:
+                return AliveProc()
+            return _DeadProc()
 
         monkeypatch.setattr(pc.subprocess, "Popen", popen)
         monkeypatch.setattr(pc.time, "sleep", lambda s: None)
+        monkeypatch.setattr(c, "_set_default_sink_by_name", lambda name: True)
+        monkeypatch.setattr(c, "_settle_levels", lambda: None)
+        return c, started, done
+
+    def test_dead_matrix_child_retries_matrix_then_mirror_then_stereo(self, monkeypatch, tmp_path):
+        c, started, done = self._setup(monkeypatch, tmp_path)
         c._apply_eq_dsp([0] * 10)
         assert done.wait(5)
         assert "label = invert" in started[0]                 # 1: quad + matrix
-        assert "label = invert" not in started[1]             # 2: quad mirror
-        assert "audio.channels = 4" in started[1] and "g_rl" in started[1]
-        assert "g_rl" not in started[2]                       # 3: stereo
+        assert "label = invert" in started[1]                 # 2: matrix once more
+        assert "label = invert" not in started[2]             # 3: quad mirror
+        assert "audio.channels = 4" in started[2] and "g_rl" in started[2]
+        assert "g_rl" not in started[3]                       # 4: stereo
         assert c._matrix_failed is True and c._quad_failed is True
+        assert c._matrix_fail_count == pc.MATRIX_MAX_FAILS
         assert c.channels_info["rear_reason"] == "matrix_failed"
         c._stopping = True
+
+    def test_one_hiccup_keeps_ambience(self, monkeypatch, tmp_path):
+        # The first matrix child dies (e.g. the USB card dropped out for a
+        # moment), the retry comes up: ambience stays on for the run.
+        c, started, done = self._setup(monkeypatch, tmp_path, alive_from=2, stop_after=2)
+        c._apply_eq_dsp([0] * 10)
+        assert done.wait(5)
+        for _ in range(100):
+            if c._eq_running_matrix:
+                break
+            threading.Event().wait(0.01)
+        assert len(started) == 2 and all("label = invert" in t for t in started)
+        assert c._matrix_failed is False and c._matrix_fail_count == 1
+        assert c._eq_running_matrix is True
+        info = c.channels_info
+        assert info["rear_matrix"] is True and info["rear_reason"] == ""
+        c._stopping = True
+
+    def _sink(self, name, sid):
+        return {"name": name, "id": sid, "channels": 4}
+
+    def test_new_hw_sink_resets_the_failure(self, monkeypatch):
+        c, _ = _ctrl(monkeypatch)
+        c._hw_sink = "alsa_output.usb-Old-00.analog-surround-40"
+        c._matrix_failed = True
+        c._matrix_fail_count = pc.MATRIX_MAX_FAILS
+        monkeypatch.setattr(c, "ensure_card_profile", lambda: True)
+        monkeypatch.setattr(c, "pick_hardware_sink",
+                            lambda: self._sink("alsa_output.usb-New-00.analog-surround-40", "61"))
+        c.prepare_output()
+        assert c._matrix_failed is False and c._matrix_fail_count == 0
+
+    def test_same_hw_sink_keeps_the_failure(self, monkeypatch):
+        c, _ = _ctrl(monkeypatch)
+        c._hw_sink = "alsa_output.usb-Card-00.analog-surround-40"
+        c._matrix_failed = True
+        c._matrix_fail_count = pc.MATRIX_MAX_FAILS
+        monkeypatch.setattr(c, "ensure_card_profile", lambda: True)
+        monkeypatch.setattr(c, "pick_hardware_sink",
+                            lambda: self._sink("alsa_output.usb-Card-00.analog-surround-40", "60"))
+        c.prepare_output()
+        assert c._matrix_failed is True
 
 
 # ── live updates ───────────────────────────────────────────────────────────

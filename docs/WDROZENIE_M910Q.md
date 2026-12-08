@@ -1053,15 +1053,31 @@ przeciwny), `bq_highshelf` 7 kHz i `delay`, potem jak dotąd wzmocnienie
 fadera/balansu. **Topologia jest stała** — „Lustro” to te same węzły
 z wartościami neutralnymi (1 / 0 / 0 dB / 0 s), więc przełączanie trybu,
 szerokości i opóźnienia idzie na żywo przez `pw-cli set-param`, bez
-restartu i bez przerwy w dźwięku (przy zmianie opóźnienia może być słychać
-jedno ciche kliknięcie — to skok linii opóźniającej).
+restartu i bez przerwy w dźwięku. Wbudowane węzły zmieniają wartości
+skokowo (bez płynnego przejścia), więc przy zmianie opóźnienia **i przy
+przełączeniu Lustro ↔ Przestrzeń** (wzmocnienia 1/0 → 0,625/0,375 plus
+opóźnienie 0 → 10 ms naraz) może być słychać jedno ciche kliknięcie z tyłu.
+Suwak zapisuje zmianę dopiero po puszczeniu / chwili bez ruchu pokrętła,
+więc to jedno kliknięcie na gest, nie seria.
 
 **Wymaga PipeWire ≥ 1.0** (węzeł `invert` filter-chaina; Debian 13 ma
 1.4.x). BCM raz sprawdza `pipewire --version`; na starszym (albo gdy wersji
-nie da się odczytać) buduje dawny graf „lustro” i pisze w logu
-`rear ambience needs PipeWire >= 1.0`. Gdy graf z matrycą nie wstanie, BCM
-spróbuje kwadro z tyłem jako kopią przodu, a dopiero gdy i to padnie —
-stereo. Ekran Audio pokazuje wtedy, czemu przestrzeń nie działa.
+nie da się odczytać) buduje dawny graf „lustro” i pisze w logu jedną z linii
+(obie zawierają `rear ambience needs PipeWire >= 1.0`):
+
+* `PipeWire 0.3.65 has no filter-chain 'invert' node — rear ambience needs
+  PipeWire >= 1.0 …` — za stara wersja,
+* `PipeWire version unknown — rear ambience matrix off: rear ambience needs
+  PipeWire >= 1.0 …` — wersji nie dało się odczytać.
+
+Gdy graf z matrycą padnie przy starcie, BCM raz próbuje go ponownie (jedna
+czkawka, np. chwilowy zanik karty USB, nie wyłącza przestrzeni do końca
+jazdy); dopiero po drugim padnięciu gra kwadro z tyłem jako kopią przodu,
+a gdy i to padnie — stereo. Wybór innej karty / wyjścia daje matrycy nową
+szansę. Ekran Audio pokazuje, czemu przestrzeń nie działa („Tryb Przestrzeń
+nie uruchomił się…”, „…wymaga PipeWire 1.0…”); zaraz po starcie, zanim graf
+wstanie, suwaki tyłu są aktywne, a stan odświeża się sam, bez przeładowania
+ekranu.
 
 **Strojenie na ucho w aucie** (ekran Audio → „Tył”, suwaki chodzą też
 pokrętłem panelu):

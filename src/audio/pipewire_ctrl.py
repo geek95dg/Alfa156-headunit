@@ -633,6 +633,9 @@ def _run_cmd(cmd: list[str], timeout: float = 5.0) -> tuple[int, str, str]:
 
 #: Sentinel: the PipeWire version has not been probed yet.
 _UNPROBED = object()
+# Matrix graphs that may die at start before the run falls back to the plain
+# mirror quad graph (the first death is retried with the matrix).
+MATRIX_MAX_FAILS = 2
 
 
 class PipeWireController:
@@ -686,11 +689,16 @@ class PipeWireController:
                                                   1, 8, 2) == 4 else 2
         self._quad_failed = False
         # Rear matrix graph: needs the builtin "invert" (PipeWire >= 1.0).
-        # _pw_version is probed once (None = unknown, _UNPROBED = not yet);
-        # _matrix_failed is set when a matrix graph died at start — the next
-        # start is the plain mirror quad graph (and only if THAT dies, stereo).
+        # _pw_version is probed once (None = unknown, _UNPROBED = not yet).
+        # _matrix_fail_count counts matrix graphs that died at start; the
+        # first death is retried with the matrix (a one-off hiccup such as
+        # the USB card dropping out must not cost ambience for the whole
+        # run), the MATRIX_MAX_FAILS-th sets _matrix_failed — the next start
+        # is the plain mirror quad graph (and only if THAT dies, stereo).
+        # Both reset when prepare_output picks a different hardware sink.
         self._pw_version: Any = _UNPROBED
         self._matrix_failed = False
+        self._matrix_fail_count = 0
         self._eq_running_matrix = False  # the running child has the matrix nodes
         self._hw_sink_channels = 0      # channel count of the chosen hw sink, 0 = unknown
         self._eq_running_channels = 0   # what the running EQ child was built with
@@ -990,6 +998,11 @@ class PipeWireController:
         if sink is None:
             return None
 
+        if self._hw_sink is not None and sink["name"] != self._hw_sink:
+            # Another card / output: an earlier matrix failure says nothing
+            # about this one, give ambience a fresh chance.
+            self._matrix_failed = False
+            self._matrix_fail_count = 0
         self._hw_sink = sink["name"]
         self._hw_sink_id = sink["id"] or None
         self._hw_sink_channels = _as_channels(sink.get("channels"))
@@ -1552,8 +1565,9 @@ class PipeWireController:
             rc, out, _ = _run_cmd(["pipewire", "--version"], timeout=3.0)
             self._pw_version = parse_pipewire_version(out) if rc == 0 else None
             if self._pw_version is None:
-                log.info("PipeWire version unknown — rear ambience matrix off "
-                         "(plain front copy in the rear)")
+                log.info("PipeWire version unknown — rear ambience matrix off: "
+                         "rear ambience needs PipeWire >= 1.0 (plain front copy "
+                         "in the rear)")
             elif self._pw_version < REAR_MATRIX_MIN_PW:
                 log.info("PipeWire %s has no filter-chain 'invert' node — rear "
                          "ambience needs PipeWire >= 1.0, the rear plays a copy "
@@ -1589,23 +1603,38 @@ class PipeWireController:
     @property
     def channels_info(self) -> dict[str, Any]:
         """For the web API: configured vs active output layout."""
+        version = self._pw_version
+        matrix: Optional[bool]
         if self._eq_running_channels == 4:
-            matrix = self._eq_running_matrix
+            matrix = bool(self._eq_running_matrix)
+        elif (version is _UNPROBED and not self._matrix_failed
+              and self._wanted_channels() == 4):
+            # No quad child yet and the version not probed (start race, or
+            # the child is down): not known yet — a transient state the UI
+            # must not show as "ambience unavailable".
+            matrix = None
         else:
             matrix = self._wanted_channels() == 4 and self._matrix_possible(probe=False)
-        version = self._pw_version
+        if matrix is None:
+            reason = "pending"
+        elif self._matrix_failed:
+            reason = "matrix_failed"
+        elif isinstance(version, tuple) and version < REAR_MATRIX_MIN_PW:
+            reason = "pipewire_old"
+        elif version is None:
+            reason = "pipewire_unknown"
+        else:
+            reason = ""
         return {
             "configured": self._channels_cfg,
             "active": self._eq_running_channels or self._wanted_channels(),
             "quad_failed": self._quad_failed,
-            # The rear matrix (ambience) is in the graph; False = the rear is
-            # a plain copy whatever rear_mode says.
-            "rear_matrix": bool(matrix),
-            # Why ambience cannot work: "" = it can (or not known yet).
-            "rear_reason": ("matrix_failed" if self._matrix_failed else
-                            "pipewire_old" if isinstance(version, tuple)
-                            and version < REAR_MATRIX_MIN_PW else
-                            "pipewire_unknown" if version is None else ""),
+            # The rear matrix (ambience) is in the graph: True / False (the
+            # rear is a plain copy whatever rear_mode says) / None (not known
+            # yet, rear_reason "pending").
+            "rear_matrix": matrix,
+            # Why ambience cannot work: "" = it can, "pending" = not known yet.
+            "rear_reason": reason,
             # Why the graph is stereo although 4 channels are configured.
             "reason": self._stereo_reason(),
             "card_profile": str(self._config.get("audio.card_profile", "") or ""),
@@ -1774,6 +1803,7 @@ class PipeWireController:
             self._eq_running_channels = channels
             self._eq_running_matrix = matrix
             self._eq_node_cache = (None, None)
+            self._publish_channels()
             self._eq_gen += 1
             gen = self._eq_gen
             proc = self._eq_proc
@@ -1806,11 +1836,18 @@ class PipeWireController:
             # graph (the fader keeps working); only a dead mirror graph means
             # stereo.
             if channels == 4 and died and matrix:
-                log.warning(
-                    "4-channel EQ graph with the rear matrix did not start — "
-                    "retrying with the rear as a plain copy of the front. "
-                    "Check `pipewire -c %s` by hand.", EQ_FILTER_CONF)
-                self._matrix_failed = True
+                self._matrix_fail_count += 1
+                if self._matrix_fail_count < MATRIX_MAX_FAILS:
+                    log.warning(
+                        "4-channel EQ graph with the rear matrix did not start — "
+                        "retrying it once (attempt %d of %d)",
+                        self._matrix_fail_count + 1, MATRIX_MAX_FAILS)
+                else:
+                    log.warning(
+                        "4-channel EQ graph with the rear matrix did not start — "
+                        "retrying with the rear as a plain copy of the front. "
+                        "Check `pipewire -c %s` by hand.", EQ_FILTER_CONF)
+                    self._matrix_failed = True
                 self._apply_eq_dsp(self._effective_gains(EQ_PRESETS[self._current_eq]))
                 return
             if channels == 4 and died:
@@ -1834,10 +1871,21 @@ class PipeWireController:
                 if self._stopping or gen != self._eq_gen:
                     return      # a newer restart owns the child now
                 self._stop_eq_dsp()
+                self._publish_channels()
             if self._hw_sink_id:
                 _run_cmd(["wpctl", "set-default", self._hw_sink_id])
 
         threading.Thread(target=_route, daemon=True).start()
+
+    def _publish_channels(self) -> None:
+        """``audio.channels`` = :attr:`channels_info` after the graph changed
+        (a child started / stopped), so an open Audio screen sees the rear
+        matrix appear or go away without a reload (web_viewer payload
+        ``audio_channels``). Never raises: a UI hint must not break audio."""
+        try:
+            self._event_bus.publish("audio.channels", self.channels_info)
+        except Exception:
+            log.debug("audio.channels publish failed", exc_info=True)
 
     def _settle_levels(self) -> None:
         """Re-apply hw_volume and the user's volume once the EQ sink is default.

@@ -1605,6 +1605,45 @@ def _auto_brightness_summary(value: Any) -> Optional[dict]:
     }
 
 
+#: rear_reason words the Audio screen knows (pipewire_ctrl.channels_info).
+_AUDIO_REAR_REASONS = ("", "pending", "matrix_failed", "pipewire_old", "pipewire_unknown")
+
+
+def _audio_rear_summary(value: Any) -> Optional[dict]:
+    """``audio.rear`` (PipeWireController.set_rear) → payload ``audio_rear``
+    ``{mode, width, delay_ms}``, re-validated; None = never changed this run
+    (the Audio screen keeps what GET /api/audio/eq gave it)."""
+    if not isinstance(value, dict):
+        return None
+    from src.audio import audio_state as _as
+    return {
+        "mode": _as.valid_rear_mode(value.get("mode")),
+        "width": _as.clamp_int(value.get("width"), _as.REAR_WIDTH_MIN,
+                               _as.REAR_WIDTH_MAX, _as.DEFAULT_REAR_WIDTH),
+        "delay_ms": _as.clamp_int(value.get("delay_ms"), _as.REAR_DELAY_MIN_MS,
+                                  _as.REAR_DELAY_MAX_MS, _as.DEFAULT_REAR_DELAY_MS),
+    }
+
+
+def _audio_channels_summary(value: Any) -> Optional[dict]:
+    """``audio.channels`` (PipeWireController.channels_info, published when
+    the EQ graph starts or stops) → payload ``audio_channels``: only what the
+    Audio screen reads in place — ``active`` (2/4), ``quad_failed``, ``rear_matrix``
+    (True / False / None = not known yet) and a whitelisted ``rear_reason``.
+    None = never published (no PipeWire controller)."""
+    if not isinstance(value, dict):
+        return None
+    matrix = value.get("rear_matrix")
+    reason = value.get("rear_reason")
+    return {
+        "active": 4 if value.get("active") == 4 else 2,
+        "quad_failed": value.get("quad_failed") is True,
+        "rear_matrix": matrix if isinstance(matrix, bool) else None,
+        "rear_reason": reason if isinstance(reason, str) and reason in _AUDIO_REAR_REASONS
+        else "",
+    }
+
+
 _VOICE_ENGINES = ("azure", "piper", "espeak", "none")
 _VOICE_DUCKING = ("eq", "streams", "off")
 
@@ -2683,6 +2722,11 @@ class WebViewer:
             "audio_treble": _val("audio.treble", 0),
             "audio_fader": _val("audio.fader", 0),
             "audio_balance": _val("audio.balance", 0),
+            # Rear section of the Audio screen: settings changed by another
+            # client and the rear matrix appearing / going away (graph
+            # start, matrix failure) — updated in place, no reload.
+            "audio_rear": _audio_rear_summary(_val("audio.rear")),
+            "audio_channels": _audio_channels_summary(_val("audio.channels")),
             # Knob focus (src/input/knob_focus.py): the slider the panel
             # knob drives and a CUMULATIVE step counter (seq = the lease) —
             # not edge-triggered, two detents in one frame must both count.
