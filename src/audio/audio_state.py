@@ -5,6 +5,8 @@ pipewire_ctrl.py, volume.py and the web API:
 
 * :func:`fader_balance_gains` — the fader/balance gain law for the four
   output channels (FL FR RL RR) of the EQ filter-chain graph;
+* :func:`rear_matrix_params` — the rear "ambience" matrix (width, level
+  compensation, high-shelf, delay) of the quad graph;
 * :func:`compute_startup_volume` — which volume the head unit starts at
   (``audio.startup_volume`` / ``audio.startup_volume_mode`` /
   ``audio.startup_volume_max``, backward compatible with
@@ -53,9 +55,34 @@ DEFAULT_STARTUP_VOLUME_MAX = 45
 #: taper smooth; position ±10 maps to exactly 0.0 (fully off) below.
 FADER_MAX_ATTEN_DB = -40.0
 
+#: Rear channel modes of the quad graph: ``mirror`` = the rear plays exactly
+#: the front signal (L/R copy), ``ambience`` = passive matrix + delay, see
+#: :func:`rear_matrix_params`.
+REAR_MODES = ("mirror", "ambience")
+#: Rear width in percent (0 = plain copy of the front, 100 = pure L-R).
+REAR_WIDTH_MIN, REAR_WIDTH_MAX = 0, 100
+#: Rear delay in milliseconds. 30 ms is the top of the Haas (precedence)
+#: window: later than that the rear starts to sound like a separate echo.
+REAR_DELAY_MIN_MS, REAR_DELAY_MAX_MS = 0, 30
+#: Defaults when the config has no (valid) value — the car config sets them
+#: explicitly (see config/bcm_config.yaml for the reasoning).
+DEFAULT_REAR_MODE = "mirror"
+DEFAULT_REAR_WIDTH = 60
+DEFAULT_REAR_DELAY_MS = 10
+#: Rear high-shelf: corner frequency and its cut at FULL width (scaled
+#: linearly with the width, so width 0 is a 0 dB shelf = no filter at all).
+#: Why: the L-R difference carries mostly reverb, room and sibilance; Dolby
+#: Surround's passive decoder band-limits its surround channel to ~7 kHz for
+#: the same reason — sharp highs from behind pull vocals/cymbals backwards
+#: and expose front-channel leakage. A gentle shelf, not a low-pass: the
+#: rear passengers still get "air", it is only de-emphasised.
+REAR_SHELF_FREQ_HZ = 7000.0
+REAR_SHELF_MAX_CUT_DB = -6.0
+
 #: Keys this module persists (all under ``audio.``).
 PERSISTED_KEYS = ("eq_preset", "eq_custom_gains", "bass", "treble",
-                  "fader", "balance", "last_volume")
+                  "fader", "balance", "last_volume",
+                  "rear_mode", "rear_width", "rear_delay_ms")
 
 SAVE_DELAY_S = 3.0
 SAVE_MAX_WAIT_S = 10.0
@@ -153,6 +180,56 @@ def fader_balance_gains(fader: Any, balance: Any, *, taper_db: bool = True) -> d
         "fr": front * right,
         "rl": rear * left,
         "rr": rear * right,
+    }
+
+
+# ── Rear ambience matrix ────────────────────────────────────────────────────
+
+def valid_rear_mode(value: Any, default: Optional[str] = DEFAULT_REAR_MODE) -> Optional[str]:
+    """``value`` if it is one of :data:`REAR_MODES` (exact string), else ``default``."""
+    return value if isinstance(value, str) and value in REAR_MODES else default
+
+
+def rear_matrix_params(mode: Any, width_pct: Any, delay_ms: Any) -> dict[str, float]:
+    """Control values of the rear matrix of the quad graph.
+
+    Every source here (A2DP, Android Auto, radio, files) is stereo, so there
+    is no "real" rear content to play. Instead of a plain copy the rear gets
+    a passive matrix like a car head unit's ambience / surround mode::
+
+        RL = (L - w*R) / (1 + w)        RR = (R - w*L) / (1 + w)
+
+    ``w`` = width 0..1. What is common to L and R (vocals, the centre of the
+    mix, most of the bass) is cancelled by ``(1 - w) / (1 + w)`` in the rear
+    (-12 dB at w = 0.6); what differs (reverb, room, wide instruments) stays.
+    So the stage stays in front and the rear adds space instead of a second
+    copy of the singer behind your head.
+
+    Level compensation 1/(1+w): the matrix output can never exceed the
+    larger input sample, even for anti-phase content (L = -R would give
+    (1+w)*x without it, +6 dB at w = 1) — no clipping in the float graph or
+    the amplifier, whatever the width. The price: uncorrelated material in
+    the rear ends up ~2.7 dB quieter at w = 0.6; the fader makes up for it
+    and an ambience rear is meant to sit a little below the front anyway.
+    The power-preserving 1/sqrt(1+w²) was rejected because it can still
+    overshoot by +3 dB.
+
+    Returns ``own`` (gain of the own channel), ``cross`` (gain of the
+    inverted opposite channel), ``shelf_db`` (rear high-shelf gain) and
+    ``delay_s``. ``mirror`` (or w = 0 and delay 0) is the exact identity:
+    own 1, cross 0, shelf 0 dB, delay 0 — the old copy of the front.
+    Garbage values fall back to the defaults, out-of-range ones are clamped.
+    """
+    if valid_rear_mode(mode, None) != "ambience":
+        return {"own": 1.0, "cross": 0.0, "shelf_db": 0.0, "delay_s": 0.0}
+    width = clamp_int(width_pct, REAR_WIDTH_MIN, REAR_WIDTH_MAX, DEFAULT_REAR_WIDTH)
+    delay = clamp_int(delay_ms, REAR_DELAY_MIN_MS, REAR_DELAY_MAX_MS, DEFAULT_REAR_DELAY_MS)
+    w = width / 100.0
+    return {
+        "own": 1.0 / (1.0 + w),
+        "cross": w / (1.0 + w),
+        "shelf_db": REAR_SHELF_MAX_CUT_DB * w,
+        "delay_s": delay / 1000.0,
     }
 
 

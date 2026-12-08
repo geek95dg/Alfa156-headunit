@@ -3,7 +3,11 @@
  *
  * Three columns: tones (bass / treble) and fader / balance as wide
  * horizontal sliders; the 10-band EQ as wide vertical sliders; presets,
- * the volume at start and the output layout (stereo / quad, read-only).
+ * the volume at start and the output layout (stereo / quad, read-only)
+ * with, on a running 4-channel graph only, the rear ("Tył") section: mode
+ * Lustro (copy of the front) / Przestrzeń (ambience matrix), width (%) and
+ * rear delay (ms) — both knob rows, enabled only in "Przestrzeń" mode and
+ * switched in place (no redraw) when the mode changes.
  *
  * Every slider is a "knob row" (components/knob_focus.js): a tap on its
  * name or value pill hands the panel knob to it (no value jump), a drag or
@@ -174,6 +178,14 @@ const AudioSettings = {
     setTreble(val) { return AudioSettings._setNum("treble", val, -12, 12); },
     setFader(val) { return AudioSettings._setNum("fader", val, -10, 10); },
     setBalance(val) { return AudioSettings._setNum("balance", val, -10, 10); },
+    setRearWidth(val) { return AudioSettings._setNum("rear_width", val, 0, 100); },
+    setRearDelay(val) { return AudioSettings._setNum("rear_delay_ms", val, 0, 30); },
+    setRearMode(mode) {
+        if (mode !== "mirror" && mode !== "ambience") return;
+        if (AudioSettings._state) AudioSettings._state.rear_mode = mode;
+        AudioScreen.refreshRear();
+        return AudioSettings._postQuiet({ rear_mode: mode });
+    },
     setStartupVolume(val) { return AudioSettings._setNum("startup_volume", val, 0, 100); },
     setStartupMax(val) { return AudioSettings._setNum("startup_volume_max", val, 0, 100); },
     setStartupMode(mode) {
@@ -247,8 +259,14 @@ const AudioScreen = (() => {
             <span class="knob-bar" data-knob-bar="${target}"></span>`;
     }
 
-    /** A horizontal knob row. `target` is a fixed name from this file. */
-    function _hRow(target, label, sub, rawValue, min, max, disabled) {
+    /** A horizontal knob row. `target` is a fixed name from this file.
+     *  `opts` (optional): fmt(v) for the value pill (default "+3" style),
+     *  step (slider step, default 1), center (false = no centre mark, for
+     *  0..N sliders). */
+    function _hRow(target, label, sub, rawValue, min, max, disabled, opts) {
+        const o = opts || {};
+        const fmt = typeof o.fmt === "function" ? o.fmt : _fmt;
+        const stepAttr = Number.isInteger(o.step) && o.step > 0 ? o.step : 1;
         const v = _int(rawValue, min, max, 0);
         const off = disabled === true;
         const dis = off ? " disabled" : "";
@@ -264,15 +282,15 @@ const AudioScreen = (() => {
                 </button>
                 <button type="button" class="audio-btn" data-knob-toggle="${target}" data-knob-value="${target}"
                         aria-pressed="false" aria-label="${_esc(label)}"${dis}
-                        style="min-width:76px;font-size:22px;font-variant-numeric:tabular-nums">${_fmt(v)}</button>
+                        style="min-width:76px;font-size:22px;font-variant-numeric:tabular-nums">${_esc(fmt(v))}</button>
             </div>
             <div style="display:flex;align-items:center;gap:10px;margin-top:6px">
                 <button type="button" class="audio-btn" data-knob-nudge="${target}" data-dir="-1"${dis}
                         aria-label="${_esc(label)} −" style="font-size:26px">−</button>
                 <div style="position:relative;flex:1;min-width:0">
-                    <span class="audio-center-mark"></span>
+                    ${o.center === false ? "" : '<span class="audio-center-mark"></span>'}
                     <input type="range" class="audio-range" data-knob-input="${target}"
-                           aria-label="${_esc(label)}" min="${min}" max="${max}" step="1" value="${v}"${dis}>
+                           aria-label="${_esc(label)}" min="${min}" max="${max}" step="${stepAttr}" value="${v}"${dis}>
                 </div>
                 <button type="button" class="audio-btn" data-knob-nudge="${target}" data-dir="1"${dis}
                         aria-label="${_esc(label)} +" style="font-size:26px">+</button>
@@ -364,6 +382,54 @@ const AudioScreen = (() => {
             ${note ? `<p style="font-size:12px;margin:4px 0 0;color:var(--text-dim)">${_esc(note)}</p>` : ""}`;
     }
 
+    // ── rear (quad only) ──────────────────────────────────────────────
+
+    // Rear width moves 5 % per knob detent / tap (0..100 in 20 steps).
+    const REAR_WIDTH_STEP = 5;
+    function _pct(v) { return `${v}%`; }
+    function _ms(v) { return `${v} ms`; }
+    function _rearMode(st) { return st && st.rear_mode === "ambience" ? "ambience" : "mirror"; }
+
+    /** The rear sliders do something only in "ambience" mode on a graph
+     *  that carries the matrix (channels.rear_matrix, PipeWire >= 1.0). */
+    function _rearOff(st, ch) {
+        return _rearMode(st) !== "ambience" || (ch && ch.rear_matrix === false);
+    }
+
+    function _rearNote(st, ch) {
+        if (ch && ch.rear_matrix === false) {
+            const reasons = {
+                pipewire_old: _t("rear_reason_old", "Przestrzeń wymaga PipeWire 1.0 lub nowszego — tył gra kopię przodu"),
+                matrix_failed: _t("rear_reason_failed", "Graf przestrzeni nie wstał — tył gra kopię przodu"),
+            };
+            return reasons[ch.rear_reason] || _t("rear_reason_unknown", "Przestrzeń niedostępna — tył gra kopię przodu");
+        }
+        return _rearMode(st) === "ambience"
+            ? _t("rear_hint_ambience", "Tył: pogłos i szerokość nagrania, wokal zostaje z przodu")
+            : _t("rear_hint_mirror", "Tył gra to samo co przód");
+    }
+
+    function _rearHtml(st, ch) {
+        const mode = _rearMode(st);
+        const off = _rearOff(st, ch);
+        const modeBtn = (m, label) => `<button type="button" class="audio-btn${m === mode ? " is-active" : ""}"
+                data-rear-mode="${m}" aria-pressed="${m === mode ? "true" : "false"}" style="flex:1;font-size:15px">${_esc(label)}</button>`;
+        return `<div data-audio-rear style="margin-top:12px">
+                <p style="${TITLE}">${_esc(_t("rear_title", "Tył"))}</p>
+                <div style="display:flex;gap:8px">
+                    ${modeBtn("mirror", _t("rear_mode_mirror", "Lustro"))}
+                    ${modeBtn("ambience", _t("rear_mode_ambience", "Przestrzeń"))}
+                </div>
+                <p data-rear-hint style="font-size:12px;margin:6px 0 0;color:var(--text-dim)">${_esc(_rearNote(st, ch))}</p>
+                <div data-rear-sliders aria-disabled="${off ? "true" : "false"}">
+                    ${_hRow("rear_width", _t("rear_width", "Szerokość"), "", st.rear_width, 0, 100, off,
+                            { fmt: _pct, step: REAR_WIDTH_STEP, center: false })}
+                    ${_hRow("rear_delay", _t("rear_delay", "Opóźnienie tyłu"), "", st.rear_delay_ms, 0, 30, off,
+                            { fmt: _ms, center: false })}
+                </div>
+            </div>`;
+    }
+
     // ── render ────────────────────────────────────────────────────────
 
     function render(container, theme, data) {
@@ -432,6 +498,7 @@ const AudioScreen = (() => {
                         <section style="${CARD}">
                             <p style="${TITLE}">${_esc(_t("channels_title", "Układ wyjścia"))}</p>
                             ${_channelsHtml(st)}
+                            ${quad ? _rearHtml(st, ch) : ""}
                         </section>
                         <p data-audio-error style="display:${AudioSettings._error ? "block" : "none"};font-size:14px;font-weight:800;margin:0;color:#ef4444">${_esc(AudioSettings._error)}</p>
                         <div style="display:flex;gap:8px">
@@ -447,12 +514,12 @@ const AudioScreen = (() => {
             </main>
             ${NavBar.render(theme, "settings")}
         </div>`;
-        _wire(container.firstElementChild, st, freqs, quad);
+        _wire(container.firstElementChild, st, freqs, quad, ch);
     }
 
     // ── wiring ────────────────────────────────────────────────────────
 
-    function _knobDefs(st, freqs, quad) {
+    function _knobDefs(st, freqs, quad, ch) {
         const tone = (key, label, lo, hi, setter, disabled) => ({
             label, min: lo, max: hi, disabled: disabled === true,
             get: () => _int(st[key], lo, hi, 0),
@@ -465,6 +532,18 @@ const AudioScreen = (() => {
             fader: tone("fader", _t("fader", "Fader"), -10, 10, AudioSettings.setFader, !quad),
             balance: tone("balance", _t("balance", "Balans"), -10, 10, AudioSettings.setBalance),
         };
+        if (quad) {
+            const off = _rearOff(st, ch);
+            defs.rear_width = Object.assign(
+                tone("rear_width", _t("rear_width", "Szerokość"), 0, 100, AudioSettings.setRearWidth, off),
+                { step: REAR_WIDTH_STEP, format: _pct });
+            defs.rear_width.get = () => _int(st.rear_width, 0, 100, 60);
+            defs.rear_delay = Object.assign(
+                tone("rear_delay", _t("rear_delay", "Opóźnienie tyłu"), 0, 30, AudioSettings.setRearDelay, off),
+                { format: _ms });
+            defs.rear_delay.get = () => _int(st.rear_delay_ms, 0, 30, 10);
+            defs.rear_delay.preview = v => { st.rear_delay_ms = v; };
+        }
         for (let i = 0; i < 10; i++) {
             defs[`eq${i}`] = {
                 label: `EQ ${_freqLabel(_int(freqs[i], 1, 30000, FREQS[i]))}`,
@@ -491,13 +570,15 @@ const AudioScreen = (() => {
         return null;
     }
 
-    function _wire(root, st, freqs, quad) {
+    function _wire(root, st, freqs, quad, ch) {
         if (!root || typeof root.addEventListener !== "function") return;
         root.addEventListener("click", e => {
             const p = _attr(e.target, "data-audio-preset", root);
             if (p) { AudioSettings.setPreset(p.value); return; }
             const m = _attr(e.target, "data-startup-mode", root);
             if (m) { AudioSettings.setStartupMode(m.value); return; }
+            const rm = _attr(e.target, "data-rear-mode", root);
+            if (rm) { AudioSettings.setRearMode(rm.value); return; }
             const s = _attr(e.target, "data-audio-step", root);
             if (s) {
                 const key = s.value;
@@ -513,7 +594,49 @@ const AudioScreen = (() => {
             const key = el && el.getAttribute ? el.getAttribute("data-audio-num") : null;
             if (key) AudioSettings._queueStartup(key, el.value);
         });
-        if (typeof KnobFocus !== "undefined" && KnobFocus) KnobFocus.bind(root, _knobDefs(st, freqs, quad));
+        _defs = _knobDefs(st, freqs, quad, ch);
+        _channels = ch || {};
+        if (typeof KnobFocus !== "undefined" && KnobFocus) KnobFocus.bind(root, _defs);
+    }
+
+    // Knob defs / channel info of the drawn screen (refreshRear flips the
+    // rear defs' `disabled` in place, KnobFocus holds the same objects).
+    let _defs = {};
+    let _channels = {};
+
+    function _all(root, sel) {
+        if (typeof root.querySelectorAll === "function") return Array.from(root.querySelectorAll(sel));
+        const one = root.querySelector(sel);
+        return one ? [one] : [];
+    }
+
+    /** Update the rear section in place after a mode change. */
+    function refreshRear() {
+        const st = AudioSettings._state;
+        const root = AudioSettings._root();
+        if (!st || !root || !root.querySelector) return;
+        const mode = _rearMode(st);
+        for (const m of ["mirror", "ambience"]) {
+            for (const b of _all(root, `[data-rear-mode="${m}"]`)) {
+                if (b.classList) b.classList.toggle("is-active", m === mode);
+                if (typeof b.setAttribute === "function") b.setAttribute("aria-pressed", m === mode ? "true" : "false");
+            }
+        }
+        const off = _rearOff(st, _channels);
+        const box = root.querySelector("[data-rear-sliders]");
+        if (box && typeof box.setAttribute === "function") box.setAttribute("aria-disabled", off ? "true" : "false");
+        for (const t of ["rear_width", "rear_delay"]) {
+            // Same dimming as _hRow's disabled row.
+            const row = root.querySelector(`[data-knob-row="${t}"]`);
+            if (row && row.style) row.style.opacity = off ? ".45" : "";
+            for (const attr of ["data-knob-toggle", "data-knob-nudge", "data-knob-input"]) {
+                for (const el of _all(root, `[${attr}="${t}"]`)) el.disabled = off;
+            }
+            if (_defs[t]) _defs[t].disabled = off;
+        }
+        const hint = root.querySelector("[data-rear-hint]");
+        if (hint) hint.textContent = _rearNote(st, _channels);
+        if (typeof KnobFocus !== "undefined" && KnobFocus && KnobFocus.revalidate) KnobFocus.revalidate();
     }
 
     /** Redraw only the preset buttons (after an EQ band became "custom"). */
@@ -562,7 +685,7 @@ const AudioScreen = (() => {
         AudioSettings._state = null;
     }
 
-    return { render, unmount, refreshPresets, refreshStartup };
+    return { render, unmount, refreshPresets, refreshStartup, refreshRear };
 })();
 
 App.registerScreen("audio", AudioScreen);

@@ -25,7 +25,8 @@ Audio hardware chain (target build, quad):
   FL/FR, rear jack = RL/RR) → 4-channel car amplifier → 4 speakers.
 
 ``audio.channels: 4`` makes the EQ filter-chain play 4 channels with a
-fader/balance gain per channel; ``audio.card_profile`` selects the card
+fader/balance gain per channel (the rear either a copy of the front or the
+"ambience" matrix + delay, ``audio.rear_*``, PipeWire >= 1.0); ``audio.card_profile`` selects the card
 profile before the sink is chosen (see prepare_output). ``audio.channels: 2``
 is the stereo variant (any stereo DAC / on-board jack, balance only).
 
@@ -43,8 +44,10 @@ import time
 from typing import Any, Optional
 
 from src.audio.audio_state import (
-    BALANCE_MAX, BALANCE_MIN, EQ_BANDS, FADER_MAX, FADER_MIN, TONE_MAX, TONE_MIN,
-    clamp_float, clamp_int, compute_startup_volume, fader_balance_gains,
+    BALANCE_MAX, BALANCE_MIN, DEFAULT_REAR_DELAY_MS, DEFAULT_REAR_WIDTH, EQ_BANDS,
+    FADER_MAX, FADER_MIN, REAR_DELAY_MAX_MS, REAR_DELAY_MIN_MS, REAR_SHELF_FREQ_HZ,
+    REAR_WIDTH_MAX, REAR_WIDTH_MIN, TONE_MAX, TONE_MIN, clamp_float, clamp_int,
+    compute_startup_volume, fader_balance_gains, rear_matrix_params, valid_rear_mode,
     validate_custom_gains,
 )
 from src.audio.ducking import DUCK_LEVELS, Priority
@@ -117,9 +120,67 @@ GAIN_NODES = {"fl": "g_fl", "fr": "g_fr", "rl": "g_rl", "rr": "g_rr"}
 #: minimum this graph is written for); the newer ``linear``/``Mult`` builtin
 #: is not used on purpose, older Debian/Ubuntu PipeWire builds lack it.
 GAIN_CONTROL = "Gain 1"
+
+# Rear ambience matrix (quad graph only, see _build_filter_chain_conf and
+# audio_state.rear_matrix_params). Per rear channel:
+#   own EQ side -> mx_rX "In 1" (Gain 1 = own)
+#   other EQ side -> inv_Y (builtin invert) -> mx_rX "In 2" (Gain 2 = cross)
+#   mx_rX -> hc_rX (bq_highshelf) -> dl_rX (builtin delay) -> g_rX (fader)
+# The builtin mixer's gains are 0..10 in every PipeWire release (no negative
+# gain), hence the separate invert node; "invert" only exists from PipeWire
+# 1.0 on — older builds get the plain mirror graph (see REAR_MATRIX_MIN_PW).
+#: Matrix mixer node per rear channel; its "Gain 1" / "Gain 2" are live.
+REAR_MIX_NODES = {"rl": "mx_rl", "rr": "mx_rr"}
+#: Inverted copy of each EQ side ("inv_l" = -L feeds the RIGHT rear mixer).
+REAR_INV_NODES = {"L": "inv_l", "R": "inv_r"}
+#: Rear high-shelf (live "Gain", dB) and delay (live "Delay (s)") nodes.
+REAR_SHELF_NODES = {"rl": "hc_rl", "rr": "hc_rr"}
+REAR_DELAY_NODES = {"rl": "dl_rl", "rr": "dl_rr"}
+#: Control name of the builtin delay (identical in 0.3.65, 1.0.x and 1.4.x).
+DELAY_CONTROL = "Delay (s)"
+#: Delay line length. The plugin allocates max-delay * rate samples once at
+#: start; a value above it would be clamped silently, so it is a bit more
+#: than the largest delay the UI allows (30 ms).
+REAR_MAX_DELAY_S = 0.05
+#: Q of the rear high-shelf (gentle, no overshoot around the corner).
+REAR_SHELF_Q = 0.7
+#: First PipeWire release whose filter-chain has the builtin "invert".
+REAR_MATRIX_MIN_PW = (1, 0, 0)
+
 # Graph controls the live update may touch (see _set_graph_params) — and
 # nothing else; the names go into a pw-cli argument.
-_PARAM_NAME_RE = re.compile(r"^(eq[LR]_(10|[1-9]):Gain|g_(fl|fr|rl|rr):Gain 1)$")
+_PARAM_NAME_RE = re.compile(
+    r"^(eq[LR]_(10|[1-9]):Gain|g_(fl|fr|rl|rr):Gain 1"
+    r"|mx_(rl|rr):Gain [12]|hc_(rl|rr):Gain|dl_(rl|rr):Delay \(s\))$")
+# `pipewire --version`: "Compiled with libpipewire 1.4.2" / "Linked with ...".
+_PW_LINKED_RE = re.compile(r"Linked with libpipewire\s+(\d+)\.(\d+)\.(\d+)")
+_PW_ANY_VERSION_RE = re.compile(r"\b(\d{1,3})\.(\d{1,3})\.(\d{1,4})\b")
+
+
+def parse_pipewire_version(text: Any) -> Optional[tuple[int, int, int]]:
+    """``(major, minor, micro)`` from ``pipewire --version`` output, or None.
+
+    The "Linked with" line wins (that is the library the ``pipewire -c``
+    child actually runs with, so the filter-chain plugins it has); otherwise
+    the first x.y.z in the text ("Compiled with ..." on older builds).
+    """
+    if not isinstance(text, str) or not text:
+        return None
+    m = _PW_LINKED_RE.search(text) or _PW_ANY_VERSION_RE.search(text)
+    if not m:
+        return None
+    return int(m.group(1)), int(m.group(2)), int(m.group(3))
+
+
+def _param_range(name: str) -> tuple[float, float]:
+    """Allowed value range of a (whitelisted) graph control."""
+    if name.startswith(("g_", "mx_")):
+        return 0.0, 1.0                     # attenuation-only gains
+    if name.startswith("hc_"):
+        return -24.0, 0.0                   # the rear shelf only cuts
+    if name.startswith("dl_"):
+        return 0.0, REAR_DELAY_MAX_MS / 1000.0
+    return -24.0, 24.0                      # EQ bands
 # A sink name goes into the generated config between quotes — anything with
 # quotes, braces or whitespace is refused rather than escaped.
 _SAFE_CONF_NAME = re.compile(r"^[A-Za-z0-9_.:@+-]{1,255}$")
@@ -136,7 +197,8 @@ def _eq_label(i: int) -> str:
 def _build_filter_chain_conf(gains: list[float],
                              target_sink: Optional[str] = None,
                              *, channels: int = 2,
-                             channel_gains: Optional[dict[str, float]] = None) -> str:
+                             channel_gains: Optional[dict[str, float]] = None,
+                             rear: Optional[dict[str, float]] = None) -> str:
     """Render a PipeWire filter-chain config: 10-band EQ + per-channel gains.
 
     Graph (explicit per channel, never PipeWire's implicit per-channel copy):
@@ -144,8 +206,21 @@ def _build_filter_chain_conf(gains: list[float],
         In FL -> eqL_1 .. eqL_10 (lowshelf 31 Hz, 8x peaking, highshelf 16 kHz)
         In FR -> eqR_1 .. eqR_10
         stereo (channels=2): eqL_10 -> g_fl -> FL,  eqR_10 -> g_fr -> FR
-        quad   (channels=4): eqL_10 -> g_fl -> FL and -> g_rl -> RL  (fan-out)
+        quad, mirror (channels=4, rear=None):
+                             eqL_10 -> g_fl -> FL and -> g_rl -> RL  (fan-out)
                              eqR_10 -> g_fr -> FR and -> g_rr -> RR
+        quad, matrix (channels=4, rear={...}, PipeWire >= 1.0):
+                             eqL_10 -> g_fl -> FL,  eqR_10 -> g_fr -> FR
+                             eqL_10 -> mx_rl:In 1 ; eqR_10 -> inv_r -> mx_rl:In 2
+                             mx_rl -> hc_rl -> dl_rl -> g_rl -> RL
+                             (RR the same with the sides swapped)
+
+    ``rear`` (from :func:`rear_matrix_params`: own / cross / shelf_db /
+    delay_s) selects the matrix topology and its start values. The topology
+    is the same for every width, delay and for "mirror" (own 1, cross 0,
+    0 dB, 0 s), so all of them change live with ``pw-cli set-param`` — no
+    restart, no dropout. Without ``rear`` (PipeWire < 1.0 has no "invert"
+    node, or the matrix graph failed) the rear is the plain mirror fan-out.
 
     The capture side (the sink apps play into, ``bcm_eq_sink``) is ALWAYS
     2-channel FL FR: the A2DP pw-links (``_link_stereo``), the spectrum
@@ -182,6 +257,33 @@ def _build_filter_chain_conf(gains: list[float],
                 )
     last = len(EQ_FREQUENCIES)
     used = ("fl", "fr", "rl", "rr") if quad else ("fl", "fr")
+    matrix = quad and isinstance(rear, dict)
+    if matrix:
+        own = clamp_float(rear.get("own"), 0.0, 1.0, 1.0)
+        cross = clamp_float(rear.get("cross"), 0.0, 1.0, 0.0)
+        shelf = clamp_float(rear.get("shelf_db"), -24.0, 0.0, 0.0)
+        delay = clamp_float(rear.get("delay_s"), 0.0, REAR_DELAY_MAX_MS / 1000.0, 0.0)
+        for side, inv in REAR_INV_NODES.items():
+            nodes.append(f'          {{ type = builtin name = {inv} label = invert }}')
+            links.append(f'          {{ output = "eq{side}_{last}:Out" input = "{inv}:In" }}')
+        for ch, own_side, other_side in (("rl", "L", "R"), ("rr", "R", "L")):
+            mx, hc, dl = REAR_MIX_NODES[ch], REAR_SHELF_NODES[ch], REAR_DELAY_NODES[ch]
+            nodes.append(
+                f'          {{ type = builtin name = {mx} label = mixer '
+                f'control = {{ "Gain 1" = {own:.6f} "Gain 2" = {cross:.6f} }} }}')
+            nodes.append(
+                f'          {{ type = builtin name = {hc} label = bq_highshelf '
+                f'control = {{ "Freq" = {REAR_SHELF_FREQ_HZ} "Q" = {REAR_SHELF_Q} '
+                f'"Gain" = {shelf:.6f} }} }}')
+            nodes.append(
+                f'          {{ type = builtin name = {dl} label = delay '
+                f'config = {{ "max-delay" = {REAR_MAX_DELAY_S} }} '
+                f'control = {{ "{DELAY_CONTROL}" = {delay:.6f} }} }}')
+            links.append(f'          {{ output = "eq{own_side}_{last}:Out" input = "{mx}:In 1" }}')
+            links.append(
+                f'          {{ output = "{REAR_INV_NODES[other_side]}:Out" input = "{mx}:In 2" }}')
+            links.append(f'          {{ output = "{mx}:Out" input = "{hc}:In" }}')
+            links.append(f'          {{ output = "{hc}:Out" input = "{dl}:In" }}')
     for ch in used:
         node = GAIN_NODES[ch]
         value = clamp_float(cg.get(ch, 1.0), 0.0, 1.0, 1.0)
@@ -189,8 +291,12 @@ def _build_filter_chain_conf(gains: list[float],
             f'          {{ type = builtin name = {node} label = mixer '
             f'control = {{ "{GAIN_CONTROL}" = {value:.6f} }} }}'
         )
-        side = "L" if ch.endswith("l") else "R"
-        links.append(f'          {{ output = "eq{side}_{last}:Out" input = "{node}:In 1" }}')
+        if matrix and ch in REAR_DELAY_NODES:
+            src = f"{REAR_DELAY_NODES[ch]}:Out"
+        else:
+            side = "L" if ch.endswith("l") else "R"
+            src = f"eq{side}_{last}:Out"
+        links.append(f'          {{ output = "{src}" input = "{node}:In 1" }}')
     inputs = '"eqL_1:In" "eqR_1:In"'
     outputs = " ".join(f'"{GAIN_NODES[ch]}:Out"' for ch in used)
     out_positions = " ".join(QUAD_POSITIONS if quad else QUAD_POSITIONS[:2])
@@ -202,7 +308,8 @@ def _build_filter_chain_conf(gains: list[float],
         target_sink = None
     target_s = (f'\n        target.object = "{target_sink}"'
                 if target_sink else "")
-    mode = "quad FL FR RL RR" if quad else "stereo"
+    mode = ("quad FL FR RL RR, rear matrix" if matrix else
+            "quad FL FR RL RR, rear mirror" if quad else "stereo")
     return f"""# BCM — generated 10-band EQ, {mode} (do not edit; regenerated on change)
 context.properties = {{ log.level = 0 }}
 
@@ -524,6 +631,10 @@ def _run_cmd(cmd: list[str], timeout: float = 5.0) -> tuple[int, str, str]:
         return -2, "", f"Command timed out: {' '.join(cmd)}"
 
 
+#: Sentinel: the PipeWire version has not been probed yet.
+_UNPROBED = object()
+
+
 class PipeWireController:
     """Controls PipeWire audio routing and EQ.
 
@@ -550,6 +661,14 @@ class PipeWireController:
         self._fader: int = clamp_int(config.get("audio.fader", 0), FADER_MIN, FADER_MAX, 0)
         self._balance: int = clamp_int(config.get("audio.balance", 0),
                                        BALANCE_MIN, BALANCE_MAX, 0)
+        # Rear of the quad graph: mirror (copy of the front) or ambience
+        # (matrix + delay), see audio_state.rear_matrix_params.
+        self._rear_mode: str = valid_rear_mode(config.get("audio.rear_mode"))
+        self._rear_width: int = clamp_int(config.get("audio.rear_width", DEFAULT_REAR_WIDTH),
+                                          REAR_WIDTH_MIN, REAR_WIDTH_MAX, DEFAULT_REAR_WIDTH)
+        self._rear_delay_ms: int = clamp_int(
+            config.get("audio.rear_delay_ms", DEFAULT_REAR_DELAY_MS),
+            REAR_DELAY_MIN_MS, REAR_DELAY_MAX_MS, DEFAULT_REAR_DELAY_MS)
         # Debounced persistence (audio_state.AudioStateSaver), attached by
         # start_audio. None = nothing is saved (tests, simulated audio).
         self._saver: Any = None
@@ -566,6 +685,13 @@ class PipeWireController:
         self._channels_cfg: int = 4 if clamp_int(config.get("audio.channels", 2),
                                                   1, 8, 2) == 4 else 2
         self._quad_failed = False
+        # Rear matrix graph: needs the builtin "invert" (PipeWire >= 1.0).
+        # _pw_version is probed once (None = unknown, _UNPROBED = not yet);
+        # _matrix_failed is set when a matrix graph died at start — the next
+        # start is the plain mirror quad graph (and only if THAT dies, stereo).
+        self._pw_version: Any = _UNPROBED
+        self._matrix_failed = False
+        self._eq_running_matrix = False  # the running child has the matrix nodes
         self._hw_sink_channels = 0      # channel count of the chosen hw sink, 0 = unknown
         self._eq_running_channels = 0   # what the running EQ child was built with
         # Live control updates (pw-cli set-param) need the EQ node id; cached
@@ -1415,13 +1541,71 @@ class PipeWireController:
             return "hw_sink_stereo"
         return ""
 
+    def _probe_pw_version(self) -> Optional[tuple[int, int, int]]:
+        """Version of the ``pipewire`` binary the EQ child runs (probed once).
+
+        ``pipewire --version`` of the very binary started as ``pipewire -c``
+        — its filter-chain plugins are what the graph can use; the version
+        of the running server does not matter here. None = unknown.
+        """
+        if self._pw_version is _UNPROBED:
+            rc, out, _ = _run_cmd(["pipewire", "--version"], timeout=3.0)
+            self._pw_version = parse_pipewire_version(out) if rc == 0 else None
+            if self._pw_version is None:
+                log.info("PipeWire version unknown — rear ambience matrix off "
+                         "(plain front copy in the rear)")
+            elif self._pw_version < REAR_MATRIX_MIN_PW:
+                log.info("PipeWire %s has no filter-chain 'invert' node — rear "
+                         "ambience needs PipeWire >= 1.0, the rear plays a copy "
+                         "of the front", ".".join(map(str, self._pw_version)))
+        return self._pw_version
+
+    def _matrix_possible(self, *, probe: bool = True) -> bool:
+        """Can the quad graph carry the rear matrix (version, no failure)?
+
+        An unknown version counts as "no": the mirror graph is known to work
+        everywhere, and a Debian 13 box always answers ``--version``.
+        ``probe=False`` (web API) only looks at an earlier probe.
+        """
+        if self._matrix_failed:
+            return False
+        version = self._probe_pw_version() if probe else self._pw_version
+        if version is _UNPROBED or version is None:
+            return False
+        return version >= REAR_MATRIX_MIN_PW
+
+    def _wanted_matrix(self) -> bool:
+        """Should the graph built now have the rear matrix nodes?
+
+        Whenever the graph is quad and the matrix is possible — also in
+        "mirror" mode (neutral values), so switching mode, width or delay is
+        always a live control change, never a restart.
+        """
+        return self._wanted_channels() == 4 and self._matrix_possible()
+
+    def _rear_params(self) -> dict[str, float]:
+        return rear_matrix_params(self._rear_mode, self._rear_width, self._rear_delay_ms)
+
     @property
     def channels_info(self) -> dict[str, Any]:
         """For the web API: configured vs active output layout."""
+        if self._eq_running_channels == 4:
+            matrix = self._eq_running_matrix
+        else:
+            matrix = self._wanted_channels() == 4 and self._matrix_possible(probe=False)
+        version = self._pw_version
         return {
             "configured": self._channels_cfg,
             "active": self._eq_running_channels or self._wanted_channels(),
             "quad_failed": self._quad_failed,
+            # The rear matrix (ambience) is in the graph; False = the rear is
+            # a plain copy whatever rear_mode says.
+            "rear_matrix": bool(matrix),
+            # Why ambience cannot work: "" = it can (or not known yet).
+            "rear_reason": ("matrix_failed" if self._matrix_failed else
+                            "pipewire_old" if isinstance(version, tuple)
+                            and version < REAR_MATRIX_MIN_PW else
+                            "pipewire_unknown" if version is None else ""),
             # Why the graph is stereo although 4 channels are configured.
             "reason": self._stereo_reason(),
             "card_profile": str(self._config.get("audio.card_profile", "") or ""),
@@ -1438,6 +1622,13 @@ class PipeWireController:
         used = ("fl", "fr", "rl", "rr") if self._eq_running_channels == 4 else ("fl", "fr")
         for ch in used:
             params.append((f"{GAIN_NODES[ch]}:{GAIN_CONTROL}", cg[ch]))
+        if self._eq_running_channels == 4 and self._eq_running_matrix:
+            rear = self._rear_params()
+            for ch in ("rl", "rr"):
+                params.append((f"{REAR_MIX_NODES[ch]}:Gain 1", rear["own"]))
+                params.append((f"{REAR_MIX_NODES[ch]}:Gain 2", rear["cross"]))
+                params.append((f"{REAR_SHELF_NODES[ch]}:Gain", rear["shelf_db"]))
+                params.append((f"{REAR_DELAY_NODES[ch]}:{DELAY_CONTROL}", rear["delay_s"]))
         return params
 
     def _eq_child_alive(self) -> bool:
@@ -1471,7 +1662,8 @@ class PipeWireController:
         One call, no shell (argv list): ``pw-cli set-param <id> Props
         '{ params = [ "eqL_1:Gain" 2.000000 "g_fl:Gain 1" 0.500000 ] }'``.
         Names are checked against a whitelist pattern and values must be
-        finite (EQ gains clamped to ±24 dB, channel gains to 0..1), so
+        finite (EQ gains clamped to ±24 dB, channel and matrix gains to
+        0..1, the rear shelf to -24..0 dB, the rear delay to 0..30 ms), so
         nothing from a web request reaches pw-cli unchecked. False when the
         child is not running, the node is not found or pw-cli failed — the
         caller then restarts the child instead.
@@ -1485,7 +1677,7 @@ class PipeWireController:
             if not _PARAM_NAME_RE.match(name):
                 log.warning("EQ: refusing graph control name %r", name[:40])
                 return False
-            lo, hi = (0.0, 1.0) if name.startswith("g_") else (-24.0, 24.0)
+            lo, hi = _param_range(name)
             v = clamp_float(value, lo, hi, float("nan"))
             if v != v:          # NaN: not a finite number
                 return False
@@ -1504,20 +1696,26 @@ class PipeWireController:
             return False
         return True
 
-    def _update_dsp(self, *, only_channels: bool = False) -> None:
-        """Push the current EQ/tone/fader state to the audio path.
+    def _update_dsp(self, *, only_channels: bool = False, only_rear: bool = False) -> None:
+        """Push the current EQ/tone/fader/rear state to the audio path.
 
         Live (``pw-cli set-param``) while the EQ child runs in the right
-        layout; otherwise — or if that fails — the existing restart of the
-        child with a freshly rendered config.
+        layout (channels and rear topology); otherwise — or if that fails —
+        the existing restart of the child with a freshly rendered config.
+        ``only_channels`` / ``only_rear`` send just the fader/balance gains
+        or just the rear matrix controls.
         """
         if not (self._available and self._eq_dsp_enabled) or self._stopping:
             return
         with self._eq_lock:
-            if self._eq_child_alive() and self._eq_running_channels == self._wanted_channels():
+            wanted = self._wanted_channels()
+            if (self._eq_child_alive() and self._eq_running_channels == wanted
+                    and (wanted != 4 or self._eq_running_matrix == self._wanted_matrix())):
                 params = self._graph_params()
                 if only_channels:
                     params = [p for p in params if p[0].startswith("g_")]
+                elif only_rear:
+                    params = [p for p in params if p[0].startswith(("mx_", "hc_", "dl_"))]
                 if self._set_graph_params(params):
                     return
             self._apply_eq_dsp(self._effective_gains(EQ_PRESETS[self._current_eq]))
@@ -1548,11 +1746,13 @@ class PipeWireController:
 
             target = self._eq_target_override or self._hw_sink
             channels = self._wanted_channels()
+            matrix = channels == 4 and self._wanted_matrix()
             try:
                 with open(EQ_FILTER_CONF, "w") as f:
                     f.write(_build_filter_chain_conf(
                         gains, target, channels=channels,
-                        channel_gains=self.channel_gains()))
+                        channel_gains=self.channel_gains(),
+                        rear=self._rear_params() if matrix else None))
             except OSError as e:
                 log.error("EQ: cannot write filter config: %s", e)
                 return
@@ -1564,13 +1764,15 @@ class PipeWireController:
                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                     env=_pipewire_env(),
                 )
-                log.info("EQ filter-chain started (pid=%d, sink=%s, target=%s, %d ch)",
-                         self._eq_proc.pid, EQ_SINK_NAME, target or "default", channels)
+                log.info("EQ filter-chain started (pid=%d, sink=%s, target=%s, %d ch%s)",
+                         self._eq_proc.pid, EQ_SINK_NAME, target or "default", channels,
+                         ", rear matrix" if matrix else "")
             except FileNotFoundError:
                 log.warning("EQ: pipewire binary not found — DSP disabled")
                 self._eq_proc = None
                 return
             self._eq_running_channels = channels
+            self._eq_running_matrix = matrix
             self._eq_node_cache = (None, None)
             self._eq_gen += 1
             gen = self._eq_gen
@@ -1600,6 +1802,17 @@ class PipeWireController:
             # built. A live child whose sink was just slow to show up in
             # `wpctl status` (busy boot) is not a reason to give up quad for
             # the whole run — that case takes the generic path below.
+            # A dead MATRIX graph first falls back to the plain mirror quad
+            # graph (the fader keeps working); only a dead mirror graph means
+            # stereo.
+            if channels == 4 and died and matrix:
+                log.warning(
+                    "4-channel EQ graph with the rear matrix did not start — "
+                    "retrying with the rear as a plain copy of the front. "
+                    "Check `pipewire -c %s` by hand.", EQ_FILTER_CONF)
+                self._matrix_failed = True
+                self._apply_eq_dsp(self._effective_gains(EQ_PRESETS[self._current_eq]))
+                return
             if channels == 4 and died:
                 log.warning(
                     "4-channel EQ graph did not start — falling back to stereo "
@@ -1687,6 +1900,7 @@ class PipeWireController:
         self._eq_proc = None
         # Nothing runs now: the API must not report the old layout as active.
         self._eq_running_channels = 0
+        self._eq_running_matrix = False
         self._eq_node_cache = (None, None)
 
     def stop(self) -> None:
@@ -1732,6 +1946,53 @@ class PipeWireController:
         self._persist("balance", balance)
         log.info("Balance: %+d", balance)
         return True
+
+    def set_rear(self, mode: Any = None, width: Any = None, delay_ms: Any = None) -> bool:
+        """Rear of the quad graph: mode / width (%) / delay (ms), applied live.
+
+        Any argument left as None keeps its value. All given values are
+        validated before anything changes (an unknown mode or a non-number
+        rejects the whole call); numbers are clamped. Takes effect only on a
+        running quad graph with the rear matrix (PipeWire >= 1.0); otherwise
+        the values are kept and saved, and the rear stays a copy of the front.
+        """
+        if mode is not None and valid_rear_mode(mode, None) is None:
+            log.warning("Ignoring an unknown rear mode")
+            return False
+        w = d = None
+        if width is not None:
+            w = clamp_int(width, REAR_WIDTH_MIN, REAR_WIDTH_MAX)
+            if w is None:
+                log.warning("Ignoring a non-numeric rear width")
+                return False
+        if delay_ms is not None:
+            d = clamp_int(delay_ms, REAR_DELAY_MIN_MS, REAR_DELAY_MAX_MS)
+            if d is None:
+                log.warning("Ignoring a non-numeric rear delay")
+                return False
+        if mode is not None:
+            self._rear_mode = mode
+        if w is not None:
+            self._rear_width = w
+        if d is not None:
+            self._rear_delay_ms = d
+        self._update_dsp(only_rear=True)
+        self._event_bus.publish("audio.rear", self.rear_settings)
+        if mode is not None:
+            self._persist("rear_mode", self._rear_mode)
+        if w is not None:
+            self._persist("rear_width", self._rear_width)
+        if d is not None:
+            self._persist("rear_delay_ms", self._rear_delay_ms)
+        log.info("Rear: %s, width %d%%, delay %d ms",
+                 self._rear_mode, self._rear_width, self._rear_delay_ms)
+        return True
+
+    @property
+    def rear_settings(self) -> dict[str, Any]:
+        """``{"mode", "width", "delay_ms"}`` as set (the API / UI values)."""
+        return {"mode": self._rear_mode, "width": self._rear_width,
+                "delay_ms": self._rear_delay_ms}
 
     @property
     def bass(self) -> int:

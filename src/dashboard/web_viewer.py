@@ -3669,6 +3669,20 @@ class WebViewer:
             return {"startup_volume": default, "startup_volume_mode": mode,
                     "startup_volume_max": cap}
 
+        def _audio_rear_settings(pw) -> dict:
+            """rear_mode / rear_width / rear_delay_ms (re-validated for the UI)."""
+            from src.audio import audio_state as _as
+            rear = getattr(pw, "rear_settings", None) if pw else None
+            rear = rear if isinstance(rear, dict) else {}
+            return {
+                "rear_mode": _as.valid_rear_mode(rear.get("mode")),
+                "rear_width": _as.clamp_int(rear.get("width"), _as.REAR_WIDTH_MIN,
+                                            _as.REAR_WIDTH_MAX, _as.DEFAULT_REAR_WIDTH),
+                "rear_delay_ms": _as.clamp_int(rear.get("delay_ms"), _as.REAR_DELAY_MIN_MS,
+                                               _as.REAR_DELAY_MAX_MS,
+                                               _as.DEFAULT_REAR_DELAY_MS),
+            }
+
         def _as_volume(v):
             return v if isinstance(v, int) and not isinstance(v, bool) else None
 
@@ -3693,6 +3707,7 @@ class WebViewer:
                 {"configured": 2, "active": 2, "quad_failed": False, "card_profile": ""},
                 "volume": _as_volume(getattr(vol, "volume", None)) if vol else None,
             }
+            body.update(_audio_rear_settings(pw))
             body.update(_audio_startup_settings())
             return jsonify(body)
 
@@ -3742,6 +3757,15 @@ class WebViewer:
             treble = _audio_num(data, "treble", _as.TONE_MIN, _as.TONE_MAX, errors)
             fader = _audio_num(data, "fader", _as.FADER_MIN, _as.FADER_MAX, errors)
             balance = _audio_num(data, "balance", _as.BALANCE_MIN, _as.BALANCE_MAX, errors)
+            rear_mode = None
+            if "rear_mode" in data:
+                rear_mode = _as.valid_rear_mode(data["rear_mode"], None)
+                if rear_mode is None:
+                    errors.append("rear_mode")
+            rear_width = _audio_num(data, "rear_width", _as.REAR_WIDTH_MIN,
+                                    _as.REAR_WIDTH_MAX, errors)
+            rear_delay = _audio_num(data, "rear_delay_ms", _as.REAR_DELAY_MIN_MS,
+                                    _as.REAR_DELAY_MAX_MS, errors)
             startup = _audio_num(data, "startup_volume", 0, 100, errors)
             startup_max = _audio_num(data, "startup_volume_max", 0, 100, errors)
             mode = None
@@ -3755,7 +3779,9 @@ class WebViewer:
             # Availability checks also come BEFORE any change: a request that
             # will fail must not leave the startup settings half-applied.
             sound_fields = (preset is not None or gains is not None or bass is not None
-                            or treble is not None or fader is not None or balance is not None)
+                            or treble is not None or fader is not None or balance is not None
+                            or rear_mode is not None or rear_width is not None
+                            or rear_delay is not None)
             pw = _get_audio_ctrl()
             if sound_fields and not pw:
                 return jsonify({"ok": False, "error": "audio not available"}), 503
@@ -3797,6 +3823,8 @@ class WebViewer:
                 ok = pw.set_fader(fader) and ok
             if balance is not None:
                 ok = pw.set_balance(balance) and ok
+            if rear_mode is not None or rear_width is not None or rear_delay is not None:
+                ok = pw.set_rear(rear_mode, rear_width, rear_delay) and ok
             body = {"ok": bool(ok)}
             if persisted is not None:
                 body["persisted"] = bool(persisted)

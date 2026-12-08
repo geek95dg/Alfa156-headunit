@@ -427,7 +427,7 @@ audio:
   card_profile: output:analog-surround-40
   eq_dsp_enabled: true   # prawdziwy EQ przez PipeWire filter-chain
   # Ustawienia z ekranu Audio (preset, własny EQ, bas/sopran, fader, balans,
-  # ostatnia głośność) BCM zapisuje sam do config/local.yaml — ok. 3 s po
+  # tył, ostatnia głośność) BCM zapisuje sam do config/local.yaml — ok. 3 s po
   # ostatniej zmianie i przy wyłączaniu (zapis atomowy, z kopią .bak), bo
   # zgaszenie silnika to na razie twarde odcięcie zasilania. Tu są wartości
   # startowe; w local.yaml pojawią się też eq_custom_gains (10 liczb -12..12)
@@ -437,6 +437,25 @@ audio:
   treble: 0
   fader: 0       # -10 = tylko tył .. +10 = tylko przód (działa przy channels: 4)
   balance: 0     # -10 = tylko lewa .. +10 = tylko prawa
+  # Tył przy channels: 4. Wszystkie źródła (telefon BT, Android Auto, radio,
+  # pliki) są stereo — "prawdziwego" 4-kanałowego dźwięku nie ma skąd wziąć.
+  #   mirror   = tył gra dokładnie to samo co przód (kopia L/P),
+  #   ambience = "przestrzeń" jak w fabrycznych radiach: tył dostaje głównie
+  #              różnicę kanałów (pogłos, szerokość nagrania), a wokal i środek
+  #              sceny zostają z przodu; do tego lekkie opóźnienie tyłu.
+  # Przestrzeń wymaga PipeWire >= 1.0 (Debian 13 ma 1.4); na starszym tył
+  # gra kopię przodu i ekran Audio to pokazuje. Zmiana trybu, szerokości
+  # i opóźnienia działa na żywo, bez przerwy w dźwięku.
+  rear_mode: ambience
+  # Szerokość 0..100 %: 0 = kopia przodu, 100 = sama różnica L-P (wtedy z tyłu
+  # znika też bas, bo jest zwykle mono — chudo). 60 % tłumi środek/wokal
+  # z tyłu o ok. 12 dB, a tylni pasażerowie dalej słyszą muzykę, nie sam pogłos.
+  rear_width: 60
+  # Opóźnienie tyłu 0..30 ms. W 156 sedan tylne głośniki są ok. 1 m dalej od
+  # kierowcy niż przednie (ok. 3 ms drogi dźwięku). Dodatkowe 10 ms trzyma
+  # tył w oknie efektu Haasa (5-20 ms): ucho łączy oba dźwięki w jeden
+  # i lokalizuje scenę z przodu, a do echa (> ok. 30 ms) jest daleko.
+  rear_delay_ms: 10
   # Głośność po starcie. default = startup_volume (zmienialne na ekranie Audio),
   # last = ostatnia głośność, ale nie więcej niż startup_volume_max (żeby rano
   # nie przywitał cię wczorajszy koncert). Stare master_volume z local.yaml

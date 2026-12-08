@@ -13,7 +13,9 @@
 // queue: a flushed knob commit and a preset tapped right after reach the
 // backend in order, even when the first response is slow. Accessible
 // labels on +/- and sliders; the startup cap has a slider and is dimmed in
-// "default" mode.
+// "default" mode. Rear section (quad only): mode Lustro / Przestrzeń
+// switched in place, width (5 % a detent, "60%") and delay ("10 ms") knob
+// rows disabled in mirror mode or without the matrix (old PipeWire).
 // Exits non-zero on failure, prints "ok" on success.
 "use strict";
 const assert = require("assert");
@@ -333,6 +335,92 @@ const flush = () => new Promise(r => setImmediate(r));
     Audio._rerender();
     assert.strictEqual(c.writes, before);
     currentScreen = "audio";
+
+    // ── rear section (quad only) ──────────────────────────────────────
+    assert.strictEqual(K.stepOf({ step: 5 }), 5);
+    assert.strictEqual(K.stepOf({ step: 0 }), 1);
+    assert.strictEqual(K.stepOf({ step: "5" }), 1);
+    assert.strictEqual(K.stepOf(null), 1);
+    assert.strictEqual(K.displayValue({ format: v => `${v} ms` }, 7), "7 ms");
+    assert.strictEqual(K.displayValue({}, 3), "+3");
+    assert.strictEqual(K.displayValue({ format: () => { throw new Error("x"); } }, -2), "-2");
+    assert.ok(K.isTarget("rear_width") && K.isTarget("rear_delay") && !K.isTarget("rear_delay_ms"));
+
+    const rearState = (mode, ch) => Object.assign(baseState(ch || { configured: 4, active: 4, rear_matrix: true, rear_reason: "" }),
+                                                  { rear_mode: mode, rear_width: 60, rear_delay_ms: 10 });
+    html = draw(rearState("ambience")).html;
+    for (const t of ["rear_width", "rear_delay"]) {
+        assert.ok(html.includes(`data-knob-row="${t}"`) && html.includes(`data-knob-nudge="${t}"`), t);
+        assert.ok(!/disabled/.test(tagOf(html, "data-knob-input", t)), `${t} enabled in ambience`);
+    }
+    assert.ok(html.includes("Tył") && html.includes("Lustro") && html.includes("Przestrzeń"), html);
+    assert.ok(/audio-btn is-active"\s+data-rear-mode="ambience"/.test(html), html);
+    assert.ok(html.includes(">60%</button>") && html.includes(">10 ms</button>"), html);
+    assert.ok(/data-knob-input="rear_width"[^>]*step="5"/.test(html), "width slider steps 5 %");
+    assert.ok(html.includes('aria-label="Szerokość +"') && html.includes('aria-label="Opóźnienie tyłu −"'), html);
+    assert.ok(html.includes("wokal zostaje z przodu"), html);
+    // Mirror: rows there but disabled.
+    html = draw(rearState("mirror")).html;
+    assert.ok(/disabled/.test(tagOf(html, "data-knob-input", "rear_width")), "width disabled in mirror");
+    assert.ok(html.includes("Tył gra to samo co przód"), html);
+    // Old PipeWire: ambience chosen but no matrix in the graph.
+    html = draw(rearState("ambience", { configured: 4, active: 4, rear_matrix: false, rear_reason: "pipewire_old" })).html;
+    assert.ok(/disabled/.test(tagOf(html, "data-knob-input", "rear_delay")), "delay disabled without matrix");
+    assert.ok(html.includes("Przestrzeń wymaga PipeWire 1.0"), html);
+    // Stereo: no rear section at all.
+    html = draw(rearState("ambience", { configured: 2, active: 2 })).html;
+    assert.ok(!html.includes("data-audio-rear") && !html.includes('data-knob-row="rear_width"'), html);
+
+    // Knob on the width: 5 % per detent, its own unit, one POST, no redraw.
+    state = rearState("ambience");
+    posts.length = 0;
+    sent.length = 0;
+    const cr = draw(rearState("ambience"));
+    const rr = cr.firstElementChild;
+    const rWrites = cr.writes;
+    rr.dispatch("click", { target: rr.el("data-knob-toggle", "rear_width") });
+    assert.deepStrictEqual(sent, ["rear_width"]);
+    K.onPayload({ knob_focus: { target: "rear_width", seq: 20, steps: 2 } });
+    assert.strictEqual(rr.el("data-knob-input", "rear_width").value, "70");
+    assert.strictEqual(rr.el("data-knob-value", "rear_width").textContent, "70%");
+    assert.strictEqual(rr.el("data-knob-big", "rear_width").textContent, "70%");
+    K.onPayload({ knob_focus: { target: "rear_width", seq: 20, steps: 9 } });   // clamped at 100
+    clock.advance(450);
+    await flush();
+    assert.deepStrictEqual(posts, [{ rear_width: 100 }]);
+    // Delay by the +/- button: 1 ms a tap.
+    posts.length = 0;
+    const plus = rr.el("data-knob-nudge", "rear_delay");
+    plus.attrs["data-dir"] = "1";
+    rr.dispatch("click", { target: plus });
+    assert.strictEqual(rr.el("data-knob-value", "rear_delay").textContent, "11 ms");
+    clock.advance(450);
+    await flush();
+    assert.deepStrictEqual(posts, [{ rear_delay_ms: 11 }]);
+    assert.strictEqual(K.current().target, "rear_delay");
+    // Mode -> mirror: POST, sliders disabled in place, the focus lets go.
+    posts.length = 0;
+    rr.dispatch("click", { target: rr.el("data-rear-mode", "mirror") });
+    await flush();
+    assert.deepStrictEqual(posts, [{ rear_mode: "mirror" }]);
+    assert.strictEqual(cr.writes, rWrites, "mode switch without a redraw");
+    assert.strictEqual(rr.el("data-knob-input", "rear_width").disabled, true);
+    assert.strictEqual(rr.el("data-knob-row", "rear_delay").style.opacity, ".45");
+    assert.strictEqual(rr.el("data-rear-mode", "mirror").getAttribute("aria-pressed"), "true");
+    assert.ok(rr.el("data-rear-mode", "mirror").classList.contains("is-active"));
+    assert.strictEqual(K.current(), null, "a disabled slider loses the knob");
+    assert.strictEqual(rr.querySelector("[data-rear-hint]").textContent, "Tył gra to samo co przód");
+    assert.strictEqual(K.focus("rear_width"), false, "no focus on a disabled slider");
+    // Back to ambience: enabled again.
+    rr.dispatch("click", { target: rr.el("data-rear-mode", "ambience") });
+    await flush();
+    assert.strictEqual(rr.el("data-knob-input", "rear_width").disabled, false);
+    assert.strictEqual(K.focus("rear_width"), true);
+    rr.dispatch("click", { target: rr.el("data-rear-mode", "evil") });           // ignored
+    await flush();
+    assert.deepStrictEqual(posts, [{ rear_mode: "mirror" }, { rear_mode: "ambience" }]);
+    screen.unmount();
+    await flush();
 
     // Escaping of translated strings.
     ctx.App.t = (key, fallback) => (key === "fader_needs_quad" ? "<img src=x>" : fallback || key);

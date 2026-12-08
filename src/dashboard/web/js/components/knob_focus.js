@@ -12,7 +12,9 @@
  *    (data-knob-input) or uses its +/- buttons (data-knob-nudge). A tap on
  *    the label or pill never changes the value;
  *  - applies payload steps to the focused slider IN PLACE (input value,
- *    data-knob-value / data-knob-big text) — no screen re-render;
+ *    data-knob-value / data-knob-big text) — no screen re-render; a def
+ *    may set `step` (units per detent, e.g. 5 % for the rear width) and
+ *    `format(v)` (its own unit text, e.g. "10 ms"; default "+3" style);
  *  - commits through def.commit(value), debounced (COMMIT_MS after the last
  *    change; the backend applies tones/EQ live, without a dropout), and
  *    always on release;
@@ -47,7 +49,7 @@ const KnobFocus = (() => {
     const CONFIRM_MS = 1500;    // backend must show our lease by then
     const RENEW_MS = 1500;      // touch use re-sends the lease (backend TTL)
     const TICK_MS = 100;        // idle bar / timeout check
-    const TARGET_RE = /^(bass|treble|fader|balance|eq[0-9])$/;
+    const TARGET_RE = /^(bass|treble|fader|balance|eq[0-9]|rear_width|rear_delay)$/;
     // Same as BUSY_CALL_STATES in src/input/input_bridge.py.
     const BUSY_CALL = ["incoming", "ringing", "dialing", "alerting", "active", "held"];
 
@@ -95,6 +97,22 @@ const KnobFocus = (() => {
         return (n > 0 ? "+" : "") + n;
     }
 
+    /** Value units per knob detent / +/- tap: def.step (integer 1..20),
+     *  1 when absent or invalid (e.g. the rear width moves 5 % a detent). */
+    function stepOf(def) {
+        const n = def && typeof def.step === "number" ? def.step : NaN;
+        return Number.isInteger(n) && n >= 1 && n <= 20 ? n : 1;
+    }
+
+    /** Text of a value: def.format(v) when the slider has its own unit
+     *  ("60%", "10 ms"), else the signed formatValue. Always a string. */
+    function displayValue(def, v) {
+        if (def && typeof def.format === "function") {
+            try { return String(def.format(v)); } catch (e) { /* fall through */ }
+        }
+        return formatValue(v);
+    }
+
     /** Fraction (1..0) of the idle timeout left. */
     function barFraction(last, now, idle) {
         if (!(idle > 0)) return 0;
@@ -103,7 +121,7 @@ const KnobFocus = (() => {
 
     // ── state ────────────────────────────────────────────────────────
 
-    let _defs = {};          // target -> {label, min, max, get(), preview(v), commit(v), disabled}
+    let _defs = {};          // target -> {label, min, max, get(), preview(v), commit(v), disabled, step, format(v)}
     let _root = null;        // the screen element the rows live in
     let _focus = null;       // {target, value, since, last, renewed, confirmed, dirty}
     let _known = {};         // target -> {seq, applied}
@@ -138,8 +156,9 @@ const KnobFocus = (() => {
     function _showValue(target, value) {
         const input = _q("data-knob-input", target);
         if (input && String(input.value) !== String(value)) input.value = String(value);
-        _setText(_q("data-knob-value", target), formatValue(value));
-        _setText(_q("data-knob-big", target), formatValue(value));
+        const text = displayValue(_defs[target], value);
+        _setText(_q("data-knob-value", target), text);
+        _setText(_q("data-knob-big", target), text);
     }
 
     function _paint() {
@@ -292,7 +311,7 @@ const KnobFocus = (() => {
     function nudge(target, dir) {
         const d = Number(dir) > 0 ? 1 : -1;
         if (!focus(target)) return false;
-        _setValue(_focus.value + d);
+        _setValue(_focus.value + d * stepOf(_defs[target]));
         return true;
     }
 
@@ -316,7 +335,7 @@ const KnobFocus = (() => {
             _focus.confirmed = true;
             const r = stepDelta(_known[target], kf, target);
             _known[target] = r.known;
-            if (r.delta) _setValue(_focus.value + r.delta);
+            if (r.delta) _setValue(_focus.value + r.delta * stepOf(_defs[target]));
             return;
         }
         // The backend shows no lease for us (expired, a call, the crash
@@ -431,6 +450,14 @@ const KnobFocus = (() => {
         _syncChip();
     }
 
+    /** A def's `disabled` changed in place (e.g. the rear sliders when the
+     *  rear mode goes back to "mirror"): drop a focus that is no longer
+     *  usable. No re-render needed. */
+    function revalidate() {
+        if (_focus && !_usable(_focus.target)) release("disabled");
+        else _paint();
+    }
+
     function current() {
         return _focus ? { target: _focus.target, value: _focus.value, confirmed: _focus.confirmed } : null;
     }
@@ -439,9 +466,9 @@ const KnobFocus = (() => {
 
     return {
         IDLE_MS, COMMIT_MS, CONFIRM_MS, BUSY_CALL,
-        isTarget, clamp, stepDelta, formatValue, barFraction, isBusyCall, ttlFrom, idleMs,
+        isTarget, clamp, stepDelta, formatValue, stepOf, displayValue, barFraction, isBusyCall, ttlFrom, idleMs,
         bind, unbind, focus, release, toggle, nudge, input, onPayload, tick,
-        indicator, current,
+        indicator, current, revalidate,
     };
 })();
 

@@ -63,7 +63,8 @@ def env():
 
 class TestLease:
     def test_targets_whitelist(self):
-        assert set(TARGETS) == {"bass", "treble", "fader", "balance"} | {
+        assert set(TARGETS) == {"bass", "treble", "fader", "balance",
+                                "rear_width", "rear_delay"} | {
             f"eq{i}" for i in range(10)}
         assert "volume_startup" not in TARGETS
 

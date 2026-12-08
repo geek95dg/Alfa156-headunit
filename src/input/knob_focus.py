@@ -63,7 +63,7 @@ log = get_logger("input.knob_focus")
 #: Sliders the knob may drive (the Audio screen). A whitelist: the target
 #: comes from a /ws/input message and goes back out in the payload.
 TARGETS: tuple[str, ...] = ("bass", "treble", "fader", "balance") + tuple(
-    f"eq{i}" for i in range(10))
+    f"eq{i}" for i in range(10)) + ("rear_width", "rear_delay")
 #: Idle time after which the lease ends by itself (seconds).
 DEFAULT_TTL_S = 5.0
 #: Cross-source echo window (seconds), see the module docstring.

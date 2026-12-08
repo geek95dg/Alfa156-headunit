@@ -988,11 +988,14 @@ wtedy naprawdę.
 | `startup_volume` | `25` | `25` | głośność po starcie (zmienialna z ekranu Audio przez API) |
 | `startup_volume_mode` | `default` | `default` | `last` = ostatnia głośność, ale najwyżej `startup_volume_max` |
 | `startup_volume_max` | `45` | `45` | sufit dla trybu `last` |
+| `rear_mode` | `ambience` | `ambience` | tył: `mirror` = kopia przodu, `ambience` = przestrzeń (matryca + opóźnienie), patrz niżej |
+| `rear_width` | `60` | `60` | szerokość przestrzeni 0..100 % (0 = kopia przodu) |
+| `rear_delay_ms` | `10` | `10` | opóźnienie tyłu 0..30 ms (tylko w trybie `ambience`) |
 
 * Sink `bcm_eq_sink` zostaje **2-kanałowy** — A2DP, rozmowy HFP, widmo,
   komunikaty głosowe i ściszanie działają jak dotąd. Dopiero wyjście grafu
   (`bcm_eq_sink_output`) ma 4 kanały: lewy tor EQ idzie na FL i RL, prawy na
-  FR i RR, każdy kanał przez własne wzmocnienie (węzeł `mixer`, wymaga
+  FR i RR (tył wprost albo przez matrycę „Przestrzeń”, patrz niżej), każdy kanał przez własne wzmocnienie (węzeł `mixer`, wymaga
   **PipeWire ≥ 0.3.60**). Jeśli graf 4-kanałowy nie wstanie, BCM zapisze
   ostrzeżenie i gra stereo — nigdy cisza.
 * Fader/balans tylko **ściszają** stronę przeciwną (krok 1 ≈ -4 dB, ±10 =
@@ -1010,6 +1013,84 @@ wtedy naprawdę.
   `Card … profile … -> output:analog-surround-40` i `EQ filter-chain
   started (… 4 ch)`. Tylne głośniki milczą → sprawdź w `alsamixer -c <karta>`
   kontrolki Surround/Rear (BCM odcisza je przy starcie).
+
+#### Tył: lustro czy przestrzeń
+
+**Dlaczego nie ma „prawdziwego” kwadro.** Wszystkie źródła w aucie —
+telefon przez A2DP, Android Auto, radio, pliki — dają **stereo** (L/P).
+Nie ma skąd wziąć osobnej treści na tył, więc „pełne kwadro” to zawsze jakiś
+sposób rozłożenia dwóch kanałów na cztery. Są dwa:
+
+* **Lustro** (`rear_mode: mirror`) — tył gra dokładnie to samo co przód
+  (RL = L, RR = P). Tak było do tej pory. Wada: wokal i cała scena są też
+  za głową, przy fader = 0 scena „siedzi” w środku auta.
+* **Przestrzeń** (`rear_mode: ambience`) — pasywny dekoder matrycowy, jak
+  tryb „surround/ambience” w fabrycznych radiach:
+
+  ```
+  RL = (L − w·P) / (1 + w)        RR = (P − w·L) / (1 + w)
+  ```
+
+  `w` = `rear_width` / 100. To, co wspólne dla L i P (wokal, środek miksu,
+  większość basu), w tyle się znosi (przy 60 % o ok. 12 dB), a zostaje to,
+  co się różni — pogłos sali, szerokie instrumenty, efekty. Scena zostaje
+  z przodu, a tył dokłada przestrzeń zamiast drugiego wokalisty za głową.
+  Dzielenie przez `1 + w` gwarantuje, że tył nigdy nie przekroczy poziomu
+  wejścia (nawet sygnał w przeciwfazie), więc szerokość nie powoduje
+  przesterowania — tył jest za to trochę cichszy (ok. −3 dB przy 60 %),
+  co w razie potrzeby wyrównuje fader.
+  Do tego **opóźnienie tyłu** (`rear_delay_ms`): dźwięk z tyłu przychodzi
+  5–20 ms po przednim, więc ucho łączy go z przodem i lokalizuje scenę
+  z przodu (efekt Haasa). W 156 sedan tylne głośniki są ok. 1 m dalej od
+  kierowcy (~3 ms), domyślne +10 ms daje razem ~13 ms — środek okna, daleko
+  od progu echa (~30 ms). Ostatni element to łagodna półka −6 dB·w powyżej
+  7 kHz na tyle (jak pasmo 7 kHz kanału surround w dekoderze Dolby
+  Surround): ostre syczące wysokie z tyłu ciągną wokal do tyłu.
+
+Graf (`/tmp/bcm_eq_filter.conf`): na każdy tylny kanał węzeł `invert`
+(odwrócony przeciwny kanał), `mixer` (Gain 1 = własny, Gain 2 = odwrócony
+przeciwny), `bq_highshelf` 7 kHz i `delay`, potem jak dotąd wzmocnienie
+fadera/balansu. **Topologia jest stała** — „Lustro” to te same węzły
+z wartościami neutralnymi (1 / 0 / 0 dB / 0 s), więc przełączanie trybu,
+szerokości i opóźnienia idzie na żywo przez `pw-cli set-param`, bez
+restartu i bez przerwy w dźwięku (przy zmianie opóźnienia może być słychać
+jedno ciche kliknięcie — to skok linii opóźniającej).
+
+**Wymaga PipeWire ≥ 1.0** (węzeł `invert` filter-chaina; Debian 13 ma
+1.4.x). BCM raz sprawdza `pipewire --version`; na starszym (albo gdy wersji
+nie da się odczytać) buduje dawny graf „lustro” i pisze w logu
+`rear ambience needs PipeWire >= 1.0`. Gdy graf z matrycą nie wstanie, BCM
+spróbuje kwadro z tyłem jako kopią przodu, a dopiero gdy i to padnie —
+stereo. Ekran Audio pokazuje wtedy, czemu przestrzeń nie działa.
+
+**Strojenie na ucho w aucie** (ekran Audio → „Tył”, suwaki chodzą też
+pokrętłem panelu):
+
+1. Fader na 0, balans na 0, utwór z wyraźnym wokalem i pogłosem.
+2. Tryb „Przestrzeń”, szerokość 60 %, opóźnienie 10 ms (domyślne).
+3. Z fotela kierowcy wokal ma być **przed** tobą, tył ma tylko „otwierać”
+   dźwięk. Wokal ciągnie do tyłu → zwiększ opóźnienie (12–18 ms) albo
+   szerokość. Tył za chudy / bez basu → zmniejsz szerokość (40–50 %).
+4. Słychać echo / „dwa źródła” → opóźnienie za duże, zejdź poniżej 15 ms.
+5. Z tyłu za cicho → fader o 1–2 kroki w stronę tyłu (nie podbijaj
+   szerokości, ona nie zwiększa głośności).
+6. Posłuchaj z tylnej kanapy: pasażerowie mają słyszeć muzykę, nie sam
+   pogłos — jeśli tak, szerokość w dół.
+
+**Weryfikacja:**
+
+* Log BCM: `EQ filter-chain started (… 4 ch, rear matrix)`; bez
+  `, rear matrix` = graf lustra (sprawdź wersję: `pipewire --version`).
+* `speaker-test -D pipewire -c 2 -t wav` z „Przestrzenią” na 100 %:
+  „Front Left” słychać z przodu tylko po lewej, a z tyłu z **obu**
+  głośników po równo (prawy w przeciwfazie) — w „Lustrze” tylko z tylnego
+  lewego. To znak, że matryca działa. Ten sam dźwięk na obu kanałach naraz
+  (mono, np. wokal w nagraniu mono) przy 100 % z tyłu prawie znika.
+* Szerokość 0 % albo tryb „Lustro” = dokładnie dawne zachowanie (tył =
+  przód); opóźnienie 0 ms + szerokość 0 % w „Przestrzeni” brzmi tak samo
+  jak „Lustro”.
+* Kanały tylne bez dźwięku w ogóle → to nie matryca: `alsamixer -c <karta>`
+  (Surround/Rear) i fader, jak wyżej.
 
 ### 14.2 Ekran Audio i pokrętło panelu
 
