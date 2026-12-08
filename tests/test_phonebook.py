@@ -119,3 +119,174 @@ class TestStartFromConfigs:
 
     def test_main_passes_the_config(self):
         assert "start_phonebook_sync(event_bus, config)" in (REPO / "main.py").read_text()
+
+
+# ── vCard parsing and caller-ID enrichment ───────────────────────────────
+
+VCARDS = (
+    "BEGIN:VCARD\r\n"
+    "VERSION:3.0\r\n"
+    "FN:Kowalski\\, Jan\r\n"
+    "N:Kowalski;Jan;;;\r\n"
+    "TEL;TYPE=CELL:+48 600.123/456\r\n"
+    "TEL;TYPE=HOME:tel:22 123-45-67\r\n"
+    "END:VCARD\r\n"
+    "BEGIN:VCARD\r\n"
+    "VERSION:3.0\r\n"
+    "FN:Bardzo długa nazwa kontaktu która została\r\n"
+    "  zawinięta\r\n"
+    "TEL:600123457\r\n"
+    "END:VCARD\r\n"
+    "BEGIN:VCARD\r\n"
+    "VERSION:3.0\r\n"
+    "N:Nowak\\;x;Ola;;;\r\n"
+    "PHOTO;ENCODING=b;TYPE=JPEG:QUJD==\r\n"
+    "TEL:600123458\r\n"
+    "END:VCARD\r\n"
+)
+
+
+class TestParseVcards:
+    def test_escapes_folding_and_tel_normalisation(self):
+        recs = pb._parse_vcards(VCARDS)
+        assert [r["name"] for r in recs] == [
+            "Kowalski, Jan",
+            "Bardzo długa nazwa kontaktu która została zawinięta",
+            "Ola Nowak;x",
+        ]
+        assert recs[0]["numbers"] == [{"type": "cell", "number": "+48600123456"},
+                                      {"type": "home", "number": "221234567"}]
+        # A base64 PHOTO ending in "=" must not swallow the next property.
+        assert recs[2]["numbers"] == [{"type": "", "number": "600123458"}]
+
+    def test_quoted_printable_soft_break(self):
+        recs = pb._parse_vcards("BEGIN:VCARD\nFN;ENCODING=QUOTED-PRINTABLE:Ja=\nn\nTEL:600123456\n"
+                                "END:VCARD\n")
+        assert recs[0]["name"] == "Jan"
+
+    def test_tab_folding_and_newline_escape(self):
+        recs = pb._parse_vcards("BEGIN:VCARD\nFN:Jan\\nKowal\n\tski\nTEL:600123456\nEND:VCARD\n")
+        assert recs[0]["name"] == "Jan Kowalski"
+
+    def test_normalize_tel(self):
+        assert pb.normalize_tel(" tel:+48 (600) 123.456 ") == "+48600123456"
+        assert pb.normalize_tel("*100#") == "*100#"
+
+
+HISTORY = (
+    "BEGIN:VCARD\nFN:\nTEL:600123456\nX-IRMC-CALL-DATETIME;MISSED:20261201T101500\nEND:VCARD\n"
+    "BEGIN:VCARD\nFN:Z telefonu\nTEL:600123456\nX-IRMC-CALL-DATETIME;DIALED:20261201T101600\n"
+    "END:VCARD\n"
+    "BEGIN:VCARD\nTEL:600999888\nX-IRMC-CALL-DATETIME;RECEIVED:20261201T101700\nEND:VCARD\n"
+)
+
+
+class TestHistoryEnrichment:
+    def test_empty_names_filled_from_contacts(self):
+        contacts = pb._to_ui_contacts(pb._parse_vcards(VCARDS))
+        rows = pb._enrich_history(pb._to_ui_history(pb._parse_vcards(HISTORY)), contacts)
+        assert [(r["type"], r["name"], r["number"]) for r in rows] == [
+            ("missed", "Kowalski, Jan", "600123456"),
+            ("outgoing", "Z telefonu", "600123456"),      # the phone's own FN kept
+            ("incoming", "", "600999888"),                # unknown stays empty
+        ]
+
+    def test_no_contacts_leaves_rows(self):
+        rows = pb._to_ui_history(pb._parse_vcards(HISTORY))
+        assert pb._enrich_history(rows, []) == rows
+
+    def test_cached_books_are_published_enriched(self):
+        bus = EventBus()
+        got = {}
+        for topic in ("bt.contacts", "bt.call_history"):
+            bus.subscribe(topic, lambda t, v, ts: got.__setitem__(t, v))
+        pb.atomic_write_json(pb._cache_path(PHONE), {
+            "addr": PHONE,
+            "contacts": pb._parse_vcards(VCARDS),
+            "history": pb._parse_vcards(HISTORY),
+        })
+        pb.PhonebookSync(bus)._publish_cached(PHONE)
+        assert got["bt.call_history"][0]["name"] == "Kowalski, Jan"
+        assert {"name": "Kowalski, Jan", "number": "+48600123456", "type": "cell"} \
+            in got["bt.contacts"]
+
+    def test_another_phone_without_cache_clears_the_previous_book(self):
+        bus = EventBus()
+        got = []
+        bus.subscribe("bt.contacts", lambda t, v, ts: got.append(v))
+        pb.atomic_write_json(pb._cache_path(PHONE), {"contacts": pb._parse_vcards(VCARDS),
+                                                     "history": []})
+        sync = pb.PhonebookSync(bus)
+        sync._publish_cached(PHONE)
+        assert got[-1]
+        sync._publish_cached(PHONE)                     # same phone, no cache change
+        sync._publish_cached("AA:BB:CC:DD:EE:02")       # other phone, no cache
+        assert got[-1] == []
+        n = len(got)
+        sync._publish_cached("AA:BB:CC:DD:EE:03")       # nothing to clear any more
+        assert len(got) == n
+
+    def test_another_phone_with_unreadable_cache_clears_the_previous_book(self):
+        # A cache truncated by a power cut counts as no cache: the previous
+        # phone's contacts must not stay on the bus for caller ID.
+        bus = EventBus()
+        got = []
+        bus.subscribe("bt.contacts", lambda t, v, ts: got.append(v))
+        pb.atomic_write_json(pb._cache_path(PHONE), {"contacts": pb._parse_vcards(VCARDS),
+                                                     "history": []})
+        other = "AA:BB:CC:DD:EE:02"
+        with open(pb._cache_path(other), "w") as f:
+            f.write('{"contacts": [')
+        sync = pb.PhonebookSync(bus)
+        sync._publish_cached(PHONE)
+        assert got[-1]
+        sync._publish_cached(other)
+        assert got[-1] == []
+        assert sync._books_addr is None
+
+
+class TestLateSync:
+    """A pull for phone A that finishes after phone B connected must not put
+    A's book back on the bus (caller ID would use the wrong contacts)."""
+
+    @staticmethod
+    def _fake_dbus(monkeypatch):
+        client = SimpleNamespace(CreateSession=lambda *a, **k: "/session/1",
+                                 RemoveSession=lambda *a, **k: None)
+        fake = SimpleNamespace(
+            Interface=lambda obj, iface: client,
+            Dictionary=lambda d, signature=None: d,
+            exceptions=SimpleNamespace(DBusException=RuntimeError),
+        )
+        monkeypatch.setattr(pb, "dbus", fake, raising=False)
+
+    def _run(self, monkeypatch, takeover):
+        self._fake_dbus(monkeypatch)
+        bus = EventBus()
+        got = []
+        bus.subscribe("bt.contacts", lambda t, v, ts: got.append(v))
+        sync = pb.PhonebookSync(bus, settle_sec=0)
+        sync._ensure_session_bus = lambda: SimpleNamespace(get_object=lambda *a: None)
+
+        def pull(_bus, _pbap, _location, book):
+            if book == "pb":
+                if takeover:
+                    with sync._lock:            # what phone B's _sync() does first
+                        sync._active_addr = "AA:BB:CC:DD:EE:02"
+                        sync._sync_gen += 1
+                return pb._parse_vcards(VCARDS)
+            return []
+
+        sync._pull_book = pull
+        sync._sync(PHONE)
+        return sync, got
+
+    def test_current_phone_publishes_its_book(self, monkeypatch):
+        sync, got = self._run(monkeypatch, takeover=False)
+        assert got and got[-1]
+        assert sync._books_addr == PHONE
+
+    def test_stale_pull_does_not_overwrite_the_new_phone(self, monkeypatch):
+        sync, got = self._run(monkeypatch, takeover=True)
+        assert got == []
+        assert sync._books_addr is None

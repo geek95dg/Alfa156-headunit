@@ -22,8 +22,19 @@ const Phone = {
     _contactsFilter: "",
     _callState: "idle",      // "idle" | "ringing" | "active" | "incoming"
     _callInfo: {},
+    // Name of the contact/history row the dialer number came from ("" when
+    // typed): shown on the "calling" overlay at once.
+    _inputName: "",
     // ts of the last bt_dial_result seen (undefined until the first payload).
     _dialResultTs: undefined,
+    // data.bt_contacts_ts the loaded lists correspond to (undefined until
+    // A8 first loads them, see booksBaseline): a new value = the phonebook /
+    // call history changed, reload the lists.
+    _booksRev: undefined,
+    // Caller ID index over _contacts (see lookupName), rebuilt when the
+    // array changes.
+    _index: null,
+    _indexOf: null,
 
     /** data.bt_dial_result {ok, error, ts} from the backend: a NEW failed
      *  dial while our instant "ringing" (dial()) is on screen → back to idle.
@@ -65,12 +76,106 @@ const Phone = {
         const out = {};
         if (v.number != null && v.number !== "") out.number = String(v.number).slice(0, 32);
         if (v.name != null && v.name !== "") out.name = String(v.name).slice(0, 64);
+        if (v.withheld === true) out.withheld = true;
         return out;
+    },
+
+    /** Comparable keys of a phone number: [exact, "L9:"+last 9 digits].
+     *  Mirrors src/multimedia/contact_lookup.number_keys (Polish defaults):
+     *  separators and a "tel:" prefix dropped, "00" → "+", 9 digits →
+     *  +48…, "0"+9 → +48…, "48"+9 → +48…, otherwise "D:"+digits. Fewer than
+     *  7 digits, "*" / "#" codes and anything else → []. */
+    numberKeys(value) {
+        if (typeof value !== "string" && typeof value !== "number") return [];
+        let text = String(value);
+        if (text.length > 128) return [];
+        text = text.replace(/^\s*tel:/i, "").replace(/[\s\-().\/]/g, "");
+        if (!/^\+?[0-9]+$/.test(text)) return [];
+        let plus = text.charAt(0) === "+";
+        let digits = plus ? text.slice(1) : text;
+        if (!plus && digits.slice(0, 2) === "00") { plus = true; digits = digits.slice(2); }
+        if (digits.length < 7 || digits.length > 17) return [];
+        let exact;
+        if (plus) exact = "+" + digits;
+        else if (digits.length === 9) exact = "+48" + digits;
+        else if (digits.length === 10 && digits.charAt(0) === "0") exact = "+48" + digits.slice(1);
+        else if (digits.length === 11 && digits.slice(0, 2) === "48") exact = "+" + digits;
+        else exact = "D:" + digits;
+        const keys = [exact];
+        if (digits.length >= 9) keys.push("L9:" + digits.slice(-9));
+        return keys;
+    },
+
+    /** Index over Phone._contacts like contact_lookup.ContactIndex: exact
+     *  key → first name; last 9 digits → the set of distinct names. Cards
+     *  whose "name" is only the number again are skipped. */
+    _buildIndex(contacts) {
+        const exact = new Map();
+        const last9 = new Map();
+        for (const c of contacts) {
+            if (!c || typeof c.name !== "string") continue;
+            const name = c.name.trim().slice(0, 128);
+            const keys = Phone.numberKeys(c.number);
+            if (!name || !keys.length || name === c.number) continue;
+            if (Phone.numberKeys(name).some((k) => keys.indexOf(k) !== -1)) continue;
+            for (const k of keys) {
+                if (k.slice(0, 3) === "L9:") {
+                    if (!last9.has(k)) last9.set(k, new Set());
+                    last9.get(k).add(name);
+                } else if (!exact.has(k)) {
+                    exact.set(k, name);
+                }
+            }
+        }
+        return { exact, last9 };
+    },
+
+    /** Contact name for a number from the loaded phonebook, or "". The
+     *  backend resolves names already (bt.call_info); this is the fallback
+     *  for an empty name (older backend, phonebook loaded only here). An
+     *  ambiguous last-9 match gives "" — never a wrong name. */
+    lookupName(number) {
+        const keys = Phone.numberKeys(number);
+        if (!keys.length) return "";
+        if (Phone._indexOf !== Phone._contacts || !Phone._index) {
+            Phone._index = Phone._buildIndex(Array.isArray(Phone._contacts) ? Phone._contacts : []);
+            Phone._indexOf = Phone._contacts;
+        }
+        const hit = Phone._index.exact.get(keys[0]);
+        if (hit) return hit.slice(0, 64);
+        const names = keys.length > 1 ? Phone._index.last9.get(keys[1]) : null;
+        return names && names.size === 1 ? Array.from(names)[0].slice(0, 64) : "";
+    },
+
+    /** What the overlays show for the other party (plain text — the caller
+     *  escapes it): name, phonebook name, number, "withheld" or "unknown". */
+    callerLabel(info, t, fallback) {
+        const i = info || {};
+        if (i.name) return i.name;
+        const looked = i.number ? Phone.lookupName(i.number) : "";
+        if (looked) return looked;
+        if (i.number) return i.number;
+        if (i.withheld) return t("withheld_caller", "Withheld number");
+        return fallback !== undefined ? fallback : t("unknown_caller", "Unknown number");
+    },
+
+    /** Does contact ``c`` match the search box text? Letters match the
+     *  name; a query of digits (separators allowed) matches the number. */
+    contactMatches(c, query) {
+        const q = String(query || "").trim().toLowerCase();
+        if (!q) return true;
+        if (String((c && c.name) || "").toLowerCase().includes(q)) return true;
+        const digits = q.replace(/[\s\-().\/]/g, "");
+        if (!/^\+?[0-9]+$/.test(digits)) return false;
+        const plain = digits.replace(/^\+/, "");
+        const num = String((c && c.number) || "").replace(/[\s\-().\/]/g, "");
+        return num.includes(plain) || Phone.numberKeys(num).some((k) => k.includes(plain));
     },
 
     setTab(tab) { Phone._tab = tab; App.navigateTo("a8"); },
 
     key(k) {
+        Phone._inputName = "";          // typed by hand: no longer the row's number
         if (k === "del") {
             Phone._input = Phone._input.slice(0, -1);
         } else {
@@ -103,10 +208,13 @@ const Phone = {
         return /^[0-9+*#]{1,32}$/.test(number) ? number : "";
     },
 
-    dialNumber(num) {
+    dialNumber(num, name) {
         const number = Phone.normalizeNumber(num);
         if (!number) return;          // not dialable (letters, junk): ignore the tap
         Phone._input = number;
+        // Display only (escaped when rendered); never sent to the backend,
+        // which resolves the name itself.
+        Phone._inputName = typeof name === "string" && name !== number ? name.slice(0, 64) : "";
         Phone._tab = "dialer";
         App.navigateTo("a8");
     },
@@ -114,10 +222,13 @@ const Phone = {
     async dial() {
         if (!Phone._input) return;
         const number = Phone._input;
-        // Show calling overlay immediately
+        // Show calling overlay immediately (with the contact's name when the
+        // number came from a contact/history row or is in the phonebook).
+        const name = Phone._inputName || Phone.lookupName(number);
         Phone._callState = "ringing";
-        Phone._callInfo = { number: number, name: "" };
+        Phone._callInfo = { number: number, name: name };
         Phone._input = "";
+        Phone._inputName = "";
         App.navigateTo("a8");
         let ok = false;
         try {
@@ -163,12 +274,20 @@ const Phone = {
         App.navigateTo("a8");
     },
 
+    /** Re-render A8 after a background load — only while A8 is on screen:
+     *  a reload triggered by a phonebook change must never pull the driver
+     *  away from the screen they are on. */
+    _rerenderIfShown() {
+        const current = typeof App.getCurrentScreen === "function" ? App.getCurrentScreen() : "a8";
+        if (current === "a8") App.navigateTo("a8");
+    },
+
     async loadContacts() {
         try {
             const res = await fetch("/api/phone/contacts");
             const data = await res.json();
             Phone._contacts = _phoneRows(data && data.contacts);
-            App.navigateTo("a8");
+            Phone._rerenderIfShown();
         } catch (e) {}
     },
 
@@ -177,8 +296,31 @@ const Phone = {
             const res = await fetch("/api/phone/history");
             const data = await res.json();
             Phone._history = _phoneRows(data && data.history);
-            App.navigateTo("a8");
+            Phone._rerenderIfShown();
         } catch (e) {}
+    },
+
+    /** data.bt_contacts_ts (newest PBAP publish time): reload contacts and
+     *  history when it changes, e.g. A8 was first shown before the PBAP pull
+     *  finished. True when a reload was started. */
+    /** Called when A8 first starts loading the lists: the revision they
+     *  correspond to is the one in the payload A8 was rendered with (0 when
+     *  none is known yet). Taking the baseline here, not from the first
+     *  update(), means a PBAP publish landing between this fetch and the
+     *  first payload still triggers a reload. */
+    booksBaseline(rev) {
+        if (Phone._booksRev !== undefined) return;
+        Phone._booksRev = (typeof rev === "number" && isFinite(rev)) ? rev : 0;
+    },
+
+    applyBooksRevision(rev) {
+        if (typeof rev !== "number" || !isFinite(rev)) return false;
+        if (Phone._booksRev === undefined) { Phone._booksRev = rev; return false; }
+        if (rev === Phone._booksRev) return false;
+        Phone._booksRev = rev;
+        Phone.loadContacts();
+        Phone.loadHistory();
+        return true;
     },
 };
 
@@ -251,6 +393,7 @@ App.registerScreen("a8", (() => {
         // Load contacts/history once
         _renderedCallKey = _callKey();
 
+        if (!_contactsLoaded || !_historyLoaded) Phone.booksBaseline(data && data.bt_contacts_ts);
         if (!_contactsLoaded) { _contactsLoaded = true; Phone.loadContacts(); }
         if (!_historyLoaded) { _historyLoaded = true; Phone.loadHistory(); }
     }
@@ -261,7 +404,7 @@ App.registerScreen("a8", (() => {
     function _onRowClick(ev) {
         const target = ev && ev.target;
         const row = target && typeof target.closest === "function" ? target.closest("[data-dial]") : null;
-        if (row) Phone.dialNumber(row.getAttribute("data-dial"));
+        if (row) Phone.dialNumber(row.getAttribute("data-dial"), row.getAttribute("data-name") || "");
     }
 
     /** Own-property lookup: h.type comes from the phone, and "constructor"
@@ -297,7 +440,7 @@ App.registerScreen("a8", (() => {
     function _renderContacts(theme, cardBg, accent, t) {
         const filterBg = theme === "modern" ? "bg-white border-slate-200" : "bg-zinc-800 border-zinc-700";
         const filtered = Phone._contactsFilter
-            ? Phone._contacts.filter(c => String(c.name || "").toLowerCase().includes(Phone._contactsFilter.toLowerCase()))
+            ? Phone._contacts.filter(c => Phone.contactMatches(c, Phone._contactsFilter))
             : Phone._contacts;
         // Names/numbers come from the phone's phonebook (PBAP): untrusted
         // text, escaped for innerHTML; the number travels in data-dial.
@@ -315,7 +458,7 @@ App.registerScreen("a8", (() => {
                         <span class="material-symbols-outlined text-4xl mb-2">person_off</span>
                         <span class="text-sm font-bold">${t("no_contacts","No contacts synced")}</span>
                        </div>`
-                    : filtered.map(c => `<div class="${cardBg} border rounded-lg p-2 flex justify-between items-center cursor-pointer hover:opacity-80" data-dial="${_esc(c.number)}">
+                    : filtered.map(c => `<div class="${cardBg} border rounded-lg p-2 flex justify-between items-center cursor-pointer hover:opacity-80" data-dial="${_esc(c.number)}" data-name="${_esc(c.name)}">
                         <div class="flex items-center gap-3">
                             <div class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold" style="background:${accent}20;color:${accent};">${_esc(String(c.name || "").charAt(0))}</div>
                             <div>
@@ -340,11 +483,11 @@ App.registerScreen("a8", (() => {
                     <span class="material-symbols-outlined text-4xl mb-2">history</span>
                     <span class="text-sm font-bold">${t("no_history","No call history")}</span>
                    </div>`
-                : Phone._history.map(h => `<div class="${cardBg} border rounded-lg p-2 flex justify-between items-center cursor-pointer hover:opacity-80" data-dial="${_esc(h.number)}">
+                : Phone._history.map(h => `<div class="${cardBg} border rounded-lg p-2 flex justify-between items-center cursor-pointer hover:opacity-80" data-dial="${_esc(h.number)}" data-name="${_esc(h.name || Phone.lookupName(h.number))}">
                     <div class="flex items-center gap-3">
                         <span class="material-symbols-outlined ${_pick(colorMap, h.type, '')}" style="font-size:20px;">${_pick(iconMap, h.type, 'call')}</span>
                         <div>
-                            <p class="text-sm font-bold">${_esc(h.name || h.number)}</p>
+                            <p class="text-sm font-bold">${_esc(h.name || Phone.lookupName(h.number) || h.number || t("unknown_caller", "Unknown number"))}</p>
                             <p class="text-[10px] opacity-50">${_esc(h.time || '')}</p>
                         </div>
                     </div>
@@ -363,7 +506,7 @@ App.registerScreen("a8", (() => {
         if (_callState === "incoming") return "";
         return `<div class="absolute inset-0 z-50 flex flex-col items-center justify-center" style="background:rgba(0,0,0,0.9);">
             <span class="material-symbols-outlined text-6xl mb-4" style="color:${accent};">call</span>
-            <p class="text-2xl font-bold">${_esc(_callInfo.name || _callInfo.number || "...")}</p>
+            <p class="text-2xl font-bold">${_esc(Phone.callerLabel(_callInfo, t, "..."))}</p>
             <p class="text-sm opacity-50 mt-1">${_callState === "ringing" ? t("calling","Calling...") : t("on_call","On call")}</p>
             <p id="call-duration" class="text-lg font-mono mt-4 opacity-60">00:00</p>
             <div class="flex gap-6 mt-6">
@@ -382,7 +525,7 @@ App.registerScreen("a8", (() => {
         return `<div class="absolute inset-0 z-50 flex flex-col items-center justify-center" style="background:rgba(0,0,0,0.95);">
             <span class="material-symbols-outlined text-6xl text-green-500 mb-4 animate-pulse">ring_volume</span>
             <p class="text-sm opacity-50 mb-1">${t("incoming_call","Incoming call")}</p>
-            <p class="text-2xl font-bold">${_esc(_callInfo.name || _callInfo.number || "Unknown")}</p>
+            <p class="text-2xl font-bold">${_esc(Phone.callerLabel(_callInfo, t))}</p>
             <div class="flex gap-8 mt-8">
                 <button class="w-16 h-16 rounded-full bg-red-600 text-white flex items-center justify-center active:scale-95" onclick="Phone.reject()">
                     <span class="material-symbols-outlined text-2xl">call_end</span>
@@ -406,6 +549,7 @@ App.registerScreen("a8", (() => {
 
     function update(data) {
         Phone.applyDialResult(data && data.bt_dial_result, data);
+        Phone.applyBooksRevision(data && data.bt_contacts_ts);
         if (_callKey() !== _renderedCallKey) App.navigateTo("a8");
     }
 

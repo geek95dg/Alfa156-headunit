@@ -591,6 +591,7 @@ const App = (() => {
         const out = {};
         if (v.number != null && v.number !== "") out.number = String(v.number).slice(0, 32);
         if (v.name != null && v.name !== "") out.name = String(v.name).slice(0, 64);
+        if (v.withheld === true) out.withheld = true;    // CLIR: "Numer zastrzeżony"
         return out;
     }
 
@@ -598,7 +599,8 @@ const App = (() => {
         const next = data ? data.bt_call_state : undefined;
         if (CALL_STATES.indexOf(next) === -1) return;
         const info = next === "idle" ? {} : _callInfoOf(data.bt_call_info);
-        const key = next + "|" + (info.number || "") + "|" + (info.name || "");
+        const key = next + "|" + (info.number || "") + "|" + (info.name || "") +
+            (info.withheld ? "|withheld" : "");
         // Act on NEWS from the backend only. Re-applying an unchanged state on
         // every push would clobber Phone.dial()'s instant local "ringing".
         if (key === _lastCallKey) return;

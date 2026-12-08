@@ -34,6 +34,7 @@ from typing import Any, Optional
 from src.core.event_bus import EventBus
 from src.core.fsutil import atomic_write_json
 from src.core.logger import get_logger
+from src.multimedia.contact_lookup import DIAL_SEPARATORS_RE, ContactIndex
 
 log = get_logger("multimedia.phonebook")
 
@@ -70,27 +71,69 @@ def _cache_path(addr: str) -> str:
     return os.path.join(CACHE_DIR, f"phonebook-{safe}.json")
 
 
+#: ``tel:`` URI prefix some phones put in front of a TEL value.
+_TEL_URI_RE = re.compile(r"^tel:", re.IGNORECASE)
+
+
+def _unfold_lines(blob: str) -> list[str]:
+    """vCard physical lines -> logical lines.
+
+    * RFC 2425/6350 folding: a line starting with a space or a tab
+      continues the previous one (the one whitespace character is dropped);
+    * quoted-printable soft breaks (vCard 2.1 habit): a QP value line
+      ending with ``=`` is joined with the next one.
+    """
+    out: list[str] = []
+    joining = False
+    for raw in blob.splitlines():
+        line = raw.rstrip("\r")
+        if joining and out:
+            out[-1] = out[-1][:-1] + line
+        elif line[:1] in (" ", "\t") and out:
+            out[-1] += line[1:]
+        elif not line:
+            joining = False
+            continue
+        else:
+            out.append(line)
+        # Only a quoted-printable value has soft breaks: a base64 PHOTO ends
+        # with "=" padding and must not swallow the next property.
+        head = out[-1].split(":", 1)[0].upper()
+        joining = out[-1].endswith("=") and "QUOTED-PRINTABLE" in head
+    return out
+
+
+def _vcard_unescape(value: str) -> str:
+    """vCard text escapes: ``\\,`` ``\\;`` ``\\\\`` -> the character,
+    ``\\n`` -> a space (a name is shown on one line)."""
+    return re.sub(r"\\([\\,;nN])",
+                  lambda m: " " if m.group(1) in "nN" else m.group(1), value)
+
+
+def _split_unescaped(value: str, sep: str = ";") -> list[str]:
+    """Split a structured value (N) on separators that are not escaped."""
+    return re.split(r"(?<!\\)" + re.escape(sep), value)
+
+
+def normalize_tel(value: str) -> str:
+    """A TEL value -> digits/``+``/``*``/``#`` only (``tel:`` prefix and the
+    dialer's visual separators dropped: spaces, ``-``, ``.``, ``/``,
+    parentheses)."""
+    return DIAL_SEPARATORS_RE.sub("", _TEL_URI_RE.sub("", value.strip()))
+
+
 def _parse_vcards(blob: str) -> list[dict[str, Any]]:
     """Split a vCard 3.0 stream into structured records.
 
     Handles the subset Android exposes via PBAP:
       FN, N, TEL (with TYPE=CELL/HOME/WORK/VOICE), X-IRMC-CALL-DATETIME.
     Everything else is ignored — we only need name + numbers + optional
-    timestamp for the call-history view.
+    timestamp for the call-history view. Folded lines and text escapes
+    (``\\,`` in a name) are handled.
     """
     records: list[dict[str, Any]] = []
     current: Optional[dict[str, Any]] = None
-    line_iter = iter(blob.splitlines())
-    for raw in line_iter:
-        line = raw.rstrip("\r")
-        if not line:
-            continue
-        # vCard line-folding: a line continuation starts with space/tab
-        while line.endswith("="):
-            try:
-                line = line[:-1] + next(line_iter).rstrip("\r")
-            except StopIteration:
-                break
+    for line in _unfold_lines(blob):
         if line.upper() == "BEGIN:VCARD":
             current = {"name": "", "numbers": [], "timestamp": ""}
             continue
@@ -107,10 +150,10 @@ def _parse_vcards(blob: str) -> list[dict[str, Any]]:
         params = head.split(";")
         prop = params[0].upper()
         if prop == "FN":
-            current["name"] = value.strip()
+            current["name"] = _vcard_unescape(value).strip()
         elif prop == "N" and not current["name"]:
             # N is "Last;First;Middle;Prefix;Suffix" — take first+last.
-            parts = value.split(";")
+            parts = [_vcard_unescape(p).strip() for p in _split_unescaped(value)]
             current["name"] = " ".join(p for p in (
                 parts[1] if len(parts) > 1 else "",
                 parts[0] if parts else "",
@@ -121,7 +164,7 @@ def _parse_vcards(blob: str) -> list[dict[str, Any]]:
                 if p.upper().startswith("TYPE="):
                     typ = p.split("=", 1)[1].strip().split(",")[0]
                     break
-            number = re.sub(r"[\s\-()]", "", value.strip())
+            number = normalize_tel(value)
             if number:
                 current["numbers"].append({"type": typ.lower(), "number": number})
         elif prop == "X-IRMC-CALL-DATETIME":
@@ -201,6 +244,29 @@ def _to_ui_history(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
+def _enrich_history(rows: list[dict[str, Any]],
+                    ui_contacts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Fill an empty ``name`` of call-history rows from the phonebook.
+
+    The phone puts a name into cch.vcf only for numbers it resolved itself;
+    the rest would show a bare number. A name the phone sent is kept.
+    """
+    index = ContactIndex(ui_contacts)
+    if not len(index):
+        return rows
+    for row in rows:
+        if not row.get("name") and row.get("number"):
+            row["name"] = index.lookup(row["number"])
+    return rows
+
+
+def _ui_books(contacts: list[dict[str, Any]],
+              history: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Parsed records -> what ``bt.contacts`` / ``bt.call_history`` carry."""
+    ui_contacts = _to_ui_contacts(contacts)
+    return ui_contacts, _enrich_history(_to_ui_history(history), ui_contacts)
+
+
 def settle_from_config(config: Any) -> float:
     """``bluetooth.phonebook_settle_sec`` as seconds in ``[0, MAX_SETTLE_S]``;
     the default for a missing or non-numeric value."""
@@ -230,6 +296,9 @@ class PhonebookSync:
         self._lock = threading.Lock()
         self._active_addr: Optional[str] = None
         self._stop_flag = False
+        # Phone whose book is on bt.contacts now: caller ID resolves names
+        # from it, so another phone's book must not stay there.
+        self._books_addr: Optional[str] = None
         # Bumped by every _sync start: a sync still waiting out its settle
         # when the phone reconnects must not pull alongside the new one.
         self._sync_gen = 0
@@ -268,23 +337,44 @@ class PhonebookSync:
             self._active_addr = None
             self._stop_flag = True
 
+    def _drop_other_books(self, addr: str) -> None:
+        """Clear the bus books if they belong to a phone other than ``addr``
+        (no caller ID names from somebody else's contacts while this
+        phone's pull is in flight)."""
+        with self._lock:
+            other = self._books_addr is not None and self._books_addr != addr
+            if other:
+                self._books_addr = None
+        if other:
+            self._bus.publish("bt.contacts", [])
+            self._bus.publish("bt.call_history", [])
+
     def _publish_cached(self, addr: str) -> None:
         """Surface the last-known phonebook immediately so A3 isn't blank
         while the PBAP pull is in flight."""
         path = _cache_path(addr)
         if not os.path.isfile(path):
+            # A different phone without a cache: drop the previous phone's
+            # book until this one's pull completes.
+            self._drop_other_books(addr)
             return
         try:
             with open(path) as f:
                 data = json.load(f)
-            self._bus.publish("bt.contacts",
-                              _to_ui_contacts(data.get("contacts", [])))
-            self._bus.publish("bt.call_history",
-                              _to_ui_history(data.get("history", [])))
-            log.info("PBAP: served cached phonebook for %s (%d contacts)",
-                     addr, len(data.get("contacts", [])))
+            ui_contacts, ui_history = _ui_books(data.get("contacts", []),
+                                                data.get("history", []))
         except Exception:
+            # Unreadable cache (e.g. truncated by a power cut): same as no
+            # cache, the previous phone's book must not stay on the bus.
             log.debug("PBAP: cache read failed for %s", addr)
+            self._drop_other_books(addr)
+            return
+        with self._lock:
+            self._books_addr = addr
+        self._bus.publish("bt.contacts", ui_contacts)
+        self._bus.publish("bt.call_history", ui_history)
+        log.info("PBAP: served cached phonebook for %s (%d contacts)",
+                 addr, len(ui_contacts))
 
     def _ensure_session_bus(self) -> "Optional[dbus.Bus]":
         """Return a session bus that has obexd, starting both if needed.
@@ -455,8 +545,18 @@ class PhonebookSync:
 
         # Cache keeps the raw vCard-parsed records (full numbers list);
         # the bus carries the flattened shape the A8 dialer renders.
-        self._bus.publish("bt.contacts", _to_ui_contacts(contacts))
-        self._bus.publish("bt.call_history", _to_ui_history(history))
+        ui_contacts, ui_history = _ui_books(contacts, history)
+        # A late pull for a phone that is no longer the current one (another
+        # phone connected meanwhile) must not overwrite that phone's book.
+        with self._lock:
+            current = (self._active_addr == addr and self._sync_gen == gen)
+            if current:
+                self._books_addr = addr
+        if current:
+            self._bus.publish("bt.contacts", ui_contacts)
+            self._bus.publish("bt.call_history", ui_history)
+        else:
+            log.info("PBAP: %s is no longer current — books not published", addr)
         log.info("PBAP %s: %d contacts, %d history entries",
                  addr, len(contacts), len(history))
 

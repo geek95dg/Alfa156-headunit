@@ -681,6 +681,14 @@ audio:
 - **Rozmowa:** zadzwoń na główny telefon → nakładka połączenia (A8) →
   odbierz z ekranu albo kierownicy. Słyszysz rozmówcę? Rozmówca słyszy
   Ciebie? W logu BCM linia `Call audio: downlink … uplink …`.
+- **Nazwa dzwoniącego:** zadzwoń z numeru zapisanego w kontaktach telefonu →
+  nakładka pokazuje nazwę kontaktu, nie sam numer (BCM szuka numeru
+  w książce PBAP: dokładnie w formacie +48…, a po ostatnich 9 cyfrach tylko
+  wtedy, gdy pasuje do jednego kontaktu). Numer spoza kontaktów → sam numer,
+  ukryty numer → „Numer zastrzeżony”. Książka przychodzi kilka sekund po
+  połączeniu telefonu — jeśli rozmowa zaczęła się wcześniej, nazwa pojawi się
+  w trakcie. W logu jest tylko zamaskowany numer (`+48...456`), bez nazwy.
+  W zakładce „Kontakty” można szukać także po cyfrach numeru.
 - **Echo u rozmówcy** (słyszy siebie): `audio.mic_echo_cancel: auto`
   w `config/local.yaml` — działa tylko z `libspa-aec-webrtc.so` (sekcja 9
   diagnostyki); każdy błąd = surowy mikrofon i jeden błąd w logu.

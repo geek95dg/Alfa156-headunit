@@ -210,6 +210,17 @@ def _available_languages() -> tuple:
     return tuple(STRINGS)
 
 
+def _books_revision(bus: Any) -> float:
+    """Newest publish time of ``bt.contacts`` / ``bt.call_history`` (0.0 if
+    neither was published). A cheap revision for the A8 lists."""
+    newest = 0.0
+    for topic in ("bt.contacts", "bt.call_history"):
+        last = bus.get_last(topic) if bus is not None else None
+        if last is not None and isinstance(last[1], (int, float)):
+            newest = max(newest, float(last[1]))
+    return round(newest, 3)
+
+
 def _validate_config_update(data: Any) -> tuple[list[tuple[str, str, Any]], Optional[tuple[str, str]]]:
     """Validate a POST /api/config body.
 
@@ -2551,6 +2562,9 @@ class WebViewer:
             "bt_available": self._bt_manager.available if self._bt_manager else False,
             "bt_call_state": _val("bt.call_state", "idle"),
             "bt_call_info": _val("bt.call_info", {}),
+            # Revision of the PBAP phonebook / call history (newest publish
+            # time, 0 = none yet): A8 reloads its lists when it changes.
+            "bt_contacts_ts": _books_revision(bus),
             # Outcome of the last dial (src/multimedia/bluetooth.py): A8 drops
             # its instant "ringing" overlay when it failed. None = no dial yet.
             "bt_dial_result": _dial_result_summary(_val("bt.dial_result")),
