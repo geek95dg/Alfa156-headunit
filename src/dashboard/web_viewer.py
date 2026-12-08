@@ -2773,6 +2773,9 @@ class WebViewer:
             # start, matrix failure) — updated in place, no reload.
             "audio_rear": _audio_rear_summary(_val("audio.rear")),
             "audio_channels": _audio_channels_summary(_val("audio.channels")),
+            # Active source of the per-source volume adjust (whitelisted
+            # name or None): highlighted live on the Audio screen.
+            "audio_source": self._audio_source_payload(),
             # Knob focus (src/input/knob_focus.py): the slider the panel
             # knob drives and a CUMULATIVE step counter (seq = the lease) —
             # not edge-triggered, two detents in one frame must both count.
@@ -3150,6 +3153,28 @@ class WebViewer:
         if ok:
             self._note_ui_activity("touch", local)
         return ok
+
+    def _audio_source_payload(self) -> Optional[str]:
+        """The source the per-source VOLUME ADJUST applies to right now
+        (``PipeWireController.active_source``), for the Audio screen's
+        "Głośność" tab to highlight its row. Whitelisted against
+        dsp.VOLUME_ADJUST_SOURCES; None = unknown / none / no controller.
+        A cheap property (three flags read under no lock), fine per frame.
+        None during a phone call too: call audio gets no source adjust
+        (``pipewire_ctrl._source_adjust_db``), so no row is "playing"."""
+        if self._event_bus is None:
+            return None
+        try:
+            result = self._event_bus.get_last("audio._internals")
+            internals = result[0] if result else None
+            pw = internals.get("pipewire") if isinstance(internals, dict) else None
+            if pw is None or getattr(pw, "call_active", False) is True:
+                return None
+            src = getattr(pw, "active_source", None)
+        except Exception:
+            return None
+        from src.audio.dsp import VOLUME_ADJUST_SOURCES
+        return src if isinstance(src, str) and src in VOLUME_ADJUST_SOURCES else None
 
     def _knob_focus_payload(self) -> dict:
         """``{"target": str|None, "seq": int, "steps": int, "ttl_ms": int}``

@@ -49,7 +49,7 @@ const KnobFocus = (() => {
     const CONFIRM_MS = 1500;    // backend must show our lease by then
     const RENEW_MS = 1500;      // touch use re-sends the lease (backend TTL)
     const TICK_MS = 100;        // idle bar / timeout check
-    const TARGET_RE = /^(bass|treble|fader|balance|eq[0-9]|rear_width|rear_delay|mid|dta_dist_fl|dta_dist_fr|dta_dist_rl|dta_dist_rr|dta_gain_fl|dta_gain_fr|dta_gain_rl|dta_gain_rr|vol_adj_android_auto|vol_adj_bluetooth|vol_adj_fm_radio)$/;
+    const TARGET_RE = /^(bass|treble|fader|balance|eq[0-9]|rear_width|rear_delay|mid|dta_dist_fl|dta_dist_fr|dta_dist_rl|dta_dist_rr|dta_gain_fl|dta_gain_fr|dta_gain_rl|dta_gain_rr|vol_adj_android_auto|vol_adj_bluetooth|vol_adj_fm_radio|startup_volume|startup_volume_max)$/;
     // Same as BUSY_CALL_STATES in src/input/input_bridge.py.
     const BUSY_CALL = ["incoming", "ringing", "dialing", "alerting", "active", "held"];
 
@@ -458,6 +458,18 @@ const KnobFocus = (() => {
         else _paint();
     }
 
+    /** The screen put a value back (a rejected commit): a focus on
+     *  `target` with no change pending takes the screen's value again, so
+     *  the next detent starts from what the backend really has. */
+    function resync(target) {
+        if (!_focus || _focus.target !== target || _focus.dirty) return;
+        const def = _defs[target];
+        if (!def) return;
+        _focus.value = clamp(def.get(), def.min, def.max);
+        _showValue(target, _focus.value);
+        _paint();
+    }
+
     function current() {
         return _focus ? { target: _focus.target, value: _focus.value, confirmed: _focus.confirmed } : null;
     }
@@ -468,7 +480,7 @@ const KnobFocus = (() => {
         IDLE_MS, COMMIT_MS, CONFIRM_MS, BUSY_CALL,
         isTarget, clamp, stepDelta, formatValue, stepOf, displayValue, barFraction, isBusyCall, ttlFrom, idleMs,
         bind, unbind, focus, release, toggle, nudge, input, onPayload, tick,
-        indicator, current, revalidate,
+        indicator, current, revalidate, resync,
     };
 })();
 

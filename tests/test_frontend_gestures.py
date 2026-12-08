@@ -42,15 +42,17 @@
   focus by tap without a value change, steps applied in place and clamped,
   one debounced commit per burst, release on idle / second tap / tap
   outside / call / backend null / no confirmation / unbind, the app bar
-  chip; audio_screen_smoke.js: screens/audio.js with it (no full redraw per
-  change, startup-volume editor, channel layout, focus kept over a preset
-  redraw). Both use the fake DOM in knob_fake_dom.js;
+  chip; audio_screen_smoke.js: screens/audio.js with it (tabs switched
+  without a redraw, no full redraw per change, the JVC-style settings via
+  /api/audio/dsp, DTA, volume adjust, startup volume, channel layout, focus
+  kept over a preset redraw). Both use the fake DOM in knob_fake_dom.js;
 * settings_voice_smoke.js: screens/settings.js — the "Komunikaty głosowe"
   row (whitelisted clicks, slider bounds, the fixed-phrase test button);
 * audio_layout_browser_smoke.js: screens/audio.js in headless Chromium at
-  1520x720 — quad + "Przestrzeń" + an error shown: the error line and the
-  rear section fit above the nav bar without scrolling. Skipped without
-  playwright;
+  1520x720, ui_scale 1.0 and 1.4, every tab — quad + "Przestrzeń" + DTA +
+  an error shown: no horizontal overflow, targets >= 44 px, nothing left
+  under the nav bar (1.0: without scrolling; 1.4: scrolled to the end), the
+  error line and tabs always in view. Skipped without playwright;
 * settings_voice_browser_smoke.js: the same row in headless Chromium at
   1024x600 (fits, "Powiedz test" tappable). Skipped without playwright;
 * settings_traccar_browser_smoke.js: the "Traccar" and "Ostatni postój"
@@ -672,14 +674,17 @@ def test_a1_gauges_in_chromium():
 
 @pytest.mark.timeout(150)
 def test_audio_layout_in_chromium(tmp_path):
-    """Audio screen at 1520x720, quad + Przestrzeń + an error shown: the
-    error line and the rear section down to the delay row fit without
-    scrolling, nothing clipped or wider than its card; the full preset list
-    with the Polish labels fits its buttons (see the harness)."""
+    """Audio screen at 1520x720 (ui_scale 1.0 and 1.4), every tab, quad +
+    Przestrzeń + DTA + an error shown: no horizontal overflow, every target
+    >= 44 px, nothing clipped, nothing under the nav bar (at 1.0 without
+    scrolling, at 1.4 scrolled to the end), the error line and tabs in view;
+    the full preset list with the Polish labels (see the harness)."""
     from src.dashboard.i18n import STRINGS
     pl = tmp_path / "pl.json"
     pl.write_text(json.dumps(STRINGS["pl"]), encoding="utf-8")
-    res = subprocess.run([NODE, str(JS / "audio_layout_browser_smoke.js"), str(pl)],
+    en = tmp_path / "en.json"
+    en.write_text(json.dumps(STRINGS["en"]), encoding="utf-8")
+    res = subprocess.run([NODE, str(JS / "audio_layout_browser_smoke.js"), str(pl), str(en)],
                          capture_output=True, text=True, timeout=120)
     out = res.stdout.strip()
     if res.returncode == 0 and out.startswith("SKIP:"):

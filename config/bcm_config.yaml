@@ -462,6 +462,8 @@ audio:
   # ── Ustawienia dźwięku w stylu JVC (src/audio/dsp.py, docs/WDROZENIE_M910Q.md
   # § 14.3). Wszystko zmienia się na żywo (bez przerwy w dźwięku) przez
   # /api/audio/dsp i zapisuje samo do config/local.yaml jak preset i fader.
+  # Na ekranie Audio (§ 14.2): środek — zakładka Korektor; loudness … space —
+  # Efekty; dta_* — Scena; hpf_* — Zwrotnica; volume_adjust — Głośność.
   # false = graf bez tych stopni (sam korektor, fader, tył) — wyłącznik
   # awaryjny; gdy graf z efektami nie wstanie, BCM sam spróbuje bez nich
   # (ten sam układ: kwadro, tył, fader zostają).

@@ -101,7 +101,7 @@ html {
     display: none; align-items: center; gap: 6px; padding: 2px 10px 2px 8px;
     border-radius: 9999px; background: var(--color-primary, #ef4444); color: #fff;
     font-size: 13px; font-weight: 800; letter-spacing: .02em; pointer-events: none;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, .4);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, .4); white-space: nowrap;
 }
 .knob-badge .knob-big { font-size: 22px; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .knob-bar {

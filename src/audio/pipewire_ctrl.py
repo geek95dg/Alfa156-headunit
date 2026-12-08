@@ -1991,6 +1991,11 @@ class PipeWireController:
         return dsp.resolve_active_source(self._aa_connected, self._bt_playing,
                                          self._selected_source)
 
+    @property
+    def call_active(self) -> bool:
+        """A phone call is up: no music-source volume adjust applies."""
+        return bool(self._call_busy)
+
     def _source_adjust_db(self) -> int:
         if self._call_busy:
             return 0        # call audio: not a music source

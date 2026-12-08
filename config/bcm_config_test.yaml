@@ -440,7 +440,8 @@ audio:
   # § 14.3). Na stanowisku wszystko NEUTRALNE: efekty wyłączone, filtry
   # górnoprzepustowe wyłączone (0 = pełne pasmo), DTA wyłączone, 0 dB na
   # źródło — graf z tymi stopniami gra tak samo jak bez nich (poza zapasem
-  # przed przesterowaniem, gdy preset EQ coś podbija). Opis kluczy i wartości
+  # przed przesterowaniem, gdy preset EQ coś podbija). Gdzie co jest na
+  # ekranie Audio: docs/WDROZENIE_M910Q.md § 14.2. Opis kluczy i wartości
   # auta: config/bcm_config.yaml.
   dsp_enabled: true
   mid: 0

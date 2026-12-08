@@ -68,8 +68,9 @@ class TestLease:
             f"eq{i}" for i in range(10)} | {
             f"dta_{k}_{sp}" for k in ("dist", "gain")
             for sp in ("fl", "fr", "rl", "rr")} | {
-            f"vol_adj_{src}" for src in ("android_auto", "bluetooth", "fm_radio")}
-        assert "volume_startup" not in TARGETS
+            f"vol_adj_{src}" for src in ("android_auto", "bluetooth", "fm_radio")} | {
+            "startup_volume", "startup_volume_max"}
+        assert "volume_startup" not in TARGETS and "volume" not in TARGETS
 
     @pytest.mark.parametrize("bad", [None, "", "volume", "eq10", "BASS", 3, ["bass"],
                                      "bass ", "x" * 500, {"t": "bass"}])

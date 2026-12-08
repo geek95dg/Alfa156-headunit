@@ -1232,17 +1232,52 @@ maksimum:
 
 ### 14.2 Ekran Audio i pokrętło panelu
 
-Ekran Audio jest ułożony pod główny ekran 1520×720: bas/sopran i
-fader/balans jako szerokie suwaki z kreską środka i przyciskami −/+,
-korektor 10-pasmowy jako szerokie suwaki pionowe, obok presety, głośność po
-starcie (tryb **Domyślna / Ostatnia**, wartość domyślna, limit dla trybu
-„ostatnia”), krok głośności (1/2/3/4/5/10 % z liczbą kroków) i układ
-wyjścia (**Kwadro / Stereo**, tylko do odczytu — zmiana przez
-`audio.channels`). Wszystkie pola dotykowe mają co najmniej 44 px.
-Zmiana suwaka nie przerysowuje ekranu i idzie do BCM ok. 0,4 s po ostatnim
-ruchu (na żywo, bez przerwy w dźwięku).
+Ekran Audio jest ułożony pod główny ekran 1520×720 (ograniczeniem jest
+wysokość 720 px), więc ustawienia są podzielone na **zakładki** — pionowy
+pasek po lewej. Przełączenie zakładki nie przerysowuje ekranu, a wybrana
+zakładka zostaje zapamiętana do następnego wejścia (do restartu kiosku). W
+pasku pod zakładkami: **„Preamp (auto): −X dB”** (tylko do odczytu —
+automatyczny zapas przed przesterowaniem z § 14.3, liczony z ustawień,
+głośności i głośności źródła; 0 dB = nic nie jest ściszane), wiersz błędu (widoczny na
+każdej zakładce) i „Powrót do panelu”.
 
-**Pokrętło.** Stuknięcie w nazwę albo wartość suwaka (nie w sam suwak —
+| Zakładka | Co tam jest | Klucze `audio.` |
+|---|---|---|
+| **Korektor** | presety jako duże przyciski (Płasko, Jazda 1–3, Hard rock, Hip-hop, Jazz, Pop, R&B, Klasyczna, Użytkownika; stare Rock / Bas+ tylko gdy wybrane), korektor 10-pasmowy (suwaki pionowe, dB), barwa: bas / środek / sopran | `eq_preset`, `eq_custom_gains`, `bass`, `mid`, `treble` |
+| **Efekty** | Loudness (Wył./1/2), podbicie basu (Wył./+1…+5), korekcja z głośnością (Wył./Wł.), dynamika (Wył./1–3), podniesienie sceny (Wył./Niski/Średni/Wysoki), poszerzenie przodu (Wył./Mały/Średni/Duży) — przyciski z jednozdaniowym opisem; pod spodem „Teraz: 80 Hz … · 2,5 kHz … · 8 kHz …” (co efekty dają przy bieżącej głośności) | `loudness`, `bass_boost`, `vol_link`, `sound_response`, `sound_lift`, `space_enhance` |
+| **Scena** | układ wyjścia (Kwadro / Stereo, tylko odczyt), fader (T10…P10) i balans (L10…P10), tył **Lustro / Przestrzeń** z szerokością i opóźnieniem (tylko kwadro); DTA: miejsce odsłuchu **Wył. / Kierowca / Pasażer / Cały przód**, dla każdego głośnika odległość (cm) i poziom (dB) z wyliczonym opóźnieniem, obok widok auta z góry (4 głośniki w drzwiach, tweetery w słupkach A, głowa słuchacza), **„Przywróć preset 156”** (pyta o potwierdzenie; przywraca odległości i 0 dB tylko dla wybranego miejsca) | `fader`, `balance`, `rear_mode`, `rear_width`, `rear_delay_ms`, `dta_position`, `dta_distances`, `dta_gains` |
+| **Zwrotnica** | filtr górnoprzepustowy przodu i tyłu: Wył. albo 30…250 Hz, nachylenie 12 / 24 dB/okt | `hpf_front_hz`, `hpf_front_slope`, `hpf_rear_hz`, `hpf_rear_slope` |
+| **Głośność** | głośność po starcie (**Domyślna / Ostatnia**, wartość, limit), krok głośności (1/2/3/4/5/10 % z liczbą kroków), głośność źródła −15…+6 dB (Android Auto, Bluetooth, Radio FM — zarezerwowane) z obwódką i „gra teraz” przy źródle, które właśnie gra; przycisk „Restart komputera” | `startup_volume`, `startup_volume_mode`, `startup_volume_max`, `volume_step`, `volume_adjust` |
+
+Wartości mają jednostki (dB, %, ms, cm; fader P = przód, T = tył; balans
+L / P). Wszystkie pola dotykowe mają co najmniej 44 px. Przy skali
+interfejsu 1,0 każda zakładka mieści się nad paskiem nawigacji bez
+przewijania; przy większej skali (do 1,4) zakładka może się przewijać, ale
+ostatni element zawsze da się wysunąć nad pasek nawigacji, a pasek zakładek
+stoi w miejscu (sprawdza to `tests/js/audio_layout_browser_smoke.js`).
+Zmiana suwaka nie przerysowuje ekranu i idzie do BCM ok. 0,4 s po ostatnim
+ruchu (na żywo, bez przerwy w dźwięku): korektor, barwa, fader, tył i
+głośność po starcie przez `/api/audio/eq`, reszta przez `/api/audio/dsp`.
+Przyciski wyboru (efekty, filtry, miejsce DTA) zmieniają się od razu; gdy
+BCM odrzuci zmianę, wraca poprzednia wartość i pojawia się błąd. Tak samo
+suwaki: odrzucona zmiana wraca do ostatniej wartości potwierdzonej przez
+BCM (wartość, suwak i pokrętło). Ostrzeżenie „Zmiana działa, ale nie
+zapisała się” zostaje w pasku zakładek, dopóki zapis się nie uda — inne
+udane zmiany go nie kasują. Odległość DTA zmienia się co 2 cm na ząbek
+pokrętła / stuknięcie −/+ (0,06 ms), środek barwy pokazuje dB (1 krok =
+1 dB). Nachylenie filtra jest wyszarzone, gdy filtr jest „Wył.”.
+
+Gdy efekty nie są w działającym grafie (`audio.dsp_enabled: false` albo
+awaryjny powrót do samego korektora), pasek zakładek pokazuje „Preamp:
+brak (efekty wyłączone)” zamiast wartości, linia „Teraz: …” na zakładce
+Efekty jest pusta, a zakładki Efekty, Scena (DTA), Zwrotnica i Głośność
+mówią, dlaczego zapisane ustawienia nie grają. W czasie rozmowy żadne
+źródło nie jest oznaczone „gra teraz” (rozmowa nie dostaje korekty
+głośności źródła).
+
+**Pokrętło.** Każdy suwak (także środek, odległości i poziomy DTA, głośność
+źródła, głośność po starcie i jej limit) można kręcić pokrętłem panelu.
+Stuknięcie w nazwę albo wartość suwaka (nie w sam suwak —
 wartość nie skacze) przełącza pokrętło panelu z głośności na ten suwak:
 wiersz dostaje obwódkę, plakietkę „Pokrętło” z dużą wartością i pasek
 odliczania, a górny pasek pokazuje „pokrętło: Bas”. Przeciągnięcie suwaka
@@ -1251,7 +1286,8 @@ albo −/+ też go wybiera. Pokrętło wraca do głośności:
 * po 5 s bez obrotu (`swc.knob_focus_ttl_s`, liczone też w BCM — zawieszony
   albo przeładowany kiosk nie zostawi martwej głośności; ekran bierze ten
   czas z BCM, więc pasek odliczania zgadza się z ustawieniem),
-* po drugim stuknięciu w ten sam suwak, stuknięciu obok, zmianie ekranu,
+* po drugim stuknięciu w ten sam suwak, stuknięciu obok, zmianie ekranu
+  albo zakładki,
 * od razu przy rozmowie telefonicznej, oknie wypadkowym (odliczanie / SMS /
   połączenie 112) i wyłączaniu BCM, oraz gdy kiosk rozłączy się z BCM.
 
