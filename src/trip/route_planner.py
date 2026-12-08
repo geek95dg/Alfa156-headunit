@@ -299,10 +299,14 @@ class RoutePlanner:
             return float(avg_consumption), "trip"
         last = self._bus.get_last("fuel.stats") if self._bus is not None else None
         stats = last[0] if last and isinstance(last[0], dict) else {}
-        avg = stats.get("avg_l100_overall")
-        if isinstance(avg, (int, float)) and not isinstance(avg, bool) \
-                and math.isfinite(avg) and LOG_L100_MIN <= avg <= LOG_L100_MAX:
-            return float(avg), "log"
+        # Effective = measured, else the driver's manual l/100 ("manual").
+        for key in ("avg_l100_effective", "avg_l100_overall"):
+            avg = stats.get(key)
+            if isinstance(avg, (int, float)) and not isinstance(avg, bool) \
+                    and math.isfinite(avg) and LOG_L100_MIN <= avg <= LOG_L100_MAX:
+                manual = key == "avg_l100_effective" \
+                    and stats.get("consumption_source") == "manual"
+                return float(avg), "manual" if manual else "log"
         return DEFAULT_L100, "default"
 
     def _weather_manager(self) -> Any:

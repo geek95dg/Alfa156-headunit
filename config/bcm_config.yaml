@@ -1132,6 +1132,11 @@ fuel_log:
   # Przedział między tankowaniami do pełna krótszy niż tyle km nie wchodzi
   # do średniego spalania (za mało, żeby litry z dystrybutora coś znaczyły).
   min_interval_km: 20
+  # Spalanie ręczne w l/100 km (2–30; null = brak). Ustawiane na ekranie
+  # (A3 „Spalanie” albo Ustawienia → Paliwo) i zapisywane do config/local.yaml.
+  # Używane, dopóki nie ma spalania zmierzonego między dwoma tankowaniami do
+  # pełna; przy jednym zmierzonym odcinku uśredniane z nim, potem ignorowane.
+  manual_l100: null
 multimedia:
   # Ustawiane w locie przy połączeniu BT i zapisywane do config/local.yaml.
   last_bt_device: ''

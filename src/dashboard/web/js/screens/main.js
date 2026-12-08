@@ -139,6 +139,17 @@ App.registerScreen("a1", (() => {
             const src = g && typeof g.source === "string" ? g.source : "none";
             if (kind === "fuel") {
                 const pct = g && Number.isFinite(g.pct) ? Math.max(0, Math.min(100, g.pct)) : null;
+                if (src === "stale") {
+                    // The refuel log cannot tell the km since the last full
+                    // fill (no GPS fix for hours, no odometer reading): "?"
+                    // and what to do, never a full tank it does not know.
+                    // No odometer at the last full fill: a reading now
+                    // cannot help — ask for one at the next refuel.
+                    const note = g && g.reason === "no_fill_odometer"
+                        ? t("a1_fuel_stale_fill", "licznik przy tankowaniu")
+                        : t("a1_fuel_stale", "wpisz licznik");
+                    return { fill: 0, color: NO_DATA, value: "?", note, state: "stale" };
+                }
                 if (src === "none" || pct == null) {
                     return { fill: 0, color: NO_DATA, value: "—", note: t("a1_no_data", "brak danych"), state: "none" };
                 }

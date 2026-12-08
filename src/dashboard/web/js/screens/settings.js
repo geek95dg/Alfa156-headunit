@@ -1740,6 +1740,128 @@ const Settings = {
     // payload never carries the text of a message. data-* + ONE delegated
     // listener (voiceListen); the slider is never redrawn under the finger.
     _voice: { listening: false, down: false, inputAt: 0, sentAt: 0, testAt: 0, msg: "" },
+
+    // Paliwo (src/trip/fuel_log.py, data.fuel_log = web_viewer._fuel_log_summary):
+    // the manual consumption (POST /api/fuel/settings — kiosk only, saved to
+    // config/local.yaml, applied live) and the tank/reserve, read-only. The
+    // same value as A3 "Spalanie"; A3 stays the main place (refuels, odometer).
+    _fuel: { listening: false, sentAt: 0, msg: "" },
+
+    /** Row key: redraw only when something shown changes. */
+    fuelRowKey(fl) {
+        if (!fl || typeof fl !== "object") return "null";
+        return JSON.stringify([fl.enabled === true, fl.running === true, fl.manual_l100,
+            fl.avg_l100_effective, fl.consumption_source, fl.consumption_blend,
+            fl.tank_capacity_l, fl.reserve_l, fl.read_only === true]);
+    },
+
+    /** The row; '' when the module is off and nothing to set. Inline styles,
+     *  numbers type-checked, every text escaped. */
+    fuelRowHtml(fl, t) {
+        t = t || ((k, d) => d);
+        const esc = Settings._esc;
+        fl = (fl && typeof fl === "object") ? fl : {};
+        if (fl.enabled !== true) return "";
+        const num = (v, lo, hi) => typeof v === "number" && isFinite(v) && v >= lo && v <= hi;
+        const fmt = (v, d) => String(v.toFixed(d)).replace(".", ",");
+        // The exact stored value (like A3 "Spalanie"): rounding it here
+        // would make "Zapisz" without an edit change the stored value.
+        const manual = num(fl.manual_l100, 2, 30) ? String(fl.manual_l100).replace(".", ",") : "";
+        let now = "—";
+        if (num(fl.avg_l100_effective, 0, 100)) {
+            const src = fl.consumption_source === "manual" ? t("fuel_src_manual", "ręczne")
+                : (fl.consumption_blend === true ? t("fuel_src_blend", "mierzone + ręczne")
+                    : t("fuel_src_measured", "mierzone"));
+            now = fmt(fl.avg_l100_effective, 1) + " l/100 km (" + src + ")";
+        }
+        const tank = num(fl.tank_capacity_l, 0, 1000) ? fmt(fl.tank_capacity_l, 0) + " l" : "—";
+        const reserve = num(fl.reserve_l, 0, 500) ? fmt(fl.reserve_l, 0) + " l" : "—";
+        const btn = "min-height:48px;padding:0 16px;border-radius:10px;font-size:14px;font-weight:700;";
+        return `<div data-fuel-settings style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:8px 12px;border-radius:12px;background:var(--card-bg);border:1px solid var(--card-border);font-size:12px;line-height:1.3">
+            <span class="material-symbols-outlined" style="font-size:16px;color:var(--text-mid)">local_gas_station</span>
+            <span style="color:var(--text-dim);font-weight:700">${esc(t("fuel_settings_title", "Paliwo"))}:</span>
+            <span data-fuel-settings-now style="color:var(--text-primary);font-weight:700">${esc(t("fuel_settings_now", "Spalanie do szacunków"))}: ${esc(now)}</span>
+            ${fl.running !== true ? `<span style="flex-basis:100%;padding-left:24px;color:#d97706">${esc(t("fuel_settings_off", "dziennik tankowań nie działa — spalanie ręczne zadziała po jego włączeniu"))}</span>` : ""}
+            <span style="flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-left:24px">
+                <label style="display:flex;align-items:center;gap:6px;color:var(--text-dim);font-weight:700">${esc(t("fuel_manual_title", "Spalanie ręczne"))}
+                    <input data-fuel-manual type="text" inputmode="decimal" autocomplete="off" maxlength="6" value="${esc(manual)}" placeholder="—"
+                           style="width:96px;height:48px;font-size:20px;font-weight:700;padding:0 10px;border-radius:10px;border:2px solid var(--card-border);background:var(--color-surface);color:var(--color-on-surface)">
+                    <span>l/100 km</span>
+                </label>
+                <button type="button" data-fuel-manual-save style="${btn}border:none;background:var(--color-primary);color:#fff">${esc(t("fuel_save", "Zapisz"))}</button>
+                <button type="button" data-fuel-manual-clear style="${btn}border:1px solid var(--card-border);background:transparent;color:var(--text-mid)">${esc(t("fuel_manual_clear", "Wyczyść"))}</button>
+            </span>
+            <span style="flex-basis:100%;padding-left:24px;color:#d97706;font-weight:700">${esc(t("fuel_manual_note", "ręczne — po 2 tankowaniach do pełna będzie mierzone"))}</span>
+            <span data-fuel-settings-tank style="flex-basis:100%;padding-left:24px;color:var(--text-mid)">${esc(t("fuel_settings_tank", "Bak"))}: ${esc(tank)} · ${esc(t("fuel_settings_reserve", "Rezerwa"))}: ${esc(reserve)} <span style="color:var(--text-dim)">(${esc(t("fuel_settings_tank_hint", "pojemność i rezerwa: fuel_sender.* w konfiguracji"))})</span></span>
+            <span data-fuel-settings-msg style="flex-basis:100%;padding-left:24px;color:var(--text-mid)">${esc(Settings._fuel.msg)}</span>
+        </div>`;
+    },
+
+    /** True while the driver is typing the value (no redraw under the OSK). */
+    fuelTyping() {
+        const a = typeof document !== "undefined" ? document.activeElement : null;
+        return !!(a && a.hasAttribute && a.hasAttribute("data-fuel-manual"));
+    },
+
+    _fuelSay(text) {
+        Settings._fuel.msg = text;
+        const node = typeof document !== "undefined" ? document.querySelector("[data-fuel-settings-msg]") : null;
+        if (node) node.textContent = text;
+    },
+
+    /** POST {manual_l100} (string from the field, or null to clear). */
+    async fuelSave(value) {
+        const t = (typeof App !== "undefined" && App.t) ? App.t.bind(App) : ((k, d) => d);
+        const now = Date.now();
+        if (now - Settings._fuel.sentAt < 500) return;      // double tap
+        Settings._fuel.sentAt = now;
+        try {
+            const res = await fetch("/api/fuel/settings", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ manual_l100: value }),
+            });
+            let body = {};
+            try { body = await res.json(); } catch (e) { /* not JSON */ }
+            if (res.ok && body && body.ok) {
+                let text = value === null ? t("fuel_manual_cleared", "Spalanie ręczne wyłączone")
+                    : t("fuel_manual_saved", "Zapisano spalanie ręczne");
+                if (body.persisted === false) text += " — " + t("fuel_manual_not_persisted", "zapisano tylko do restartu (błąd zapisu konfiguracji)");
+                Settings._fuelSay(text);
+            } else if (res.status === 403) Settings._fuelSay(t("fuel_err_kiosk", "Tylko z ekranu w aucie"));
+            else if (res.status === 429) Settings._fuelSay(t("fuel_err_busy", "Za szybko — spróbuj za chwilę"));
+            else if (body && body.error === "manual_range") Settings._fuelSay(t("fuel_err_manual_range", "Spalanie: od 2 do 30 l/100 km"));
+            else Settings._fuelSay(t("fuel_err_other", "Nie udało się zapisać"));
+        } catch (e) {
+            Settings._fuelSay(t("fuel_err_other", "Nie udało się zapisać"));
+        }
+    },
+
+    /** One delegated click listener for the row (installed once). */
+    fuelListen() {
+        const f = Settings._fuel;
+        if (f.listening || typeof document === "undefined" || !document.addEventListener) return;
+        f.listening = true;
+        document.addEventListener("click", (e) => {
+            const el = e.target && e.target.closest
+                ? e.target.closest("[data-fuel-manual-save],[data-fuel-manual-clear]") : null;
+            if (!el || typeof el.hasAttribute !== "function") return;
+            if (el.hasAttribute("data-fuel-manual-clear")) {
+                Settings.fuelSave(null);
+                return;
+            }
+            const field = document.querySelector("[data-fuel-manual]");
+            const v = field && typeof field.value === "string" ? field.value.trim() : "";
+            // Only "Wyczyść" clears: an empty field on "Zapisz" (e.g. drawn
+            // before the value arrived) must not wipe the stored value.
+            if (v === "") {
+                const t = (typeof App !== "undefined" && App.t) ? App.t.bind(App) : ((k, d) => d);
+                Settings._fuelSay(t("fuel_err_manual_required", "Wpisz spalanie"));
+                return;
+            }
+            Settings.fuelSave(v);
+        });
+    },
     _voiceCats: [
         ["weather", "voice_cat_weather", "pogoda"],
         ["traffic", "voice_cat_traffic", "utrudnienia"],
@@ -2929,6 +3051,8 @@ App.registerScreen("settings", (() => {
 
     /** The "Komunikaty głosowe" row as drawn. */
     let _voiceKey = "null";
+    /** The "Paliwo" row as drawn (Settings.fuelRowKey). */
+    let _fuelKey = "null";
     function _voiceKeyOf(data) {
         return Settings.voiceRowKey(data && data.voice_announce);
     }
@@ -3071,6 +3195,16 @@ App.registerScreen("settings", (() => {
                 slot.innerHTML = Settings.voiceRowHtml(data && data.voice_announce, t);
             }
         }
+        const fuelKey = Settings.fuelRowKey(data && data.fuel_log);
+        if (fuelKey !== _fuelKey && !Settings.fuelTyping()) {
+            const slot = document.querySelector("[data-fuel-settings-slot]");
+            if (slot) {
+                _fuelKey = fuelKey;
+                // The row may first appear here: its listener comes with it.
+                if (data && data.fuel_log) Settings.fuelListen();
+                slot.innerHTML = Settings.fuelRowHtml(data && data.fuel_log, t);
+            }
+        }
         const gpsKey = _gpsKeyOf(data);
         if (gpsKey !== _gpsKey) {
             const slot = document.querySelector("[data-gps-slot]");
@@ -3097,6 +3231,8 @@ App.registerScreen("settings", (() => {
         _remoteKey = _remoteKeyOf(data);
         _brightKey = _brightKeyOf(data);
         _voiceKey = _voiceKeyOf(data);
+        _fuelKey = Settings.fuelRowKey(data && data.fuel_log);
+        if (data && data.fuel_log) Settings.fuelListen();
         const paired = Settings._btPaired;
         const discovered = Settings._btDiscovered;
         const scanning = Settings._btScanning;
@@ -3184,6 +3320,9 @@ App.registerScreen("settings", (() => {
                              volume, categories, "Powiedz test". Empty slot =
                              module off; update() swaps it. -->
                         <div data-voice-slot style="display:contents">${Settings.voiceRowHtml(data && data.voice_announce, t)}</div>
+                        <!-- Paliwo (modules.fuel_log): manual consumption, tank
+                             and reserve (read-only). Empty slot = module off. -->
+                        <div data-fuel-settings-slot style="display:contents">${Settings.fuelRowHtml(data && data.fuel_log, t)}</div>
                         <!-- Wybudzanie (modules.remote_session, buffered build):
                              last wake, refusals, Nano link — read-only; the
                              buttons are in the global banner. -->

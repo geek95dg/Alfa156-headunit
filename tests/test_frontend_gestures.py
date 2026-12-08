@@ -136,6 +136,10 @@
 * trip_fuel_smoke.js: the A3 refuel panel (data.fuel_log) in all three
   themes — real values, "—" instead of 0 without a source, no made-up chart,
   module off / read-only states, escaping;
+* trip_fuel_odo_smoke.js: the A3 "Licznik" and "Spalanie" modals (hints,
+  POST bodies, jump/backwards confirmation, delete-last reading), the panel's
+  source labels and "?" when the km since the fill are unknown, and the
+  Settings "Paliwo" row;
 * trip_fuel_browser_smoke.js: the "Zatankowano" form in headless Chromium at
   1024x600 — fields above the on-screen keyboard, "," key, "Do pełna"
   default, odometer confirmation, POST body. Skipped without playwright.
@@ -507,7 +511,8 @@ def test_call112_in_chromium():
                                      "crash_modal_smoke.js", "wake_banner_smoke.js",
                                      "spectrum_smoke.js", "settings_net_diag_smoke.js",
                                      "settings_phone_sensors_smoke.js",
-                                     "trip_fuel_smoke.js", "weather_alerts_smoke.js",
+                                     "trip_fuel_smoke.js", "trip_fuel_odo_smoke.js",
+                                     "weather_alerts_smoke.js",
                                      "settings_voice_smoke.js",
                                      "settings_traccar_smoke.js",
                                      "a1_gauges_smoke.js", "live_screens_smoke.js",

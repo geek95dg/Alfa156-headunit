@@ -521,9 +521,13 @@ _NET_TEST_MIN_INTERVAL_S = 10.0
 #: tap on "Zapisz" must not store the refuel twice).
 _FUEL_MIN_INTERVAL_S = 3.0
 _FUEL_MAX_BODY = 2048
-_FUEL_STATUSES = ("empty", "need_first_full", "need_second_full", "no_distance",
+_FUEL_STATUSES = ("empty", "need_first_full", "need_second_full", "manual", "no_distance",
                   "intervals_skipped", "ok")
 _FUEL_SOURCES = ("odometer", "gps", "none")
+#: Where "od pełna" comes from (fuel_log.KM_SINCE_SOURCES) and the
+#: consumption the estimate uses — fixed codes the screen maps to labels.
+_FUEL_KM_SOURCES = ("odometer", "odometer+gps", "gps", "none")
+_FUEL_CONS_SOURCES = ("measured", "manual")
 
 
 def _fuel_num(value: Any, lo: float, hi: float, places: int = 2) -> Optional[float]:
@@ -562,6 +566,17 @@ def _fuel_refuel_json(r: Any) -> Optional[dict]:
     return out
 
 
+def _fuel_last_reading(r: Any) -> Optional[dict]:
+    """fuel.stats ``last_reading`` → {id, km, ts} (numbers only) or None."""
+    if not isinstance(r, dict):
+        return None
+    rid = r.get("id")
+    km = _fuel_num(r.get("km"), 0, 1e7, 1)
+    if isinstance(rid, bool) or not isinstance(rid, int) or rid < 1 or km is None:
+        return None
+    return {"id": rid, "km": km, "ts": _fuel_num(r.get("ts"), 0, 1e11, 0)}
+
+
 def _fuel_log_summary(config: Any, stats: Any) -> dict:
     """``fuel.stats`` → what A3 shows (``data.fuel_log``).
 
@@ -571,14 +586,24 @@ def _fuel_log_summary(config: Any, stats: Any) -> dict:
     """
     enabled = bool(config is not None and config.get("modules.fuel_log", False) is True)
     if not isinstance(stats, dict):
-        return {"enabled": enabled, "running": False}
+        # The stored manual value even without the module: Settings must
+        # show it, or "Zapisz" on the empty field would clear it.
+        manual = None
+        if config is not None:
+            manual = _fuel_num(_fuel_log.parse_manual_l100(
+                config.get("fuel_log.manual_l100", None))[0], 2, 30)
+        return {"enabled": enabled, "running": False, "manual_l100": manual}
     cal = stats.get("calibration") if isinstance(stats.get("calibration"), dict) else {}
+    lo = stats.get("last_odometer") if isinstance(stats.get("last_odometer"), dict) else {}
     raw_recent = stats.get("recent") if isinstance(stats.get("recent"), list) else []
     recent = [x for x in (_fuel_refuel_json(r) for r in raw_recent[:5]) if x is not None]
     status = stats.get("status")
+    hint = stats.get("status_hint")
+    stale_reason = stats.get("km_since_stale_reason")
     return {
         "enabled": enabled, "running": True,
         "status": status if status in _FUEL_STATUSES else "empty",
+        "status_hint": hint if hint in ("no_distance", "intervals_skipped") else None,
         "count": int(stats["count"]) if isinstance(stats.get("count"), int)
         and not isinstance(stats.get("count"), bool) else 0,
         "avg_l100_last": _fuel_num(stats.get("avg_l100_last"), 0, 100),
@@ -592,6 +617,22 @@ def _fuel_log_summary(config: Any, stats: Any) -> dict:
         "reserve_l": _fuel_num(stats.get("reserve_l"), 0, 500, 1),
         "in_reserve": stats.get("in_reserve") is True,
         "range_to_reserve_km": _fuel_num(stats.get("range_to_reserve_km"), 0, 1e5, 0),
+        "avg_l100_effective": _fuel_num(stats.get("avg_l100_effective"), 0, 100),
+        "consumption_source": stats.get("consumption_source")
+        if stats.get("consumption_source") in _FUEL_CONS_SOURCES else None,
+        "consumption_blend": stats.get("consumption_blend") is True,
+        "manual_l100": _fuel_num(stats.get("manual_l100"), 0, 100),
+        "km_since_source": stats.get("km_since_source")
+        if stats.get("km_since_source") in _FUEL_KM_SOURCES else "none",
+        "km_since_as_of": _fuel_num(stats.get("km_since_as_of"), 0, 1e11, 0),
+        "km_since_stale": stats.get("km_since_stale") is True,
+        "km_since_stale_reason": stale_reason
+        if stale_reason in _fuel_log.STALE_REASONS else None,
+        "last_odometer": ({"km": _fuel_num(lo.get("km"), 0, 1e7, 1),
+                           "ts": _fuel_num(lo.get("ts"), 0, 1e11, 0)}
+                          if _fuel_num(lo.get("km"), 0, 1e7, 1) is not None else None),
+        "odometer_now_est": _fuel_num(stats.get("odometer_now_est"), 0, 1e7, 0),
+        "last_reading": _fuel_last_reading(stats.get("last_reading")),
         "calibration": {"factor": _fuel_num(cal.get("factor"), 0, 10, 4),
                         "samples": cal.get("samples") if isinstance(cal.get("samples"), int)
                         and not isinstance(cal.get("samples"), bool) else 0},
@@ -622,6 +663,8 @@ def _a1_gauges(fuel_last: Any, coolant_last: Any, simulation: bool,
       DemoDataGenerator publishes it, so the bar says so;
     - ``estimate`` (fuel only): litres left after the last full tank from
       the refuel log (``fuel.stats``), as a % of the tank;
+    - ``stale`` (fuel only): the log cannot tell the km since the last full
+      fill (GPS 0 km for hours, no odometer reading) — the bar shows "?";
     - ``none``: no source. Never the payload's old defaults (fuel 50 %,
       coolant 0 °C), which looked like real readings.
 
@@ -646,6 +689,15 @@ def _a1_gauges(fuel_last: Any, coolant_last: Any, simulation: bool,
     pct = _fresh(fuel_last, A1_FUEL_FRESH_S, 0, 100)
     if pct is not None:
         fuel = {"source": live, "pct": round(pct), "litres": None}
+    elif isinstance(fuel_log, dict) and fuel_log.get("running") is True \
+            and fuel_log.get("km_since_stale") is True:
+        # GPS gave nothing for hours and no odometer reading: the bar says
+        # "?" instead of a full tank it cannot know.
+        # ``reason`` (fixed code): "no_fill_odometer" cannot be fixed by
+        # a "Licznik" reading, so the bar must not ask for one.
+        reason = fuel_log.get("km_since_stale_reason")
+        fuel = {"source": "stale", "pct": None, "litres": None,
+                "reason": reason if reason in _fuel_log.STALE_REASONS else "no_gps"}
     elif isinstance(fuel_log, dict) and fuel_log.get("running") is True:
         left = fuel_log.get("fuel_left_est_l")
         tank = fuel_log.get("tank_capacity_l")
@@ -5636,7 +5688,8 @@ class WebViewer:
         # cannot take the entry right now.
         _FUEL_BAD_INPUT = ("bad_request", "litres_required", "litres_range", "price_range",
                            "odometer_range", "odometer_backwards", "bad_full",
-                           "note_too_long")
+                           "note_too_long", "odometer_required", "odometer_jump",
+                           "manual_range")
 
         def _fuel_body():
             if request.content_length is not None and request.content_length > _FUEL_MAX_BODY:
@@ -5658,33 +5711,36 @@ class WebViewer:
 
         _FUEL_UNSET = object()
 
-        def _fuel_reserve(now: float):
+        def _fuel_reserve(now: float, slot: str = "fuel"):
             """Check and take the fuel rate-limit slot in one step.
 
             Flask is threaded: check-then-record after fuel.add() let two
             overlapping taps both pass and store the refuel twice. Returns
-            (429 response or None, previous slot value for _fuel_release)."""
+            (429 response or None, previous slot value for _fuel_release).
+            ``slot``: refuels, odometer readings ("fuel_odo") and the
+            settings ("fuel_settings") are limited separately — a reading
+            typed right after a refuel must not be a 429."""
             with viewer._crash_lock:
-                last = viewer._crash_last.get("fuel")
+                last = viewer._crash_last.get(slot)
                 if last is not None and 0 <= now - last < _FUEL_MIN_INTERVAL_S:
                     wait = int(_FUEL_MIN_INTERVAL_S - (now - last)) + 1
                     res = jsonify({"ok": False, "error": "too many requests",
                                    "retry_after": wait})
                     res.headers["Retry-After"] = str(wait)
                     return (res, 429), _FUEL_UNSET
-                viewer._crash_last["fuel"] = now
+                viewer._crash_last[slot] = now
                 return None, (last if last is not None else _FUEL_UNSET)
 
-        def _fuel_release(previous, now: float) -> None:
+        def _fuel_release(previous, now: float, slot: str = "fuel") -> None:
             """Give the slot back after a refused entry, so the corrected
             retry (e.g. the confirm_odometer second save) is not a 429."""
             with viewer._crash_lock:
-                if viewer._crash_last.get("fuel") != now:
+                if viewer._crash_last.get(slot) != now:
                     return          # another request took it meanwhile
                 if previous is _FUEL_UNSET:
-                    viewer._crash_last.pop("fuel", None)
+                    viewer._crash_last.pop(slot, None)
                 else:
-                    viewer._crash_last["fuel"] = previous
+                    viewer._crash_last[slot] = previous
 
         @app.route("/api/fuel/refuel", methods=["POST"])
         def api_fuel_refuel():
@@ -5746,6 +5802,119 @@ class WebViewer:
                 return _fuel_error(str(result.get("error") or "bad_request"))
             return jsonify({"ok": True})
 
+        def _fuel_reading_json(r: Any) -> Optional[dict]:
+            """One odometer reading → id, ts and km only."""
+            if not isinstance(r, dict):
+                return None
+            rid = r.get("id")
+            if isinstance(rid, bool) or not isinstance(rid, int) or rid < 1:
+                return None
+            km = _fuel_num(r.get("odometer_km"), 0, 1e7, 1)
+            if km is None:
+                return None
+            return {"id": rid, "ts": _fuel_num(r.get("ts"), 0, 1e11, 0), "odometer_km": km}
+
+        @app.route("/api/fuel/odometer", methods=["POST"])
+        def api_fuel_odometer():
+            """"Licznik" on A3: ``{odometer_km, confirm_odometer?}`` (number or
+            string with ","/"."). Kiosk only, its own rate-limit slot. 201
+            with the reading and ``warnings`` (odometer_backwards,
+            odometer_jump, clock_behind); 400 odometer_required /
+            odometer_range / odometer_backwards / odometer_jump (the last two
+            are saved on a retry with ``confirm_odometer: true``)."""
+            refused = _crash_kiosk_only("entering the odometer")
+            if refused is not None:
+                return refused
+            fuel = _fuel_log.get_fuel_log(viewer._event_bus)
+            if fuel is None:
+                return jsonify({"ok": False, "error": "not_running"}), 409
+            data, err = _fuel_body()
+            if err is not None:
+                return err
+            # Whitelist: nothing else from the body reaches the module.
+            clean = {"odometer_km": data.get("odometer_km"),
+                     "confirm_odometer": data.get("confirm_odometer") is True}
+            now = time.monotonic()
+            limited, previous = _fuel_reserve(now, "fuel_odo")
+            if limited is not None:
+                return limited
+            try:
+                result = fuel.add_odometer(clean)
+            except Exception:
+                _fuel_release(previous, now, "fuel_odo")
+                raise
+            if not result.get("ok"):
+                _fuel_release(previous, now, "fuel_odo")
+                return _fuel_error(str(result.get("error") or "bad_request"))
+            warnings = [w for w in result.get("warnings") or []
+                        if w in ("odometer_backwards", "odometer_jump", "clock_behind")]
+            return jsonify({"ok": True, "reading": _fuel_reading_json(result.get("reading")),
+                            "warnings": warnings}), 201
+
+        @app.route("/api/fuel/odometer/<int:reading_id>", methods=["DELETE"])
+        def api_fuel_odometer_delete(reading_id):
+            """Delete the NEWEST odometer reading (older → 409 not_last).
+            Kiosk only, its own rate-limit slot: undoing a typo right after
+            saving it must not be a 429 (only the newest row can go)."""
+            refused = _crash_kiosk_only("deleting an odometer reading")
+            if refused is not None:
+                return refused
+            fuel = _fuel_log.get_fuel_log(viewer._event_bus)
+            if fuel is None:
+                return jsonify({"ok": False, "error": "not_running"}), 409
+            if reading_id > _MAX_TRIP_ID:
+                return jsonify({"ok": False, "error": "not_found"}), 404
+            now = time.monotonic()
+            limited, previous = _fuel_reserve(now, "fuel_odo_del")
+            if limited is not None:
+                return limited
+            try:
+                result = fuel.delete_odometer(reading_id)
+            except Exception:
+                _fuel_release(previous, now, "fuel_odo_del")
+                raise
+            if not result.get("ok"):
+                _fuel_release(previous, now, "fuel_odo_del")
+                return _fuel_error(str(result.get("error") or "bad_request"))
+            return jsonify({"ok": True})
+
+        @app.route("/api/fuel/settings", methods=["POST"])
+        def api_fuel_settings():
+            """Manual consumption ``{manual_l100: number | "6,5" | null}``
+            (2–30 l/100; null or "" clears it). Kiosk only, its own slot.
+            Saved to config/local.yaml (BCMConfig.set + save: atomic, keeps
+            a .bak — engine-off is a power cut) and applied live when the
+            module runs. ``persisted`` false = in memory only."""
+            refused = _crash_kiosk_only("changing the fuel settings")
+            if refused is not None:
+                return refused
+            data, err = _fuel_body()
+            if err is not None:
+                return err
+            if set(data) != {"manual_l100"}:
+                return jsonify({"ok": False, "error": "bad_request"}), 400
+            value, error = _fuel_log.parse_manual_l100(data.get("manual_l100"))
+            if error:
+                return jsonify({"ok": False, "error": error}), 400
+            cfg = viewer._config
+            if cfg is None:
+                return jsonify({"ok": False, "error": "no_config"}), 503
+            now = time.monotonic()
+            limited, _previous = _fuel_reserve(now, "fuel_settings")
+            if limited is not None:
+                return limited
+            cfg.set("fuel_log.manual_l100", value)
+            persisted = _save_config(cfg, "fuel settings")
+            fuel = _fuel_log.get_fuel_log(viewer._event_bus)
+            applied = False
+            if fuel is not None:
+                try:
+                    applied = bool(fuel.set_manual_l100(value).get("ok"))
+                except Exception:
+                    log.exception("Applying the manual consumption failed")
+            return jsonify({"ok": True, "manual_l100": value, "persisted": persisted,
+                            "applied": applied})
+
         @app.route("/api/fuel/log")
         def api_fuel_log():
             """Refuels, newest first, with the interval each full fill closes,
@@ -5759,6 +5928,7 @@ class WebViewer:
             limit = _clamp_limit(request.args.get("limit"))
             try:
                 rows = fuel.list_refuels(limit)
+                readings = fuel.list_odometer(limit)
                 stats = fuel.stats()
             except Exception:
                 log.exception("Reading the refuel log failed")
@@ -5769,7 +5939,9 @@ class WebViewer:
                 item = _fuel_refuel_json({**r, "interval": intervals.get(r.get("id"))})
                 if item is not None:
                     out.append(item)
-            return jsonify({"refuels": out, "stats": _fuel_log_summary(viewer._config, stats)})
+            odo = [x for x in (_fuel_reading_json(r) for r in readings) if x is not None]
+            return jsonify({"refuels": out, "odometer_readings": odo,
+                            "stats": _fuel_log_summary(viewer._config, stats)})
 
         # --- Trips + GPX (src/location/tracker.py) ---
 
