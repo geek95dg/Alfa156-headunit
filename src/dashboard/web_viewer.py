@@ -3454,61 +3454,177 @@ class WebViewer:
                     return result[0].get("pipewire")
             return None
 
+        def _get_audio_internal(name: str):
+            if viewer._event_bus:
+                result = viewer._event_bus.get_last("audio._internals")
+                if result and isinstance(result[0], dict):
+                    return result[0].get(name)
+            return None
+
+        def _audio_startup_settings() -> dict:
+            """audio.startup_volume* as the UI shows them (validated)."""
+            from src.audio import audio_state as _as
+            cfg = viewer._config
+            get = cfg.get if cfg is not None else (lambda k, d=None: d)
+            default = _as.clamp_int(get("audio.startup_volume"), 0, 100)
+            if default is None:
+                default = _as.clamp_int(get("audio.master_volume"), 0, 100,
+                                        _as.DEFAULT_STARTUP_VOLUME)
+            mode = get("audio.startup_volume_mode", "default")
+            mode = mode if mode in _as.STARTUP_MODES else "default"
+            cap = _as.clamp_int(get("audio.startup_volume_max"), 0, 100,
+                                _as.DEFAULT_STARTUP_VOLUME_MAX)
+            return {"startup_volume": default, "startup_volume_mode": mode,
+                    "startup_volume_max": cap}
+
+        def _as_volume(v):
+            return v if isinstance(v, int) and not isinstance(v, bool) else None
+
         @app.route("/api/audio/eq", methods=["GET"])
         def api_audio_eq_get():
             from src.audio.pipewire_ctrl import EQ_PRESETS, EQ_FREQUENCIES
             pw = _get_audio_ctrl()
-            return jsonify({
-                "preset": pw.current_eq_preset if pw else "flat",
-                "gains": EQ_PRESETS.get(
-                    pw.current_eq_preset if pw else "flat",
-                    [0] * 10),
+            vol = _get_audio_internal("volume")
+            preset = pw.current_eq_preset if pw else "flat"
+            channels = getattr(pw, "channels_info", None) if pw else None
+            body = {
+                "preset": preset,
+                "gains": list(EQ_PRESETS.get(preset, [0] * 10)),
+                "custom_gains": list(EQ_PRESETS.get("custom", [0] * 10)),
                 "frequencies": EQ_FREQUENCIES,
                 "presets": list(EQ_PRESETS.keys()),
                 "bass": pw.bass if pw else 0,
                 "treble": pw.treble if pw else 0,
                 "fader": pw.fader if pw else 0,
                 "balance": pw.balance if pw else 0,
-            })
+                "channels": channels if isinstance(channels, dict) else
+                {"configured": 2, "active": 2, "quad_failed": False, "card_profile": ""},
+                "volume": _as_volume(getattr(vol, "volume", None)) if vol else None,
+            }
+            body.update(_audio_startup_settings())
+            return jsonify(body)
+
+        #: Small JSON bodies only (10 gains + a few numbers).
+        _AUDIO_MAX_BODY = 4096
+
+        def _audio_body():
+            if request.content_length is not None and request.content_length > _AUDIO_MAX_BODY:
+                return None, (jsonify({"ok": False, "error": "too_large"}), 413)
+            data = request.get_json(silent=True)
+            if data is None:
+                data = {}
+            if not isinstance(data, dict):
+                return None, (jsonify({"ok": False, "error": "bad_request"}), 400)
+            return data, None
+
+        def _audio_num(data: dict, key: str, lo: int, hi: int, errors: list):
+            """Whitelisted numeric field: finite int/float (not bool), clamped."""
+            from src.audio.audio_state import clamp_int
+            if key not in data:
+                return None
+            v = clamp_int(data[key], lo, hi)
+            if v is None:
+                errors.append(key)
+            return v
 
         @app.route("/api/audio/eq", methods=["POST"])
         def api_audio_eq_set():
-            pw = _get_audio_ctrl()
-            if not pw:
-                return jsonify({"error": "audio not available"}), 503
-            data = request.get_json(silent=True) or {}
-            ok = True
-            if "preset" in data:
-                ok = pw.apply_eq_preset(data["preset"]) and ok
+            from src.audio import audio_state as _as
+            from src.audio.pipewire_ctrl import EQ_PRESETS
+            data, err = _audio_body()
+            if err:
+                return err
+            # Validate EVERYTHING first (whitelisted fields only; anything
+            # else in the body is ignored), then apply — a bad field must not
+            # leave a half-applied change behind.
+            errors: list = []
+            preset = data.get("preset") if "preset" in data else None
+            if "preset" in data and not (isinstance(preset, str) and preset in EQ_PRESETS):
+                errors.append("preset")
+            gains = None
             if "gains" in data:
-                ok = pw.set_custom_gains(data["gains"]) and ok
-            if "bass" in data or "treble" in data:
+                gains = _as.validate_custom_gains(data["gains"])
+                if gains is None:
+                    errors.append("gains")
+            bass = _audio_num(data, "bass", _as.TONE_MIN, _as.TONE_MAX, errors)
+            treble = _audio_num(data, "treble", _as.TONE_MIN, _as.TONE_MAX, errors)
+            fader = _audio_num(data, "fader", _as.FADER_MIN, _as.FADER_MAX, errors)
+            balance = _audio_num(data, "balance", _as.BALANCE_MIN, _as.BALANCE_MAX, errors)
+            startup = _audio_num(data, "startup_volume", 0, 100, errors)
+            startup_max = _audio_num(data, "startup_volume_max", 0, 100, errors)
+            mode = None
+            if "startup_volume_mode" in data:
+                mode = data["startup_volume_mode"]
+                if mode not in _as.STARTUP_MODES:
+                    errors.append("startup_volume_mode")
+            if errors:
+                return jsonify({"ok": False, "error": "invalid", "fields": errors}), 400
+
+            persisted = None
+            startup_changes = [(k, v) for k, v in (("startup_volume", startup),
+                                                   ("startup_volume_mode", mode),
+                                                   ("startup_volume_max", startup_max))
+                               if v is not None]
+            if startup_changes:
+                cfg = viewer._config
+                if cfg is None:
+                    return jsonify({"ok": False, "error": "config not available"}), 503
+                for k, v in startup_changes:
+                    cfg.set(f"audio.{k}", v)
+                persisted = _save_config(cfg, "audio startup volume")
+
+            sound_fields = (preset is not None or gains is not None or bass is not None
+                            or treble is not None or fader is not None or balance is not None)
+            pw = _get_audio_ctrl()
+            if sound_fields and not pw:
+                return jsonify({"error": "audio not available"}), 503
+            ok = True
+            if preset is not None:
+                ok = pw.apply_eq_preset(preset) and ok
+            if gains is not None:
+                ok = pw.set_custom_gains(gains) and ok
+            if bass is not None or treble is not None:
                 ok = pw.set_bass_treble(
-                    data.get("bass", pw.bass),
-                    data.get("treble", pw.treble),
+                    bass if bass is not None else pw.bass,
+                    treble if treble is not None else pw.treble,
                 ) and ok
-            if "fader" in data:
-                ok = pw.set_fader(data["fader"]) and ok
-            if "balance" in data:
-                ok = pw.set_balance(data["balance"]) and ok
-            return jsonify({"ok": ok})
+            if fader is not None:
+                ok = pw.set_fader(fader) and ok
+            if balance is not None:
+                ok = pw.set_balance(balance) and ok
+            body = {"ok": bool(ok)}
+            if persisted is not None:
+                body["persisted"] = bool(persisted)
+            return jsonify(body)
 
         @app.route("/api/audio/volume", methods=["POST"])
         def api_audio_volume_set():
-            data = request.get_json(silent=True) or {}
-            if viewer._event_bus:
-                internals = viewer._event_bus.get_last("audio._internals")
-                if internals and internals[0]:
-                    vol_ctrl = internals[0].get("volume")
-                    if vol_ctrl:
-                        if "volume" in data:
-                            vol_ctrl.set_volume(int(data["volume"]))
-                        if "mute" in data:
-                            if data["mute"]:
-                                vol_ctrl.mute()
-                            else:
-                                vol_ctrl.unmute()
-                        return jsonify({"ok": True})
+            from src.audio.audio_state import clamp_int
+            data, err = _audio_body()
+            if err:
+                return err
+            volume = None
+            if "volume" in data:
+                volume = clamp_int(data["volume"], 0, 100)
+                if volume is None:
+                    return jsonify({"ok": False, "error": "invalid",
+                                    "fields": ["volume"]}), 400
+            mute = None
+            if "mute" in data:
+                if not isinstance(data["mute"], bool):
+                    return jsonify({"ok": False, "error": "invalid",
+                                    "fields": ["mute"]}), 400
+                mute = data["mute"]
+            vol_ctrl = _get_audio_internal("volume")
+            if vol_ctrl:
+                if volume is not None:
+                    vol_ctrl.set_volume(volume)
+                if mute is not None:
+                    if mute:
+                        vol_ctrl.mute()
+                    else:
+                        vol_ctrl.unmute()
+                return jsonify({"ok": True})
             return jsonify({"error": "audio not available"}), 503
 
         # --- Boot mode API ---

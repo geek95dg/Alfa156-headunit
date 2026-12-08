@@ -118,8 +118,16 @@ App.registerScreen("audio", (() => {
         </div>`;
     }
 
-    function _presetBtn(name, current) {
-        const label = name.replace("_", " ").replace(/\b\w/g, c => c.toUpperCase());
+    // Preset names come from the server; only [a-z0-9_] may reach the
+    // onclick attribute, and the label is HTML-escaped.
+    function _esc(v) {
+        return String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+    }
+
+    function _presetBtn(rawName, current) {
+        const name = String(rawName).replace(/[^a-z0-9_]/gi, "");
+        const label = _esc(name.replace("_", " ").replace(/\b\w/g, c => c.toUpperCase()));
         const isActive = name === current;
         const style = isActive
             ? "background:var(--color-primary);color:#fff;border:1px solid var(--color-primary)"
@@ -129,7 +137,8 @@ App.registerScreen("audio", (() => {
                     onclick="AudioSettings.setPreset('${name}')">${label}</button>`;
     }
 
-    function _sliderRow(label, value, min, max, onchange) {
+    function _sliderRow(label, rawValue, min, max, onchange) {
+        const value = Number.isFinite(Number(rawValue)) ? Math.trunc(Number(rawValue)) : 0;
         return `<div class="flex items-center gap-2 mt-1.5">
             <span class="text-[10px] font-bold w-10 text-right" style="color:var(--text-dim)">${label}</span>
             <input type="range" min="${min}" max="${max}" value="${value}"
@@ -140,7 +149,8 @@ App.registerScreen("audio", (() => {
         </div>`;
     }
 
-    function _eqBand(idx, gain, freq) {
+    function _eqBand(idx, rawGain, freq) {
+        const gain = Number.isFinite(Number(rawGain)) ? Math.trunc(Number(rawGain)) : 0;
         const pct = ((gain + 12) / 24) * 100;
         const freqLabel = freq >= 1000 ? `${freq / 1000}k` : `${freq}`;
         return `<div class="flex-1 flex flex-col items-center gap-1">

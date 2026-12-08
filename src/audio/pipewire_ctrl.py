@@ -20,8 +20,14 @@ machine with HDMI connected the chain would happily play into HDMI. Nothing
 ever unmuted anything, so a freshly installed Realtek with Auto-Mute Mode on
 stayed silent no matter what. That is what "no sound on the front jack" was.
 
-Audio hardware chain (target build):
-  ES9038Q2M USB DAC → RCA → off-the-shelf 4-channel car amplifier → 4x 4 ohm speakers
+Audio hardware chain (target build, quad):
+  USB 5.1 sound card in its ``analog-surround-40`` profile (front jack =
+  FL/FR, rear jack = RL/RR) → 4-channel car amplifier → 4 speakers.
+
+``audio.channels: 4`` makes the EQ filter-chain play 4 channels with a
+fader/balance gain per channel; ``audio.card_profile`` selects the card
+profile before the sink is chosen (see prepare_output). ``audio.channels: 2``
+is the stereo variant (any stereo DAC / on-board jack, balance only).
 
 The amplifier is a bought unit powered straight from the starter battery on
 its own fused branch, not from the buffered bus — see
@@ -36,6 +42,11 @@ import threading
 import time
 from typing import Any, Optional
 
+from src.audio.audio_state import (
+    BALANCE_MAX, BALANCE_MIN, EQ_BANDS, FADER_MAX, FADER_MIN, TONE_MAX, TONE_MIN,
+    clamp_float, clamp_int, compute_startup_volume, fader_balance_gains,
+    validate_custom_gains,
+)
 from src.audio.ducking import DUCK_LEVELS, Priority
 from src.core.event_bus import EventBus
 from src.core.logger import get_logger
@@ -96,41 +107,103 @@ BT_ATTACH_DELAY = 1.0
 CALL_ROUTE_WAIT_S = 3.0
 
 
-def _build_filter_chain_conf(gains: list[float],
-                             target_sink: Optional[str] = None) -> str:
-    """Render a PipeWire filter-chain config for a 10-band biquad EQ.
+#: Output channel order of the quad graph; also the order of the gain nodes.
+QUAD_POSITIONS = ("FL", "FR", "RL", "RR")
+#: Gain node per output channel inside the filter graph (builtin ``mixer``,
+#: one input used, control ``"Gain 1"``). Live-updated with pw-cli set-param.
+GAIN_NODES = {"fl": "g_fl", "fr": "g_fr", "rl": "g_rl", "rr": "g_rr"}
+#: Control of the gain nodes. The builtin ``mixer`` and its ``"Gain N"``
+#: controls exist unchanged in every PipeWire release from 0.3.60 on (the
+#: minimum this graph is written for); the newer ``linear``/``Mult`` builtin
+#: is not used on purpose, older Debian/Ubuntu PipeWire builds lack it.
+GAIN_CONTROL = "Gain 1"
+# Graph controls the live update may touch (see _set_graph_params) — and
+# nothing else; the names go into a pw-cli argument.
+_PARAM_NAME_RE = re.compile(r"^(eq[LR]_(10|[1-9]):Gain|g_(fl|fr|rl|rr):Gain 1)$")
+# A sink name goes into the generated config between quotes — anything with
+# quotes, braces or whitespace is refused rather than escaped.
+_SAFE_CONF_NAME = re.compile(r"^[A-Za-z0-9_.:@+-]{1,255}$")
 
-    The chain is: lowshelf(31 Hz) -> 8x peaking -> highshelf(16 kHz),
-    exposed as an Audio/Sink named bcm_eq_sink.
+
+def _eq_label(i: int) -> str:
+    if i == 0:
+        return "bq_lowshelf"
+    if i == len(EQ_FREQUENCIES) - 1:
+        return "bq_highshelf"
+    return "bq_peaking"
+
+
+def _build_filter_chain_conf(gains: list[float],
+                             target_sink: Optional[str] = None,
+                             *, channels: int = 2,
+                             channel_gains: Optional[dict[str, float]] = None) -> str:
+    """Render a PipeWire filter-chain config: 10-band EQ + per-channel gains.
+
+    Graph (explicit per channel, never PipeWire's implicit per-channel copy):
+
+        In FL -> eqL_1 .. eqL_10 (lowshelf 31 Hz, 8x peaking, highshelf 16 kHz)
+        In FR -> eqR_1 .. eqR_10
+        stereo (channels=2): eqL_10 -> g_fl -> FL,  eqR_10 -> g_fr -> FR
+        quad   (channels=4): eqL_10 -> g_fl -> FL and -> g_rl -> RL  (fan-out)
+                             eqR_10 -> g_fr -> FR and -> g_rr -> RR
+
+    The capture side (the sink apps play into, ``bcm_eq_sink``) is ALWAYS
+    2-channel FL FR: the A2DP pw-links (``_link_stereo``), the spectrum
+    analyser (2-channel monitor), the voice module and the ducker see the
+    same sink as before. Only the playback side becomes 4-channel
+    (FL FR RL RR) in quad mode, aimed at the card's surround-40 sink.
+
+    ``channel_gains`` (``fl``/``fr``/``rl``/``rr`` → 0..1, from
+    :func:`fader_balance_gains`) sets the start values of the gain nodes;
+    they are later changed live with ``pw-cli set-param`` (see
+    ``PipeWireController._set_graph_params``). In stereo mode the rear gains
+    are ignored and the balance still works through g_fl/g_fr.
 
     ``target_sink`` pins the chain's playback side to a specific hardware
     sink. Without it the chain follows whatever WirePlumber currently calls
     default — which, once we then make the EQ sink itself the default, is a
     good way to end up feeding HDMI.
     """
+    quad = channels == 4
+    cg = channel_gains or {}
     nodes = []
     links = []
-    for i, (freq, gain) in enumerate(zip(EQ_FREQUENCIES, gains)):
-        if i == 0:
-            label = "bq_lowshelf"
-        elif i == len(EQ_FREQUENCIES) - 1:
-            label = "bq_highshelf"
-        else:
-            label = "bq_peaking"
-        nodes.append(
-            f'          {{ type = builtin name = eq_band_{i + 1} label = {label} '
-            f'control = {{ "Freq" = {float(freq)} "Q" = 1.4 "Gain" = {float(gain)} }} }}'
-        )
-        if i > 0:
-            links.append(
-                f'          {{ output = "eq_band_{i}:Out" input = "eq_band_{i + 1}:In" }}'
+    for side in ("L", "R"):
+        for i, freq in enumerate(EQ_FREQUENCIES):
+            gain = gains[i] if i < len(gains) else 0.0
+            nodes.append(
+                f'          {{ type = builtin name = eq{side}_{i + 1} label = {_eq_label(i)} '
+                f'control = {{ "Freq" = {float(freq)} "Q" = 1.4 '
+                f'"Gain" = {clamp_float(gain, -24.0, 24.0, 0.0)} }} }}'
             )
+            if i > 0:
+                links.append(
+                    f'          {{ output = "eq{side}_{i}:Out" input = "eq{side}_{i + 1}:In" }}'
+                )
+    last = len(EQ_FREQUENCIES)
+    used = ("fl", "fr", "rl", "rr") if quad else ("fl", "fr")
+    for ch in used:
+        node = GAIN_NODES[ch]
+        value = clamp_float(cg.get(ch, 1.0), 0.0, 1.0, 1.0)
+        nodes.append(
+            f'          {{ type = builtin name = {node} label = mixer '
+            f'control = {{ "{GAIN_CONTROL}" = {value:.6f} }} }}'
+        )
+        side = "L" if ch.endswith("l") else "R"
+        links.append(f'          {{ output = "eq{side}_{last}:Out" input = "{node}:In 1" }}')
+    inputs = '"eqL_1:In" "eqR_1:In"'
+    outputs = " ".join(f'"{GAIN_NODES[ch]}:Out"' for ch in used)
+    out_positions = " ".join(QUAD_POSITIONS if quad else QUAD_POSITIONS[:2])
     nodes_s = "\n".join(nodes)
     links_s = "\n".join(links)
     # Pin the playback side to a named sink when we know which one we want.
+    if target_sink and not _SAFE_CONF_NAME.match(str(target_sink)):
+        log.warning("EQ: refusing unsafe target sink name in the filter config")
+        target_sink = None
     target_s = (f'\n        target.object = "{target_sink}"'
                 if target_sink else "")
-    return f"""# BCM v8.5 — generated 10-band EQ (do not edit; regenerated on preset change)
+    mode = "quad FL FR RL RR" if quad else "stereo"
+    return f"""# BCM — generated 10-band EQ, {mode} (do not edit; regenerated on change)
 context.properties = {{ log.level = 0 }}
 
 # Bez tej mapy filter-chain nie znajdzie audioconvert i sink w ogóle się nie
@@ -158,16 +231,20 @@ context.modules = [
         links = [
 {links_s}
         ]
+        inputs = [ {inputs} ]
+        outputs = [ {outputs} ]
       }}
-      audio.channels = 2
-      audio.position = [ FL FR ]
       capture.props = {{
         node.name = "{EQ_SINK_NAME}"
         media.class = Audio/Sink
+        audio.channels = 2
+        audio.position = [ FL FR ]
       }}
       playback.props = {{
         node.name = "{EQ_SINK_NAME}_output"
-        node.passive = true{target_s}
+        node.passive = true
+        audio.channels = {4 if quad else 2}
+        audio.position = [ {out_positions} ]{target_s}
       }}
     }}
   }}
@@ -254,6 +331,90 @@ def _parse_enum_profiles(info: Any) -> list[dict[str, Any]]:
     return out
 
 
+#: Profile used when ``audio.card_profile`` asks for surround-40 and the card
+#: does not offer it: 5.1 also drives the front and rear jacks (FL FR RL RR),
+#: centre/LFE simply stay silent.
+CARD_PROFILE_FALLBACK = "surround-51"
+
+
+def _profile_output(name: str) -> str:
+    """``output:analog-surround-40+input:analog-stereo`` -> its output part."""
+    return name.split("+", 1)[0] if name.startswith("output:") else ""
+
+
+def _profile_input(name: str) -> str:
+    return name.split("+", 1)[1] if "+" in name else ""
+
+
+def pick_card_profile(profiles: list[dict], wanted: str,
+                      current: str = "") -> Optional[dict]:
+    """The card profile to switch to for ``audio.card_profile`` = ``wanted``.
+
+    * candidates: profiles whose OUTPUT part starts with ``wanted`` (so
+      ``output:analog-surround-40`` also matches its ``+input:…`` duplex
+      variants); ``available: no`` is never chosen;
+    * none, and ``wanted`` asks for surround: profiles whose output part
+      contains ``surround-51`` (5.1 also has FL FR RL RR);
+    * the current profile's input part is kept when it has one (the mic may
+      be on this card — the mic router later switches to output-only when
+      the mic turns out to be elsewhere), otherwise output-only is preferred;
+    * then the highest priority.
+
+    Returns None when nothing matches. The caller skips the switch when the
+    returned profile is the current one.
+    """
+    wanted = (wanted or "").strip()
+    if not wanted:
+        return None
+    usable = [p for p in profiles
+              if isinstance(p, dict) and isinstance(p.get("name"), str)
+              and p.get("available") != "no"]
+    cands = [p for p in usable if _profile_output(p["name"]).startswith(wanted)]
+    if not cands and "surround" in wanted:
+        cands = [p for p in usable if CARD_PROFILE_FALLBACK in _profile_output(p["name"])]
+    if not cands:
+        return None
+    cur_in = _profile_input(current or "")
+
+    def rank(p: dict) -> tuple:
+        p_in = _profile_input(p["name"])
+        if cur_in:
+            keep = 2 if p_in == cur_in else (1 if p_in else 0)
+        else:
+            keep = 2 if not p_in else 0
+        return (keep, p.get("priority", 0), -p.get("index", 0))
+
+    return max(cands, key=rank)
+
+
+def _alsa_cards(objects: list[dict]) -> list[dict[str, Any]]:
+    """ALSA ``Audio/Device`` objects of a pw-dump: ``[{id, name, profile, profiles}]``."""
+    cards = []
+    for obj in objects:
+        if not str(obj.get("type", "")).endswith("Interface:Device"):
+            continue
+        oid = obj.get("id")
+        if isinstance(oid, bool) or not isinstance(oid, int) or oid < 0:
+            continue
+        props = _obj_props(obj)
+        if props.get("device.api") != "alsa" or props.get("media.class") != "Audio/Device":
+            continue
+        info = obj.get("info") if isinstance(obj.get("info"), dict) else {}
+        params = info.get("params") if isinstance(info.get("params"), dict) else {}
+        active = ""
+        for entry in params.get("Profile") or []:
+            if isinstance(entry, dict) and isinstance(entry.get("name"), str):
+                active = entry["name"]
+                break
+        cards.append({
+            "id": oid,
+            "name": str(props.get("device.name") or ""),
+            "profile": active,
+            "profiles": _parse_enum_profiles(info),
+        })
+    return cards
+
+
 def _is_a2dp_node(props: dict) -> bool:
     """True for a Bluetooth A2DP node, False for SCO (HFP/HSP) and unknowns.
 
@@ -333,6 +494,18 @@ def _call_route(objects: list[dict]) -> dict[str, Any]:
     }
 
 
+def _as_channels(value: Any) -> int:
+    """``audio.channels`` of a pw-dump node as an int (0 = unknown)."""
+    if isinstance(value, bool):
+        return 0
+    if isinstance(value, int):
+        return value if 0 < value <= 64 else 0
+    if isinstance(value, str) and value.isdigit():
+        n = int(value)
+        return n if 0 < n <= 64 else 0
+    return 0
+
+
 def _run_cmd(cmd: list[str], timeout: float = 5.0) -> tuple[int, str, str]:
     """Run a shell command and return (returncode, stdout, stderr)."""
     try:
@@ -359,11 +532,44 @@ class PipeWireController:
         self._event_bus = event_bus
         self._available = False
         self._default_sink: Optional[str] = None
-        self._current_eq: str = config.get("audio.eq_preset", "flat")
-        self._bass: int = config.get("audio.bass", 0)
-        self._treble: int = config.get("audio.treble", 0)
-        self._fader: int = config.get("audio.fader", 0)
-        self._balance: int = config.get("audio.balance", 0)
+        # User settings. Saved values come back through the config (the
+        # local overlay, see audio_state.AudioStateSaver); a hand-edited or
+        # broken value falls back to neutral instead of crashing the module.
+        preset = config.get("audio.eq_preset", "flat")
+        self._current_eq: str = preset if isinstance(preset, str) and preset in EQ_PRESETS \
+            else "flat"
+        custom = validate_custom_gains(config.get("audio.eq_custom_gains"))
+        if custom is not None:
+            EQ_PRESETS["custom"] = custom
+        self._bass: int = clamp_int(config.get("audio.bass", 0), TONE_MIN, TONE_MAX, 0)
+        self._treble: int = clamp_int(config.get("audio.treble", 0), TONE_MIN, TONE_MAX, 0)
+        self._fader: int = clamp_int(config.get("audio.fader", 0), FADER_MIN, FADER_MAX, 0)
+        self._balance: int = clamp_int(config.get("audio.balance", 0),
+                                       BALANCE_MIN, BALANCE_MAX, 0)
+        # Debounced persistence (audio_state.AudioStateSaver), attached by
+        # start_audio. None = nothing is saved (tests, simulated audio).
+        self._saver: Any = None
+        # The level the user last asked for (VolumeController → set_volume).
+        # _settle_levels re-applies THIS after an EQ restart, not the config.
+        self._user_volume: Optional[int] = None
+        self._muted = False
+
+        # Output layout: audio.channels 4 = quad graph (FL FR RL RR) with a
+        # fader, 2 = stereo graph (balance only). _quad_failed is set when the
+        # 4-channel graph did not come up — from then on this run plays
+        # stereo, so a PipeWire without the needed features never means
+        # silence.
+        self._channels_cfg: int = 4 if clamp_int(config.get("audio.channels", 2),
+                                                  1, 8, 2) == 4 else 2
+        self._quad_failed = False
+        self._hw_sink_channels = 0      # channel count of the chosen hw sink, 0 = unknown
+        self._eq_running_channels = 0   # what the running EQ child was built with
+        # Live control updates (pw-cli set-param) need the EQ node id; cached
+        # per EQ child (pid) so a knob turn is one pw-cli call, not a pw-dump.
+        self._eq_node_cache: tuple[Optional[int], Optional[str]] = (None, None)
+        self._eq_lock = threading.RLock()
+        self._eq_gen = 0                # bumped on every EQ child (re)start
+        self._sleep = time.sleep        # seam for the tests (profile wait)
 
         # The hardware sink we decided to play through. Everything else hangs
         # off this: the EQ chain is pinned to it, unmute targets it, and if the
@@ -479,6 +685,8 @@ class PipeWireController:
                         # card. Without it the unmute pass hits card 0.
                         "card": str(props.get("alsa.card",
                                               props.get("api.alsa.card", ""))),
+                        # 4 for a surround-40 sink; 0 = not reported.
+                        "channels": _as_channels(props.get("audio.channels")),
                     })
                 if sinks:
                     return sinks
@@ -560,7 +768,11 @@ class PipeWireController:
         base = ["amixer", "-q"]
         if card:
             base += ["-c", str(card)]
-        for ctl in ("Master", "Headphone", "Speaker", "PCM", "Front"):
+        # Surround/Rear/Center/LFE: a USB 5.1 card in a surround profile has
+        # separate controls for its rear (and centre/LFE) jacks; left muted,
+        # the rear speakers stay silent whatever the fader says.
+        for ctl in ("Master", "Headphone", "Speaker", "PCM", "Front",
+                    "Surround", "Rear", "Center", "LFE"):
             rc, _, err = _run_cmd(base + ["sset", ctl, "unmute"])
             if rc != 0:
                 log.debug("amixer sset %s unmute: %s", ctl, err.strip())
@@ -569,6 +781,62 @@ class PipeWireController:
             if rc != 0:
                 log.debug("amixer sset %s 100%%: %s", ctl, err.strip())
         _run_cmd(base + ["sset", "Auto-Mute Mode", "Disabled"])
+
+    def ensure_card_profile(self) -> bool:
+        """Put the output card into ``audio.card_profile``; True if switched.
+
+        ``audio.card_profile`` (e.g. ``output:analog-surround-40``) is a
+        prefix of the profile name; '' leaves every card alone. The card is
+        the ALSA device offering such a profile — when several do, the one
+        whose ``device.name`` matches ``audio.sink`` (``alsa_output.X`` ->
+        ``alsa_card.X``) wins. See :func:`pick_card_profile` for the
+        surround-51 fallback and for keeping a duplex ``+input`` variant.
+
+        After a switch the card's sinks are recreated; this waits (bounded,
+        ~3 s) until a sink with the new output name shows up, so the caller
+        picks the NEW sink.
+        """
+        wanted = self._config.get("audio.card_profile", "")
+        if not isinstance(wanted, str) or not wanted.strip():
+            return False
+        wanted = wanted.strip()
+        rc, out, _ = _run_cmd(["pw-dump"], timeout=8.0)
+        if rc != 0:
+            log.warning("audio.card_profile: pw-dump failed — profile left as is")
+            return False
+        cards = [c for c in _alsa_cards(_pw_dump_objects(out))
+                 if pick_card_profile(c["profiles"], wanted, c["profile"]) is not None]
+        if not cards:
+            log.warning("audio.card_profile=%r: no sound card offers it (nor %s) — "
+                        "profile left as is, output stays as the card set it",
+                        wanted, CARD_PROFILE_FALLBACK)
+            return False
+        hint = str(self._config.get("audio.sink", "auto") or "auto").strip()
+        card_hint = hint.replace("alsa_output.", "alsa_card.", 1) \
+            if hint.lower() != "auto" else ""
+        cards.sort(key=lambda c: (not (card_hint and card_hint in c["name"]), c["id"]))
+        card = cards[0]
+        target = pick_card_profile(card["profiles"], wanted, card["profile"])
+        if target is None or target["name"] == card["profile"]:
+            log.info("Card %d already in profile %s", card["id"], card["profile"])
+            return False
+        rc, _, err = _run_cmd(["wpctl", "set-profile", str(card["id"]),
+                               str(target["index"])])
+        if rc != 0:
+            log.warning("Card %d: could not switch %s -> %s: %s", card["id"],
+                        card["profile"] or "?", target["name"], err.strip())
+            return False
+        log.info("Card %d profile %s -> %s (audio.card_profile)", card["id"],
+                 card["profile"] or "?", target["name"])
+        out_part = _profile_output(target["name"]).split(":", 1)[-1]
+        for _ in range(10):
+            if any(out_part and s_["name"].endswith(out_part)
+                   for s_ in self.list_sink_nodes()):
+                break
+            self._sleep(0.3)
+        else:
+            log.warning("No %s sink appeared after the profile switch", out_part)
+        return True
 
     def prepare_output(self) -> Optional[str]:
         """Pick, select, unmute and level the hardware sink. Returns its name.
@@ -580,12 +848,21 @@ class PipeWireController:
         if not self._available:
             return None
 
+        # Card profile first: switching it recreates the card's sinks under
+        # new names/ids, so the sink is chosen only afterwards.
+        try:
+            self.ensure_card_profile()
+        except Exception:
+            log.warning("Card profile selection failed — keeping the current one",
+                        exc_info=True)
+
         sink = self.pick_hardware_sink()
         if sink is None:
             return None
 
         self._hw_sink = sink["name"]
         self._hw_sink_id = sink["id"] or None
+        self._hw_sink_channels = _as_channels(sink.get("channels"))
         target = self._hw_sink_id or self._hw_sink
 
         if self._hw_sink_id:
@@ -944,6 +1221,19 @@ class PipeWireController:
     def default_sink(self) -> Optional[str]:
         return self._default_sink
 
+    def set_state_saver(self, saver: Any) -> None:
+        """Attach the debounced persistence (audio_state.AudioStateSaver)."""
+        self._saver = saver
+
+    def _persist(self, key: str, value: Any) -> None:
+        saver = self._saver
+        if saver is None:
+            return
+        try:
+            saver.update(key, value)
+        except Exception:
+            log.debug("Audio state: persisting %s failed", key, exc_info=True)
+
     def set_volume(self, volume_pct: int) -> bool:
         """Set master volume (0-100%).
 
@@ -953,7 +1243,11 @@ class PipeWireController:
         Returns:
             True if successful.
         """
-        volume_pct = max(0, min(100, volume_pct))
+        volume_pct = clamp_int(volume_pct, 0, 100)
+        if volume_pct is None:
+            log.warning("Ignoring a non-numeric volume")
+            return False
+        self._user_volume = volume_pct
         volume_frac = volume_pct / 100.0
 
         if not self._available:
@@ -972,23 +1266,30 @@ class PipeWireController:
             log.error("Failed to set volume: %s", err)
             return False
 
+    def _fallback_volume(self) -> int:
+        if self._user_volume is not None:
+            return self._user_volume
+        return compute_startup_volume(self._config)
+
     def get_volume(self) -> int:
         """Get current master volume percentage."""
         if not self._available:
-            return self._config.get("audio.master_volume", 70)
+            return self._fallback_volume()
 
         rc, out, _ = _run_cmd(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"])
         if rc == 0:
             # Output format: "Volume: 0.70"
             try:
-                vol_str = out.strip().split(":")[-1].strip()
-                return int(float(vol_str) * 100)
+                vol_str = out.strip().split(":")[-1].strip().split()[0]
+                return int(round(float(vol_str) * 100))
             except (ValueError, IndexError):
                 pass
-        return self._config.get("audio.master_volume", 70)
+        return self._fallback_volume()
 
     def set_mute(self, mute: bool) -> bool:
         """Set or unset mute on default sink."""
+        mute = bool(mute)
+        self._muted = mute
         if not self._available:
             log.debug("Simulated mute: %s", mute)
             self._event_bus.publish("audio.mute_changed", mute)
@@ -1013,16 +1314,17 @@ class PipeWireController:
         Returns:
             True if successful.
         """
-        if preset_name not in EQ_PRESETS:
-            log.error("Unknown EQ preset: %s", preset_name)
+        if not isinstance(preset_name, str) or preset_name not in EQ_PRESETS:
+            log.error("Unknown EQ preset: %r", str(preset_name)[:40])
             return False
 
-        gains = EQ_PRESETS[preset_name]
+        gains = list(EQ_PRESETS[preset_name])
         self._current_eq = preset_name
 
-        # Apply the gains to the actual audio path (filter-chain DSP).
-        # Simulated (event-only) when PipeWire is absent — x86 dev.
-        self._apply_eq_dsp(self._effective_gains(gains))
+        # Apply the gains to the actual audio path (filter-chain DSP): live
+        # when the chain runs, a (re)start otherwise. Simulated (event-only)
+        # when PipeWire is absent — x86 dev.
+        self._update_dsp()
 
         log.info("EQ preset applied: %s %s", preset_name, gains)
         self._event_bus.publish("audio.eq_changed", {
@@ -1032,26 +1334,34 @@ class PipeWireController:
         })
         self._event_bus.publish("audio.eq_preset", preset_name)
         self._event_bus.publish("audio.eq_gains", gains)
+        self._persist("eq_preset", preset_name)
         return True
 
     def set_custom_gains(self, gains: list[int]) -> bool:
         """Set individual band gains and switch to 'custom' preset."""
-        gains = [max(-12, min(12, g)) for g in gains[:10]]
-        while len(gains) < 10:
-            gains.append(0)
-        EQ_PRESETS["custom"] = list(gains)
+        valid = validate_custom_gains(gains)
+        if valid is None:
+            log.warning("Ignoring invalid custom EQ gains")
+            return False
+        EQ_PRESETS["custom"] = list(valid)
+        self._persist("eq_custom_gains", list(valid))
         return self.apply_eq_preset("custom")
 
     def set_bass_treble(self, bass: int, treble: int) -> bool:
         """Shortcut: adjusts low bands (0-2) for bass and high bands (7-9) for treble."""
-        bass = max(-12, min(12, bass))
-        treble = max(-12, min(12, treble))
+        bass = clamp_int(bass, TONE_MIN, TONE_MAX)
+        treble = clamp_int(treble, TONE_MIN, TONE_MAX)
+        if bass is None or treble is None:
+            log.warning("Ignoring non-numeric bass/treble")
+            return False
         self._bass = bass
         self._treble = treble
-        # Fold bass/treble into the running DSP chain
-        self._apply_eq_dsp(self._effective_gains(EQ_PRESETS[self._current_eq]))
+        # Fold bass/treble into the running DSP chain (live when possible).
+        self._update_dsp()
         self._event_bus.publish("audio.bass", bass)
         self._event_bus.publish("audio.treble", treble)
+        self._persist("bass", bass)
+        self._persist("treble", treble)
         log.info("Bass/Treble: %+d / %+d", bass, treble)
         return True
 
@@ -1068,44 +1378,179 @@ class PipeWireController:
             eff[i] = max(-12, min(12, eff[i] + self._treble))
         return eff
 
+    def channel_gains(self) -> dict[str, float]:
+        """Current fader/balance gains of the four outputs (fl/fr/rl/rr)."""
+        return fader_balance_gains(self._fader, self._balance)
+
+    def _wanted_channels(self) -> int:
+        """Channels the EQ graph should be built with right now.
+
+        4 only when configured, not failed earlier in this run, not playing
+        into the echo canceller's (stereo) reference sink, and the chosen
+        hardware sink does not report fewer than 4 channels (the card profile
+        switch failed) — playing 4 channels into a stereo sink would only
+        downmix the rear into the front and make the fader meaningless.
+        """
+        if self._channels_cfg != 4 or self._quad_failed or self._eq_target_override:
+            return 2
+        if 0 < self._hw_sink_channels < 4:
+            return 2
+        return 4
+
+    @property
+    def channels_info(self) -> dict[str, Any]:
+        """For the web API: configured vs active output layout."""
+        return {
+            "configured": self._channels_cfg,
+            "active": self._eq_running_channels or self._wanted_channels(),
+            "quad_failed": self._quad_failed,
+            "card_profile": str(self._config.get("audio.card_profile", "") or ""),
+        }
+
+    def _graph_params(self) -> list[tuple[str, float]]:
+        """Every live control of the graph with its current value."""
+        gains = self._effective_gains(EQ_PRESETS.get(self._current_eq, [0] * EQ_BANDS))
+        params: list[tuple[str, float]] = []
+        for side in ("L", "R"):
+            for i, g in enumerate(gains[:EQ_BANDS]):
+                params.append((f"eq{side}_{i + 1}:Gain", float(g)))
+        cg = self.channel_gains()
+        used = ("fl", "fr", "rl", "rr") if self._eq_running_channels == 4 else ("fl", "fr")
+        for ch in used:
+            params.append((f"{GAIN_NODES[ch]}:{GAIN_CONTROL}", cg[ch]))
+        return params
+
+    def _eq_child_alive(self) -> bool:
+        proc = self._eq_proc
+        return proc is not None and proc.poll() is None
+
+    def _eq_node_id(self) -> Optional[str]:
+        """Node id of ``bcm_eq_sink`` for the running child (cached per pid)."""
+        proc = self._eq_proc
+        pid = getattr(proc, "pid", None)
+        cached_pid, cached_id = self._eq_node_cache
+        if cached_id is not None and cached_pid == pid:
+            return cached_id
+        rc, out, _ = _run_cmd(["pw-dump"], timeout=3.0)
+        if rc != 0:
+            return None
+        for obj in _pw_dump_objects(out):
+            if not str(obj.get("type", "")).endswith("Interface:Node"):
+                continue
+            oid = obj.get("id")
+            if isinstance(oid, bool) or not isinstance(oid, int) or oid < 0:
+                continue
+            if _obj_props(obj).get("node.name") == EQ_SINK_NAME:
+                self._eq_node_cache = (pid, str(oid))
+                return str(oid)
+        return None
+
+    def _set_graph_params(self, params: list[tuple[str, float]]) -> bool:
+        """Change filter-graph controls live with ``pw-cli set-param``.
+
+        One call, no shell (argv list): ``pw-cli set-param <id> Props
+        '{ params = [ "eqL_1:Gain" 2.000000 "g_fl:Gain 1" 0.500000 ] }'``.
+        Names are checked against a whitelist pattern and values must be
+        finite (EQ gains clamped to ±24 dB, channel gains to 0..1), so
+        nothing from a web request reaches pw-cli unchecked. False when the
+        child is not running, the node is not found or pw-cli failed — the
+        caller then restarts the child instead.
+        """
+        if not (self._available and self._eq_dsp_enabled) or self._stopping:
+            return False
+        if not self._eq_child_alive():
+            return False
+        parts = []
+        for name, value in params:
+            if not _PARAM_NAME_RE.match(name):
+                log.warning("EQ: refusing graph control name %r", name[:40])
+                return False
+            lo, hi = (0.0, 1.0) if name.startswith("g_") else (-24.0, 24.0)
+            v = clamp_float(value, lo, hi, float("nan"))
+            if v != v:          # NaN: not a finite number
+                return False
+            parts.append(f'"{name}" {v:.6f}')
+        if not parts:
+            return True
+        node_id = self._eq_node_id()
+        if node_id is None or not _NODE_ID_RE.match(node_id):
+            return False
+        pod = "{ params = [ " + " ".join(parts) + " ] }"
+        rc, _, err = _run_cmd(["pw-cli", "set-param", node_id, "Props", pod])
+        if rc != 0:
+            log.info("EQ live update failed (%s) — restarting the chain instead",
+                     err.strip()[:200])
+            self._eq_node_cache = (None, None)
+            return False
+        return True
+
+    def _update_dsp(self, *, only_channels: bool = False) -> None:
+        """Push the current EQ/tone/fader state to the audio path.
+
+        Live (``pw-cli set-param``) while the EQ child runs in the right
+        layout; otherwise — or if that fails — the existing restart of the
+        child with a freshly rendered config.
+        """
+        if not (self._available and self._eq_dsp_enabled) or self._stopping:
+            return
+        with self._eq_lock:
+            if self._eq_child_alive() and self._eq_running_channels == self._wanted_channels():
+                params = self._graph_params()
+                if only_channels:
+                    params = [p for p in params if p[0].startswith("g_")]
+                if self._set_graph_params(params):
+                    return
+            self._apply_eq_dsp(self._effective_gains(EQ_PRESETS[self._current_eq]))
+
     def _apply_eq_dsp(self, gains: list[float]) -> None:
         """(Re)start the filter-chain process with the given band gains.
 
-        Preset changes are rare, so restart-on-change is used instead of
-        live pw-cli param pokes — simpler and version-proof. The sink
-        appears as 'bcm_eq_sink'; source_manager routes audio into it.
+        Used for the first start, a dead child, a layout or target change
+        and as the fallback when a live update (``_set_graph_params``) fails.
+        The sink appears as 'bcm_eq_sink'; source_manager routes audio into
+        it. If a 4-channel graph does not come up, the chain is restarted as
+        stereo (``_quad_failed``) — a quad problem must never mean silence.
         """
         if not (self._available and self._eq_dsp_enabled) or self._stopping:
             # _stopping: a late caller (mic router, preset change) must not
             # start a fresh `pipewire -c` child that outlives BCM.
             return
 
-        # Make sure we know where the sound is supposed to come out before
-        # building a chain that has to point at it.
-        if self._hw_sink is None:
-            self.prepare_output()
+        with self._eq_lock:
+            # Make sure we know where the sound is supposed to come out before
+            # building a chain that has to point at it.
+            if self._hw_sink is None:
+                self.prepare_output()
 
-        target = self._eq_target_override or self._hw_sink
-        try:
-            with open(EQ_FILTER_CONF, "w") as f:
-                f.write(_build_filter_chain_conf(gains, target))
-        except OSError as e:
-            log.error("EQ: cannot write filter config: %s", e)
-            return
+            target = self._eq_target_override or self._hw_sink
+            channels = self._wanted_channels()
+            try:
+                with open(EQ_FILTER_CONF, "w") as f:
+                    f.write(_build_filter_chain_conf(
+                        gains, target, channels=channels,
+                        channel_gains=self.channel_gains()))
+            except OSError as e:
+                log.error("EQ: cannot write filter config: %s", e)
+                return
 
-        self._stop_eq_dsp()
-        try:
-            self._eq_proc = subprocess.Popen(
-                ["pipewire", "-c", EQ_FILTER_CONF],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                env=_pipewire_env(),
-            )
-            log.info("EQ filter-chain started (pid=%d, sink=%s, target=%s)",
-                     self._eq_proc.pid, EQ_SINK_NAME, target or "default")
-        except FileNotFoundError:
-            log.warning("EQ: pipewire binary not found — DSP disabled")
-            self._eq_proc = None
-            return
+            self._stop_eq_dsp()
+            try:
+                self._eq_proc = subprocess.Popen(
+                    ["pipewire", "-c", EQ_FILTER_CONF],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    env=_pipewire_env(),
+                )
+                log.info("EQ filter-chain started (pid=%d, sink=%s, target=%s, %d ch)",
+                         self._eq_proc.pid, EQ_SINK_NAME, target or "default", channels)
+            except FileNotFoundError:
+                log.warning("EQ: pipewire binary not found — DSP disabled")
+                self._eq_proc = None
+                return
+            self._eq_running_channels = channels
+            self._eq_node_cache = (None, None)
+            self._eq_gen += 1
+            gen = self._eq_gen
+            proc = self._eq_proc
 
         # Route everything through the EQ by making bcm_eq_sink the default,
         # but only once it actually exists. If it never shows up we put the
@@ -1114,13 +1559,26 @@ class PipeWireController:
         def _route():
             for _ in range(10):
                 time.sleep(0.3)
-                if self._stopping:
-                    return
+                if self._stopping or gen != self._eq_gen:
+                    return      # stopping, or a newer restart owns the routing
+                if proc.poll() is not None:
+                    break       # the child died (e.g. a graph it cannot build)
                 if self._set_default_sink_by_name(EQ_SINK_NAME):
                     log.info("Default sink -> %s (EQ in path, out via %s)",
                              EQ_SINK_NAME, self._hw_sink or "default")
                     self._settle_levels()
                     return
+            if self._stopping or gen != self._eq_gen:
+                return
+            if channels == 4:
+                log.warning(
+                    "4-channel EQ graph did not start — falling back to stereo "
+                    "(front/rear get the same signal through the card, no fader). "
+                    "Needs PipeWire >= 0.3.60; check `pipewire -c %s` by hand.",
+                    EQ_FILTER_CONF)
+                self._quad_failed = True
+                self._apply_eq_dsp(gains)
+                return
             log.error(
                 "EQ sink %s did not appear — restoring %s as default so there "
                 "is still sound. Check `pipewire -c %s` by hand.",
@@ -1134,25 +1592,34 @@ class PipeWireController:
         threading.Thread(target=_route, daemon=True).start()
 
     def _settle_levels(self) -> None:
-        """Re-apply hw_volume and master_volume once the EQ sink is default.
+        """Re-apply hw_volume and the user's volume once the EQ sink is default.
 
         Both levels are set during startup, but the EQ sink only becomes the
         default 0.3-3 s later, from the routing thread above. Until then
         ``@DEFAULT_AUDIO_SINK@`` still means the hardware sink, so
         VolumeController's initial master volume lands on the hardware stage:
         the card ends up attenuated to the master level while the EQ sink sits
-        at 100%. Sound comes out either way, which is why this went unnoticed —
-        the cost is silent: ``audio.hw_volume`` never actually sticks and the
-        available headroom is master × hw instead of master.
+        at 100%.
 
         Re-applying in this order — hardware first, then the new default — puts
         each level on the node it was meant for without a volume jump.
+
+        The level re-applied is the CURRENT user volume (the last
+        set_volume), not a config value: this also runs after every EQ
+        child restart, and resetting to ``audio.master_volume`` there made
+        any EQ change jump the volume back. It is published as
+        ``audio.volume`` so the UI slider stays in sync, and a mute is
+        re-applied too (the restarted sink node comes up unmuted).
         """
         if self._hw_sink_id or self._hw_sink:
             target = self._hw_sink_id or self._hw_sink
             hw_vol = max(0, min(100, int(self._config.get("audio.hw_volume", 100))))
             _run_cmd(["wpctl", "set-volume", str(target), f"{hw_vol / 100.0:.2f}"])
-        self.set_volume(int(self._config.get("audio.master_volume", 70)))
+        volume = self._fallback_volume()
+        self.set_volume(volume)
+        self._event_bus.publish("audio.volume", volume)
+        if self._muted:
+            self.set_mute(True)
 
     def _set_default_sink_by_name(self, name: str) -> bool:
         """Find a sink id by node name in `wpctl status` and set default."""
@@ -1196,18 +1663,32 @@ class PipeWireController:
             _run_cmd(["wpctl", "set-default", self._hw_sink_id])
 
     def set_fader(self, fader: int) -> bool:
-        """Set front/rear balance (-10=rear to +10=front). Requires multi-channel DAC."""
-        fader = max(-10, min(10, fader))
+        """Front/rear fader, -10 (rear only) .. +10 (front only), applied live.
+
+        Real only with ``audio.channels: 4`` (quad graph); in stereo mode the
+        value is kept (and saved) but has no audible effect.
+        """
+        fader = clamp_int(fader, FADER_MIN, FADER_MAX)
+        if fader is None:
+            log.warning("Ignoring a non-numeric fader value")
+            return False
         self._fader = fader
+        self._update_dsp(only_channels=True)
         self._event_bus.publish("audio.fader", fader)
+        self._persist("fader", fader)
         log.info("Fader: %+d", fader)
         return True
 
     def set_balance(self, balance: int) -> bool:
-        """Set left/right balance (-10=left to +10=right)."""
-        balance = max(-10, min(10, balance))
+        """Left/right balance, -10 (left only) .. +10 (right only), applied live."""
+        balance = clamp_int(balance, BALANCE_MIN, BALANCE_MAX)
+        if balance is None:
+            log.warning("Ignoring a non-numeric balance value")
+            return False
         self._balance = balance
+        self._update_dsp(only_channels=True)
         self._event_bus.publish("audio.balance", balance)
+        self._persist("balance", balance)
         log.info("Balance: %+d", balance)
         return True
 

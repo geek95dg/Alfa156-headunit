@@ -401,23 +401,46 @@ audio:
   # Świeży Realtek potrafi wstać z włączonym Auto-Mute i wyciszonym
   # Headphone — wtedy nic nie zagra mimo poprawnego routingu.
   force_unmute: true
+  # Układ wyjścia EQ: 4 = kwadro (FL FR RL RR: przednie gniazdo karty USB 5.1
+  # = przód, tylne = tył, wzmacniacz 4-kanałowy), działa fader przód/tył;
+  # 2 = stereo (sam balans L/P). Gdy graf 4-kanałowy nie wstanie (PipeWire
+  # < 0.3.60), BCM zapisze ostrzeżenie i gra stereo — nigdy cisza.
+  channels: 4
+  # Profil karty ustawiany przed wyborem sinka (prefiks nazwy profilu z
+  # `wpctl inspect <id karty>` / pw-dump). Brak surround-40 => surround-51
+  # (też ma FL FR RL RR), brak obu => profil zostaje jak jest.
+  # '' = nie ruszaj profilu.
+  card_profile: output:analog-surround-40
   eq_dsp_enabled: true   # prawdziwy EQ przez PipeWire filter-chain
+  # Ustawienia z ekranu Audio (preset, własny EQ, bas/sopran, fader, balans,
+  # ostatnia głośność) BCM zapisuje sam do config/local.yaml — ok. 3 s po
+  # ostatniej zmianie i przy wyłączaniu (zapis atomowy, z kopią .bak), bo
+  # zgaszenie silnika to na razie twarde odcięcie zasilania. Tu są wartości
+  # startowe; w local.yaml pojawią się też eq_custom_gains (10 liczb -12..12)
+  # i last_volume.
   eq_preset: jazz
-  master_volume: 70
   bass: 0
   treble: 0
-  fader: 0
-  balance: 0
+  fader: 0       # -10 = tylko tył .. +10 = tylko przód (działa przy channels: 4)
+  balance: 0     # -10 = tylko lewa .. +10 = tylko prawa
+  # Głośność po starcie. default = startup_volume (zmienialne na ekranie Audio),
+  # last = ostatnia głośność, ale nie więcej niż startup_volume_max (żeby rano
+  # nie przywitał cię wczorajszy koncert). Stare master_volume nadal działa,
+  # gdy startup_volume nie ma.
+  startup_volume: 25
+  startup_volume_mode: default
+  startup_volume_max: 45
   spectrum_enabled: true
   # Pasek widma na A1: monitor sinka z muzyką (bcm_eq_sink albo sink sprzętowy).
   # Poziom pasma w dBFS: podłoga = pusty pasek, sufit = pełny.
   spectrum_db_floor: -70.0
   spectrum_db_ceiling: 0.0
   spectrum_tilt_db_per_oct: 0.0   # łagodne pochylenie wokół 1 kHz; 0 = płasko
-  dac: ES9038Q2M
-  # Opisowe, nieczytane przez kod. Wzmacniacz to gotowy moduł samochodowy
-  # na osobnej gałęzi 12 V — patrz docs/ZASILANIE_BUFOROWANE.md § 2.
-  amp_main: car-amp-4ch
+  # Opisowe, nieczytane przez kod: karta USB 5.1 (4 wyjścia analogowe w użyciu)
+  # i 4-kanałowy wzmacniacz TDA7850 na osobnej gałęzi 12 V — patrz
+  # docs/ZASILANIE_BUFOROWANE.md § 2.
+  dac: usb-5.1-card
+  amp_main: tda7850-4ch
   amp_sub: none
   # Mikrofon (src/audio/mic_router.py). Router ustawia domyślne źródło
   # PipeWire, zanim wystartuje sesja AA (autoapp wybiera mikrofon raz na

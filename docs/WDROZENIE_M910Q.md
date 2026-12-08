@@ -861,9 +861,8 @@ tylko full-speed, a DAC to urządzenie high-speed UAC2. Karta USB 7.1
 sens tylko, gdyby kiedyś naprawdę potrzebny był fader przód/tył.
 
 Software: PipeWire + WirePlumber, 10-pasmowy EQ, analizator widma, ducking
-(`src/audio/`). Profil EQ: `config/pipewire/eq-profile.json`. Przód i tył
-dostają ten sam sygnał stereo przez rozgałęźniki Y — balans L/P w software,
-bez fadera.
+(`src/audio/`). Presety EQ są w `src/audio/pipewire_ctrl.py`
+(`config/pipewire/eq-profile.json` to tylko opis).
 
 Bluetooth: profil HFP przez oFono (`config/systemd/ofono.service.d/`,
 `config/wireplumber/wireplumber.conf.d/51-bcm-hfp-ofono.conf`), z wymuszeniem
@@ -937,6 +936,43 @@ wzmacniacz + subwoofer** (szczyty ~12–17 A): podnieś F14 do ATO 25–30 A
 na przewodzie 6 mm² i sprawdź KA 30 A oraz F7 40 A, które w szczytach
 zbliżają się do granicy (ZB §13.5); wariant 24 V wymaga ponownego
 przeliczenia.
+
+### 14.1 Kwadro (4 kanały), fader, balans, zapis ustawień
+
+Wariant z **kartą USB 5.1** (4 wyjścia analogowe w użyciu) zamiast DAC-a
+stereo z rozgałęźnikami Y: przednie gniazdo karty (FL/FR) → kanały przednie
+wzmacniacza TDA7850, tylne gniazdo (RL/RR) → kanały tylne. Fader działa
+wtedy naprawdę.
+
+| Klucz `audio.` | Auto | Stanowisko | Co robi |
+|----------------|------|------------|---------|
+| `channels` | `4` | `2` | 4 = graf EQ gra FL FR RL RR (fader + balans), 2 = stereo (sam balans) |
+| `card_profile` | `output:analog-surround-40` | `''` | profil karty ustawiany przed wyborem sinka; brak → `surround-51`, brak obu → bez zmian |
+| `startup_volume` | `25` | `25` | głośność po starcie (zmienialna z ekranu Audio przez API) |
+| `startup_volume_mode` | `default` | `default` | `last` = ostatnia głośność, ale najwyżej `startup_volume_max` |
+| `startup_volume_max` | `45` | `45` | sufit dla trybu `last` |
+
+* Sink `bcm_eq_sink` zostaje **2-kanałowy** — A2DP, rozmowy HFP, widmo,
+  komunikaty głosowe i ściszanie działają jak dotąd. Dopiero wyjście grafu
+  (`bcm_eq_sink_output`) ma 4 kanały: lewy tor EQ idzie na FL i RL, prawy na
+  FR i RR, każdy kanał przez własne wzmocnienie (węzeł `mixer`, wymaga
+  **PipeWire ≥ 0.3.60**). Jeśli graf 4-kanałowy nie wstanie, BCM zapisze
+  ostrzeżenie i gra stereo — nigdy cisza.
+* Fader/balans tylko **ściszają** stronę przeciwną (krok 1 ≈ -4 dB, ±10 =
+  wyłączona), nic nie jest podbijane, więc nie ma przesterowania.
+* Zmiany EQ, basu/sopranu, fadera i balansu idą na żywo
+  (`pw-cli set-param`), bez restartu łańcucha i bez przerwy w dźwięku;
+  restart jest tylko awaryjny. Restart nie cofa już głośności do wartości
+  z konfiguracji.
+* Preset, własny EQ, bas/sopran, fader, balans i ostatnia głośność zapisują
+  się same do `config/local.yaml` ok. 3 s po ostatniej zmianie i przy
+  wyłączaniu (zapis atomowy z kopią `.bak` — zgaszenie silnika to na razie
+  twarde odcięcie zasilania).
+* Sprawdzenie w aucie: `wpctl status` (sink `…analog-surround-40`),
+  `wpctl inspect <id karty>` (aktywny profil), a w logu BCM
+  `Card … profile … -> output:analog-surround-40` i `EQ filter-chain
+  started (… 4 ch)`. Tylne głośniki milczą → sprawdź w `alsamixer -c <karta>`
+  kontrolki Surround/Rear (BCM odcisza je przy starcie).
 
 ---
 

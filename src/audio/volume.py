@@ -10,6 +10,7 @@ from typing import Any
 
 from src.core.event_bus import EventBus
 from src.core.logger import get_logger
+from src.audio.audio_state import AudioStateSaver, compute_startup_volume
 from src.audio.pipewire_ctrl import PipeWireController
 from src.audio.source_manager import SourceManager
 from src.audio.ducking import DuckingManager
@@ -20,6 +21,31 @@ log = get_logger("audio.volume")
 VOLUME_STEP = 5    # Percentage per step
 VOLUME_MIN = 0
 VOLUME_MAX = 100
+
+
+def _clamp_volume(value: Any, default: Any) -> Any:
+    """``value`` clamped to 0..100; ``default`` for non-numbers (bool too)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return default
+    if isinstance(value, float):
+        if value != value or value in (float("inf"), float("-inf")):
+            return default
+        value = int(round(value))
+    return max(VOLUME_MIN, min(VOLUME_MAX, value))
+
+
+def _step(value: Any) -> int:
+    """Step size of an input.volume_up/down event.
+
+    A positive int payload is a custom step (e.g. 10). Everything else —
+    None, a bool (``True`` from a key-press event is "pressed", not a step
+    of 1: bool is an int subclass, which is how a press used to move the
+    volume by 1 instead of VOLUME_STEP), zero, negatives, floats, strings —
+    means the default VOLUME_STEP.
+    """
+    if isinstance(value, int) and not isinstance(value, bool) and 0 < value <= VOLUME_MAX:
+        return value
+    return VOLUME_STEP
 
 
 class VolumeController:
@@ -34,11 +60,14 @@ class VolumeController:
     """
 
     def __init__(self, pipewire: PipeWireController, event_bus: EventBus,
-                 initial_volume: int = 70):
+                 initial_volume: int = 70, saver: Any = None):
         self._pw = pipewire
         self._event_bus = event_bus
-        self._volume = max(VOLUME_MIN, min(VOLUME_MAX, initial_volume))
+        self._volume = _clamp_volume(initial_volume, 70)
         self._muted = False
+        # Debounced persistence of audio.last_volume (audio_state.py); None
+        # = not saved. The initial level is not "the user's last volume".
+        self._saver = saver
 
         # Subscribe to input events
         self._event_bus.subscribe("input.volume_up", self._on_volume_up)
@@ -57,14 +86,12 @@ class VolumeController:
     def _on_volume_up(self, topic: str, value: Any, timestamp: float) -> None:
         if self._muted:
             self.unmute()
-        step = value if isinstance(value, int) else VOLUME_STEP
-        self.set_volume(self._volume + step)
+        self.set_volume(self._volume + _step(value))
 
     def _on_volume_down(self, topic: str, value: Any, timestamp: float) -> None:
         if self._muted:
             self.unmute()
-        step = value if isinstance(value, int) else VOLUME_STEP
-        self.set_volume(self._volume - step)
+        self.set_volume(self._volume - _step(value))
 
     def _on_mute(self, topic: str, value: Any, timestamp: float) -> None:
         # SWC MUTE is a toggle.
@@ -72,13 +99,18 @@ class VolumeController:
 
     def set_volume(self, volume: int) -> None:
         """Set master volume (0-100)."""
-        volume = max(VOLUME_MIN, min(VOLUME_MAX, volume))
-        if volume == self._volume:
+        volume = _clamp_volume(volume, None)
+        if volume is None or volume == self._volume:
             return
 
         self._volume = volume
         self._pw.set_volume(volume)
         self._event_bus.publish("audio.volume", volume)
+        if self._saver is not None:
+            try:
+                self._saver.update("last_volume", volume)
+            except Exception:
+                log.debug("Saving last volume failed", exc_info=True)
         log.info("Volume: %d%%", volume)
 
     @property
@@ -131,6 +163,16 @@ def start_audio(config: Any, event_bus: EventBus, hal: Any = None,
     # fought over the default sink.
     pw = PipeWireController(config, event_bus)
 
+    # Debounced persistence of the user's audio settings (preset, custom EQ,
+    # tones, fader/balance, last volume) into config/local.yaml — see
+    # src/audio/audio_state.py. Attached before start_output() so nothing
+    # set from now on is lost; flushed on power.shutting_down below.
+    saver = AudioStateSaver(config)
+    try:
+        pw.set_state_saver(saver)
+    except Exception:
+        log.debug("Controller takes no state saver", exc_info=True)
+
     # Microphone routing (default source for AA voice + HFP uplink). Inert
     # unless audio.mic_router is true; runs on its own thread so a slow or
     # missing PipeWire session never delays startup. Started before
@@ -167,9 +209,12 @@ def start_audio(config: Any, event_bus: EventBus, hal: Any = None,
     # Ducking manager
     ducking = DuckingManager(event_bus)
 
-    # Volume controller
-    initial_vol = config.get("audio.master_volume", 70)
-    volume = VolumeController(pw, event_bus, initial_volume=initial_vol)
+    # Volume controller. The start level: audio.startup_volume, or the last
+    # volume capped at audio.startup_volume_max (startup_volume_mode: last);
+    # an old config with only audio.master_volume still works.
+    initial_vol = compute_startup_volume(config)
+    volume = VolumeController(pw, event_bus, initial_volume=initial_vol,
+                              saver=saver)
 
     # Nothing in the startup path used to unmute, so a card that came up muted
     # (a fresh Realtek usually does) stayed muted forever.
@@ -186,6 +231,12 @@ def start_audio(config: Any, event_bus: EventBus, hal: Any = None,
 
     # Hand the output back and kill the filter-chain child on the way out.
     def _on_shutdown(topic: str, value: Any, timestamp: float) -> None:
+        # Settings first: a power cut follows shortly, and the save is atomic
+        # (a cut mid-write keeps the previous good local.yaml).
+        try:
+            saver.close()
+        except Exception:
+            log.exception("Flushing audio settings failed")
         # Router first, so it cannot retarget (= restart) the EQ child that
         # pw.stop() is about to kill. Its stop() never waits for a routing
         # pass in progress, so a wedged PipeWire cannot stall this handler.
@@ -211,4 +262,5 @@ def start_audio(config: Any, event_bus: EventBus, hal: Any = None,
         "volume": volume,
         "spectrum": spectrum,
         "mic_router": mic_router,
+        "state_saver": saver,
     })

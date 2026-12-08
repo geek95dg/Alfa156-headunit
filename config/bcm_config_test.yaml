@@ -410,13 +410,31 @@ audio:
   # Świeży Realtek potrafi wstać z włączonym Auto-Mute i wyciszonym
   # Headphone — wtedy nic nie zagra mimo poprawnego routingu.
   force_unmute: true
+  # Układ wyjścia EQ: 2 = stereo (balans L/P), 4 = kwadro FL FR RL RR
+  # z fader przód/tył (karta USB 5.1 w profilu surround-40, jak w aucie).
+  channels: 2
+  # Profil karty ustawiany przed wyborem sinka, np. output:analog-surround-40.
+  # '' = nie ruszaj profilu (stanowisko: wbudowane wyjście / zwykły DAC).
+  card_profile: ''
   eq_dsp_enabled: true   # prawdziwy EQ przez PipeWire filter-chain
+  # Ustawienia z ekranu Audio (preset, własny EQ, bas/sopran, fader, balans,
+  # ostatnia głośność) BCM zapisuje sam do config/local.yaml — ok. 3 s po
+  # ostatniej zmianie i przy wyłączaniu (zapis atomowy, z kopią .bak), bo
+  # zgaszenie silnika to na razie twarde odcięcie zasilania. Tu są wartości
+  # startowe; w local.yaml pojawią się też eq_custom_gains (10 liczb -12..12)
+  # i last_volume.
   eq_preset: jazz
-  master_volume: 70
   bass: 0
   treble: 0
-  fader: 0
-  balance: 0
+  fader: 0       # -10 = tylko tył .. +10 = tylko przód (działa przy channels: 4)
+  balance: 0     # -10 = tylko lewa .. +10 = tylko prawa
+  # Głośność po starcie. default = startup_volume (zmienialne na ekranie Audio),
+  # last = ostatnia głośność, ale nie więcej niż startup_volume_max (żeby rano
+  # nie przywitał cię wczorajszy koncert). Stare master_volume nadal działa,
+  # gdy startup_volume nie ma.
+  startup_volume: 25
+  startup_volume_mode: default
+  startup_volume_max: 45
   spectrum_enabled: true
   # Pasek widma na A1: monitor sinka z muzyką (bcm_eq_sink albo sink sprzętowy).
   # Poziom pasma w dBFS: podłoga = pusty pasek, sufit = pełny.
