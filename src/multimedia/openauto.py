@@ -58,14 +58,28 @@ def _parse_pids(text: str) -> list[int]:
 _AA_DEFAULT_PANEL = (1024, 600)
 #: Upper bound for a panel dimension; anything larger is a config typo.
 _AA_MAX_DIMENSION = 16384
-#: ``multimedia.aa_fit`` values (see ``aa_geometry``).
-AA_FIT_MODES = ("stretch", "crop")
+#: ``multimedia.aa_fit`` values (see ``aa_geometry``). ``widescreen`` is the
+#: margin mode: the phone lays its UI out in the panel's aspect ratio inside
+#: the 16:9 frame and the kiosk drops the black bars.
+AA_FIT_MODES = ("stretch", "widescreen")
+#: Older spellings still accepted everywhere (config/local.yaml written
+#: before the rename, aa_view consumers): ``crop`` is ``widescreen``.
+AA_FIT_ALIASES = {"crop": "widescreen"}
+#: Resolutions offered in Settings (multimedia.aa_resolution); 480p stays a
+#: config-only fallback.
+AA_UI_RESOLUTIONS = ("720p", "1080p")
 #: Size of the video frame the phone sends, per aasdk resolution code.
-AA_FRAME_SIZES = {1: (800, 480), 2: (1280, 720), 3: (1920, 1080), 4: (2560, 1440)}
-#: [Video] ScreenDPI — what autoapp always used; higher = bigger AA UI.
+#: openDsh's VideoResolution enum stops at 1080p (no 1440p).
+AA_FRAME_SIZES = {1: (800, 480), 2: (1280, 720), 3: (1920, 1080)}
+#: ``multimedia.aa_dpi`` — what autoapp always used; higher = bigger AA UI.
+#: It is the DPI at 720p: the value written to [Video] ScreenDPI follows the
+#: frame height (x1.5 at 1080p, see ``aa_geometry``), so switching the
+#: resolution changes the sharpness, not the size of the buttons.
 AA_DEFAULT_DPI = 140
 AA_DPI_MIN = 80
 AA_DPI_MAX = 400
+#: Frame height ``multimedia.aa_dpi`` refers to (720p).
+AA_DPI_REFERENCE_HEIGHT = 720
 
 
 def _aa_panel_size(app_config: Any) -> tuple[int, int]:
@@ -89,20 +103,29 @@ def _aa_panel_size(app_config: Any) -> tuple[int, int]:
     return _dim("display.multimedia.width", dash_w), _dim("display.multimedia.height", dash_h)
 
 
+def aa_fit_name(value: Any) -> str:
+    """A ``multimedia.aa_fit`` value → its canonical name ('stretch' or
+    'widescreen', with the 'crop' alias folded in); '' if not understood."""
+    name = str(value or "").strip().lower()
+    name = AA_FIT_ALIASES.get(name, name)
+    return name if name in AA_FIT_MODES else ""
+
+
 def _aa_fit_requested(app_config: Any) -> str:
-    """``multimedia.aa_fit`` as configured: 'stretch' or 'crop'."""
-    value = str((app_config.get("multimedia.aa_fit", "") if app_config else "")
-                or "").strip().lower()
-    return value if value in AA_FIT_MODES else "stretch"
+    """``multimedia.aa_fit`` as configured: 'stretch' or 'widescreen'
+    ('crop' is the old name of 'widescreen'); junk → 'stretch'."""
+    return aa_fit_name(app_config.get("multimedia.aa_fit", "") if app_config else "") \
+        or "stretch"
 
 
 def _aa_fit(app_config: Any) -> str:
-    """``multimedia.aa_fit`` in effect: 'stretch' (default, known good) or
-    'crop'. Crop needs the kiosk to cut the bars off the Xvfb/MJPEG capture
-    (x86 path); on the OPi autoapp draws straight to HDMI, so crop there
-    would only show black bars — it falls back to stretch."""
+    """``multimedia.aa_fit`` in effect: 'stretch' (code default) or
+    'widescreen'. Widescreen needs the kiosk to cut the black bars off the
+    Xvfb/MJPEG capture (x86 path); on the OPi autoapp draws straight to
+    HDMI, so there it would only show black bars — it falls back to
+    stretch."""
     fit = _aa_fit_requested(app_config)
-    if fit == "crop" and app_config and \
+    if fit == "widescreen" and app_config and \
             str(app_config.get("system.platform", "x86") or "x86").strip().lower() == "opi":
         return "stretch"
     return fit
@@ -123,6 +146,8 @@ def _aa_int_setting(app_config: Any, key: str, default: int, low: int, high: int
 
 #: ``multimedia.aa_resolution`` spellings → aasdk VideoResolution codes.
 _RES_CODES = {"480p": 1, "480": 1, "720p": 2, "720": 2, "1080p": 3, "1080": 3}
+#: aasdk VideoResolution codes → names (logs, Settings).
+_RES_NAMES = {1: "480p", 2: "720p", 3: "1080p"}
 
 
 def _aa_resolution_code(app_config: Any, panel_height: int,
@@ -160,7 +185,9 @@ def _aa_auto_margins(frame_w: int, frame_h: int,
     its UI inside ``frame - margins``, centred, with black bars in the
     margins. A wider panel needs a height margin, a narrower one a width
     margin. Rounded down to an even number so both bars are whole pixels.
-    1520x720 at 720p: 720 - round(1280 * 720 / 1520) = 720 - 606 = 114.
+    1520x720 at 720p: 720 - round(1280 * 720 / 1520) = 720 - 606 = 114;
+    at 1080p: 1080 - round(1920 * 720 / 1520) = 1080 - 909 = 171 → 170
+    (UI area 1920x910).
     """
     if frame_w <= 0 or frame_h <= 0 or panel_w <= 0 or panel_h <= 0:
         return 0, 0
@@ -178,35 +205,48 @@ def aa_geometry(app_config: Any) -> dict:
     * ``panel`` — the screen area AA is shown on (``_aa_panel_size``);
     * ``canvas`` — the Xvfb / autoapp window / MJPEG capture / touch
       injector size;
+    * ``frame`` — the video frame the phone sends (always 16:9);
     * ``resolution`` — the aasdk code written to openauto.ini;
-    * ``dpi``, ``margin`` — [Video] ScreenDPI / MarginWidth / MarginHeight;
+    * ``dpi`` — [Video] ScreenDPI (``multimedia.aa_dpi`` is the DPI at 720p
+      and is scaled with the frame height: 160 → 240 at 1080p, so the AA
+      buttons keep their size on the panel when only the resolution
+      changes); ``dpi_setting`` is the configured value;
+    * ``margin`` — [Video] MarginWidth / MarginHeight;
     * ``crop`` — (left, top, width, height) fractions of the canvas the
       kiosk shows over the whole panel (A2, android_auto.js).
 
+    The AA protocol (openDsh/aasdk) only knows fixed 16:9 resolutions
+    (480p / 720p / 1080p); a phone cannot be told "1520x720". A
+    wide head unit gets its aspect ratio through the margins instead.
     ``multimedia.aa_fit``:
 
-    * ``stretch`` (default — what ran in the car so far): canvas = panel,
-      the 16:9 frame is scaled by autoapp to fill it (distorted on a panel
-      that is not 16:9: ~19 % wider on 1520x720), the kiosk shows the whole
-      canvas. ``aa_margin_width/height`` only add black bars.
-    * ``crop``: canvas = the exact frame size (1280x720 at 720p), so autoapp
-      draws it 1:1 whatever its own scaling policy; the margins come from
-      the panel's aspect ratio (unless set explicitly) and the kiosk crops
-      the black bars away and scales the rest to the panel — undistorted.
-      Touch coordinates go through the same crop (android_auto.js).
+    * ``stretch`` (code default): canvas = panel, the 16:9 frame is scaled
+      by autoapp to fill it (distorted on a panel that is not 16:9: ~19 %
+      wider on 1520x720), the kiosk shows the whole canvas.
+      ``aa_margin_width/height`` only add black bars.
+    * ``widescreen`` (old name ``crop``): the margins come from the panel's
+      aspect ratio (unless set explicitly), so the phone itself lays out a
+      wide UI in ``frame - margins`` (1280x606 at 720p, 1920x910 at 1080p on
+      1520x720) and fills the margins with black. Nothing of the UI is cut
+      off — only the bars. Canvas = the exact frame size, so autoapp draws
+      it 1:1 whatever its own scaling policy; the kiosk drops the bars and
+      scales the rest to the panel, the same factor both ways (x1.19 at
+      720p, x0.79 at 1080p). Touch coordinates go through the same crop
+      (android_auto.js).
     """
     panel_w, panel_h = _aa_panel_size(app_config)
     fit = _aa_fit(app_config)
     code = _aa_resolution_code(app_config, panel_h)
     frame_w, frame_h = AA_FRAME_SIZES.get(code, AA_FRAME_SIZES[2])
-    dpi = _aa_int_setting(app_config, "multimedia.aa_dpi", AA_DEFAULT_DPI,
-                          AA_DPI_MIN, AA_DPI_MAX)
+    dpi_setting = _aa_int_setting(app_config, "multimedia.aa_dpi", AA_DEFAULT_DPI,
+                                  AA_DPI_MIN, AA_DPI_MAX)
+    dpi = max(1, round(dpi_setting * frame_h / AA_DPI_REFERENCE_HEIGHT))
     margin_w = _aa_int_setting(app_config, "multimedia.aa_margin_width", 0,
                                0, frame_w // 2)
     margin_h = _aa_int_setting(app_config, "multimedia.aa_margin_height", 0,
                                0, frame_h // 2)
     crop = (0.0, 0.0, 1.0, 1.0)
-    if fit == "crop":
+    if fit == "widescreen":
         canvas = (frame_w, frame_h)
         if margin_w == 0 and margin_h == 0:
             margin_w, margin_h = _aa_auto_margins(frame_w, frame_h, panel_w, panel_h)
@@ -216,14 +256,80 @@ def aa_geometry(app_config: Any) -> dict:
         canvas = (panel_w, panel_h)
     return {"fit": fit, "panel": (panel_w, panel_h), "canvas": canvas,
             "frame": (frame_w, frame_h), "resolution": code, "dpi": dpi,
+            "dpi_setting": dpi_setting,
             "margin": (margin_w, margin_h), "crop": crop}
+
+
+#: Relative difference between the UI area's and the panel's aspect ratio
+#: above which the widescreen picture is visibly distorted.
+_AA_ASPECT_TOLERANCE = 0.01
+
+
+def _warn_margin_aspect(geo: dict) -> bool:
+    """Log a warning (ini writer only) when the widescreen UI area
+    ``frame - margins`` does not have the panel's aspect ratio — typically
+    explicit ``aa_margin_*`` tuned for another resolution (they are frame
+    pixels and do not follow a 720p ↔ 1080p switch in Settings). Automatic
+    margins are always within the tolerance. Returns True if it warned."""
+    if not isinstance(geo, dict) or geo.get("fit") != "widescreen":
+        return False
+    try:
+        frame_w, frame_h = geo["frame"]
+        margin_w, margin_h = geo["margin"]
+        panel_w, panel_h = geo["panel"]
+        ui_w, ui_h = frame_w - margin_w, frame_h - margin_h
+        if ui_w <= 0 or ui_h <= 0 or panel_w <= 0 or panel_h <= 0:
+            return False
+        panel_ar = panel_w / panel_h
+        if abs((ui_w / ui_h) / panel_ar - 1.0) <= _AA_ASPECT_TOLERANCE:
+            return False
+    except (KeyError, TypeError, ValueError):
+        return False
+    log.warning("AA widescreen: UI area %dx%d (frame %dx%d, margins %dx%d) does "
+                "not match the panel aspect %dx%d — aa_margin_* set for another "
+                "resolution? Use 0/0 for automatic margins",
+                ui_w, ui_h, frame_w, frame_h, margin_w, margin_h, panel_w, panel_h)
+    return True
+
+
+def aa_view_from_geometry(geo: dict) -> dict:
+    """``{"fit", "crop"}`` for the kiosk from an ``aa_geometry`` dict."""
+    return {"fit": geo["fit"], "crop": [round(v, 6) for v in geo["crop"]]}
 
 
 def aa_view(app_config: Any) -> dict:
     """What the kiosk needs to draw A2: the fit mode and the crop as
     [left, top, width, height] fractions of the canvas (GET /api/config)."""
+    return aa_view_from_geometry(aa_geometry(app_config))
+
+
+#: The ``aa_geometry`` keys that decide what autoapp / Xvfb run with: a
+#: difference between the running AA and the config means "restart AA".
+AA_GEOMETRY_KEYS = ("fit", "canvas", "frame", "resolution", "dpi", "margin", "crop")
+
+
+def aa_geometry_differs(running: Any, app_config: Any) -> bool:
+    """True if ``running`` (the geometry autoapp was started with, or None)
+    differs from what the config asks for now — the Settings note "restart
+    AA to apply". No running AA: nothing to restart, False."""
+    if not isinstance(running, dict):
+        return False
+    wanted = aa_geometry(app_config)
+    return any(_as_tuple(running.get(k)) != _as_tuple(wanted[k]) for k in AA_GEOMETRY_KEYS)
+
+
+def _as_tuple(value: Any) -> Any:
+    return tuple(value) if isinstance(value, (list, tuple)) else value
+
+
+def aa_settings(app_config: Any) -> dict:
+    """The three AA picture settings as Settings shows them: canonical fit
+    name, resolution name ('720p' / '1080p' / '480p') and the
+    configured DPI (720p reference)."""
     geo = aa_geometry(app_config)
-    return {"fit": geo["fit"], "crop": [round(v, 6) for v in geo["crop"]]}
+    return {"fit": _aa_fit_requested(app_config),
+            "resolution": _RES_NAMES.get(geo["resolution"], "720p"),
+            "dpi": geo["dpi_setting"]}
 
 
 def _aa_canvas_size(app_config: Any) -> tuple[int, int]:
@@ -232,7 +338,7 @@ def _aa_canvas_size(app_config: Any) -> tuple[int, int]:
     One size drives the Xvfb screen, the autoapp window (xdotool), the
     x11grab MJPEG capture and the touch injector's pixel mapping, so 1 px
     of the capture == 1 px of autoapp's window. ``stretch``: the panel
-    size; ``crop``: the AA frame size (see ``aa_geometry``).
+    size; ``widescreen``: the AA frame size (see ``aa_geometry``).
     """
     return aa_geometry(app_config)["canvas"]
 
@@ -401,11 +507,14 @@ def _build_autoapp_env(app_config: Any, mic_source: str, base_env: Any, *,
 
 
 def _create_openauto_config(project_dir: str, app_config: Any = None,
-                            mic_available: Optional[bool] = None) -> dict[str, Any]:
+                            mic_available: Optional[bool] = None,
+                            geometry: Optional[dict] = None) -> dict[str, Any]:
     """Create openauto.ini in the project directory (autoapp's working dir).
 
     Regenerated on every start (see below). ``mic_available`` decides
     VoiceCommandButton; None = derive it from ``audio.mic_phone``.
+    ``geometry``: the ``aa_geometry`` the caller sizes Xvfb with (start()),
+    so the ini and the canvas come from one snapshot; None = compute it.
     Returns what was written that matters at runtime:
     ``{"voice_button": bool, "audio_backend": "qt"|"rtaudio",
     "input_buttons": bool}``.
@@ -443,7 +552,8 @@ def _create_openauto_config(project_dir: str, app_config: Any = None,
 
     # Resolution codes, from the authoritative aasdk enum
     # (/usr/local/include/aasdk_proto/VideoResolutionEnum.pb.h):
-    #   0 = NONE, 1 = 480p, 2 = 720p, 3 = 1080p, 4 = 1440p
+    #   0 = NONE, 1 = 480p, 2 = 720p, 3 = 1080p (openDsh's proto has no
+    #   1440p, so BCM never writes 4)
     #
     # This used to be documented — and implemented — as "0 = 480p, 1 = 720p,
     # 2 = 1080p, 3 = auto/stretch", which is off by one against the enum
@@ -473,19 +583,24 @@ def _create_openauto_config(project_dir: str, app_config: Any = None,
     # (_RES_CODES / _aa_resolution_code at the top of this module.)
     #
     # [Video] ScreenDPI (multimedia.aa_dpi, default 140 = what autoapp always
-    # got) scales the phone's UI: a higher value = bigger buttons and text.
+    # got) scales the phone's UI: a higher value = bigger buttons and text,
+    # less of the map. aa_dpi is the value at 720p; the ini gets it scaled
+    # with the frame height (160 → 240 at 1080p) so the UI keeps its size.
     # MarginWidth/MarginHeight (multimedia.aa_margin_width/height, default
     # 0) make the phone draw its UI inside the frame minus the margins; with
-    # multimedia.aa_fit: crop they are computed from the panel's aspect
-    # ratio (1520x720 at 720p → MarginHeight=114) — see aa_geometry().
-    geometry = aa_geometry(app_config)
+    # multimedia.aa_fit: widescreen they are computed from the panel's
+    # aspect ratio (1520x720: MarginHeight=114 at 720p, 170 at 1080p) — the
+    # phone lays out a wide UI itself, see aa_geometry().
+    if not isinstance(geometry, dict):
+        geometry = aa_geometry(app_config)
     if app_config:
         # Same rule as aa_geometry(); this call only logs a bad value once
         # per start instead of on every touch.
         _aa_resolution_code(app_config, geometry["panel"][1], warn=True)
         if _aa_fit_requested(app_config) != geometry["fit"]:
-            log.warning("multimedia.aa_fit=crop needs the Xvfb capture (x86) "
-                        "— using stretch on this platform")
+            log.warning("multimedia.aa_fit=widescreen needs the Xvfb capture "
+                        "(x86) — using stretch on this platform")
+        _warn_margin_aspect(geometry)
     resolution_code = geometry["resolution"]
     margin_w, margin_h = geometry["margin"]
     screen_dpi = geometry["dpi"]
@@ -553,14 +668,15 @@ AdapterMAC={wifi_mac}
     atomic_write_text(config_path, config_content, mode=0o600)
 
     log.info("Created openauto config at %s (SSID=%s, WiFi MAC=%s, BT=%s, "
-             "Resolution=%d %s, DPI=%d, margins=%dx%d, fit=%s, canvas=%dx%d, "
+             "Resolution=%d %s, DPI=%d (aa_dpi %d at 720p), margins=%dx%d, "
+             "fit=%s, canvas=%dx%d, "
              "audio=%s, voice button=%s, AA buttons=%s)",
              config_path, ssid or "(empty)",
              wifi_mac or "(unresolved)", bt_adapter or "(default)",
              resolution_code,
-             {1: "480p", 2: "720p", 3: "1080p", 4: "1440p"}.get(
-                 resolution_code, "?"),
-             geometry["dpi"], margin_w, margin_h, geometry["fit"],
+             _RES_NAMES.get(resolution_code, "?"),
+             geometry["dpi"], geometry.get("dpi_setting", geometry["dpi"]),
+             margin_w, margin_h, geometry["fit"],
              geometry["canvas"][0], geometry["canvas"][1],
              backend_name, "on" if voice_button else "off",
              "on" if input_buttons else "off")
@@ -594,6 +710,14 @@ class OpenAutoController:
         # before Popen, not by credential-only ini rewrites): web_viewer falls
         # back from the M key to the tap when VoiceCommandButton is off.
         self.voice_button_enabled = False
+        # The aa_geometry() the RUNNING autoapp / Xvfb were started with
+        # (start() takes one snapshot for the ini, Xvfb, the window size and
+        # the kiosk). Settings may change multimedia.aa_fit / aa_resolution
+        # / aa_dpi at any time; until AA restarts, the capture, the crop and
+        # the touch mapping must keep following what is running. Published
+        # as multimedia.aa_geometry for the web viewer. None = not started.
+        self.active_geometry: Optional[dict] = None
+        self._xvfb_size: Optional[tuple[int, int]] = None
         self._platform = config.get("system.platform", "x86")
         self._binary = _find_openauto()
         self._process: Optional[subprocess.Popen] = None
@@ -741,6 +865,22 @@ class OpenAutoController:
     def _mic_available(self) -> bool:
         return _mic_available(self._config, self._last("audio.mic_state"))
 
+    def _canvas_size(self) -> tuple[int, int]:
+        """The canvas of the running AA (``active_geometry``), or the one
+        the config asks for when none was started yet."""
+        geo = self.active_geometry
+        if isinstance(geo, dict):
+            return tuple(geo["canvas"])
+        return _aa_canvas_size(self._config)
+
+    def _take_geometry_snapshot(self) -> dict:
+        """Freeze the AA geometry for the start that is about to happen and
+        tell the web viewer (A2 crop, MJPEG capture size, touch mapping)."""
+        geometry = aa_geometry(self._config)
+        self.active_geometry = geometry
+        self._event_bus.publish("multimedia.aa_geometry", dict(geometry))
+        return geometry
+
     def _write_ini(self, record_running: bool) -> None:
         """(Re)write openauto.ini.
 
@@ -751,8 +891,13 @@ class OpenAutoController:
         so it must not flip the flag: the M key would then go to an autoapp
         that filters MICROPHONE_1 out, and the tap fallback would never run.
         """
+        # record_running: the start about to launch autoapp — its geometry
+        # snapshot. A credential-only rewrite uses the snapshot of the
+        # running autoapp too (it does not re-read the ini, but a crash
+        # restart takes a new snapshot anyway).
         written = _create_openauto_config(self._project_dir, app_config=self._config,
-                                          mic_available=self._mic_available())
+                                          mic_available=self._mic_available(),
+                                          geometry=self.active_geometry)
         if record_running:
             self.voice_button_enabled = bool((written or {}).get("voice_button"))
 
@@ -845,6 +990,22 @@ class OpenAutoController:
         # made via Settings → AA Wireless propagate without a BCM
         # restart. The file is tiny (≈700 bytes) so the rewrite is
         # essentially free. VoiceCommandButton follows the mic state too.
+        # One geometry snapshot for this start: ini, Xvfb, window, kiosk.
+        # A Settings change (aa_fit / aa_resolution / aa_dpi) lands here, on
+        # the next start, never under a running autoapp.
+        try:
+            self._take_geometry_snapshot()
+        except Exception:
+            log.exception("AA geometry snapshot failed")
+            self.active_geometry = None
+            # Xvfb and the ini now follow the config (_canvas_size). Clear
+            # the previous start's geometry on the bus too, so the web
+            # viewer (capture size, A2 crop, touch mapping) falls back to
+            # the config as well instead of keeping a stale snapshot.
+            try:
+                self._event_bus.publish("multimedia.aa_geometry", None)
+            except Exception:
+                log.debug("Could not clear multimedia.aa_geometry", exc_info=True)
         try:
             self._write_ini(record_running=True)
         except Exception:
@@ -1062,7 +1223,7 @@ class OpenAutoController:
         few times in case the window gets re-created after a phone
         reconnect.
         """
-        width, height = _aa_canvas_size(self._config)
+        width, height = self._canvas_size()
         env = {**os.environ, "DISPLAY": display}
         candidates = ["autoapp", "OpenAuto", "openauto", "openDsh"]
         last_wid: Optional[str] = None
@@ -1171,8 +1332,16 @@ class OpenAutoController:
 
     def _start_xvfb(self) -> Optional[str]:
         """Start Xvfb virtual framebuffer for AA rendering."""
+        width, height = self._canvas_size()
         if self._xvfb_process and self._xvfb_process.poll() is None:
-            return self.XVFB_DISPLAY
+            if self._xvfb_size in (None, (width, height)):
+                return self.XVFB_DISPLAY
+            # A leftover Xvfb of another geometry (e.g. a 1280x720 canvas
+            # when this start wants 1920x1080): the capture and the touch
+            # mapping would be wrong — start a fresh one.
+            log.info("Xvfb is %dx%d, AA now needs %dx%d — restarting it",
+                     self._xvfb_size[0], self._xvfb_size[1], width, height)
+            self._stop_xvfb()
 
         display_num = self.XVFB_DISPLAY  # e.g. ":99"
 
@@ -1180,7 +1349,6 @@ class OpenAutoController:
         self._cleanup_stale_xvfb(display_num)
 
         try:
-            width, height = _aa_canvas_size(self._config)
             self._xvfb_process = subprocess.Popen(
                 ["Xvfb", display_num, "-screen", "0",
                  f"{width}x{height}x24", "-ac"],
@@ -1196,6 +1364,7 @@ class OpenAutoController:
                     pass
                 log.error("Xvfb exited immediately: %s", stderr)
                 return None
+            self._xvfb_size = (width, height)
             log.info("Xvfb started on %s (%dx%d)", display_num, width, height)
             # A new X server means every open MJPEG capture of the old one is
             # dead. The A2 screen watches this epoch and reconnects its
@@ -1263,6 +1432,7 @@ class OpenAutoController:
                 self._xvfb_process.kill()
             log.info("Xvfb stopped")
         self._xvfb_process = None
+        self._xvfb_size = None
 
     def _reset_bt_adapter(self) -> None:
         """Reset Bluetooth adapter to ensure clean state for AA reconnection.

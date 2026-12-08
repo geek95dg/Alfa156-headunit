@@ -209,18 +209,41 @@ _CONFIG_FIELDS = (
     ("voice_cat_system", "voice_announce.categories.system"),
     # The Azure voice picked in Settings (one of tts.AZURE_VOICES).
     ("voice_azure_voice", "voice_announce.azure.voice"),
+    # Settings → "Obraz Android Auto": fit mode, resolution and the DPI
+    # (src/multimedia/openauto.py aa_geometry). Used by the next AA start
+    # only — the running autoapp keeps its snapshot (multimedia.aa_geometry).
+    ("aa_fit", "multimedia.aa_fit"),
+    ("aa_resolution", "multimedia.aa_resolution"),
+    ("aa_dpi", "multimedia.aa_dpi"),
 )
 
+#: aa_fit values POST /api/config accepts → what is stored ('crop' is the
+#: old name of 'widescreen' and is saved under the new one).
+_CONFIG_AA_FITS = {"widescreen": "widescreen", "crop": "widescreen", "stretch": "stretch"}
+#: aa_resolution values Settings offers (openauto.AA_UI_RESOLUTIONS); 480p
+#: stays a config-only fallback.
+_CONFIG_AA_RESOLUTIONS = ("720p", "1080p")
+#: aa_dpi range accepted from Settings (openauto.AA_DPI_MIN..AA_DPI_MAX).
+_CONFIG_AA_DPI_RANGE = (80, 400)
 
-def _aa_view(cfg: Any) -> dict:
-    """``{"fit", "crop"}`` for the A2 screen (see openauto.aa_view); the
-    full canvas, stretched, if the multimedia module cannot be imported."""
+
+_AA_VIEW_FULL = {"fit": "stretch", "crop": [0.0, 0.0, 1.0, 1.0]}
+
+
+def _aa_view(cfg: Any, running: Any = None) -> dict:
+    """``{"fit", "crop"}`` for the A2 screen (see openauto.aa_view): from
+    ``running`` (the geometry the running autoapp was started with, the
+    ``multimedia.aa_geometry`` event) when there is one, else from the
+    config; the full canvas, stretched, if the multimedia module cannot be
+    imported."""
     try:
-        from src.multimedia.openauto import aa_view
+        from src.multimedia.openauto import aa_view, aa_view_from_geometry
+        if isinstance(running, dict):
+            return aa_view_from_geometry(running)
         return aa_view(cfg)
     except Exception:
         log.debug("aa_view unavailable", exc_info=True)
-        return {"fit": "stretch", "crop": [0.0, 0.0, 1.0, 1.0]}
+        return dict(_AA_VIEW_FULL)
 
 
 def _available_languages() -> tuple:
@@ -307,6 +330,20 @@ def _validate_config_update(data: Any) -> tuple[list[tuple[str, str, Any]], Opti
                     or not _voice.VOLUME_MIN <= value <= _voice.VOLUME_MAX:
                 return [], (key, f"voice_volume must be an integer "
                                  f"{_voice.VOLUME_MIN}-{_voice.VOLUME_MAX}")
+        elif key == "aa_fit":
+            if not isinstance(value, str) or value not in _CONFIG_AA_FITS:
+                return [], (key, "aa_fit must be one of ['widescreen', 'stretch']")
+            value = _CONFIG_AA_FITS[value]
+        elif key == "aa_resolution":
+            if not isinstance(value, str) or value not in _CONFIG_AA_RESOLUTIONS:
+                return [], (key, f"aa_resolution must be one of {list(_CONFIG_AA_RESOLUTIONS)}")
+        elif key == "aa_dpi":
+            if isinstance(value, float) and value.is_integer():
+                value = int(value)
+            low, high = _CONFIG_AA_DPI_RANGE
+            if isinstance(value, bool) or not isinstance(value, int) \
+                    or not low <= value <= high:
+                return [], (key, f"aa_dpi must be an integer {low}-{high}")
         updates.append((key, config_key, value))
     return updates, None
 
@@ -2638,6 +2675,14 @@ class WebViewer:
             # Bumped by OpenAutoController each time Xvfb (re)starts; A2
             # reconnects its MJPEG <img> when it changes.
             "aa_stream_epoch": _val("multimedia.aa_stream_epoch", 0),
+            # The A2 crop of the RUNNING autoapp (None before AA first
+            # started — A2 then uses aa_view from /api/config). Changes
+            # only when AA restarts with other picture settings.
+            "aa_view": self._aa_view_live(),
+            # Settings → "Obraz Android Auto": saved picture settings differ
+            # from the running autoapp's (keeps the "restart AA" hint true
+            # after a restart from A2 / the watchdog).
+            "aa_restart_needed": self._aa_restart_needed(),
             "lte_connected": _val("lte.connected", False),
             # src/network/lte.py publishes lte.signal (0-5 bars); the old
             # lte.signal_strength key was never published, so this was 0.
@@ -2875,14 +2920,77 @@ class WebViewer:
                 return result[0].get("openauto")
         return None
 
+    def _aa_running_geometry(self) -> Optional[dict]:
+        """The geometry the running autoapp / Xvfb were started with
+        (OpenAutoController publishes it as ``multimedia.aa_geometry`` on
+        every start), None before the first start. A Settings change to
+        aa_fit / aa_resolution / aa_dpi only reaches it on the next AA
+        start, so the capture, crop and touch mapping follow this, not the
+        config."""
+        if not self._event_bus:
+            return None
+        try:
+            last = self._event_bus.get_last("multimedia.aa_geometry")
+        except Exception:
+            return None
+        geo = last[0] if last else None
+        if isinstance(geo, dict) and isinstance(geo.get("canvas"), (list, tuple)) \
+                and len(geo["canvas"]) == 2:
+            return geo
+        return None
+
+    def _aa_view_now(self) -> dict:
+        """``aa_view`` of what is running (or of the config before AA ever
+        started) — the A2 crop."""
+        return _aa_view(self._config, self._aa_running_geometry())
+
+    def _aa_view_live(self) -> Optional[dict]:
+        """``aa_view`` of the running autoapp for the live data push; None
+        before AA first started."""
+        running = self._aa_running_geometry()
+        return _aa_view(self._config, running) if running is not None else None
+
+    def _aa_restart_needed(self) -> bool:
+        """True when the saved AA picture settings differ from what the
+        running autoapp was started with (Settings: "restart AA")."""
+        try:
+            from src.multimedia.openauto import aa_geometry_differs
+            return aa_geometry_differs(self._aa_running_geometry(), self._config)
+        except Exception:
+            log.debug("AA restart check failed", exc_info=True)
+            return False
+
+    def _aa_settings(self) -> dict:
+        """Settings → "Obraz Android Auto": the saved fit / resolution / DPI
+        plus whether an AA restart is needed to apply them."""
+        try:
+            from src.multimedia.openauto import aa_settings
+            out = aa_settings(self._config)
+        except Exception:
+            log.debug("AA settings unavailable", exc_info=True)
+            out = {"fit": "stretch", "resolution": "720p", "dpi": 140}
+        out["restart_needed"] = self._aa_restart_needed()
+        return out
+
     def _aa_canvas_size(self) -> tuple[int, int]:
         """AA canvas size — the one Xvfb, the MJPEG capture and touch use.
 
-        Imported lazily so the web viewer doesn't hard-fail if the
-        multimedia module is missing (e.g. when AA is disabled). The
-        openauto helper handles a missing config itself (panel default),
-        so there is a single fallback size for the whole AA path.
+        The running AA's snapshot (``_aa_running_geometry``) first, so a
+        Settings change cannot resize the capture or the touch mapping
+        under a running autoapp. Imported lazily so the web viewer doesn't
+        hard-fail if the multimedia module is missing (e.g. when AA is
+        disabled). The openauto helper handles a missing config itself
+        (panel default), so there is a single fallback size for the whole
+        AA path.
         """
+        running = self._aa_running_geometry()
+        if running is not None:
+            try:
+                w, h = (int(v) for v in running["canvas"])
+                if w > 0 and h > 0:
+                    return w, h
+            except (TypeError, ValueError):
+                pass
         try:
             from src.multimedia.openauto import _aa_canvas_size
             return _aa_canvas_size(self._config)
@@ -3385,7 +3493,10 @@ class WebViewer:
                 "voice_enabled": cfg.get("voice_announce.enabled", True) is not False,
                 "ui_scale": _ui_scale.ui_scale_from_config(cfg),
                 # A2: fit mode + the part of the AA canvas to show (crop).
-                "aa_view": _aa_view(cfg),
+                "aa_view": viewer._aa_view_now(),
+                # Settings → "Obraz Android Auto" (saved values + whether AA
+                # needs a restart to apply them).
+                "aa_settings": viewer._aa_settings(),
             })
 
         @app.route("/api/config", methods=["POST"])
@@ -3435,7 +3546,12 @@ class WebViewer:
             if viewer._event_bus:
                 viewer._event_bus.publish("config.changed", applied)
 
-            return jsonify({"ok": True, "persisted": persisted})
+            body = {"ok": True, "persisted": persisted}
+            if any(k in applied for k in ("aa_fit", "aa_resolution", "aa_dpi")):
+                # Never restarts AA itself: the driver may be looking at it.
+                # Settings offers the restart button when this is true.
+                body["aa_settings"] = viewer._aa_settings()
+            return jsonify(body)
 
         # --- Module toggles (Settings -> Moduły) ---
 
@@ -4148,6 +4264,8 @@ class WebViewer:
                 "auto_restart": auto_restart,
                 "timeout": timeout,
                 "status": status,
+                # Settings → "Obraz Android Auto".
+                "picture": viewer._aa_settings(),
             })
 
         @app.route("/api/aa/config", methods=["POST"])

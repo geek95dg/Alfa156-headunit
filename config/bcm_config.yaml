@@ -240,8 +240,9 @@ display:
     ui_scale: 1.1
   multimedia:
     # Obszar Android Auto — trzymaj równy panelowi (AA jest pełnoekranowe).
-    # Przy multimedia.aa_fit: crop płótno Xvfb to klatka AA (1280x720 przy
-    # 720p), a ten rozmiar decyduje tylko o marginesach i przycięciu.
+    # Przy multimedia.aa_fit: widescreen płótno Xvfb to klatka AA (1280x720
+    # przy 720p, 1920x1080 przy 1080p), a ten rozmiar decyduje tylko
+    # o marginesach i przycięciu.
     width: 1520            # 7": 1024    10,1": 1280
     height: 720            # 7": 600     10,1": 800
   small:
@@ -1192,26 +1193,53 @@ fuel_log:
 multimedia:
   # Ustawiane w locie przy połączeniu BT i zapisywane do config/local.yaml.
   last_bt_device: ''
-  # Rozdzielczość projekcji AA: 480p / 720p / 1080p (puste = automat: 1080p
-  # dopiero od 1080 px wysokości panelu, tu 720p). 720p jest sprawdzone w aucie.
+  # Rozdzielczość projekcji AA: 720p / 1080p (Ustawienia → „Obraz Android
+  # Auto”; 480p tylko tutaj, puste = automat: 1080p dopiero od 1080 px
+  # wysokości panelu). Protokół AA zna tylko stałe rozdzielczości 16:9 —
+  # telefonowi NIE da się zgłosić „1520x720”; szeroki ekran załatwia
+  # aa_fit: widescreen (niżej).
+  #   720p  — klatka 1280x720, UI 1280x606 powiększane x1,19 na panel;
+  #           sprawdzone w aucie, najmniej pracy (zostaje domyślne).
+  #   1080p — klatka 1920x1080, UI 1920x910 zmniejszane x0,79: ostrzejszy
+  #           tekst, ale ~2,25 raza więcej pikseli na każdym etapie: koder
+  #           w telefonie, dekoder autoapp, Xvfb, przechwytywanie x11grab
+  #           + MJPEG (ffmpeg) i dekodowanie w Chromium. Na i5 M910q szacunkowo
+  #           ~+0,5 rdzenia CPU; nie każdy telefon wysyła 1080p (czasem
+  #           trzeba je włączyć w opcjach programisty AA). Sprawdzić w aucie.
   aa_resolution: 720p
   # Dopasowanie obrazu AA (telefon zawsze wysyła klatkę 16:9) do panelu:
+  #   widescreen — tryb szeroki (dawniej „crop”, ta nazwa też działa):
+  #             BCM zgłasza telefonowi marginesy liczone z proporcji panelu
+  #             (1520x720: MarginHeight=114 przy 720p, 170 przy 1080p), więc
+  #             telefon SAM układa szeroki interfejs w pasie 1280x606
+  #             (1920x910) i wypełnia marginesy czernią. Nic nie jest
+  #             rozciągane ani ucinane — kiosk odrzuca tylko czarne pasy
+  #             i skaluje resztę na cały ekran; dotyk przeliczany tak samo.
+  #             Tak samo działają fabryczne szerokie radia (np. 1920x720).
   #   stretch — płótno = panel, autoapp rozciąga klatkę (na 1520x720 obraz
   #             jest ~19 % za szeroki); domyślne w kodzie, sprawdzone w aucie
   #             na 1024x600.
-  #   crop    — płótno = klatka 1280x720, telefon rysuje UI w pasie 1280x606
-  #             (MarginHeight=114 liczone z proporcji panelu), kiosk ucina
-  #             czarne pasy i skaluje resztę na cały ekran — bez zniekształceń,
-  #             dotyk przeliczany tak samo.
-  # crop MUSI zostać sprawdzone w aucie (czy telefon honoruje marginesy:
-  # obraz bez czarnych pasów i bez ucięcia, stuknięcia trafiają w przyciski).
-  # Gdy coś nie gra: aa_fit: stretch (np. w config/local.yaml) i restart AA.
-  aa_fit: crop
-  # [Video] ScreenDPI w openauto.ini (80–400, domyślnie 140): więcej = większe
-  # przyciski i tekst w AA. 160 na szerszy panel 1520x720.
+  # Do sprawdzenia w aucie: brak czarnych pasów, nic nieucięte na
+  # krawędziach, okrągłe ikony okrągłe, stuknięcia w rogach trafiają.
+  # Gdy coś nie gra: Ustawienia → „Obraz Android Auto” → Rozciągnięty
+  # (albo aa_fit: stretch w config/local.yaml) i restart AA.
+  aa_fit: widescreen
+  # Skala UI Android Auto (80–400, domyślnie w kodzie 140; Ustawienia:
+  # 120/140/160/180/200). To DPI przy 720p: do openauto.ini ([Video]
+  # ScreenDPI) idzie przeliczone z wysokością klatki (160 → 240 przy 1080p),
+  # więc zmiana rozdzielczości nie zmienia wielkości przycisków. Więcej =
+  # większe przyciski i napisy, mniej szczegółów mapy. 160 na panel ~10,3"
+  # 1520x720 (~163 ppi): obszar UI 1280x606 px = 1280x606 dp, przyciski
+  # ~17 % większe niż „fizycznie” wierne ~137 dpi — lepiej czytelne
+  # z odległości kierowcy.
+  # UWAGA (zmiana zachowania): dawniej aa_dpi szło do ScreenDPI bez
+  # przeliczenia. Kto miał aa_dpi dobrane pod 1080p, niech podzieli je
+  # przez 1,5 (np. 210 → 140).
   aa_dpi: 160
   # Ręczne marginesy [Video] MarginWidth/MarginHeight w px klatki (domyślnie
-  # 0). Przy aa_fit: crop 0/0 = licz automatycznie z proporcji panelu.
+  # 0). Przy aa_fit: widescreen 0/0 = licz automatycznie z proporcji panelu.
+  # Ręczne marginesy są osobne dla każdej rozdzielczości (to piksele
+  # klatki) — po zmianie 720p ↔ 1080p przelicz je albo wróć do 0/0.
   aa_margin_width: 0
   aa_margin_height: 0
   # Wyjście audio autoapp ([Audio] OutputBackendType w openauto.ini):

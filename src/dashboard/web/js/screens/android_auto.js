@@ -26,6 +26,7 @@ App.registerScreen("a2", (() => {
     let _lastStatus;        // aa_status as last applied to the DOM
     let _lastEpoch;         // aa_stream_epoch as last seen
     let _lastAutoRestart;   // aa_auto_restart as last rendered
+    let _lastViewKey = "";  // AAView.viewKey of the crop the <img> / touch use
     let _onConnection = null;
 
     const _live = (s) => s === "running" || s === "connected";
@@ -101,8 +102,9 @@ App.registerScreen("a2", (() => {
                      multimedia.aa_fit "stretch": _aa_canvas_size() gives
                      autoapp the panel's dimensions, the capture fills the
                      panel and touch coordinates map 1:1.
-                     "crop": the canvas is the 16:9 AA frame with black
-                     margins the phone keeps free; mount() enlarges and
+                     "widescreen" (old name "crop"): the canvas is the
+                     16:9 AA frame; the phone lays out a wide UI inside it
+                     and keeps the margins black; mount() enlarges and
                      shifts the <img> so only the UI part shows (AAView,
                      overflow hidden here) and AATouch maps touches through
                      the same crop. The canvas is never resized for
@@ -196,10 +198,13 @@ App.registerScreen("a2", (() => {
         _lastStatus = data.aa_status || "unavailable";
         _lastEpoch = data.aa_stream_epoch || 0;
         _lastAutoRestart = !!data.aa_auto_restart;
-        // Crop (multimedia.aa_fit) from /api/config — fixed while AA runs;
-        // changing it needs an AA restart anyway.
+        // Crop (multimedia.aa_fit): the live data carries the one of the
+        // RUNNING autoapp (aa_view, set on every AA start); before AA ever
+        // started, /api/config's copy from the saved settings.
         const cfg = (typeof App.getConfig === "function" && App.getConfig()) || {};
-        const crop = AAView.normCrop(cfg.aa_view);
+        const view = data.aa_view || cfg.aa_view;
+        _lastViewKey = AAView.viewKey(view);
+        const crop = AAView.normCrop(view);
         AATouch.attach(document.getElementById("aa-touch-overlay"), crop);
         const img = document.getElementById("aa-stream");
         if (img) {
@@ -228,6 +233,18 @@ App.registerScreen("a2", (() => {
             _lastEpoch = epoch;
             if (epoch) AAStream.reconnectSoon();
         }
+        // AA restarted with other picture settings (Settings → "Obraz
+        // Android Auto"): new crop for the <img> and the touch mapping.
+        if (data.aa_view) {
+            const key = AAView.viewKey(data.aa_view);
+            if (key !== _lastViewKey) {
+                _lastViewKey = key;
+                const crop = AAView.normCrop(data.aa_view);
+                AATouch.setCrop(crop);
+                const img = document.getElementById("aa-stream");
+                if (img) AAView.applyTo(img, crop);
+            }
+        }
         const autoRestart = !!data.aa_auto_restart;
         if (autoRestart !== _lastAutoRestart) {
             _lastAutoRestart = autoRestart;
@@ -251,8 +268,9 @@ App.registerScreen("a2", (() => {
 })());
 
 /**
- * Crop of the AA canvas (multimedia.aa_fit: crop). Pure functions, exported
- * as window.BCMAAView for the node test (tests/js/aa_crop_smoke.js).
+ * Crop of the AA canvas (multimedia.aa_fit: widescreen, old name crop). Pure
+ * functions, exported as window.BCMAAView for the node test
+ * (tests/js/aa_crop_smoke.js).
  *
  * The server sends aa_view = {fit, crop: [left, top, width, height]} as
  * fractions of the canvas (src/multimedia/openauto.py aa_view). On the
@@ -260,14 +278,19 @@ App.registerScreen("a2", (() => {
  * its UI in the middle 1280x606 (MarginHeight 114), so crop =
  * [0, 57/720, 1, 606/720]: the <img> is drawn 720/606 times the viewport
  * height and moved up by 57/606 of it — the UI part fills the panel at
- * 1520/1280 = 720/606 ≈ 1.19 in both directions, i.e. undistorted.
+ * 1520/1280 = 720/606 ≈ 1.19 in both directions, i.e. undistorted. At 1080p
+ * the canvas is 1920x1080, the UI 1920x910 (MarginHeight 170), crop =
+ * [0, 85/1080, 1, 910/1080], scale 0.79.
  */
 const AAView = (() => {
     const FULL = Object.freeze({ left: 0, top: 0, width: 1, height: 1 });
 
+    /** Fit modes that crop ("crop" is the old name of "widescreen"). */
+    const CROP_FITS = ["widescreen", "crop"];
+
     /** aa_view from the server → a sane crop; FULL for stretch / junk. */
     function normCrop(view) {
-        if (!view || typeof view !== "object" || view.fit !== "crop") return FULL;
+        if (!view || typeof view !== "object" || !CROP_FITS.includes(view.fit)) return FULL;
         const c = view.crop;
         if (!Array.isArray(c) || c.length !== 4) return FULL;
         const [left, top, width, height] = c.map(Number);
@@ -313,7 +336,14 @@ const AAView = (() => {
         st.right = "auto"; st.bottom = "auto";
     }
 
-    return { FULL, normCrop, isFull, imgBox, toCanvas, applyTo };
+    /** Change detector for update(): a string that differs when the crop
+     *  the screen should use differs. */
+    function viewKey(view) {
+        const c = normCrop(view);
+        return [c.left, c.top, c.width, c.height].join(",");
+    }
+
+    return { FULL, normCrop, isFull, imgBox, toCanvas, applyTo, viewKey };
 })();
 if (typeof window !== "undefined") window.BCMAAView = AAView;
 
@@ -414,7 +444,8 @@ const AAStream = (() => {
  * stuck-button watchdog (3 s) only fires when this page is really gone, not
  * during a long press. Coordinates are relative to the overlay (0..1),
  * mapped onto the canvas through the crop (AAView.toCanvas; identity for
- * aa_fit: stretch).
+ * aa_fit: stretch). setCrop() swaps the crop when AA restarted with other
+ * picture settings while A2 stays mounted.
  */
 const AATouch = (() => {
     const HEARTBEAT_MS = 1000;
@@ -585,5 +616,12 @@ const AATouch = (() => {
         el.addEventListener("contextmenu", _noDefault);
     }
 
-    return { attach, detach, abort };
+    /** New crop for the running stream; a finger that is down is let go
+     *  first (its coordinates were in the old mapping). */
+    function setCrop(crop) {
+        if (_buttonDown || _pointerId !== null) abort();
+        _crop = crop || AAView.FULL;
+    }
+
+    return { attach, detach, abort, setCrop };
 })();

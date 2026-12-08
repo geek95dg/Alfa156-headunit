@@ -125,7 +125,7 @@ def _web(tmp_path, base="bcm_config_test.yaml", local=None):
     events = []
     bus.subscribe("config.changed", lambda _t, v, _ts: events.append(v))
     viewer = WebViewer(host="127.0.0.1", port=5099, event_bus=bus, config=cfg)
-    return SimpleNamespace(cfg=cfg, local=local_path, events=events,
+    return SimpleNamespace(cfg=cfg, local=local_path, events=events, viewer=viewer,
                            client=viewer._build_app().test_client())
 
 
@@ -168,11 +168,13 @@ class TestConfigApi:
         web = _web(tmp_path, base="bcm_config.yaml")
         body = web.client.get("/api/config").get_json()
         assert body["ui_scale"] == 1.1
-        assert body["aa_view"]["fit"] == "crop"
+        assert body["aa_view"]["fit"] == "widescreen"
         left, top, width, height = body["aa_view"]["crop"]
         assert left == 0.0 and width == 1.0
         assert top == pytest.approx(57 / 720, abs=1e-6)
         assert height == pytest.approx(606 / 720, abs=1e-6)
+        assert body["aa_settings"] == {"fit": "widescreen", "resolution": "720p",
+                                       "dpi": 160, "restart_needed": False}
 
     def test_index_carries_the_scale(self, tmp_path):
         web = _web(tmp_path, local="display:\n  dashboard:\n    ui_scale: 1.4\n")
@@ -265,9 +267,13 @@ class TestAAGeometry:
         assert geo["canvas"] == (1520, 720) and geo["margin"] == (0, 0)
         assert oa._aa_canvas_size(_car()) == (1520, 720)
 
-    def test_crop_on_1520x720(self, tmp_path):
-        cfg = _car(**{"multimedia.aa_fit": "crop", "multimedia.aa_dpi": 160})
+    @pytest.mark.parametrize("fit", ["widescreen", "crop", " Crop ", "WIDESCREEN"])
+    def test_widescreen_on_1520x720(self, tmp_path, fit):
+        # 'crop' is the old name of 'widescreen' — same geometry, and
+        # everything downstream (aa_view, log) says widescreen.
+        cfg = _car(**{"multimedia.aa_fit": fit, "multimedia.aa_dpi": 160})
         geo = oa.aa_geometry(cfg)
+        assert geo["fit"] == "widescreen"
         assert geo["canvas"] == (1280, 720)                   # the 720p frame, 1:1
         assert geo["margin"] == (0, 114)
         left, top, width, height = geo["crop"]
@@ -279,7 +285,7 @@ class TestAAGeometry:
         video = _ini(tmp_path, cfg)
         assert (video["Resolution"], video["ScreenDPI"], video["MarginWidth"],
                 video["MarginHeight"]) == ("2", "160", "0", "114")
-        assert oa.aa_view(cfg) == {"fit": "crop",
+        assert oa.aa_view(cfg) == {"fit": "widescreen",
                                    "crop": [0.0, round(57 / 720, 6), 1.0, round(606 / 720, 6)]}
 
     @pytest.mark.parametrize("panel, res, expected", [
@@ -288,17 +294,18 @@ class TestAAGeometry:
         ((1280, 720), "720p", (0, 0)),        # 16:9 panel needs none
         ((1280, 800), "720p", (128, 0)),      # narrower: width margin
         ((1024, 600), "720p", (50, 0)),
+        ((1024, 600), "1080p", (76, 0)),      # 1920 - round(1080*1024/600)=77 → even
     ])
     def test_auto_margins(self, panel, res, expected):
         cfg = _Cfg({"display.dashboard.width": panel[0], "display.dashboard.height": panel[1],
-                    "multimedia.aa_resolution": res, "multimedia.aa_fit": "crop"})
+                    "multimedia.aa_resolution": res, "multimedia.aa_fit": "widescreen"})
         assert oa.aa_geometry(cfg)["margin"] == expected
 
     def test_explicit_margins_win_in_both_modes(self, tmp_path):
         cfg = _car(**{"multimedia.aa_margin_height": 100})
         assert oa.aa_geometry(cfg)["margin"] == (0, 100)
         assert oa.aa_geometry(cfg)["crop"] == (0.0, 0.0, 1.0, 1.0)   # stretch: no crop
-        crop = _car(**{"multimedia.aa_fit": "crop", "multimedia.aa_margin_height": 100})
+        crop = _car(**{"multimedia.aa_fit": "widescreen", "multimedia.aa_margin_height": 100})
         assert oa.aa_geometry(crop)["crop"][1] == pytest.approx(50 / 720)
         assert _ini(tmp_path, crop)["MarginHeight"] == "100"
 
@@ -324,10 +331,11 @@ class TestAAGeometry:
             _ini(tmp_path, cfg)
         assert "not understood" in caplog.text
 
-    def test_crop_falls_back_to_stretch_on_opi(self, tmp_path, caplog):
+    @pytest.mark.parametrize("fit", ["widescreen", "crop"])
+    def test_widescreen_falls_back_to_stretch_on_opi(self, tmp_path, caplog, fit):
         # OPi: autoapp draws straight to HDMI, no Xvfb capture for the
-        # kiosk to crop, so crop would only add black bars.
-        cfg = _car(**{"multimedia.aa_fit": "crop", "system.platform": "opi"})
+        # kiosk to crop, so widescreen would only add black bars.
+        cfg = _car(**{"multimedia.aa_fit": fit, "system.platform": "opi"})
         geo = oa.aa_geometry(cfg)
         assert geo["fit"] == "stretch"
         assert geo["canvas"] == geo["panel"] == (1520, 720)
@@ -335,12 +343,13 @@ class TestAAGeometry:
         with caplog.at_level("WARNING"):
             video = _ini(tmp_path, cfg)
         assert video["MarginHeight"] == "0"
-        assert "aa_fit=crop needs the Xvfb capture" in caplog.text
-        # x86 (and the default platform) keeps crop.
-        assert oa.aa_geometry(_car(**{"multimedia.aa_fit": "crop",
-                                       "system.platform": "x86"}))["fit"] == "crop"
+        assert "aa_fit=widescreen needs the Xvfb capture" in caplog.text
+        # x86 (and the default platform) keeps widescreen.
+        assert oa.aa_geometry(_car(**{"multimedia.aa_fit": fit,
+                                       "system.platform": "x86"}))["fit"] == "widescreen"
 
-    @pytest.mark.parametrize("value", ["0", "5", "9"])
+    # "4" (1440p) is not in openDsh's VideoResolution enum.
+    @pytest.mark.parametrize("value", ["0", "4", "5", "9"])
     def test_resolution_code_without_frame_size_is_refused(self, value, caplog):
         cfg = _car(**{"multimedia.aa_resolution": value})
         assert oa.aa_geometry(cfg)["resolution"] == 2      # auto: 720 px panel
@@ -348,13 +357,13 @@ class TestAAGeometry:
             assert oa._aa_resolution_code(cfg, 720, warn=True) == 2
         assert "not understood" in caplog.text
 
-    @pytest.mark.parametrize("value,code", [("1", 1), ("2", 2), ("3", 3), ("4", 4)])
+    @pytest.mark.parametrize("value,code", [("1", 1), ("2", 2), ("3", 3)])
     def test_resolution_code_digits(self, value, code):
         assert oa._aa_resolution_code(_car(**{"multimedia.aa_resolution": value}), 720) == code
 
     def test_web_viewer_and_injector_follow_the_geometry(self):
         from src.multimedia.aa_input import AATouchInjector
-        cfg = _car(**{"multimedia.aa_fit": "crop"})
+        cfg = _car(**{"multimedia.aa_fit": "widescreen"})
         viewer = WebViewer(host="127.0.0.1", port=5099, event_bus=EventBus(), config=cfg)
         assert viewer._aa_canvas_size() == (1280, 720)
         assert WebViewer(host="127.0.0.1", port=5099, event_bus=EventBus(),
@@ -372,11 +381,373 @@ class TestAAGeometry:
 
     def test_car_config_documents_how_to_revert(self):
         text = (ROOT / "config" / "bcm_config.yaml").read_text(encoding="utf-8")
-        block = text[text.index("  aa_fit: crop"):]
+        block = text[text.index("  aa_fit: widescreen"):]
         assert "aa_dpi: 160" in block
         assert "aa_margin_width: 0" in block and "aa_margin_height: 0" in block
+        assert "aa_fit: stretch" in text
         doc = (ROOT / "docs" / "WDROZENIE_M910Q.md").read_text(encoding="utf-8")
-        assert "MarginHeight=114" in doc and "aa_fit: stretch" in doc
+        assert "aa_fit: stretch" in doc
+        section = doc[doc.index("**Obraz AA na panelu 1520×720"):]
+        # Margins per resolution, the alias, the cost of 1080p and the DPI.
+        for needle in ("**114**", "**170**", "1920×910", "stara nazwa `crop`",
+                       "nie da się zgłosić", "x11grab", "160 → 240",
+                       "dp = px × 160 / DPI", "Restartuj AA teraz"):
+            assert needle in section, needle
+
+
+class TestAAWidescreenResolution:
+    """multimedia.aa_fit: widescreen at 720p / 1080p, the DPI that follows the
+    frame height, the 'crop' alias and the settings helpers."""
+
+    def test_1080p_on_1520x720(self, tmp_path):
+        cfg = _car(**{"multimedia.aa_fit": "widescreen", "multimedia.aa_resolution": "1080p",
+                      "multimedia.aa_dpi": 160})
+        geo = oa.aa_geometry(cfg)
+        assert geo["fit"] == "widescreen" and geo["resolution"] == 3
+        assert geo["frame"] == geo["canvas"] == (1920, 1080)     # Xvfb / capture / touch
+        assert geo["margin"] == (0, 170)                         # UI area 1920x910
+        left, top, width, height = geo["crop"]
+        assert (left, width) == (0.0, 1.0)
+        assert top == pytest.approx(85 / 1080) and height == pytest.approx(910 / 1080)
+        # Downscaled x0.79, the same both ways (undistorted).
+        assert 1520 / 1920 == pytest.approx(720 / 910, rel=2e-3)
+        assert 1520 / 1920 == pytest.approx(0.79, abs=0.01)
+        # DPI follows the frame height: same physical UI size as 160 at 720p.
+        assert geo["dpi"] == 240 and geo["dpi_setting"] == 160
+        assert oa._aa_canvas_size(cfg) == (1920, 1080)
+        video = _ini(tmp_path, cfg)
+        assert (video["Resolution"], video["ScreenDPI"], video["MarginWidth"],
+                video["MarginHeight"]) == ("3", "240", "0", "170")
+        assert oa.aa_view(cfg) == {"fit": "widescreen",
+                                   "crop": [0.0, round(85 / 1080, 6), 1.0, round(910 / 1080, 6)]}
+
+    @pytest.mark.parametrize("res, frame, margin, ui", [
+        ("720p", (1280, 720), (50, 0), (1230, 720)),
+        ("1080p", (1920, 1080), (76, 0), (1844, 1080)),
+    ])
+    def test_widescreen_on_1024x600(self, tmp_path, res, frame, margin, ui):
+        # The 7" panel is a bit narrower than 16:9: a width margin.
+        cfg = _Cfg({"display.dashboard.width": 1024, "display.dashboard.height": 600,
+                    "multimedia.aa_resolution": res, "multimedia.aa_fit": "widescreen"})
+        geo = oa.aa_geometry(cfg)
+        assert geo["canvas"] == geo["frame"] == frame
+        assert geo["margin"] == margin
+        left, top, width, height = geo["crop"]
+        assert (top, height) == (0.0, 1.0)
+        assert left == pytest.approx(margin[0] / 2 / frame[0])
+        assert width * frame[0] == pytest.approx(ui[0])
+        assert 1024 / ui[0] == pytest.approx(600 / ui[1], rel=3e-3)
+        video = _ini(tmp_path, cfg)
+        assert video["MarginWidth"] == str(margin[0]) and video["MarginHeight"] == "0"
+        assert video["Resolution"] == {"720p": "2", "1080p": "3"}[res]
+
+    def test_stretch_at_1080p_keeps_the_panel_canvas(self):
+        cfg = _car(**{"multimedia.aa_fit": "stretch", "multimedia.aa_resolution": "1080p"})
+        geo = oa.aa_geometry(cfg)
+        assert geo["canvas"] == (1520, 720) and geo["frame"] == (1920, 1080)
+        assert geo["margin"] == (0, 0) and geo["crop"] == (0.0, 0.0, 1.0, 1.0)
+        assert geo["dpi"] == 210                                  # 140 x 1.5
+
+    @pytest.mark.parametrize("res, setting, expected", [
+        ("720p", 160, 160), ("1080p", 160, 240), ("1080p", 120, 180),
+        ("1080p", 200, 300), ("480p", 160, 107), ("720p", None, 140), ("1080p", None, 210),
+    ])
+    def test_dpi_is_the_720p_value(self, res, setting, expected):
+        extra = {"multimedia.aa_resolution": res}
+        if setting is not None:
+            extra["multimedia.aa_dpi"] = setting
+        assert oa.aa_geometry(_car(**extra))["dpi"] == expected
+
+    def test_tall_panel_without_resolution_gets_scaled_dpi(self, tmp_path):
+        # Behaviour change made explicit: aa_dpi is the 720p value, so a
+        # >= 1080 px panel (auto 1080p) with the code default 140 now
+        # writes ScreenDPI 210 (it used to be 140 verbatim).
+        cfg = _Cfg({"display.dashboard.width": 1920, "display.dashboard.height": 1080})
+        geo = oa.aa_geometry(cfg)
+        assert geo["resolution"] == 3 and geo["dpi"] == 210 and geo["dpi_setting"] == 140
+        assert _ini(tmp_path, cfg)["ScreenDPI"] == "210"
+
+    def test_explicit_margins_for_another_resolution_warn(self, tmp_path, caplog):
+        # 114 is the 720p margin; at 1080p it gives a 1920x966 UI area.
+        cfg = _car(**{"multimedia.aa_fit": "widescreen", "multimedia.aa_resolution": "1080p",
+                      "multimedia.aa_margin_height": 114})
+        with caplog.at_level("WARNING"):
+            oa.aa_geometry(cfg)
+        assert "aa_margin_" not in caplog.text            # touch path stays quiet
+        with caplog.at_level("WARNING"):
+            _ini(tmp_path, cfg)
+        assert "1920x966" in caplog.text and "Use 0/0" in caplog.text
+
+    @pytest.mark.parametrize("extra", [
+        {"multimedia.aa_resolution": "720p", "multimedia.aa_margin_height": 114},
+        {"multimedia.aa_resolution": "1080p"},
+        {"multimedia.aa_resolution": "480p"},
+    ])
+    def test_matching_margins_do_not_warn(self, tmp_path, caplog, extra):
+        cfg = _car(**{"multimedia.aa_fit": "widescreen", **extra})
+        with caplog.at_level("WARNING"):
+            _ini(tmp_path, cfg)
+        assert "aa_margin_" not in caplog.text
+        assert oa._warn_margin_aspect(oa.aa_geometry(cfg)) is False
+        # stretch never warns (margins there are only black bars).
+        assert oa._warn_margin_aspect(oa.aa_geometry(_car(**{
+            "multimedia.aa_margin_height": 200}))) is False
+
+    @pytest.mark.parametrize("value, name", [
+        ("widescreen", "widescreen"), ("crop", "widescreen"), (" CROP ", "widescreen"),
+        ("stretch", "stretch"), ("Stretch", "stretch"), ("zoom", ""), ("", ""),
+        (None, ""), (5, ""),
+    ])
+    def test_fit_names(self, value, name):
+        assert oa.aa_fit_name(value) == name
+        assert oa.aa_geometry(_car(**{"multimedia.aa_fit": value}))["fit"] == (name or "stretch")
+
+    def test_ini_log_says_widescreen(self, tmp_path, caplog):
+        cfg = _car(**{"multimedia.aa_fit": "crop", "multimedia.aa_resolution": "1080p",
+                      "multimedia.aa_dpi": 160})
+        with caplog.at_level("INFO"):
+            _ini(tmp_path, cfg)
+        line = next(r.getMessage() for r in caplog.records
+                    if r.getMessage().startswith("Created openauto config"))
+        assert "fit=widescreen" in line and "crop" not in line
+        assert "Resolution=3 1080p" in line and "DPI=240 (aa_dpi 160 at 720p)" in line
+        assert "canvas=1920x1080" in line and "margins=0x170" in line
+
+    def test_ini_uses_the_given_snapshot(self, tmp_path):
+        # start() hands its snapshot in: ini and Xvfb from one geometry even
+        # if the config changed in between.
+        snap = oa.aa_geometry(_car(**{"multimedia.aa_fit": "widescreen"}))
+        cfg = _car(**{"multimedia.aa_fit": "widescreen", "multimedia.aa_resolution": "1080p"})
+        oa._create_openauto_config(str(tmp_path), app_config=cfg, mic_available=False,
+                                   geometry=snap)
+        text = (tmp_path / "openauto.ini").read_text()
+        assert "Resolution=2\n" in text and "MarginHeight=114\n" in text
+
+    def test_settings_helpers(self):
+        car = _car(**{"multimedia.aa_fit": "crop", "multimedia.aa_dpi": 160})
+        assert oa.aa_settings(car) == {"fit": "widescreen", "resolution": "720p", "dpi": 160}
+        assert oa.aa_settings(None) == {"fit": "stretch", "resolution": "720p", "dpi": 140}
+        running = oa.aa_geometry(car)
+        assert oa.aa_geometry_differs(None, car) is False          # AA never started
+        assert oa.aa_geometry_differs(running, car) is False
+        # The bus may carry lists instead of tuples — still "the same".
+        as_lists = {k: list(v) if isinstance(v, tuple) else v for k, v in running.items()}
+        assert oa.aa_geometry_differs(as_lists, car) is False
+        for change in ({"multimedia.aa_resolution": "1080p"}, {"multimedia.aa_dpi": 180},
+                       {"multimedia.aa_fit": "stretch"}):
+            assert oa.aa_geometry_differs(running, _car(**{**dict(car), **change})) is True
+        assert oa.AA_UI_RESOLUTIONS == ("720p", "1080p")
+
+
+class TestAAConfigApi:
+    @pytest.mark.parametrize("body, expected", [
+        ({"aa_fit": "widescreen"}, [("aa_fit", "multimedia.aa_fit", "widescreen")]),
+        ({"aa_fit": "crop"}, [("aa_fit", "multimedia.aa_fit", "widescreen")]),   # alias, saved canonical
+        ({"aa_fit": "stretch"}, [("aa_fit", "multimedia.aa_fit", "stretch")]),
+        ({"aa_resolution": "1080p"}, [("aa_resolution", "multimedia.aa_resolution", "1080p")]),
+        ({"aa_resolution": "720p"}, [("aa_resolution", "multimedia.aa_resolution", "720p")]),
+        ({"aa_dpi": 160}, [("aa_dpi", "multimedia.aa_dpi", 160)]),
+        ({"aa_dpi": 180.0}, [("aa_dpi", "multimedia.aa_dpi", 180)]),
+        ({"aa_dpi": 80}, [("aa_dpi", "multimedia.aa_dpi", 80)]),
+        ({"aa_dpi": 400}, [("aa_dpi", "multimedia.aa_dpi", 400)]),
+    ])
+    def test_valid(self, body, expected):
+        updates, error = _validate_config_update(body)
+        assert error is None and updates == expected
+
+    @pytest.mark.parametrize("key, value", [
+        ("aa_fit", "zoom"), ("aa_fit", "Widescreen"), ("aa_fit", None), ("aa_fit", ["crop"]),
+        ("aa_fit", 1), ("aa_resolution", "480p"), ("aa_resolution", "1440p"),
+        ("aa_resolution", "3"), ("aa_resolution", 1080), ("aa_resolution", "1080p; rm -rf /"),
+        ("aa_dpi", 79), ("aa_dpi", 401), ("aa_dpi", "160"), ("aa_dpi", True), ("aa_dpi", 160.5),
+        ("aa_dpi", None), ("aa_dpi", float("nan")), ("aa_dpi", float("inf")),
+    ])
+    def test_invalid_applies_nothing(self, key, value):
+        updates, error = _validate_config_update({key: value, "theme": "modern"})
+        assert updates == [] and error[0] == key
+
+    def test_post_saves_to_local_yaml_and_never_restarts_aa(self, tmp_path):
+        web = _web(tmp_path, base="bcm_config.yaml")
+        restarts = []
+        web.viewer._event_bus.subscribe("multimedia.restart_request",
+                                        lambda _t, v, _ts: restarts.append(v))
+        res = web.client.post("/api/config", json={"aa_resolution": "1080p", "aa_dpi": 180,
+                                                   "aa_fit": "crop"})
+        body = res.get_json()
+        assert res.status_code == 200 and body["ok"] is True and body["persisted"] is True
+        # AA never started in this test: nothing to restart.
+        assert body["aa_settings"] == {"fit": "widescreen", "resolution": "1080p", "dpi": 180,
+                                       "restart_needed": False}
+        local = web.local.read_text(encoding="utf-8")
+        assert "aa_resolution: 1080p" in local and "aa_dpi: 180" in local
+        # 'crop' is saved under its canonical name (= the car base, so the
+        # overlay needs no line for it).
+        assert web.cfg.get("multimedia.aa_fit") == "widescreen" and "crop" not in local
+        web.client.post("/api/config", json={"aa_fit": "stretch"})
+        assert "aa_fit: stretch" in web.local.read_text(encoding="utf-8")
+        assert restarts == []
+        # Unrelated saves do not carry the AA block.
+        assert "aa_settings" not in web.client.post("/api/config",
+                                                    json={"ui_scale": 1.1}).get_json()
+
+    def test_bad_value_is_400_and_saves_nothing(self, tmp_path):
+        web = _web(tmp_path, base="bcm_config.yaml")
+        res = web.client.post("/api/config", json={"aa_resolution": "4k", "aa_dpi": 180})
+        assert res.status_code == 400 and res.get_json()["key"] == "aa_resolution"
+        assert web.cfg.get("multimedia.aa_dpi") == 160 and not web.local.exists()
+
+    def test_running_aa_keeps_its_geometry_until_restart(self, tmp_path):
+        """Settings changes the config; the capture, crop and touch keep the
+        geometry the running autoapp was started with, and Settings says a
+        restart is needed."""
+        web = _web(tmp_path, base="bcm_config.yaml")
+        viewer, bus = web.viewer, web.viewer._event_bus
+        running = oa.aa_geometry(web.cfg)                        # 720p widescreen
+        bus.publish("multimedia.aa_geometry", dict(running))
+        assert viewer._aa_canvas_size() == (1280, 720)
+        web.client.post("/api/config", json={"aa_resolution": "1080p"})
+        assert web.cfg.get("multimedia.aa_resolution") == "1080p"
+        # Still the running 720p canvas and crop.
+        assert viewer._aa_canvas_size() == (1280, 720)
+        assert web.client.get("/api/config").get_json()["aa_view"]["crop"][1] == \
+            pytest.approx(57 / 720, abs=1e-6)
+        assert viewer._get_dashboard_data()["aa_view"]["crop"][1] == pytest.approx(57 / 720, abs=1e-6)
+        settings = web.client.get("/api/aa/config").get_json()["picture"]
+        assert settings == {"fit": "widescreen", "resolution": "1080p", "dpi": 160,
+                            "restart_needed": True}
+        assert web.client.get("/api/config").get_json()["aa_settings"]["restart_needed"] is True
+        # AA restarted: the new snapshot is what everything follows.
+        bus.publish("multimedia.aa_geometry", dict(oa.aa_geometry(web.cfg)))
+        assert viewer._aa_canvas_size() == (1920, 1080)
+        view = viewer._get_dashboard_data()["aa_view"]
+        assert view["fit"] == "widescreen" and view["crop"][1] == pytest.approx(85 / 1080, abs=1e-6)
+        assert web.client.get("/api/aa/config").get_json()["picture"]["restart_needed"] is False
+
+    def test_live_payload_carries_restart_needed(self, tmp_path):
+        web = _web(tmp_path, base="bcm_config.yaml")
+        bus = web.viewer._event_bus
+        assert web.viewer._get_dashboard_data()["aa_restart_needed"] is False   # not started
+        bus.publish("multimedia.aa_geometry", dict(oa.aa_geometry(web.cfg)))
+        web.client.post("/api/config", json={"aa_resolution": "1080p"})
+        assert web.viewer._get_dashboard_data()["aa_restart_needed"] is True
+        # Restarted elsewhere (A2 button, watchdog): the live push says so.
+        bus.publish("multimedia.aa_geometry", dict(oa.aa_geometry(web.cfg)))
+        assert web.viewer._get_dashboard_data()["aa_restart_needed"] is False
+
+    def test_live_aa_view_is_none_before_aa_started(self, tmp_path):
+        web = _web(tmp_path, base="bcm_config.yaml")
+        assert web.viewer._get_dashboard_data()["aa_view"] is None
+        # A junk event is ignored (config geometry instead).
+        web.viewer._event_bus.publish("multimedia.aa_geometry", {"canvas": "x"})
+        assert web.viewer._aa_canvas_size() == (1280, 720)
+        assert web.viewer._get_dashboard_data()["aa_view"] is None
+
+
+class TestAAControllerSnapshot:
+    def _ctrl(self, tmp_path, cfg):
+        from src.multimedia.openauto import OpenAutoController
+        bus = EventBus()
+        ctrl = OpenAutoController(cfg, bus, mic_wait_timeout=0.0)
+        ctrl._binary = "/nonexistent/autoapp"     # popen is sandboxed (conftest)
+        ctrl._project_dir = str(tmp_path)
+        return ctrl, bus
+
+    def test_start_takes_one_snapshot_for_ini_xvfb_and_kiosk(self, tmp_path, openauto_sandbox):
+        cfg = _car(**{"multimedia.aa_fit": "widescreen", "multimedia.aa_resolution": "1080p",
+                      "multimedia.aa_dpi": 160})
+        ctrl, bus = self._ctrl(tmp_path, cfg)
+        seen = []
+        bus.subscribe("multimedia.aa_geometry", lambda _t, v, _ts: seen.append(v))
+        ctrl.start()                               # sandbox: Xvfb / autoapp cannot launch
+        assert len(seen) == 1 and seen[0]["canvas"] == (1920, 1080)
+        assert ctrl.active_geometry["margin"] == (0, 170)
+        text = (tmp_path / "openauto.ini").read_text()
+        assert "Resolution=3\n" in text and "MarginHeight=170\n" in text and "ScreenDPI=240\n" in text
+        # Settings changes the config: the running AA's canvas stays.
+        cfg["multimedia.aa_resolution"] = "720p"
+        assert ctrl._canvas_size() == (1920, 1080)
+        # A credential refresh rewrites the ini with the running snapshot.
+        ctrl._on_ap_credentials("wifi.ap_credentials", {"ssid": "X"}, 0.0)
+        assert "Resolution=3\n" in (tmp_path / "openauto.ini").read_text()
+        # The next start picks the change up.
+        ctrl.start()
+        assert seen[-1]["canvas"] == (1280, 720) and ctrl._canvas_size() == (1280, 720)
+        assert "Resolution=2\n" in (tmp_path / "openauto.ini").read_text()
+
+    def test_failed_snapshot_clears_the_stale_geometry(self, tmp_path, openauto_sandbox,
+                                                       monkeypatch):
+        """aa_geometry raising in start(): Xvfb / the ini follow the config,
+        and so must the web viewer (capture size, crop, touch) — not the
+        previous start's event."""
+        cfg = _car(**{"multimedia.aa_fit": "widescreen", "multimedia.aa_resolution": "720p"})
+        ctrl, bus = self._ctrl(tmp_path, cfg)
+        viewer = WebViewer(host="127.0.0.1", port=5099, event_bus=bus, config=cfg)
+        ctrl.start()
+        assert viewer._aa_canvas_size() == ctrl._canvas_size() == (1280, 720)
+        cfg["multimedia.aa_resolution"] = "1080p"
+        real = oa.aa_geometry
+        calls = {"n": 0}
+
+        def flaky(app_config):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise RuntimeError("boom")
+            return real(app_config)
+
+        monkeypatch.setattr(oa, "aa_geometry", flaky)
+        ctrl.start()
+        assert calls["n"] >= 1 and ctrl.active_geometry is None
+        assert ctrl._canvas_size() == (1920, 1080)
+        assert viewer._aa_canvas_size() == ctrl._canvas_size()
+
+    def test_xvfb_of_another_size_is_replaced(self, tmp_path, openauto_sandbox, monkeypatch):
+        from src.multimedia.openauto import OpenAutoController
+        cfg = _car(**{"multimedia.aa_fit": "widescreen", "multimedia.aa_resolution": "720p"})
+        ctrl, _bus = self._ctrl(tmp_path, cfg)
+        launched = []
+
+        class _FakeXvfb:
+            pid = 4321
+            stderr = None
+
+            def __init__(self):
+                self.alive = True
+
+            def poll(self):
+                return None if self.alive else 0
+
+            def terminate(self):
+                self.alive = False
+
+            def wait(self, timeout=None):
+                return 0
+
+        def popen(argv, *a, **k):
+            launched.append(list(argv))
+            return _FakeXvfb()
+
+        openauto_sandbox.subprocess.Popen = popen
+        monkeypatch.setattr(OpenAutoController, "_cleanup_stale_xvfb",
+                            staticmethod(lambda display: None))
+        monkeypatch.setattr(ctrl, "_start_window_manager", lambda display: None)
+        monkeypatch.setattr(ctrl, "_stop_window_manager", lambda: None)
+        ctrl._take_geometry_snapshot()
+        assert ctrl._start_xvfb() == ":99"
+        assert launched[-1][3:5] == ["0", "1280x720x24"]
+        assert ctrl._start_xvfb() == ":99" and len(launched) == 1      # same size: reused
+        cfg["multimedia.aa_resolution"] = "1080p"
+        ctrl._take_geometry_snapshot()
+        assert ctrl._start_xvfb() == ":99"
+        assert len(launched) == 2 and launched[-1][3:5] == ["0", "1920x1080x24"]
+        ctrl._xvfb_process = None
+
+
+@needs_node
+def test_aa_picture_settings_harness():
+    res = subprocess.run([NODE, str(JS / "settings_aa_picture_smoke.js")], capture_output=True,
+                         text=True, timeout=60)
+    assert res.returncode == 0, res.stderr or res.stdout
+    assert res.stdout.strip().endswith("ok")
 
 
 @needs_node

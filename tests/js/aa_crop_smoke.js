@@ -1,4 +1,5 @@
-// multimedia.aa_fit: crop on the A2 screen (screens/android_auto.js), for
+// multimedia.aa_fit: widescreen (old name: crop) on the A2 screen
+// (screens/android_auto.js), at 720p and 1080p, for
 // tests/test_display_scaling.py: the pure AAView functions (crop
 // validation, <img> box, viewport → canvas touch mapping) and the screen
 // itself in a node vm — mount() sizes the <img> from App.getConfig().aa_view
@@ -17,6 +18,8 @@ const closePct = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-3, `${msg}: ${a} 
 
 // The 1520x720 panel at 720p: frame 1280x720, MarginHeight 114 (57 + 57).
 const CROP_1520 = [0, 57 / 720, 1, 606 / 720];
+// ... at 1080p: frame 1920x1080, MarginHeight 170 (85 + 85), UI 1920x910.
+const CROP_1520_1080 = [0, 85 / 1080, 1, 910 / 1080];
 const VIEWPORT = { width: 1520, height: 720 };
 
 function makeEl(id) {
@@ -31,7 +34,7 @@ function makeEl(id) {
     };
 }
 
-function load(aaView) {
+function load(aaView, liveView) {
     const elements = {};
     const el = (id) => elements[id] || (elements[id] = makeEl(id));
     const sent = [];
@@ -50,7 +53,8 @@ function load(aaView) {
         },
         NavBar: { render: () => "" },
         DataStore: {
-            getAll: () => ({ aa_status: "running", aa_stream_epoch: 1 }),
+            getAll: () => ({ aa_status: "running", aa_stream_epoch: 1,
+                             ...(liveView !== undefined ? { aa_view: liveView } : {}) }),
             subscribe() {}, unsubscribe() {},
             sendAATouch: (a, x, y) => { sent.push([a, x, y]); return true; },
         },
@@ -78,7 +82,19 @@ for (const bad of [null, undefined, "crop", {}, { fit: "stretch", crop: CROP_152
                    { fit: "crop", crop: [0, 0, 1.5, 1] }, { fit: "crop", crop: [0, NaN, 1, 1] }]) {
     assert.deepStrictEqual(plain(V.normCrop(bad)), FULL, JSON.stringify(bad));
 }
-const c = V.normCrop({ fit: "crop", crop: CROP_1520 });
+// "widescreen" is the name the server sends; "crop" (older server) works too.
+for (const fit of ["widescreen", "crop"]) {
+    const cc = V.normCrop({ fit, crop: CROP_1520 });
+    close(cc.top, 57 / 720, fit + " top");
+}
+assert.deepStrictEqual(plain(V.normCrop({ fit: "Widescreen", crop: CROP_1520 })), FULL,
+                       "only the exact names");
+assert.strictEqual(V.viewKey({ fit: "widescreen", crop: CROP_1520 }),
+                   V.viewKey({ fit: "crop", crop: CROP_1520 }));
+assert.notStrictEqual(V.viewKey({ fit: "widescreen", crop: CROP_1520 }),
+                      V.viewKey({ fit: "widescreen", crop: CROP_1520_1080 }));
+assert.strictEqual(V.viewKey(null), V.viewKey({ fit: "stretch", crop: [0, 0, 1, 1] }));
+const c = V.normCrop({ fit: "widescreen", crop: CROP_1520 });
 close(c.top, 57 / 720, "top");
 close(c.height, 606 / 720, "height");
 assert.strictEqual(V.isFull(c), false);
@@ -110,6 +126,28 @@ const w = V.normCrop({ fit: "crop", crop: [64 / 1280, 0, 1152 / 1280, 1] });
 close(t(0, 0.4, w)[0], 64 / 1280, "left edge");
 close(t(1, 0.4, w)[0], 1216 / 1280, "right edge");
 close(t(1, 0.4, w)[1], 0.4, "y unchanged");
+
+// 1080p widescreen on 1520x720: UI 1920x910 scaled x0.79 both ways.
+const c1080 = V.normCrop({ fit: "widescreen", crop: CROP_1520_1080 });
+const box1080 = V.imgBox(c1080);
+closePct(parseFloat(box1080.height), 100 * 1080 / 910, "1080p img height %");
+closePct(parseFloat(box1080.top), -100 * 85 / 910, "1080p img top %");
+const sx1080 = VIEWPORT.width / 1920;
+const sy1080 = VIEWPORT.height * (parseFloat(box1080.height) / 100) / 1080;
+assert.ok(Math.abs(sx1080 - sy1080) < 0.002, `1080p scale x ${sx1080} vs y ${sy1080}`);
+assert.ok(sx1080 < 0.8 && sx1080 > 0.78);
+// Touch at 1080p: canvas fraction x 1920x1080 = the pixel the injector hits.
+const px = (rx, ry) => { const r = t(rx, ry, c1080); return [r[0] * 1920, r[1] * 1080]; };
+close(px(0, 0)[1], 85, "1080p top edge = first UI row");
+close(px(1, 1)[1], 995, "1080p bottom edge = last UI row (85 + 910)");
+close(px(0.5, 0.5)[1], 540, "1080p centre");
+close(px(0.25, 0.75)[0], 480, "1080p x");
+close(px(0.25, 0.75)[1], 85 + 0.75 * 910, "1080p y");
+close(px(0.5, -3)[1], 85, "1080p clamped, never the margin");
+// 1024x600 at 1080p: width margin 76 (38 + 38), UI 1844x1080.
+const w1080 = V.normCrop({ fit: "widescreen", crop: [38 / 1920, 0, 1844 / 1920, 1] });
+close(t(0, 0.5, w1080)[0] * 1920, 38, "1024x600 1080p left edge");
+close(t(1, 0.5, w1080)[0] * 1920, 1882, "1024x600 1080p right edge");
 
 // applyTo(): sets and clears the inline box.
 const img = { style: {} };
@@ -152,6 +190,46 @@ close(taps[0][2], 0.5, "centre y");
 const last = taps[taps.length - 1];
 close(last[1], 0.25, "x");
 close(last[2], (57 + 0.75 * 606) / 720, "y through the crop");
+
+// The same screen at 1080p, with the server's widescreen name: taps map
+// into the 1920x910 UI band of the 1920x1080 canvas.
+const big = screenRun({ fit: "widescreen", crop: CROP_1520_1080 });
+closePct(parseFloat(big.img.style.height), 100 * 1080 / 910, "1080p mounted img height");
+const bigTaps = big.sent.filter((s) => s[0] !== "cancel");
+const bigLast = bigTaps[bigTaps.length - 1];
+close(bigLast[1] * 1920, 480, "1080p tap x px");
+close(bigLast[2] * 1080, 85 + 0.75 * 910, "1080p tap y px");
+
+// The live data's aa_view (the RUNNING autoapp) wins over /api/config's
+// copy (saved settings that only apply after an AA restart).
+{
+    const env2 = load({ fit: "widescreen", crop: CROP_1520 }, { fit: "widescreen", crop: CROP_1520_1080 });
+    const r = env2.renderer();
+    r.render({ innerHTML: "" }, "heritage", { aa_status: "running" });
+    r.mount();
+    closePct(parseFloat(env2.el("aa-stream").style.height), 100 * 1080 / 910, "live view used");
+    // AA restarted at 720p while A2 stays mounted: update() re-crops the
+    // <img> and the touch mapping.
+    r.update({ aa_status: "running", aa_stream_epoch: 1,
+               aa_view: { fit: "widescreen", crop: CROP_1520 } });
+    closePct(parseFloat(env2.el("aa-stream").style.height), 100 * 720 / 606, "re-cropped");
+    const ov = env2.el("aa-touch-overlay");
+    const ev = (x, y) => ({ pointerId: 1, pointerType: "touch", button: 0,
+                            clientX: x, clientY: y, preventDefault() {} });
+    ov.fire("pointerdown", ev(380, 540));
+    ov.fire("pointerup", ev(380, 540));
+    const taps2 = env2.sent.filter((s) => s[0] !== "cancel");
+    close(taps2[taps2.length - 1][2], (57 + 0.75 * 606) / 720, "touch follows the new crop");
+    // Same view again (every push carries it): nothing changes.
+    env2.el("aa-stream").style.height = "marker";
+    r.update({ aa_status: "running", aa_stream_epoch: 1,
+               aa_view: { fit: "widescreen", crop: CROP_1520 } });
+    assert.strictEqual(env2.el("aa-stream").style.height, "marker", "no re-apply without a change");
+    // Back to stretch after a restart.
+    r.update({ aa_status: "running", aa_stream_epoch: 1, aa_view: { fit: "stretch", crop: [0, 0, 1, 1] } });
+    assert.strictEqual(env2.el("aa-stream").style.height, "", "stretch clears the box");
+    r.unmount();
+}
 
 const stretched = screenRun({ fit: "stretch", crop: [0, 0, 1, 1] });
 assert.strictEqual(stretched.img.style.height || "", "", "stretch leaves the box alone");

@@ -181,14 +181,36 @@ class TestFinalContent:
         cfg = _load()
         assert cfg.get("display.dashboard.ui_scale") == 1.1
         assert UI_SCALE_MIN <= ui_scale_from_config(cfg) == 1.1 <= UI_SCALE_MAX
-        assert cfg.get("multimedia.aa_fit") == "crop"
+        assert cfg.get("multimedia.aa_fit") == "widescreen"
         assert cfg.get("multimedia.aa_dpi") == 160
+        assert cfg.get("multimedia.aa_resolution") == "720p"     # known good
         geo = aa_geometry(cfg)
+        assert geo["fit"] == "widescreen"
         assert geo["canvas"] == (1280, 720) and geo["margin"] == (0, 114)
+        assert geo["dpi"] == 160
         text = FINAL.read_text(encoding="utf-8")
-        # The crop must be verified on the car, and the way back is documented.
-        assert "MUSI zostać sprawdzone w aucie" in text
+        # What the mode does, that it must be verified on the car, and the
+        # way back are documented next to the key.
+        assert "telefon SAM układa szeroki interfejs" in text
+        assert "Do sprawdzenia w aucie" in text
         assert "aa_fit: stretch" in text
+        # The 720p reference of aa_dpi and per-resolution manual margins.
+        assert "podzieli je" in text and "osobne dla każdej rozdzielczości" in text
+
+    def test_deploy_doc_android_auto_section_is_single(self):
+        """WDROZENIE: the AA section says everything once — no leftover of
+        the pre-widescreen text (old table rows, 'crop' wording, a detached
+        table separator)."""
+        text = (REPO / "docs" / "WDROZENIE_M910Q.md").read_text(encoding="utf-8")
+        assert "`crop` (auto)" not in text
+        assert "**`crop` trzeba sprawdzić w aucie" not in text
+        start = text.index("`multimedia.aa_fit`")
+        section = text[start:text.index("## 14. Audio", start)]
+        assert not any(line.startswith("----------|") for line in section.splitlines())
+        assert section.count("Do sprawdzenia w aucie") == 1
+        # The honest cost figures and the 720p DPI reference are there.
+        assert "8–14 MB/s przy 1080p" in section and "16 % pikseli" in section
+        assert "podzielić przez 1,5" in section
 
     def test_bench_config_says_what_it_is(self):
         head = BENCH.read_text(encoding="utf-8").split("system:", 1)[0]

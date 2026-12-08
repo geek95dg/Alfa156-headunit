@@ -40,8 +40,20 @@ const Settings = {
         ["zasilanie", "modules_group_zasilanie", "Zasilanie i wybudzanie"],
     ],
 
-    // Android Auto settings & control
-    _aa: { autoRestart: true, loaded: false, restarting: false },
+    // Android Auto settings & control. `picture`: Settings → "Obraz Android
+    // Auto" = {fit, resolution, dpi, restart_needed} from /api/aa/config
+    // (normalised by aaPictureNorm), null until loaded; `pictureNote`: the
+    // last save error, shown under the card (amber when `pictureNoteWarn`);
+    // `liveStatus`: aa_status of the last live push (restart confirm).
+    _aa: { autoRestart: true, loaded: false, restarting: false,
+           picture: null, pictureNote: "", pictureNoteWarn: false, pictureBusy: false,
+           liveStatus: null },
+
+    // The only values the AA picture buttons send (POST /api/config
+    // whitelist in web_viewer.py: aa_fit / aa_resolution / aa_dpi).
+    AA_FITS: ["widescreen", "stretch"],
+    AA_RESOLUTIONS: ["720p", "1080p"],
+    AA_DPI_STEPS: [120, 140, 160, 180, 200],
 
     // Internet from the phone (Bluetooth PAN, src/network/phone_tether.py).
     // data.phone_tether = {state, ip, iface, hint} from the dashboard payload,
@@ -2199,9 +2211,128 @@ const Settings = {
             const res = await fetch("/api/aa/config");
             const data = await res.json();
             Settings._aa.autoRestart = !!data.auto_restart;
+            Settings._aa.picture = Settings.aaPictureNorm(data.picture);
             Settings._aa.loaded = true;
-            App.navigateTo("settings");
+            // Only redraw Settings while it is on screen (a delayed refresh
+            // after an AA restart must not pull the driver back here).
+            if (!App.getCurrentScreen || App.getCurrentScreen() === "settings") {
+                App.navigateTo("settings");
+            }
         } catch (e) {}
+    },
+
+    /** Server AA picture settings → known values only (anything else is
+     *  shown as "none selected", never put into the markup). */
+    aaPictureNorm(p) {
+        if (!p || typeof p !== "object") return null;
+        const fit = p.fit === "crop" ? "widescreen" : p.fit;
+        return {
+            fit: Settings.AA_FITS.includes(fit) ? fit : null,
+            resolution: Settings.AA_RESOLUTIONS.includes(p.resolution) ? p.resolution : null,
+            dpi: Number.isInteger(p.dpi) && p.dpi >= 80 && p.dpi <= 400 ? p.dpi : null,
+            restart_needed: p.restart_needed === true,
+        };
+    },
+
+    /** One choice button of the AA picture card; `v` is one of the
+     *  Settings.AA_* constants (never a server string). */
+    aaChoiceBtn(field, v, label, current) {
+        const isActive = v === current;
+        const style = (isActive
+            ? `background:var(--color-primary);color:#fff;border:1px solid var(--color-primary)`
+            : `background:var(--card-bg);color:var(--text-mid);border:1px solid var(--card-border)`)
+            + ";min-height:44px;min-width:44px";
+        const arg = typeof v === "number" ? String(v) : `'${v}'`;
+        return `<button class="px-3 py-2 rounded-lg text-xs font-bold hover:opacity-80" style="${style}" data-aa-${field}="${v}" aria-pressed="${isActive}" onclick="Settings.setAAPicture('${field}', ${arg})">${label}</button>`;
+    },
+
+    /** Settings → "Obraz Android Auto" (`aa` = Settings._aa). Values in the
+     *  markup are the Settings.AA_* constants; the server's copy (already
+     *  normalised by aaPictureNorm) only decides which button is lit and
+     *  whether the "restart AA now" row shows. All text is escaped. */
+    aaPictureCardHtml(aa, t) {
+        const esc = Settings._esc;
+        const p = (aa && aa.picture) || {};
+        const fitLabels = {
+            widescreen: t("aa_fit_widescreen", "Szeroki (zalecany)"),
+            stretch: t("aa_fit_stretch", "Rozciągnięty"),
+        };
+        const row = (title, desc, buttons) => `
+            <p class="text-[10px] font-bold uppercase tracking-wider mt-3 mb-1" style="color:var(--text-dim)">${esc(title)}</p>
+            <p class="text-[10px] mb-2" style="color:var(--text-dim)">${esc(desc)}</p>
+            <div class="flex gap-2" style="flex-wrap:wrap">${buttons}</div>`;
+        const restarting = !!(aa && aa.restarting);
+        const restart = p.restart_needed === true ? `
+            <div class="flex items-center justify-between gap-3 mt-3 rounded-lg" style="background:var(--color-surface);padding:10px" data-aa-picture-pending>
+                <p class="text-xs" style="color:var(--color-on-surface)">${esc(t("aa_picture_pending", "Android Auto działa jeszcze z poprzednimi ustawieniami obrazu."))}</p>
+                <button class="px-3 py-2 rounded-lg text-xs font-bold hover:opacity-80 flex items-center gap-1"
+                        style="background:var(--color-primary);color:#fff;min-height:44px"
+                        onclick="Settings.restartAAConfirm()" ${restarting ? "disabled" : ""}>
+                    <span class="material-symbols-outlined text-sm">sync</span>
+                    ${esc(restarting ? t("aa_restarting", "Restartowanie...") : t("aa_restart_now", "Restartuj AA teraz"))}
+                </button>
+            </div>` : "";
+        return `<div class="rounded-xl p-3 mt-3" style="background:var(--card-bg);border:1px solid var(--card-border)" data-aa-picture>
+            <p class="text-[10px] font-bold uppercase tracking-wider" style="color:var(--text-dim)">${esc(t("aa_picture", "Obraz Android Auto"))}</p>
+            <p class="text-[10px]" style="color:var(--text-dim)">${esc(t("aa_picture_hint", "Zmiana działa po restarcie AA (przycisk poniżej) albo przy następnym uruchomieniu auta."))}</p>
+            ${row(t("aa_fit", "Tryb obrazu AA"),
+                  t("aa_fit_desc", "Szeroki: telefon sam układa ekran w proporcjach panelu — nic nie jest rozciągane ani ucinane."),
+                  Settings.AA_FITS.map((v) => Settings.aaChoiceBtn("fit", v, esc(fitLabels[v]), p.fit)).join(""))}
+            ${row(t("aa_resolution", "Rozdzielczość AA"),
+                  t("aa_resolution_desc", "1080p: ostrzejszy tekst, ale więcej pracy dla telefonu i komputera."),
+                  Settings.AA_RESOLUTIONS.map((v) => Settings.aaChoiceBtn("resolution", v, v, p.resolution)).join(""))}
+            ${row(t("aa_dpi", "Skala AA (DPI)"),
+                  t("aa_dpi_desc", "Więcej = większe przyciski i napisy, mniej szczegółów mapy."),
+                  Settings.AA_DPI_STEPS.map((v) => Settings.aaChoiceBtn("dpi", v, String(v), p.dpi)).join(""))}
+            ${restart}
+            <p class="text-xs mt-2" style="color:${aa && aa.pictureNoteWarn ? "#fbbf24" : "#f87171"}" role="status" data-aa-picture-note>${esc((aa && aa.pictureNote) || "")}</p>
+        </div>`;
+    },
+
+    /** Settings → "Obraz Android Auto": save one of fit / resolution / dpi
+     *  through POST /api/config. Never restarts AA — the card offers the
+     *  restart button when the running AA uses other settings. */
+    async setAAPicture(field, value) {
+        const keys = { fit: "aa_fit", resolution: "aa_resolution", dpi: "aa_dpi" };
+        const allowed = { fit: Settings.AA_FITS, resolution: Settings.AA_RESOLUTIONS,
+                          dpi: Settings.AA_DPI_STEPS };
+        if (!keys[field] || !allowed[field].includes(value) || Settings._aa.pictureBusy) return;
+        const t = (k, fb) => App.t(k, fb);
+        const prev = Settings._aa.picture;
+        Settings._aa.picture = Object.assign({ fit: null, resolution: null, dpi: null,
+                                               restart_needed: false }, prev || {},
+                                             { [field]: value });
+        Settings._aa.pictureNote = "";
+        Settings._aa.pictureNoteWarn = false;
+        Settings._aa.pictureBusy = true;
+        App.navigateTo("settings");
+        try {
+            const res = await fetch("/api/config", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ [keys[field]]: value }),
+            });
+            const body = await res.json();
+            if (!res.ok || !body || body.ok !== true) throw new Error("refused");
+            const fresh = Settings.aaPictureNorm(body.aa_settings);
+            if (fresh) Settings._aa.picture = fresh;
+            if (body.persisted === false) {
+                // Saved in memory only: every engine-off is a hard power
+                // cut, so the setting is lost at the next car start (amber:
+                // a warning, not a refusal).
+                Settings._aa.pictureNote = t("aa_picture_not_persisted",
+                    "Nie zapisano na dysku — ustawienie zniknie po wyłączeniu auta");
+                Settings._aa.pictureNoteWarn = true;
+            }
+        } catch (e) {
+            Settings._aa.picture = prev;
+            Settings._aa.pictureNote = t("aa_picture_refused", "Nie udało się zapisać ustawienia AA");
+        } finally {
+            Settings._aa.pictureBusy = false;
+        }
+        if (!App.getCurrentScreen || App.getCurrentScreen() === "settings") {
+            App.navigateTo("settings");
+        }
     },
 
     async toggleAAAutoRestart() {
@@ -2220,6 +2351,58 @@ const Settings = {
         }
     },
 
+    /** "Restartuj AA teraz" on the picture card: with a live AA session
+     *  (navigation, a call) ask first — a stray tap must not drop it. Not
+     *  connected: restart at once. */
+    restartAAConfirm() {
+        if (Settings._aa.restarting) return;
+        if (Settings._aa.liveStatus !== "connected") {
+            Settings.restartAA();
+            return;
+        }
+        const esc = Settings._esc;
+        const t = (k, fb) => App.t(k, fb);
+        let overlay = document.getElementById("aa-restart-modal");
+        if (!overlay) {
+            overlay = document.createElement("div");
+            overlay.id = "aa-restart-modal";
+            document.body.appendChild(overlay);
+        }
+        overlay.className = "fixed inset-0 flex items-center justify-center p-4";
+        overlay.style.background = "rgba(0,0,0,0.85)";
+        overlay.style.zIndex = "200";
+        overlay.innerHTML = `
+            <div class="rounded-2xl p-6 shadow-2xl text-center"
+                 style="width:380px;max-width:100%;background:var(--card-bg);border:1px solid var(--card-border);color:var(--color-on-surface)">
+                <p class="text-xs mb-6" style="color:var(--text-mid)" data-aa-restart-confirm>${esc(t("aa_restart_confirm", "Android Auto rozłączy się na ok. 10 s (nawigacja/rozmowa). Restartować teraz?"))}</p>
+                <div class="flex gap-3 justify-center">
+                    <button class="rounded-xl text-xs font-bold hover:opacity-80"
+                            style="background:var(--card-border);color:var(--text-mid);padding:10px 20px;min-height:44px"
+                            onclick="document.getElementById('aa-restart-modal').remove()">
+                        ${esc(t("cancel", "Anuluj"))}
+                    </button>
+                    <button class="rounded-xl text-xs font-bold hover:opacity-80"
+                            style="background:var(--color-primary);color:#fff;padding:10px 24px;min-height:44px"
+                            onclick="document.getElementById('aa-restart-modal').remove(); Settings.restartAA()">
+                        ${esc(t("aa_restart_now", "Restartuj AA teraz"))}
+                    </button>
+                </div>
+            </div>`;
+    },
+
+    /** Live push: keep the card's "restart AA" hint true to what is
+     *  running (AA may be restarted from A2, by the watchdog or by a car
+     *  restart while the kiosk stays up). Returns true if it changed. */
+    aaLiveSync(data) {
+        if (!data) return false;
+        if (typeof data.aa_status === "string") Settings._aa.liveStatus = data.aa_status;
+        const p = Settings._aa.picture;
+        if (!p || typeof data.aa_restart_needed !== "boolean"
+            || p.restart_needed === data.aa_restart_needed) return false;
+        p.restart_needed = data.aa_restart_needed;
+        return true;
+    },
+
     async restartAA() {
         Settings._aa.restarting = true;
         App.navigateTo("settings");
@@ -2228,8 +2411,13 @@ const Settings = {
         } catch (e) {}
         setTimeout(() => {
             Settings._aa.restarting = false;
-            App.navigateTo("settings");
+            if (!App.getCurrentScreen || App.getCurrentScreen() === "settings") {
+                App.navigateTo("settings");
+            }
         }, 3000);
+        // restart() takes ~10 s; then the running AA has the new picture
+        // settings and the "restart AA" hint goes away.
+        setTimeout(() => Settings.aaLoad(true), 15000);
     },
 
     async modulesLoad(force) {
@@ -3072,6 +3260,10 @@ App.registerScreen("settings", (() => {
      *  re-render — that would reset the scroll position and the OSK. */
     function update(data) {
         const t = App.t.bind(App);
+        if (Settings.aaLiveSync(data)) {
+            const card = document.querySelector("[data-aa-picture]");
+            if (card) card.outerHTML = Settings.aaPictureCardHtml(Settings._aa, t);
+        }
         const key = _tetherKeyOf(data);
         if (key !== _tetherKey) {
             const slot = document.querySelector("[data-tether-slot]");
@@ -3248,6 +3440,7 @@ App.registerScreen("settings", (() => {
         }
         Settings.wifiLoad();
         Settings.modulesLoad();
+        Settings.aaLiveSync(data);
         Settings.aaLoad();
         if (data && data.crash_sms) {
             Settings.crashListen();
@@ -3513,6 +3706,9 @@ App.registerScreen("settings", (() => {
                     </div>
                     <div data-modules-card>${Settings.modulesCardHtml(Settings._modules, t)}</div>
                 </div>
+                <!-- Android Auto picture (multimedia.aa_fit / aa_resolution /
+                     aa_dpi) — POST /api/config, used from the next AA start. -->
+                ${Settings.aaPictureCardHtml(Settings._aa, t)}
                 <!-- System & Kiosk Control -->
                 <div class="rounded-xl p-3 mt-3" style="background:var(--card-bg);border:1px solid var(--card-border)">
                     <div class="flex items-center justify-between mb-3 gap-2 flex-wrap">
