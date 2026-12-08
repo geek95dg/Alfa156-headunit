@@ -6,10 +6,13 @@ Publishes volume changes to event bus for status bar display.
 Also serves as the module entry point (start_audio) called from main.py.
 """
 
-from typing import Any
+import threading
+import time
+from typing import Any, Callable, Optional
 
 from src.core.event_bus import EventBus
 from src.core.logger import get_logger
+from src.audio import audio_state as _as
 from src.audio.audio_state import AudioStateSaver, compute_startup_volume
 from src.audio.pipewire_ctrl import PipeWireController
 from src.audio.source_manager import SourceManager
@@ -18,7 +21,9 @@ from src.audio.spectrum import SpectrumAnalyzer
 
 log = get_logger("audio.volume")
 
-VOLUME_STEP = 5    # Percentage per step
+#: Default percentage per step. The live value is ``audio.volume_step``
+#: (one of audio_state.VOLUME_STEPS), read on every press.
+VOLUME_STEP = _as.DEFAULT_VOLUME_STEP
 VOLUME_MIN = 0
 VOLUME_MAX = 100
 
@@ -34,33 +39,50 @@ def _clamp_volume(value: Any, default: Any) -> Any:
     return max(VOLUME_MIN, min(VOLUME_MAX, value))
 
 
-def _step(value: Any) -> int:
-    """Step size of an input.volume_up/down event.
-
-    A positive int payload is a custom step (e.g. 10). Everything else —
-    None, a bool (``True`` from a key-press event is "pressed", not a step
-    of 1: bool is an int subclass, which is how a press used to move the
-    volume by 1 instead of VOLUME_STEP), zero, negatives, floats, strings —
-    means the default VOLUME_STEP.
-    """
+def _explicit_step(value: Any) -> Optional[int]:
+    """A positive int payload of input.volume_up/down (a custom step, e.g.
+    10), or None for "one press" — None, a bool (``True`` from a key-press
+    event is "pressed", not a step of 1: bool is an int subclass, which is
+    how a press used to move the volume by 1 instead of the step), zero,
+    negatives, floats, strings."""
     if isinstance(value, int) and not isinstance(value, bool) and 0 < value <= VOLUME_MAX:
         return value
-    return VOLUME_STEP
+    return None
+
+
+def _step(value: Any, default: int = VOLUME_STEP) -> int:
+    """Step size of an input.volume_up/down event: the explicit payload
+    step (see :func:`_explicit_step`) or ``default`` (the configured step)."""
+    explicit = _explicit_step(value)
+    return explicit if explicit is not None else default
 
 
 class VolumeController:
     """Master volume control with event bus integration.
 
     Subscribes to:
-        - input.volume_up: increase volume by VOLUME_STEP
-        - input.volume_down: decrease volume by VOLUME_STEP
+        - input.volume_up: increase volume by one step
+        - input.volume_down: decrease volume by one step
+
+    One step is ``audio.volume_step`` (1/2/3/4/5/10 %, default 5), read from
+    ``config`` on every press, so a change on the Audio screen applies at
+    once. A positive int payload is an explicit step and wins. The volume is
+    not snapped to a grid: it stays an int 0..100 and the ends are clamped,
+    so 3 - 5 reaches 0 and 98 + 5 reaches 100.
+
+    Optional acceleration (``audio.volume_accel``, off by default): presses
+    of the same direction closer than ``audio.volume_accel_ms`` form a
+    streak and the step grows (audio_state.accel_step). Explicit payload
+    steps are never accelerated.
 
     Publishes:
         - audio.volume: current volume percentage (0-100)
     """
 
     def __init__(self, pipewire: PipeWireController, event_bus: EventBus,
-                 initial_volume: int = 70, saver: Any = None):
+                 initial_volume: int = 70, saver: Any = None,
+                 config: Any = None,
+                 clock: Callable[[], float] = time.monotonic):
         self._pw = pipewire
         self._event_bus = event_bus
         self._volume = _clamp_volume(initial_volume, 70)
@@ -68,6 +90,13 @@ class VolumeController:
         # Debounced persistence of audio.last_volume (audio_state.py); None
         # = not saved. The initial level is not "the user's last volume".
         self._saver = saver
+        # Live source of audio.volume_step / volume_accel (None = defaults).
+        self._config = config
+        self._clock = clock
+        # Acceleration state: (direction, time) of the last press + streak.
+        self._accel_lock = threading.Lock()
+        self._last_press: Optional[tuple[int, float]] = None
+        self._streak = 0
 
         # Subscribe to input events
         self._event_bus.subscribe("input.volume_up", self._on_volume_up)
@@ -83,15 +112,41 @@ class VolumeController:
 
         log.info("VolumeController initialized at %d%%", self._volume)
 
+    @property
+    def volume_step(self) -> int:
+        """The configured step (percent), validated; read live."""
+        return _as.volume_step_from_config(self._config)
+
+    def _press_step(self, value: Any, direction: int) -> int:
+        """Step of one input.volume_up/down event (see the class doc)."""
+        explicit = _explicit_step(value)
+        if explicit is not None:
+            return explicit
+        step = self.volume_step
+        accel, window_s = _as.volume_accel_from_config(self._config)
+        if not accel:
+            return step
+        with self._accel_lock:
+            now = self._clock()
+            last = self._last_press
+            if (last is not None and last[0] == direction
+                    and 0.0 <= now - last[1] < window_s):
+                self._streak += 1
+            else:
+                self._streak = 0
+            self._last_press = (direction, now)
+            streak = self._streak
+        return _as.accel_step(step, streak)
+
     def _on_volume_up(self, topic: str, value: Any, timestamp: float) -> None:
         if self._muted:
             self.unmute()
-        self.set_volume(self._volume + _step(value))
+        self.set_volume(self._volume + self._press_step(value, 1))
 
     def _on_volume_down(self, topic: str, value: Any, timestamp: float) -> None:
         if self._muted:
             self.unmute()
-        self.set_volume(self._volume - _step(value))
+        self.set_volume(self._volume - self._press_step(value, -1))
 
     def _on_mute(self, topic: str, value: Any, timestamp: float) -> None:
         # SWC MUTE is a toggle.
@@ -213,8 +268,10 @@ def start_audio(config: Any, event_bus: EventBus, hal: Any = None,
     # volume capped at audio.startup_volume_max (startup_volume_mode: last);
     # an old config with only audio.master_volume still works.
     initial_vol = compute_startup_volume(config)
+    # The step (audio.volume_step) and the optional acceleration are read
+    # from the config on every press: the Audio screen changes them live.
     volume = VolumeController(pw, event_bus, initial_volume=initial_vol,
-                              saver=saver)
+                              saver=saver, config=config)
 
     # Nothing in the startup path used to unmute, so a card that came up muted
     # (a fresh Realtek usually does) stayed muted forever.

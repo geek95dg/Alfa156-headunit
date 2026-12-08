@@ -45,6 +45,18 @@ Keys from non-loopback /ws/input clients (a phone on the AP) never reach
 this class: the dispatcher passes their source "remote" straight through
 as plain volume keys.
 
+Plain volume keys (no lease) have the same two copies, and both used to
+change the volume — one detent moved it by TWO steps (10 % with the
+default 5 % step, i.e. only 10 detents from silence to full).
+:meth:`KnobFocus.volume_key` drops the echo: a key in the same direction
+from the OTHER source within ``dedup_s`` of the last counted one, and,
+while the Arduino HID is listening, a browser copy within
+VOLUME_ECHO_MAX_S of an evdev key (the browser copy may lag well behind on
+a busy kiosk; a fast spin is a stream of evdev keys, so the last browser
+copy is still near one). A lone browser key (a keyboard on the bench) still
+counts — unlike under a lease, the browser copy is not dropped blindly,
+because a lost volume key is worse than a lost slider step.
+
 Note: the wheel's VOL buttons send the same codes, so while a slider holds
 the lease they move the slider too (for at most ``ttl_s`` after the last
 step). Volume works again as soon as the lease ends.
@@ -71,6 +83,9 @@ DEFAULT_DEDUP_S = 0.15
 #: Bounds for the config values (swc.knob_focus_ttl_s / swc.knob_dedup_ms).
 TTL_RANGE_S = (1.0, 30.0)
 DEDUP_RANGE_S = (0.0, 0.3)
+#: Echo window of a browser volume key while the Arduino HID is listening
+#: (seconds), see the module docstring.
+VOLUME_ECHO_MAX_S = 0.5
 #: crash.sms_state states during which the knob must stay the volume knob.
 SMS_BUSY_STATES = ("armed", "pending", "sending")
 #: Step sources (ActionDispatcher): the evdev listeners and the kiosk.
@@ -135,6 +150,8 @@ class KnobFocus:
         self._last_activity = 0.0
         # (direction, source, time) of the last counted step — echo filter.
         self._last_step: Optional[tuple[int, str, float]] = None
+        # The same for plain volume keys (no lease), see volume_key().
+        self._last_volume_key: Optional[tuple[int, str, float]] = None
         if event_bus is not None:
             event_bus.subscribe("bt.call_state", self._on_call_state)
             event_bus.subscribe("crash.sms_state", self._on_sms_state)
@@ -239,6 +256,27 @@ class KnobFocus:
             state = self._state_locked()
         self._publish(state)
         return True
+
+    def volume_key(self, delta: int, source: str = "evdev") -> bool:
+        """Should this plain VOL+/VOL- (no lease) change the volume?
+
+        False = it is the second copy of a key already counted (see the
+        module docstring). Anything this filter does not know (another
+        source, another delta) counts.
+        """
+        if delta not in (1, -1) or source not in SOURCES:
+            return True
+        with self._lock:
+            now = self._clock()
+            window = self._dedup
+            if source == "browser" and self._prefer_evdev_safe():
+                window = max(window, VOLUME_ECHO_MAX_S)
+            last = self._last_volume_key
+            if (last is not None and last[0] == delta and last[1] != source
+                    and 0.0 <= now - last[2] < window):
+                return False
+            self._last_volume_key = (delta, source, now)
+            return True
 
     def state(self) -> dict:
         """``{"target": str|None, "seq": int, "steps": int}`` for the payload.

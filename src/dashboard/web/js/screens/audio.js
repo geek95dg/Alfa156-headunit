@@ -8,7 +8,9 @@
  * section — mode Lustro (copy of the front) / Przestrzeń (ambience matrix)
  * on the title line, width (%) and delay (ms) knob rows, enabled only in
  * "Przestrzeń" mode on a graph with the matrix and switched in place (no
- * redraw) — then the EQ presets, the volume at start and Back / Reboot.
+ * redraw) — then the EQ presets, the volume at start with the volume
+ * step selector ("Krok głośności": 1/2/3/4/5/10 % per VOL+/VOL- with the
+ * number of presses, saved at once) and Back / Reboot.
  *
  * Height at 1520x720 (measured in Chromium, tests/js/
  * audio_layout_browser_smoke.js): the content area starts at ~71 px under
@@ -216,6 +218,55 @@ const AudioSettings = {
         return AudioSettings._postQuiet({ startup_volume_mode: mode });
     },
 
+    // ── volume step (audio.volume_step) ───────────────────────────────
+
+    /** Steps the backend accepts (audio_state.VOLUME_STEPS); the server's
+     *  list is filtered through this, never trusted as markup. */
+    VOLUME_STEPS: [1, 2, 3, 4, 5, 10],
+
+    /** A valid step or null. */
+    validStep(raw) {
+        // A number, or a digit string from a data-* attribute (not a bool).
+        if (typeof raw !== "number" && !(typeof raw === "string" && /^[0-9]{1,2}$/.test(raw))) return null;
+        const n = Number(raw);
+        return Number.isInteger(n) && AudioSettings.VOLUME_STEPS.includes(n) ? n : null;
+    },
+
+    /** The choices to show: the server's list ∩ VOLUME_STEPS (all of them
+     *  when the server sent none). */
+    volumeSteps(st) {
+        const list = st && Array.isArray(st.volume_steps) ? st.volume_steps : null;
+        if (!list) return AudioSettings.VOLUME_STEPS.slice();
+        const out = [];
+        for (const v of list) {
+            const n = AudioSettings.validStep(v);
+            if (n !== null && !out.includes(n)) out.push(n);
+        }
+        return out.length ? out : AudioSettings.VOLUME_STEPS.slice();
+    },
+
+    /** Presses from 0 to 100 % (the last may be shorter: 3 % → 34). */
+    stepCount(step) {
+        const n = AudioSettings.validStep(step) || 5;
+        return Math.ceil(100 / n);
+    },
+
+    /** Optimistic like the rear mode: a rejected POST puts the old step back. */
+    async setVolumeStep(raw) {
+        const step = AudioSettings.validStep(raw);
+        if (step === null) return;
+        const st = AudioSettings._state;
+        const prev = st ? st.volume_step : undefined;
+        if (st) st.volume_step = step;
+        AudioScreen.refreshStartup();
+        const ok = await AudioSettings._postQuiet({ volume_step: step });
+        if (!ok && st && AudioSettings._state === st && st.volume_step === step) {
+            st.volume_step = prev;
+            AudioScreen.refreshStartup();
+        }
+        return ok;
+    },
+
     /** Startup sliders / steppers: shown at once, committed debounced. */
     _queueStartup(key, val) {
         const st = AudioSettings._state;
@@ -382,7 +433,39 @@ const AudioScreen = (() => {
             <div data-startup-cap aria-disabled="${capOff ? "true" : "false"}" style="opacity:${capOff ? ".45" : "1"}">
                 ${stepper("startup_volume_max", cap, _t("startup_volume_cap", "Limit (tryb ostatnia)"))}
             </div>
-            <p data-startup-hint style="font-size:12px;margin:6px 0 0;color:var(--text-dim)">${_esc(hint)}</p>`;
+            <p data-startup-hint style="font-size:12px;margin:6px 0 0;color:var(--text-dim)">${_esc(hint)}</p>
+            ${_volumeStepHtml(st)}`;
+    }
+
+    /** Polish plural of "krok" for a count (1 krok, 2-4 kroki, 5+ kroków;
+     *  12-14 kroków). English: one / many through the same keys. */
+    function _stepWord(n) {
+        if (n === 1) return _t("volume_step_one", "krok");
+        const d = n % 10, h = n % 100;
+        if (d >= 2 && d <= 4 && !(h >= 12 && h <= 14)) return _t("volume_step_few", "kroki");
+        return _t("volume_step_many", "kroków");
+    }
+
+    function _currentStep(st) {
+        return AudioSettings.validStep(st && st.volume_step) || 5;
+    }
+
+    /** "Krok głośności": one 44 px button per allowed step with its count. */
+    function _volumeStepHtml(st) {
+        const cur = _currentStep(st);
+        const btns = AudioSettings.volumeSteps(st).map(n => {
+            const count = AudioSettings.stepCount(n);
+            const on = n === cur;
+            return `<button type="button" class="audio-btn${on ? " is-active" : ""}" data-volume-step="${n}"
+                    aria-pressed="${on ? "true" : "false"}" style="flex-direction:column;gap:0;padding:4px 2px;line-height:1.15">
+                    <span style="font-size:16px">${n} %</span>
+                    <span style="font-size:11px;font-weight:600;opacity:.85">${count} ${_esc(_stepWord(count))}</span>
+                </button>`;
+        }).join("");
+        return `<p style="font-size:14px;font-weight:700;color:var(--text-mid);margin:12px 0 6px">${_esc(_t("volume_step", "Krok głośności"))}</p>
+            <div data-volume-steps role="group" aria-label="${_esc(_t("volume_step", "Krok głośności"))}"
+                 style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">${btns}</div>
+            <p style="font-size:12px;margin:6px 0 0;color:var(--text-dim)">${_esc(_t("volume_step_hint", "O ile zmienia głośność jeden ząbek pokrętła / VOL+ VOL−"))}</p>`;
     }
 
     function _channelsHtml(st) {
@@ -617,6 +700,8 @@ const AudioScreen = (() => {
             if (m) { AudioSettings.setStartupMode(m.value); return; }
             const rm = _attr(e.target, "data-rear-mode", root);
             if (rm) { AudioSettings.setRearMode(rm.value); return; }
+            const vs = _attr(e.target, "data-volume-step", root);
+            if (vs) { AudioSettings.setVolumeStep(vs.value); return; }
             const s = _attr(e.target, "data-audio-step", root);
             if (s) {
                 const key = s.value;
@@ -784,6 +869,13 @@ const AudioScreen = (() => {
         if (hint) hint.textContent = mode === "last"
             ? _t("startup_hint_last", "Po starcie ostatnia głośność, ale nie więcej niż limit")
             : _t("startup_hint_default", "Po starcie zawsze głośność domyślna");
+        const cur = _currentStep(st);
+        for (const n of AudioSettings.volumeSteps(st)) {
+            const b = root.querySelector(`[data-volume-step="${n}"]`);
+            if (!b) continue;
+            if (b.classList) b.classList.toggle("is-active", n === cur);
+            if (typeof b.setAttribute === "function") b.setAttribute("aria-pressed", n === cur ? "true" : "false");
+        }
         for (const key of ["startup_volume", "startup_volume_max"]) {
             const v = String(_int(st[key], 0, 100, 0));
             const label = root.querySelector(`[data-audio-num-value="${key}"]`);

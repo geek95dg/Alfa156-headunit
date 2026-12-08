@@ -3711,7 +3711,11 @@ class WebViewer:
             cap = _as.clamp_int(get("audio.startup_volume_max"), 0, 100,
                                 _as.DEFAULT_STARTUP_VOLUME_MAX)
             return {"startup_volume": default, "startup_volume_mode": mode,
-                    "startup_volume_max": cap}
+                    "startup_volume_max": cap,
+                    # VOL+/VOL- step (read live by VolumeController) and
+                    # the choices the Audio screen offers.
+                    "volume_step": _as.volume_step_from_config(cfg),
+                    "volume_steps": list(_as.VOLUME_STEPS)}
 
         def _audio_rear_settings(pw) -> dict:
             """rear_mode / rear_width / rear_delay_ms (re-validated for the UI)."""
@@ -3817,6 +3821,13 @@ class WebViewer:
                 mode = data["startup_volume_mode"]
                 if mode not in _as.STARTUP_MODES:
                     errors.append("startup_volume_mode")
+            # A whitelist (audio_state.VOLUME_STEPS), not a clamp: 7 is
+            # rejected rather than silently turned into something else.
+            volume_step = None
+            if "volume_step" in data:
+                volume_step = _as.valid_volume_step(data["volume_step"], None)
+                if volume_step is None:
+                    errors.append("volume_step")
             if errors:
                 return jsonify({"ok": False, "error": "invalid", "fields": errors}), 400
 
@@ -3831,7 +3842,8 @@ class WebViewer:
                 return jsonify({"ok": False, "error": "audio not available"}), 503
             startup_changes = [(k, v) for k, v in (("startup_volume", startup),
                                                    ("startup_volume_mode", mode),
-                                                   ("startup_volume_max", startup_max))
+                                                   ("startup_volume_max", startup_max),
+                                                   ("volume_step", volume_step))
                                if v is not None]
             cfg = viewer._config
             if startup_changes and cfg is None:
@@ -3851,7 +3863,9 @@ class WebViewer:
                         legacy = False
                     if legacy:
                         cfg.set("audio.master_volume", startup)
-                persisted = _save_config(cfg, "audio startup volume")
+                # Saved at once (atomic), not through the debounced
+                # AudioStateSaver: these are rare, deliberate settings.
+                persisted = _save_config(cfg, "audio startup volume / step")
 
             ok = True
             if preset is not None:

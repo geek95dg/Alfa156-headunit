@@ -988,6 +988,9 @@ wtedy naprawdę.
 | `startup_volume` | `25` | `25` | głośność po starcie (zmienialna z ekranu Audio przez API) |
 | `startup_volume_mode` | `default` | `default` | `last` = ostatnia głośność, ale najwyżej `startup_volume_max` |
 | `startup_volume_max` | `45` | `45` | sufit dla trybu `last` |
+| `volume_step` | `5` | `5` | krok VOL+/VOL− w %: `1`, `2`, `3`, `4`, `5` albo `10` (inna wartość = 5), zmienialny na ekranie Audio |
+| `volume_accel` | `false` | `false` | przyspieszenie pokrętła przy szybkim obrocie |
+| `volume_accel_ms` | `200` | `200` | ząbki bliżej niż tyle ms (80..400) liczą się jako „szybki obrót” |
 | `rear_mode` | `ambience` | `ambience` | tył: `mirror` = kopia przodu, `ambience` = przestrzeń (matryca + opóźnienie), patrz niżej |
 | `rear_width` | `60` | `60` | szerokość przestrzeni 0..100 % (0 = kopia przodu) |
 | `rear_delay_ms` | `10` | `10` | opóźnienie tyłu 0..30 ms (tylko w trybie `ambience`) |
@@ -1108,14 +1111,56 @@ pokrętłem panelu):
 * Kanały tylne bez dźwięku w ogóle → to nie matryca: `alsamixer -c <karta>`
   (Surround/Rear) i fader, jak wyżej.
 
+#### Krok głośności
+
+Jedno VOL+/VOL− (ząbek pokrętła panelu, przycisk na kierownicy, klawisz)
+zmienia głośność o `audio.volume_step` procent. Ekran Audio ma pod
+„Głośność po starcie” wybór **Krok głośności** z liczbą kroków od ciszy do
+maksimum:
+
+| Krok | Kroków 0 → 100 |
+|------|----------------|
+| 1 % | 100 |
+| 2 % | 50 |
+| 3 % | 34 (ostatni krótszy: 99 → 100) |
+| 4 % | 25 |
+| 5 % | 20 (domyślnie, jak dotąd) |
+| 10 % | 10 |
+
+* Zmiana działa od razu (BCM czyta krok przy każdym naciśnięciu) i od razu
+  zapisuje się do `config/local.yaml` (zapis atomowy) — to rzadkie,
+  świadome ustawienie, więc nie czeka na zbiorczy zapis co 3 s.
+* Głośność nie jest „przyciągana” do siatki kroku: zostaje liczbą 0..100,
+  a końce są obcinane, więc z 3 % krokiem 5 % zawsze dojdziesz do 0 i do
+  100. Głośność po starcie i limit działają tak samo przy każdym kroku.
+* Suwak głośności na ekranie A1 ustawia dowolną wartość (co 1 %) —
+  krok dotyczy tylko VOL+/VOL−.
+* **Jeden ząbek = jeden krok.** Każdy ząbek dociera do BCM dwiema drogami
+  (evdev z Pro Micro i kopia z przeglądarki kiosku) i dotąd obie zmieniały
+  głośność — ząbek dawał 2 × 5 = 10 %, czyli tylko 10 kroków. Teraz kopia
+  jest odrzucana: ten sam kierunek z drugiego źródła w ciągu
+  `swc.knob_dedup_ms` (150 ms), a przy podłączonym Pro Micro kopia
+  z przeglądarki do 0,5 s po ząbku z evdev. Pojedynczy klawisz
+  z przeglądarki (klawiatura na stanowisku) dalej działa.
+* **Przyspieszenie** (`audio.volume_accel: true`, domyślnie wyłączone):
+  ząbki w tym samym kierunku bliżej niż `volume_accel_ms` to „szybki
+  obrót” — co 2 ząbki krok rośnie o jeden (x2, x3, najwyżej x4), ale nigdy
+  ponad 10 % na ząbek. Z krokiem 1 % wolny obrót daje precyzję, szybki
+  przechodzi skalę w kilkunastu ząbkach. Drabinka rezystorowa nie wyśle
+  ząbków częściej niż co ok. 120 ms, dlatego domyślne okno to 200 ms, a nie
+  80 ms. Przerwa albo zmiana kierunku wraca do zwykłego kroku. Kroki
+  podane jawnie w zdarzeniu (np. `input.volume_up` z liczbą) nigdy nie są
+  przyspieszane.
+
 ### 14.2 Ekran Audio i pokrętło panelu
 
 Ekran Audio jest ułożony pod główny ekran 1520×720: bas/sopran i
 fader/balans jako szerokie suwaki z kreską środka i przyciskami −/+,
 korektor 10-pasmowy jako szerokie suwaki pionowe, obok presety, głośność po
 starcie (tryb **Domyślna / Ostatnia**, wartość domyślna, limit dla trybu
-„ostatnia”) i układ wyjścia (**Kwadro / Stereo**, tylko do odczytu — zmiana
-przez `audio.channels`). Wszystkie pola dotykowe mają co najmniej 44 px.
+„ostatnia”), krok głośności (1/2/3/4/5/10 % z liczbą kroków) i układ
+wyjścia (**Kwadro / Stereo**, tylko do odczytu — zmiana przez
+`audio.channels`). Wszystkie pola dotykowe mają co najmniej 44 px.
 Zmiana suwaka nie przerysowuje ekranu i idzie do BCM ok. 0,4 s po ostatnim
 ruchu (na żywo, bez przerwy w dźwięku).
 

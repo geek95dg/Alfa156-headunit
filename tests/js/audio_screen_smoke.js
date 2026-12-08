@@ -21,7 +21,10 @@
 // defaults (60 % / 10 ms); a failed mode POST puts the old mode back; the
 // error line sits above the rear section; websocket updates (audio_channels
 // / audio_rear) apply in place, keep the slider the knob drives, and a
-// stereo <-> quad change redraws.
+// stereo <-> quad change redraws. Volume step ("Krok głośności"): the
+// whitelist / count / plural helpers, one 44 px button per step (server
+// list filtered), an optimistic in-place change with one POST, and a
+// rejected POST that puts the old step back.
 // Exits non-zero on failure, prints "ok" on success.
 "use strict";
 const assert = require("assert");
@@ -518,6 +521,67 @@ const flush = () => new Promise(r => setImmediate(r));
     ctx.App.t = (key, fallback) => (key === "fader_needs_quad" ? "<img src=x>" : fallback || key);
     html = draw(baseState({ configured: 2, active: 2 })).html;
     assert.ok(!html.includes("<img src=x>") && html.includes("&lt;img src=x&gt;"), html);
+    ctx.App.t = (key, fallback) => fallback || key;
+
+    // ── volume step ("Krok głośności") ────────────────────────────────
+    // Pure helpers.
+    assert.strictEqual(Audio.validStep(2), 2);
+    assert.strictEqual(Audio.validStep("3"), 3);
+    for (const bad of [0, 6, 7, 11, 2.5, "x", null, undefined, true]) {
+        assert.strictEqual(Audio.validStep(bad), null, String(bad));
+    }
+    assert.deepStrictEqual([1, 2, 3, 4, 5, 10].map(s => Audio.stepCount(s)), [100, 50, 34, 25, 20, 10]);
+    assert.strictEqual(Audio.stepCount(7), 20, "garbage = the default 5 %");
+    assert.deepStrictEqual(Array.from(Audio.volumeSteps({})), [1, 2, 3, 4, 5, 10]);
+    // The server list is filtered through the whitelist (no markup from it).
+    assert.deepStrictEqual(Array.from(Audio.volumeSteps({ volume_steps: [2, "<b>", 7, 2, 10] })), [2, 10]);
+    assert.deepStrictEqual(Array.from(Audio.volumeSteps({ volume_steps: ["<b>"] })), [1, 2, 3, 4, 5, 10]);
+
+    // Markup: one 44 px button (.audio-btn) per step with its count and the
+    // Polish plural; the configured step is active.
+    const vsState = Object.assign(baseState({ configured: 4, active: 4 }),
+                                  { volume_step: 2, volume_steps: [1, 2, 3, 4, 5, 10, "<x>"] });
+    html = draw(vsState).html;
+    assert.ok(html.includes("Krok głośności"), "title");
+    for (const n of [1, 2, 3, 4, 5, 10]) {
+        const m = html.match(new RegExp(`<button[^>]*data-volume-step="${n}"[^>]*>`));
+        assert.ok(m, `step ${n}`);
+        assert.ok(m[0].includes('class="audio-btn'), "44 px target class");
+        assert.strictEqual(m[0].includes("is-active"), n === 2, `active ${n}`);
+    }
+    assert.ok(!html.includes("<x>"), "server garbage not rendered");
+    assert.ok(html.includes("100 kroków") && html.includes("50 kroków") && html.includes("34 kroki")
+              && html.includes("25 kroków") && html.includes("10 kroków"), html);
+    assert.ok(!/onclick=/i.test(html), "no inline handlers");
+
+    // A tap: optimistic, POST {volume_step}, refreshed in place.
+    posts.length = 0;
+    state = Object.assign({}, vsState);
+    const cv = draw(vsState);
+    const rv = cv.firstElementChild;
+    const wv = cv.writes;
+    rv.dispatch("click", { target: rv.el("data-volume-step", "10") });
+    assert.strictEqual(Audio._state.volume_step, 10);
+    assert.ok(rv.el("data-volume-step", "10").classList.contains("is-active"));
+    assert.strictEqual(rv.el("data-volume-step", "10").getAttribute("aria-pressed"), "true");
+    assert.ok(!rv.el("data-volume-step", "2").classList.contains("is-active"));
+    await flush(); await flush();
+    assert.deepStrictEqual(posts, [{ volume_step: 10 }]);
+    assert.strictEqual(cv.writes, wv, "no full redraw");
+    // Garbage is never sent.
+    posts.length = 0;
+    await Audio.setVolumeStep(7);
+    await Audio.setVolumeStep("<b>");
+    assert.deepStrictEqual(posts, []);
+    // A rejected POST puts the previous step back.
+    postStatus = 400;
+    await Audio.setVolumeStep(1);
+    assert.strictEqual(Audio._state.volume_step, 10);
+    assert.ok(rv.el("data-volume-step", "10").classList.contains("is-active"));
+    assert.ok(!rv.el("data-volume-step", "1").classList.contains("is-active"));
+    postStatus = 200;
+    screen.unmount();
+    await flush();
 
     console.log("ok");
 })().catch(e => { console.error(e); process.exit(1); });

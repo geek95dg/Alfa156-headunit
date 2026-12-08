@@ -443,6 +443,23 @@ audio:
   startup_volume: 25
   startup_volume_mode: default
   startup_volume_max: 45
+  # Krok głośności: o ile % zmienia głośność jedno VOL+/VOL- (pokrętło
+  # panelu, kierownica, klawisze). Dozwolone: 1, 2, 3, 4, 5, 10 — inna
+  # wartość = 5. Zmienialne na ekranie Audio (od razu, bez restartu).
+  #   krok  1 % = 100 kroków od ciszy do max
+  #   krok  2 % =  50 kroków
+  #   krok  3 % =  34 kroki (ostatni krok krótszy: 99 -> 100)
+  #   krok  4 % =  25 kroków
+  #   krok  5 % =  20 kroków (jak dotąd)
+  #   krok 10 % =  10 kroków
+  volume_step: 5
+  # Przyspieszenie pokrętła: szybki obrót (ząbki w tym samym kierunku co
+  # mniej niż volume_accel_ms, 80..400) zwiększa krok — co 2 ząbki o jeden
+  # krok więcej, najwyżej x4 i najwyżej 10 % na ząbek. Przydaje się przy
+  # małym kroku (1-2 %). Ząbki z drabinki rezystorowej przychodzą nie
+  # częściej niż co ok. 120 ms, stąd domyślne 200 ms (nie 80).
+  volume_accel: false
+  volume_accel_ms: 200
   spectrum_enabled: true
   # Pasek widma na A1: monitor sinka z muzyką (bcm_eq_sink albo sink sprzętowy).
   # Poziom pasma w dBFS: podłoga = pusty pasek, sufit = pełny.

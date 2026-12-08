@@ -183,6 +183,17 @@ class ActionDispatcher:
                 log.debug("Key %d (%s) → knob step %+d%s", keycode, source, delta,
                           "" if counted else " (duplicate)")
                 return True
+            # No lease: still a volume key, but each detent arrives twice
+            # (evdev + the kiosk's copy) — count it once (knob_focus.py).
+            try:
+                counts = knob.volume_key(delta, source)
+            except Exception:
+                # The filter must never take the volume away.
+                log.debug("Volume echo check failed", exc_info=True)
+                counts = True
+            if not counts:
+                log.debug("Key %d (%s) → volume echo dropped", keycode, source)
+                return True
         action = self._keymap.get(keycode)
         if action:
             self._event_bus.publish(action, True)

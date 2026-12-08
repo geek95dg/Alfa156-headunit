@@ -50,6 +50,25 @@ DEFAULT_STARTUP_VOLUME = 25
 #: restoring "full blast" from yesterday at engine start is a hearing risk.
 DEFAULT_STARTUP_VOLUME_MAX = 45
 
+#: Allowed ``audio.volume_step`` values (percent per VOL+/VOL- press). A
+#: whitelist rather than a 1..10 range: every value gives a distinct number
+#: of presses across 0..100 (100, 50, 34, 25, 20, 10), which is what the
+#: Audio screen offers; 6..9 % would only add near-duplicates of 5 and 10.
+VOLUME_STEPS = (1, 2, 3, 4, 5, 10)
+#: 5 % = 20 presses from silence to full: the behaviour before the setting.
+DEFAULT_VOLUME_STEP = 5
+
+#: Optional knob acceleration (``audio.volume_accel``). Presses of the same
+#: direction closer than the window (``audio.volume_accel_ms``) form a
+#: streak; every ACCEL_EVERY presses of the streak add one step, up to
+#: ACCEL_MAX_MULT steps and never more than ACCEL_MAX_STEP % per press
+#: (or the plain step, if that is larger).
+DEFAULT_ACCEL_MS = 200
+ACCEL_MS_RANGE = (80, 400)
+ACCEL_EVERY = 2
+ACCEL_MAX_MULT = 4
+ACCEL_MAX_STEP = 10
+
 #: Fader/balance attenuation at the far end of the scale (±10). -40 dB is
 #: practically silent on a car amplifier but, unlike a hard 0, keeps the
 #: taper smooth; position ±10 maps to exactly 0.0 (fully off) below.
@@ -231,6 +250,52 @@ def rear_matrix_params(mode: Any, width_pct: Any, delay_ms: Any) -> dict[str, fl
         "shelf_db": REAR_SHELF_MAX_CUT_DB * w,
         "delay_s": delay / 1000.0,
     }
+
+
+# ── Volume step ─────────────────────────────────────────────────────────────
+
+def valid_volume_step(value: Any, default: Optional[int] = DEFAULT_VOLUME_STEP) -> Optional[int]:
+    """``value`` if it is one of VOLUME_STEPS (a real int, not bool), else
+    ``default``. No clamping or rounding: 7 is not "almost 5"."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return default
+    return value if value in VOLUME_STEPS else default
+
+
+def volume_step_count(step: Any) -> int:
+    """Presses from 0 to 100 % with ``step`` (the last one may be shorter:
+    3 % → 34, because 99 + 3 is clamped to 100)."""
+    step = valid_volume_step(step)
+    return -(-VOLUME_MAX // step)
+
+
+def volume_step_from_config(config: Any) -> int:
+    """``audio.volume_step`` from the config, read live (no restart)."""
+    if config is None:
+        return DEFAULT_VOLUME_STEP
+    try:
+        return valid_volume_step(config.get("audio.volume_step", DEFAULT_VOLUME_STEP))
+    except Exception:
+        return DEFAULT_VOLUME_STEP
+
+
+def volume_accel_from_config(config: Any) -> tuple[bool, float]:
+    """``(audio.volume_accel, window in seconds)``; off for garbage."""
+    if config is None:
+        return False, DEFAULT_ACCEL_MS / 1000.0
+    try:
+        on = config.get("audio.volume_accel", False) is True
+        ms = clamp_int(config.get("audio.volume_accel_ms", DEFAULT_ACCEL_MS),
+                       ACCEL_MS_RANGE[0], ACCEL_MS_RANGE[1], DEFAULT_ACCEL_MS)
+    except Exception:
+        return False, DEFAULT_ACCEL_MS / 1000.0
+    return on, ms / 1000.0
+
+
+def accel_step(step: int, streak: int) -> int:
+    """The step of the ``streak``-th fast press in a row (0 = not fast)."""
+    mult = min(ACCEL_MAX_MULT, 1 + max(0, streak) // ACCEL_EVERY)
+    return min(step * mult, max(step, ACCEL_MAX_STEP))
 
 
 # ── Startup volume ──────────────────────────────────────────────────────────
