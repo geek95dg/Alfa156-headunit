@@ -97,14 +97,18 @@ App.registerScreen("a2", (() => {
         container.innerHTML = `<div class="screen-container ${bgCls}">
             <main class="content-area relative overflow-hidden bg-black">
                 <div id="aa-status-badge">${view.badge}</div>
-                <!-- AA Canvas fills the full BCM content area. AA can change
-                     resolution at runtime — _aa_canvas_size() gives autoapp
-                     the same dimensions we render into here, so 1 px on
-                     screen == 1 px in the Xvfb capture and touch coordinates
-                     map 1:1 with no letterboxing. The canvas is never
-                     resized for gestures: edge gestures are recognised by
-                     AATouch on top of it. -->
-                <div id="aa-canvas" class="absolute inset-0">
+                <!-- AA Canvas fills the full BCM content area.
+                     multimedia.aa_fit "stretch": _aa_canvas_size() gives
+                     autoapp the panel's dimensions, the capture fills the
+                     panel and touch coordinates map 1:1.
+                     "crop": the canvas is the 16:9 AA frame with black
+                     margins the phone keeps free; mount() enlarges and
+                     shifts the <img> so only the UI part shows (AAView,
+                     overflow hidden here) and AATouch maps touches through
+                     the same crop. The canvas is never resized for
+                     gestures: edge gestures are recognised by AATouch on
+                     top of it. -->
+                <div id="aa-canvas" class="absolute inset-0" style="overflow:hidden;">
                     <img id="aa-stream" alt=""
                          class="absolute inset-0 w-full h-full object-fill z-0"
                          style="display:none;">
@@ -192,9 +196,16 @@ App.registerScreen("a2", (() => {
         _lastStatus = data.aa_status || "unavailable";
         _lastEpoch = data.aa_stream_epoch || 0;
         _lastAutoRestart = !!data.aa_auto_restart;
-        AATouch.attach(document.getElementById("aa-touch-overlay"));
+        // Crop (multimedia.aa_fit) from /api/config — fixed while AA runs;
+        // changing it needs an AA restart anyway.
+        const cfg = (typeof App.getConfig === "function" && App.getConfig()) || {};
+        const crop = AAView.normCrop(cfg.aa_view);
+        AATouch.attach(document.getElementById("aa-touch-overlay"), crop);
         const img = document.getElementById("aa-stream");
-        if (img) AAStream.start(img, () => _lastStatus);
+        if (img) {
+            AAView.applyTo(img, crop);
+            AAStream.start(img, () => _lastStatus);
+        }
         // BCM restarted / Wi-Fi blip: the old MJPEG connection is dead.
         _onConnection = (connected) => { if (connected) AAStream.reconnectSoon(); };
         DataStore.subscribe("_connection", _onConnection);
@@ -238,6 +249,73 @@ App.registerScreen("a2", (() => {
 
     return { render, mount, update, unmount };
 })());
+
+/**
+ * Crop of the AA canvas (multimedia.aa_fit: crop). Pure functions, exported
+ * as window.BCMAAView for the node test (tests/js/aa_crop_smoke.js).
+ *
+ * The server sends aa_view = {fit, crop: [left, top, width, height]} as
+ * fractions of the canvas (src/multimedia/openauto.py aa_view). On the
+ * 1520x720 panel at 720p the canvas is the 1280x720 frame, the phone draws
+ * its UI in the middle 1280x606 (MarginHeight 114), so crop =
+ * [0, 57/720, 1, 606/720]: the <img> is drawn 720/606 times the viewport
+ * height and moved up by 57/606 of it — the UI part fills the panel at
+ * 1520/1280 = 720/606 ≈ 1.19 in both directions, i.e. undistorted.
+ */
+const AAView = (() => {
+    const FULL = Object.freeze({ left: 0, top: 0, width: 1, height: 1 });
+
+    /** aa_view from the server → a sane crop; FULL for stretch / junk. */
+    function normCrop(view) {
+        if (!view || typeof view !== "object" || view.fit !== "crop") return FULL;
+        const c = view.crop;
+        if (!Array.isArray(c) || c.length !== 4) return FULL;
+        const [left, top, width, height] = c.map(Number);
+        if (![left, top, width, height].every(Number.isFinite)) return FULL;
+        // A crop of less than half the canvas is a broken config, not a margin.
+        if (left < 0 || top < 0 || width < 0.5 || height < 0.5 || width > 1 || height > 1
+            || left + width > 1.000001 || top + height > 1.000001) return FULL;
+        return { left, top, width, height };
+    }
+
+    function isFull(c) {
+        return !c || (c.left === 0 && c.top === 0 && c.width === 1 && c.height === 1);
+    }
+
+    const _pct = (v) => (Math.round(v * 1e6) / 1e4) + "%";
+
+    /** Box of the <img> relative to the viewport, in % — the crop region
+     *  lands exactly on the viewport. null = the default inset-0 box. */
+    function imgBox(c) {
+        if (isFull(c)) return null;
+        return {
+            left: _pct(-c.left / c.width), top: _pct(-c.top / c.height),
+            width: _pct(1 / c.width), height: _pct(1 / c.height),
+        };
+    }
+
+    /** Viewport fraction (0..1) → canvas fraction (what /ws/input wants). */
+    function toCanvas(rx, ry, c) {
+        const x = Math.min(1, Math.max(0, rx));
+        const y = Math.min(1, Math.max(0, ry));
+        if (isFull(c)) return [x, y];
+        return [c.left + x * c.width, c.top + y * c.height];
+    }
+
+    function applyTo(img, c) {
+        const box = imgBox(c);
+        const st = img.style;
+        if (!box) {
+            st.left = st.top = st.width = st.height = st.right = st.bottom = "";
+            return;
+        }
+        st.left = box.left; st.top = box.top; st.width = box.width; st.height = box.height;
+        st.right = "auto"; st.bottom = "auto";
+    }
+
+    return { FULL, normCrop, isFull, imgBox, toCanvas, applyTo };
+})();
+if (typeof window !== "undefined") window.BCMAAView = AAView;
 
 /**
  * MJPEG <img> lifecycle with reconnect backoff (1, 2, 4, 8, 10, 10… s).
@@ -334,7 +412,9 @@ const AAStream = (() => {
  * replayed). Moves are throttled to one per animation frame; while the
  * button is down the last position is re-sent every second so the server's
  * stuck-button watchdog (3 s) only fires when this page is really gone, not
- * during a long press. Coordinates are relative to the overlay (0..1).
+ * during a long press. Coordinates are relative to the overlay (0..1),
+ * mapped onto the canvas through the crop (AAView.toCanvas; identity for
+ * aa_fit: stretch).
  */
 const AATouch = (() => {
     const HEARTBEAT_MS = 1000;
@@ -348,6 +428,7 @@ const AATouch = (() => {
     let _lastPos = null;
     let _heartbeat = null;
     let _buttonDown = false;
+    let _crop = AAView.FULL;
 
     function _emit(action, x, y) {
         let rx = null;
@@ -355,8 +436,7 @@ const AATouch = (() => {
         if (action !== "cancel") {
             const r = _rect;
             if (!r || !(r.width > 0) || !(r.height > 0)) return;
-            rx = Math.min(1, Math.max(0, x / r.width));
-            ry = Math.min(1, Math.max(0, y / r.height));
+            [rx, ry] = AAView.toCanvas(x / r.width, y / r.height, _crop);
         }
         DataStore.sendAATouch(action, rx, ry);
     }
@@ -479,10 +559,12 @@ const AATouch = (() => {
         _tracker = null;
         _rect = null;
         _lastPos = null;
+        _crop = AAView.FULL;
     }
 
-    function attach(el) {
+    function attach(el, crop) {
         detach();
+        _crop = crop || AAView.FULL;
         const G = window.BCMGestures;
         if (!el || !G) return;
         _el = el;

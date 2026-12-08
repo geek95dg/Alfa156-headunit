@@ -1283,8 +1283,12 @@ App.registerScreen("a3", (() => {
         return `<div class="screen-container bg-[#1a0f0a] text-zinc-100">
             ${AppBar.render("heritage", data)}
             <main class="content-area flex overflow-hidden">
-                <!-- Left: Compact stats -->
-                <div class="w-[220px] p-4 flex flex-col gap-3 border-r border-amber-900/30 bg-[#221610] shrink-0">
+                <!-- Left: Compact stats. min-h-0 overflow-y-auto on the
+                     stacked side columns (here, A6 Modern, service, weather):
+                     on 1520x720 the content area is 720 - 7rem (~563 px at
+                     110 %, ~520 px at 140 %) while the column grows with the
+                     root font, so it scrolls instead of clipping. -->
+                <div class="w-[220px] p-4 flex flex-col gap-3 border-r border-amber-900/30 bg-[#221610] shrink-0 min-h-0 overflow-y-auto">
                     <h1 class="text-lg font-bold text-amber-500 uppercase tracking-wide amber-glow">${t("trip_title")}</h1>
                     <div class="p-3 rounded-lg bg-zinc-900/60 border border-zinc-800">
                         <p class="text-[9px] text-zinc-500 uppercase tracking-wider">${t("distance")}</p>
@@ -1351,7 +1355,7 @@ App.registerScreen("a3", (() => {
             ${AppBar.render("modern", data)}
             <main class="content-area p-4 overflow-hidden flex gap-3" style="background:#f1f5f9;">
                 <!-- Left: Stats -->
-                <div class="w-[200px] flex flex-col gap-2 shrink-0">
+                <div class="w-[200px] flex flex-col gap-2 shrink-0 min-h-0 overflow-y-auto">
                     <div class="bg-white rounded-xl p-3 shadow-sm border border-slate-200 flex-1 flex flex-col justify-between">
                         <div>
                             <span class="text-[9px] font-bold text-slate-400 uppercase tracking-wider">${t("trip_dist")}</span>

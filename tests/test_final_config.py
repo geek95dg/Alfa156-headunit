@@ -166,12 +166,29 @@ class TestFinalContent:
         assert cfg.get("multimedia.aa_auto_restart") is True
         assert cfg.get("swc.mapping.mute") == ["SWC_VOICE", "SWC2_MUTE"]
 
-    def test_screen_is_7_inch_with_the_10_inch_values_in_comments(self):
+    def test_screen_is_1520x720_with_the_other_panels_in_comments(self):
         cfg = _load()
         for key in ("dashboard", "multimedia"):
-            assert (cfg.get(f"display.{key}.width"), cfg.get(f"display.{key}.height")) == (1024, 600)
+            assert (cfg.get(f"display.{key}.width"), cfg.get(f"display.{key}.height")) == (1520, 720)
         text = FINAL.read_text(encoding="utf-8")
-        assert text.count('# 10,1": 1280') == 2 and text.count('# 10,1": 800') == 2
+        # 7" and 10,1" values stay next to all four keys.
+        assert text.count('# 7": 1024    10,1": 1280') == 2
+        assert text.count('# 7": 600     10,1": 800') == 2
+
+    def test_car_ui_scale_and_android_auto_fit(self):
+        from src.dashboard.ui_scale import UI_SCALE_MAX, UI_SCALE_MIN, ui_scale_from_config
+        from src.multimedia.openauto import aa_geometry
+        cfg = _load()
+        assert cfg.get("display.dashboard.ui_scale") == 1.1
+        assert UI_SCALE_MIN <= ui_scale_from_config(cfg) == 1.1 <= UI_SCALE_MAX
+        assert cfg.get("multimedia.aa_fit") == "crop"
+        assert cfg.get("multimedia.aa_dpi") == 160
+        geo = aa_geometry(cfg)
+        assert geo["canvas"] == (1280, 720) and geo["margin"] == (0, 114)
+        text = FINAL.read_text(encoding="utf-8")
+        # The crop must be verified on the car, and the way back is documented.
+        assert "MUSI zostać sprawdzone w aucie" in text
+        assert "aa_fit: stretch" in text
 
     def test_bench_config_says_what_it_is(self):
         head = BENCH.read_text(encoding="utf-8").split("system:", 1)[0]

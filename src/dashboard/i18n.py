@@ -101,6 +101,9 @@ STRINGS: dict[str, dict[str, str]] = {
 
         # v8 Frontend — UI labels
         "theme": "MOTYW",
+        "ui_scale": "Skala interfejsu",
+        "ui_scale_refused": "Nie zapisano skali interfejsu",
+        "ui_scale_not_persisted": "Skala zapisana tylko do restartu (błąd zapisu konfiguracji)",
         "language": "JĘZYK",
         "speed_units": "JEDNOSTKI PRĘDKOŚCI",
         "temp_units": "JEDNOSTKI TEMPERATURY",
@@ -1075,6 +1078,9 @@ STRINGS: dict[str, dict[str, str]] = {
 
         # v8 Frontend — UI labels
         "theme": "THEME",
+        "ui_scale": "Interface scale",
+        "ui_scale_refused": "Interface scale not saved",
+        "ui_scale_not_persisted": "Scale kept until restart only (config save failed)",
         "language": "LANGUAGE",
         "speed_units": "SPEED UNITS",
         "temp_units": "TEMP UNITS",

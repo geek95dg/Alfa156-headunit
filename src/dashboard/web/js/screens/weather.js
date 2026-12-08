@@ -311,7 +311,7 @@ App.registerScreen("a4", (() => {
             ${AppBar.render("heritage", data)}
             <main class="content-area flex overflow-hidden">
                 <!-- Left: Weather data -->
-                <div class="w-[260px] p-4 flex flex-col bg-[#221610] border-r border-amber-900/30 shrink-0">
+                <div class="w-[260px] p-4 flex flex-col bg-[#221610] border-r border-amber-900/30 shrink-0 min-h-0 overflow-y-auto">
                     <!-- Search (touch) -->
                     <div class="relative mb-3">
                         <div class="flex items-center gap-2 bg-zinc-900/60 border border-amber-900/30 rounded-full px-3 py-1.5">

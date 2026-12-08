@@ -52,14 +52,19 @@ App.registerScreen("a1", (() => {
         if (el && el.textContent !== text) el.textContent = text;
     }
 
-    // Equalizer strip shown under the media card. `tk` supplies theme classes.
+    // Equalizer strip shown under the media card — beside it on a 2:1-or-
+    // wider screen (.a1-media / .a1-eq in themes.css: the 1520x720 panel has
+    // width to spare, not height). A class rather than an inline max-width:
+    // the column/row switch (and the wider 60rem cap) depends on the screen
+    // aspect ratio, which only a stylesheet media query can test.
+    // `tk` supplies theme classes.
     function _eqStrip(tk) {
-        return `<div class="rounded-xl border p-3 cursor-pointer ${tk.card}" onclick="App.navigateTo('audio')">
+        return `<div class="a1-eq rounded-xl border p-3 cursor-pointer ${tk.card}" onclick="App.navigateTo('audio')">
             <div class="flex items-center justify-between mb-1">
                 <span class="text-[9px] font-bold uppercase tracking-wider ${tk.label}">Equalizer</span>
                 <span class="material-symbols-outlined ${tk.eqIcon}" style="font-size:16px">equalizer</span>
             </div>
-            <canvas id="spectrum-canvas" class="w-full" style="height:44px"></canvas>
+            <canvas id="spectrum-canvas" class="w-full" style="height:calc(44px * var(--ui-k, 1))"></canvas>
         </div>`;
     }
 
@@ -68,7 +73,7 @@ App.registerScreen("a1", (() => {
             ${AppBar.render("heritage", data)}
             <main class="content-area flex items-center justify-center overflow-hidden px-6 py-4" style="gap:16px">
                 ${_gauges.html("fuel", GAUGE_TK.heritage)}
-                <div class="w-full max-w-2xl flex flex-col gap-4" style="min-width:0">
+                <div class="a1-media">
                     ${MediaPlayer.renderHeritage(data)}
                     ${_eqStrip({ card: "border-zinc-800 bg-zinc-900/30", label: "text-zinc-500", eqIcon: "text-zinc-600" })}
                 </div>
@@ -83,7 +88,7 @@ App.registerScreen("a1", (() => {
             ${AppBar.render("modern", data)}
             <main class="content-area flex items-center justify-center overflow-hidden px-6 py-4 bg-gradient-to-br from-slate-50 to-blue-50/30" style="gap:16px">
                 ${_gauges.html("fuel", GAUGE_TK.modern)}
-                <div class="w-full max-w-2xl flex flex-col gap-4" style="min-width:0">
+                <div class="a1-media">
                     ${MediaPlayer.renderModern(data)}
                     ${_eqStrip({ card: "border-slate-100 bg-white shadow-sm", label: "text-slate-400", eqIcon: "text-blue-400" })}
                 </div>
@@ -98,7 +103,7 @@ App.registerScreen("a1", (() => {
             ${AppBar.render("autodelta", data)}
             <main class="content-area flex items-center justify-center overflow-hidden px-6 py-4" style="gap:16px">
                 ${_gauges.html("fuel", GAUGE_TK.autodelta)}
-                <div class="w-full max-w-2xl flex flex-col gap-4" style="min-width:0">
+                <div class="a1-media">
                     ${MediaPlayer.renderAutodelta(data)}
                     ${_eqStrip({ card: "border-[#222222]", label: "text-gray-500", eqIcon: "text-[#FF5F00]" })}
                 </div>
@@ -186,17 +191,19 @@ App.registerScreen("a1", (() => {
             const tick = kind === "coolant"
                 ? `<div style="position:absolute;left:0;right:0;bottom:${100 * (90 - COOLANT_MIN) / (COOLANT_MAX - COOLANT_MIN)}%;height:1px;background:${tk.label};opacity:.6"></div>`
                 : `<div id="a1-fuel-tick" style="position:absolute;left:0;right:0;bottom:${FUEL_LOW_DEFAULT}%;height:1px;background:${RED};opacity:.5"></div>`;
-            return `<div id="a1-${kind}-gauge" data-gauge="${kind}" data-state="none"
+            // Pixel sizes below are scaled by --ui-k through the a1-gauge*
+            // classes in themes.css (they beat these inline values).
+            return `<div id="a1-${kind}-gauge" class="a1-gauge" data-gauge="${kind}" data-state="none"
                         style="flex:0 0 52px;width:52px;align-self:stretch;display:flex;flex-direction:column;align-items:center;gap:6px;padding:4px 0">
                 <span class="material-symbols-outlined" style="font-size:20px;color:${tk.label}">${icon}</span>
-                <div style="font-size:9px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:${tk.label}">${label}</div>
-                <div style="position:relative;flex:1 1 auto;min-height:60px;width:22px;border-radius:11px;overflow:hidden;background:${tk.track};border:1px solid ${tk.border}">
+                <div class="a1-gauge-label" style="font-size:9px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:${tk.label}">${label}</div>
+                <div class="a1-gauge-track" style="position:relative;flex:1 1 auto;min-height:60px;width:22px;border-radius:11px;overflow:hidden;background:${tk.track};border:1px solid ${tk.border}">
                     <div id="a1-${kind}-fill" data-fill="${tk.fill}"
                          style="position:absolute;left:0;right:0;bottom:0;height:0%;background:${NO_DATA};transition:height .6s ease,background-color .6s ease"></div>
                     ${tick}
                 </div>
-                <div id="a1-${kind}-val" style="font-size:15px;font-weight:700;font-variant-numeric:tabular-nums;color:${tk.value}">—</div>
-                <div id="a1-${kind}-note" style="font-size:9px;line-height:1.1;text-align:center;min-height:20px;color:${tk.label}"></div>
+                <div id="a1-${kind}-val" class="a1-gauge-val" style="font-size:15px;font-weight:700;font-variant-numeric:tabular-nums;color:${tk.value}">—</div>
+                <div id="a1-${kind}-note" class="a1-gauge-note" style="font-size:9px;line-height:1.1;text-align:center;min-height:20px;color:${tk.label}"></div>
             </div>`;
         }
 

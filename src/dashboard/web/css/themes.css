@@ -2,27 +2,27 @@
    BCM v8 — Theme System (CSS Custom Properties)
    ======================================== */
 
-/* ---- 10.1" touchscreen sizing ----
+/* ---- Screen sizing (7" 1024x600, main 1520x720, 10.1" 1280x800) ----
  * Tailwind utility classes (text-xs, p-2, h-12, gap-1, etc.) are all
  * defined in rem, so the root font-size scales the entire dashboard
  * chrome without any per-class edits. This is the pixel-accurate path
  * the user asked for — NOT a transform:scale, which would blur fonts
  * and break touch coordinate mapping.
  *
- * History: the panel changed from a 7" 1024×600 (which needed a +15%
- * bump → 18.4px) to a 10.1" 1280×800, then a fixed 17px base. The base
- * is now set ADAPTIVELY by the #bcm-adaptive-rem script in index.html
- * (proportional to viewport width: ~14px on a 1024×600 panel, 16px on
- * 1280×800), so the chrome densifies on the small panel and scales up
- * on the large one without a config change. The value below is only a
- * fallback if that script doesn't run.
+ * The base is set ADAPTIVELY by the #bcm-adaptive-rem script in
+ * index.html: 17px * min(width/1024, height/600) (17px on 1024x600,
+ * ~20.4px on 1520x720, 21.25px on 1280x800) times the interface scale
+ * (display.dashboard.ui_scale, Settings → Motyw → "Skala interfejsu").
+ * The value below is only a fallback if that script doesn't run.
  *
- * Literal pixel values (text-[10px], style="font-size:18px") do NOT
- * scale via rem; those are handled by the escape-bracket overrides and
- * per-component pixel bumps in the JS templates (navbar/appbar). The
- * on-screen keyboard sizes itself in px from the window height instead
- * (see #osk-overlay below).
+ * The script also sets --ui-k (= root px / 17). Literal pixel values
+ * (text-[10px], style="font-size:18px", w-[220px]) do NOT scale via rem,
+ * so their overrides below are calc(Npx * var(--ui-k, 1)): exactly the
+ * old size at k = 1 (the 7" panel at 100 %), and they grow with the rem
+ * chrome everywhere else. The on-screen keyboard sizes itself in px from
+ * the window height instead (see #osk-overlay below).
  */
+:root { --ui-k: 1; }
 html {
     font-size: 17px;   /* fallback — #bcm-adaptive-rem overrides per viewport */
 }
@@ -121,6 +121,64 @@ html {
  * Tailwind values — a later CSS rebuild produces the same rule. */
 .max-w-2xl { max-width: 42rem; }
 
+/* ---- Minimum touch target inside the screens ----
+ * Every button and select in a content area is at least 40 px * k high
+ * and wide (40 px on the 7" panel at 100 %, ~53 px on 1520x720 at 110 %):
+ * Settings had Bluetooth / Wi-Fi buttons ~24 px tall. Exempt: the toggle
+ * switch (_toggle in settings.js, it carries data-on and draws its own
+ * 40x24 track; its hit area is enlarged separately below), the on-screen
+ * keyboard keys (outside .content-area anyway) and anything marked
+ * data-touch-exempt. min-* only grows a control, the content stays centred
+ * (buttons centre their content vertically). */
+.content-area button:not([data-on]):not([data-touch-exempt]),
+.content-area select:not([data-touch-exempt]) {
+    min-height: calc(40px * var(--ui-k, 1));
+    min-width: calc(40px * var(--ui-k, 1));
+}
+/* Toggle switch hit area: the drawn track stays 2.5rem x 1.5rem (a min-*
+ * would stretch the pill), an invisible ::after extends the touch target
+ * by 8 px * k on every side -> 1.5rem + 16 px*k = 41.5 px*k tall (the rem
+ * is 17 px * k), i.e. above the 40 px * k minimum. The button is already
+ * position:relative (Tailwind `relative` in _toggle). */
+.content-area button[data-on] { position: relative; }
+.content-area button[data-on]::after {
+    content: "";
+    position: absolute;
+    inset: calc(-8px * var(--ui-k, 1));
+}
+
+/* AppBar side blocks (appbar.js): their inline width is in rem (20rem while
+ * the phone cluster shows), so at a large interface scale on a narrow
+ * panel they could push the logo off-screen — cap each at a third of the
+ * window (wider than the old 340 px on the 7" panel, so no change there). */
+header [data-bind="bar_left"], header [data-bind="bar_right"] { max-width: 34vw; }
+
+/* ---- A1 on a wide panel (main.js) ----
+ * The media column (media card + equalizer strip) is 42rem wide at most,
+ * as before, on the 7" 1024x600 (1.7:1). On a 2:1-or-wider screen
+ * (1520x720 = 2.11:1) the column takes the width instead (60rem) and puts
+ * the equalizer BESIDE the media card: the width is spare there, the
+ * 720 px height is not (stacked, card + strip need ~555 px, while the
+ * content area = 720 - 7rem is ~563 px at 110 % (car default) and only
+ * ~520 px at 140 %). The spectrum canvas then fills the strip's height
+ * (its renderer follows clientWidth/clientHeight every frame). The canvas
+ * gets flex-basis 0 and height 0 so its intrinsic size (the width/height
+ * attributes the renderer rewrote last frame, 2:1 by default) never feeds
+ * the row height: the media card alone sets it and the strip stretches to
+ * match - and the row can shrink back after a ui_scale decrease. */
+.a1-media { width: 100%; min-width: 0; max-width: 42rem; display: flex; flex-direction: column; gap: 1rem; }
+@media (min-aspect-ratio: 2/1) {
+    .a1-media { max-width: 60rem; flex-direction: row; align-items: stretch; }
+    .a1-media > :first-child { flex: 1.7 1 0; min-width: 0; }
+    .a1-media > .a1-eq { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+    .a1-media > .a1-eq canvas { flex: 1 1 0; height: 0 !important; min-height: calc(44px * var(--ui-k, 1)); }
+}
+/* A1 side gauges (fuel / engine temperature): px literals scaled by k. */
+.a1-gauge { flex: 0 0 calc(52px * var(--ui-k, 1)) !important; width: calc(52px * var(--ui-k, 1)) !important; }
+.a1-gauge .a1-gauge-track { width: calc(22px * var(--ui-k, 1)) !important; border-radius: calc(11px * var(--ui-k, 1)) !important; }
+.a1-gauge .a1-gauge-label, .a1-gauge .a1-gauge-note { font-size: calc(9px * var(--ui-k, 1)) !important; }
+.a1-gauge .a1-gauge-val { font-size: calc(15px * var(--ui-k, 1)) !important; }
+
 /* ---- ON-SCREEN KEYBOARD (components/keyboard.js) ----
  * Sized in px from the window height by oskLayout() in keyboard.js, which
  * sets --osk-h (panel height), --osk-pad, --osk-gap and --osk-font on <html>
@@ -197,10 +255,10 @@ body.osk-open .content-area { padding-bottom: calc(var(--osk-h, 58vh) + 16px); }
 body.osk-open .fuel-modal-scroll { padding-bottom: calc(var(--osk-h, 58vh) + 16px) !important; }
 
 /* Android Auto note: the captured autoapp stream is an <img> filling
- * absolute inset-0, so the rem bump above doesn't change its
- * pixel-for-pixel mapping — touch coordinates inside autoapp stay
- * 1:1 with the Xvfb canvas. Only the shared NavBar gets larger,
- * which is exactly what the 7" brief asked for.
+ * absolute inset-0 (multimedia.aa_fit: stretch) or a cropped, larger box
+ * (aa_fit: crop, android_auto.js AAView), so the rem bump above doesn't
+ * change its mapping — touch coordinates go through the same crop and
+ * stay consistent with the Xvfb canvas. Only the shared NavBar gets larger.
  */
 
 /* Tailwind arbitrary pixel sizes are NOT rem-based so the html bump
@@ -209,18 +267,18 @@ body.osk-open .fuel-modal-scroll { padding-bottom: calc(var(--osk-h, 58vh) + 16p
  * +15% along with everything else — these escape-bracket selectors
  * bump them in-place without rewriting 150+ inline class strings.
  */
-.text-\[8px\]   { font-size: 10px !important; }
-.text-\[9px\]   { font-size: 11px !important; }
-.text-\[10px\]  { font-size: 12px !important; }
-.text-\[11px\]  { font-size: 13px !important; }
-.text-\[12px\]  { font-size: 14px !important; }
-.text-\[13px\]  { font-size: 15px !important; }
-.text-\[14px\]  { font-size: 16px !important; }
-.text-\[24px\]  { font-size: 28px !important; }
-.text-\[26px\]  { font-size: 30px !important; }
-.text-\[28px\]  { font-size: 32px !important; }
-.text-\[32px\]  { font-size: 37px !important; }
-.text-\[36px\]  { font-size: 42px !important; }
+.text-\[8px\]   { font-size: calc(10px * var(--ui-k, 1)) !important; }
+.text-\[9px\]   { font-size: calc(11px * var(--ui-k, 1)) !important; }
+.text-\[10px\]  { font-size: calc(12px * var(--ui-k, 1)) !important; }
+.text-\[11px\]  { font-size: calc(13px * var(--ui-k, 1)) !important; }
+.text-\[12px\]  { font-size: calc(14px * var(--ui-k, 1)) !important; }
+.text-\[13px\]  { font-size: calc(15px * var(--ui-k, 1)) !important; }
+.text-\[14px\]  { font-size: calc(16px * var(--ui-k, 1)) !important; }
+.text-\[24px\]  { font-size: calc(28px * var(--ui-k, 1)) !important; }
+.text-\[26px\]  { font-size: calc(30px * var(--ui-k, 1)) !important; }
+.text-\[28px\]  { font-size: calc(32px * var(--ui-k, 1)) !important; }
+.text-\[32px\]  { font-size: calc(37px * var(--ui-k, 1)) !important; }
+.text-\[36px\]  { font-size: calc(42px * var(--ui-k, 1)) !important; }
 
 /* Material icons set their size via inline `style="font-size:NNpx"`.
  * Attribute selectors with !important do beat inline declarations,
@@ -228,19 +286,26 @@ body.osk-open .fuel-modal-scroll { padding-bottom: calc(var(--osk-h, 58vh) + 16p
  * Format is no-space (`font-size:14px`) — verified across all the
  * components/screens. If you author a new icon, match that format.
  */
-.material-symbols-outlined[style*="font-size:14px"] { font-size: 16px !important; }
-.material-symbols-outlined[style*="font-size:16px"] { font-size: 19px !important; }
-.material-symbols-outlined[style*="font-size:18px"] { font-size: 21px !important; }
-.material-symbols-outlined[style*="font-size:20px"] { font-size: 23px !important; }
-.material-symbols-outlined[style*="font-size:22px"] { font-size: 25px !important; }
-.material-symbols-outlined[style*="font-size:24px"] { font-size: 28px !important; }
-.material-symbols-outlined[style*="font-size:26px"] { font-size: 30px !important; }
-.material-symbols-outlined[style*="font-size:28px"] { font-size: 32px !important; }
-.material-symbols-outlined[style*="font-size:30px"] { font-size: 34px !important; }
-.material-symbols-outlined[style*="font-size:32px"] { font-size: 37px !important; }
-.material-symbols-outlined[style*="font-size:36px"] { font-size: 42px !important; }
-.material-symbols-outlined[style*="font-size:40px"] { font-size: 46px !important; }
-.material-symbols-outlined[style*="font-size:48px"] { font-size: 55px !important; }
+.material-symbols-outlined[style*="font-size:12px"] { font-size: calc(14px * var(--ui-k, 1)) !important; }
+.material-symbols-outlined[style*="font-size:13px"] { font-size: calc(15px * var(--ui-k, 1)) !important; }
+.material-symbols-outlined[style*="font-size:14px"] { font-size: calc(16px * var(--ui-k, 1)) !important; }
+.material-symbols-outlined[style*="font-size:16px"] { font-size: calc(19px * var(--ui-k, 1)) !important; }
+.material-symbols-outlined[style*="font-size:18px"] { font-size: calc(21px * var(--ui-k, 1)) !important; }
+.material-symbols-outlined[style*="font-size:20px"] { font-size: calc(23px * var(--ui-k, 1)) !important; }
+.material-symbols-outlined[style*="font-size:22px"] { font-size: calc(25px * var(--ui-k, 1)) !important; }
+.material-symbols-outlined[style*="font-size:24px"] { font-size: calc(28px * var(--ui-k, 1)) !important; }
+.material-symbols-outlined[style*="font-size:26px"] { font-size: calc(30px * var(--ui-k, 1)) !important; }
+.material-symbols-outlined[style*="font-size:28px"] { font-size: calc(32px * var(--ui-k, 1)) !important; }
+.material-symbols-outlined[style*="font-size:30px"] { font-size: calc(34px * var(--ui-k, 1)) !important; }
+.material-symbols-outlined[style*="font-size:32px"] { font-size: calc(37px * var(--ui-k, 1)) !important; }
+.material-symbols-outlined[style*="font-size:36px"] { font-size: calc(42px * var(--ui-k, 1)) !important; }
+.material-symbols-outlined[style*="font-size:40px"] { font-size: calc(46px * var(--ui-k, 1)) !important; }
+.material-symbols-outlined[style*="font-size:48px"] { font-size: calc(55px * var(--ui-k, 1)) !important; }
+/* Sizes that never had a bump: same size at k = 1, scaled elsewhere
+ * (AppBar Bluetooth 19px, A1 transport 34/42px). */
+.material-symbols-outlined[style*="font-size:19px"] { font-size: calc(19px * var(--ui-k, 1)) !important; }
+.material-symbols-outlined[style*="font-size:34px"] { font-size: calc(34px * var(--ui-k, 1)) !important; }
+.material-symbols-outlined[style*="font-size:42px"] { font-size: calc(42px * var(--ui-k, 1)) !important; }
 
 /* Tailwind arbitrary width/height tokens — these are pixel-literal
  * containers (data panels, charts, modal widths). Keep the 1-2px
@@ -248,25 +313,29 @@ body.osk-open .fuel-modal-scroll { padding-bottom: calc(var(--osk-h, 58vh) + 16p
  * containers that would otherwise leave too much whitespace around
  * scaled-up text inside them.
  */
-.w-\[80px\]    { width: 92px !important; }
-.w-\[140px\]   { width: 160px !important; }
-.w-\[180px\]   { width: 207px !important; }
-.w-\[200px\]   { width: 220px !important; }     /* matches new appbar */
-.w-\[220px\]   { width: 220px !important; }     /* unchanged (appbar) */
-.w-\[240px\]   { width: 276px !important; }
-.w-\[260px\]   { width: 299px !important; }
-.w-\[280px\]   { width: 322px !important; }
-.w-\[300px\]   { width: 345px !important; }
-.w-\[320px\]   { width: 368px !important; }
-.w-\[340px\]   { width: 391px !important; }
-.w-\[360px\]   { width: 414px !important; }
-.w-\[420px\]   { width: 483px !important; }
-.w-\[480px\]   { width: 552px !important; }
-.w-\[540px\]   { width: 621px !important; }
-.h-\[110px\]   { height: 126px !important; }
-.h-\[280px\]   { height: 322px !important; }
-.h-\[300px\]   { height: 345px !important; }
-.max-h-\[300px\] { max-height: 345px !important; }
+.w-\[80px\]    { width: calc(92px * var(--ui-k, 1)) !important; }
+.w-\[140px\]   { width: calc(160px * var(--ui-k, 1)) !important; }
+.w-\[180px\]   { width: calc(207px * var(--ui-k, 1)) !important; }
+.w-\[200px\]   { width: calc(220px * var(--ui-k, 1)) !important; }     /* matches new appbar */
+.w-\[220px\]   { width: calc(220px * var(--ui-k, 1)) !important; }     /* unchanged (appbar) */
+.w-\[240px\]   { width: calc(276px * var(--ui-k, 1)) !important; }
+.w-\[260px\]   { width: calc(299px * var(--ui-k, 1)) !important; }
+.w-\[280px\]   { width: calc(322px * var(--ui-k, 1)) !important; }
+.w-\[300px\]   { width: calc(345px * var(--ui-k, 1)) !important; }
+.w-\[320px\]   { width: calc(368px * var(--ui-k, 1)) !important; }
+.w-\[340px\]   { width: calc(391px * var(--ui-k, 1)) !important; }
+.w-\[360px\]   { width: calc(414px * var(--ui-k, 1)) !important; }
+.w-\[420px\]   { width: calc(483px * var(--ui-k, 1)) !important; }
+.w-\[480px\]   { width: calc(552px * var(--ui-k, 1)) !important; }
+.w-\[540px\]   { width: calc(621px * var(--ui-k, 1)) !important; }
+/* Heights are also capped by the window height: on the 720 px main screen
+ * at a large interface scale a k-scaled block alone would eat the screen
+ * (the reverse-camera bar at 140 % would be ~210 px). On the 600 px panel
+ * every vh cap is at or above the old pixel value, so nothing changes there. */
+.h-\[110px\]   { height: min(calc(126px * var(--ui-k, 1)), 21vh) !important; }
+.h-\[280px\]   { height: min(calc(322px * var(--ui-k, 1)), 55vh) !important; }
+.h-\[300px\]   { height: min(calc(345px * var(--ui-k, 1)), 58vh) !important; }
+.max-h-\[300px\] { max-height: min(calc(345px * var(--ui-k, 1)), 58vh) !important; }
 /* max-w-[800px] left alone — the keyboard component now drops it
  * entirely, and other consumers want the natural ceiling. */
 
@@ -292,7 +361,7 @@ body.ws-disconnected::after {
     top: 4px;
     right: 4px;
     color: #f44;
-    font-size: 9px;
+    font-size: calc(9px * var(--ui-k, 1));
     font-weight: bold;
     z-index: 9999;
     letter-spacing: 0.1em;
@@ -652,8 +721,8 @@ main.content-area { scrollbar-width: thin; }
  * too small for a finger on the 7" 1024x600 panel. 24 px boxes in the
  * theme colour; the label around each stays the tap target too. */
 .content-area input[type="checkbox"] {
-    width: 24px;
-    height: 24px;
+    width: calc(24px * var(--ui-k, 1));
+    height: calc(24px * var(--ui-k, 1));
     flex: none;
     accent-color: var(--color-primary);
     cursor: pointer;

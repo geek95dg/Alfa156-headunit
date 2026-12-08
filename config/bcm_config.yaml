@@ -218,26 +218,37 @@ dashboard:
   # Nazwy, które mają działać mimo to, wpisz tutaj, np. ['bcm.local'].
   allowed_hosts: []
 display:
-  # Ekran w aucie DZIŚ: panel 7" 1024x600. Po wymianie na 10,1" 1280x800
-  # zmień CZTERY wartości niżej (dashboard i multimedia) na te z komentarzy
-  # „10,1"” — najlepiej w config/local.yaml, np.
-  #   display: {dashboard: {width: 1280, height: 800},
-  #             multimedia: {width: 1280, height: 800}}
-  # — i zrestartuj BCM (kiosk bierze rozmiar okna z xrandr sam).
+  # Ekran główny w aucie DZIŚ: panel 1520x720 (2,11:1). Inne panele — zmień
+  # CZTERY wartości niżej (dashboard i multimedia) na te z komentarzy —
+  # najlepiej w config/local.yaml, np.
+  #   display: {dashboard: {width: 1024, height: 600},
+  #             multimedia: {width: 1024, height: 600}}
+  # — i zrestartuj BCM. Kiosk bierze rozmiar okna z xrandr sam (setup-x86.sh:
+  # MAIN_W/MAIN_H tylko jako zapas i rozmiar animacji startowej).
+  # Interfejs skaluje się sam z rozmiaru okna (17 px * min(szer./1024,
+  # wys./600)); ui_scale to dodatkowy mnożnik.
   dashboard:
-    width: 1024            # 10,1": 1280
-    height: 600            # 10,1": 800
+    width: 1520            # 7": 1024    10,1": 1280
+    height: 720            # 7": 600     10,1": 800
     fps: 15
     # Motyw i jasność przeniesione z config/local.yaml auta (23.11).
     theme: autodelta
     brightness: 62
+    # Skala interfejsu 0.8–1.5 (1.0 = 100 %). Ustawienia → Motyw → „Skala
+    # interfejsu” (90/100/110/125/140 %) zapisuje ją do config/local.yaml.
+    # 1.1 = większe przyciski na 1520x720 (prośba o większy dotyk).
+    ui_scale: 1.1
   multimedia:
-    # Rozdzielczość renderowania Android Auto — trzymaj równą panelowi.
-    width: 1024            # 10,1": 1280
-    height: 600            # 10,1": 800
+    # Obszar Android Auto — trzymaj równy panelowi (AA jest pełnoekranowe).
+    # Przy multimedia.aa_fit: crop płótno Xvfb to klatka AA (1280x720 przy
+    # 720p), a ten rozmiar decyduje tylko o marginesach i przycięciu.
+    width: 1520            # 7": 1024    10,1": 1280
+    height: 720            # 7": 600     10,1": 800
   small:
     width: 1280
     height: 480
+  # Nieużywane przez kod (paski mają stałe h-14 w rem i skalują się razem
+  # z interfejsem) — zostawione dla zgodności starych config/local.yaml.
   appbar_px: 48
   navbar_px: 48
   # Automatyczna jasność (modules.auto_brightness, src/power/brightness.py;
@@ -1140,9 +1151,28 @@ fuel_log:
 multimedia:
   # Ustawiane w locie przy połączeniu BT i zapisywane do config/local.yaml.
   last_bt_device: ''
-  # Rozdzielczość projekcji AA: 480p / 720p / 1080p (puste = automat, który
-  # dla płótna 1024x504 i tak wybiera 720p). 720p jest sprawdzone w aucie.
+  # Rozdzielczość projekcji AA: 480p / 720p / 1080p (puste = automat: 1080p
+  # dopiero od 1080 px wysokości panelu, tu 720p). 720p jest sprawdzone w aucie.
   aa_resolution: 720p
+  # Dopasowanie obrazu AA (telefon zawsze wysyła klatkę 16:9) do panelu:
+  #   stretch — płótno = panel, autoapp rozciąga klatkę (na 1520x720 obraz
+  #             jest ~19 % za szeroki); domyślne w kodzie, sprawdzone w aucie
+  #             na 1024x600.
+  #   crop    — płótno = klatka 1280x720, telefon rysuje UI w pasie 1280x606
+  #             (MarginHeight=114 liczone z proporcji panelu), kiosk ucina
+  #             czarne pasy i skaluje resztę na cały ekran — bez zniekształceń,
+  #             dotyk przeliczany tak samo.
+  # crop MUSI zostać sprawdzone w aucie (czy telefon honoruje marginesy:
+  # obraz bez czarnych pasów i bez ucięcia, stuknięcia trafiają w przyciski).
+  # Gdy coś nie gra: aa_fit: stretch (np. w config/local.yaml) i restart AA.
+  aa_fit: crop
+  # [Video] ScreenDPI w openauto.ini (80–400, domyślnie 140): więcej = większe
+  # przyciski i tekst w AA. 160 na szerszy panel 1520x720.
+  aa_dpi: 160
+  # Ręczne marginesy [Video] MarginWidth/MarginHeight w px klatki (domyślnie
+  # 0). Przy aa_fit: crop 0/0 = licz automatycznie z proporcji panelu.
+  aa_margin_width: 0
+  aa_margin_height: 0
   # Wyjście audio autoapp ([Audio] OutputBackendType w openauto.ini):
   # qt | rtaudio. RtAudio (domyślne w kodzie) przy pustym buforze gra w kółko
   # ostatnie ~50 ms, gdy asystent zabierze fokus = "zawieszenie + brzęczenie";

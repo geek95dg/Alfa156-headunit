@@ -361,19 +361,37 @@ sudo usermod -aG dialout $USER    # porty szeregowe Arduino
 ### 6.3 Rozdzielczość wyświetlacza
 
 `config/bcm_config.yaml` (konfiguracja docelowa auta, od 23.11 baza
-w unitach) ma panel 7" 1024×600; wartości dla 10,1" 1280×800 są w nim
-w komentarzu przy bloku `display`. Zmianę wpisz w nakładce
-`config/local.yaml` (BCM zatrzymany) — bazy z gita nie edytuj:
+w unitach) ma główny panel **1520×720**; wartości dla 7" 1024×600
+i 10,1" 1280×800 są w nim w komentarzu przy bloku `display`. Zmianę
+wpisz w nakładce `config/local.yaml` (BCM zatrzymany) — bazy z gita nie
+edytuj:
 
 ```yaml
 display:
   dashboard:
-    width: 1024       # 7"; dla 10,1" → 1280
-    height: 600       # 7"; dla 10,1" → 800
+    width: 1024       # auto: 1520; 10,1" → 1280
+    height: 600       # auto: 720;  10,1" → 800
   multimedia:
-    width: 1024       # 7"; dla 10,1" → 1280
-    height: 600       # 7"; dla 10,1" → 800
+    width: 1024       # auto: 1520; 10,1" → 1280
+    height: 600       # auto: 720;  10,1" → 800
 ```
+
+**Wielkość interfejsu.** Kiosk liczy podstawę czcionki z rozmiaru okna:
+17 px × min(szerokość/1024, wysokość/600) — 17 px na 1024×600, ~20,4 px
+na 1520×720 (decyduje wysokość 720 px). Na to nakłada się
+`display.dashboard.ui_scale` (0.8–1.5; w aucie 1.1), zmieniane w
+*Ustawienia → Motyw → Skala interfejsu* (90/100/110/125/140 %): działa od
+razu i zapisuje się do `config/local.yaml`. Serwer wpisuje skalę do strony
+przy jej wczytaniu, więc jest właściwa od pierwszej klatki (profil
+Chromium kiosku jest kasowany przy każdym starcie). Przyciski i listy na
+ekranach mają co najmniej 40 px × skala wysokości.
+
+**Rozmiar okna kiosku** bierze `~/.xinitrc` z `xrandr` **po**
+`xrandr --auto` (wcześniej czytał go przed i przy panelu bez trybu w
+EDID otwierał okno 1024×600). Gdy panel nie zgłasza 1520×720 w EDID,
+wpisz na górze `~/.xinitrc` `MAIN_W="1520"` i `MAIN_H="720"` — skrypt doda
+tryb przez `cvt` + `xrandr --newmode/--addmode`. `MAIN_FALLBACK_W/H` to
+tylko zapas, gdy `xrandr` nie poda żadnej geometrii.
 
 ### 6.4 Test ręczny
 
@@ -537,6 +555,7 @@ sudo update-initramfs -u
 mkdir -p /opt/bcm/assets/splash
 
 # główny — dopasuj do rozdzielczości wyświetlacza
+# auto: ffmpeg -i source.mp4 -vf scale=1520:720 -c:v libx264 -crf 23 -c:a aac -y main.mp4
 #  7":  ffmpeg -i source.mp4 -vf scale=1024:600 -c:v libx264 -crf 23 -c:a aac -y main.mp4
 # 10":  ffmpeg -i source.mp4 -vf scale=1280:800 -c:v libx264 -crf 23 -c:a aac -y main.mp4
 cp twoj_splash.mp4 /opt/bcm/assets/splash/main.mp4
@@ -653,7 +672,7 @@ a wyświetlacz ma HDMI, potrzebne są **pasywne przejściówki DP → HDMI**
 
 | Wyjście | Wyświetlacz | Rozdzielczość | Zawartość | Port |
 |---------|-------------|---------------|-----------|------|
-| główne | **7" dotykowy** (dziś w aucie); docelowo **10,1" IPS** | **1024×600**; 10,1": **1280×800** | dashboard BCM (A1–A8 + Settings) | 5002 |
+| główne | **dotykowy 1520×720** (dziś w aucie); wcześniej 7", alternatywnie 10,1" IPS | **1520×720**; 7": **1024×600**; 10,1": **1280×800** | dashboard BCM (A1–A8 + Settings) | 5002 |
 | drugie | **6,86" widescreen** *(opcjonalne)* | **1280×480** | karuzela statystyk + kamera cofania | 5003 |
 
 Wartości pochodzą z `display.dashboard` i `display.small` w
@@ -816,6 +835,24 @@ sudo systemctl restart bcm-headunit
 journalctl -u bcm-headunit | grep -i openauto
 # oczekiwane: "OpenAuto found: /usr/local/bin/autoapp"
 ```
+
+**Obraz AA na panelu 1520×720.** Telefon zawsze wysyła klatkę 16:9
+(1280×720 przy `multimedia.aa_resolution: 720p`). `multimedia.aa_fit`:
+
+| `aa_fit` | płótno Xvfb | openauto.ini `[Video]` | co widać |
+|----------|-------------|------------------------|----------|
+| `stretch` (domyślne w kodzie) | = panel (1520×720) | marginesy 0 (lub ręczne) | autoapp rozciąga klatkę — obraz ~19 % za szeroki |
+| `crop` (auto) | = klatka (1280×720) | `MarginHeight=114` liczone z proporcji panelu | telefon rysuje UI w pasie 1280×606, kiosk ucina czarne pasy i skaluje resztę na cały ekran — bez zniekształceń; dotyk przeliczany tak samo |
+
+`multimedia.aa_dpi` (domyślnie 140, w aucie 160) to `ScreenDPI` — większe =
+większe przyciski w AA. `aa_margin_width/height` (domyślnie 0) ustawiają
+marginesy ręcznie. Linia `Created openauto config ... DPI=…, margins=…,
+fit=…, canvas=…` w journalu pokazuje, co zapisano.
+
+**`crop` trzeba sprawdzić w aucie:** obraz bez czarnych pasów i bez
+uciętych krawędzi, okrągłe elementy okrągłe, stuknięcia w rogach trafiają
+w przyciski. Gdy nie: `multimedia: {aa_fit: stretch}` w `config/local.yaml`
+i restart AA (przycisk na ekranie A2).
 
 ---
 

@@ -28,13 +28,17 @@ MAIN_OUTPUT="HDMI-2"
 SMALL_OUTPUT="HDMI-1"
 TOUCH_DEVICE="QDtech MPI5001"
 
-# Main display resolution (used for splash generation + touch calibration).
+# Main display resolution (used for splash generation and as the kiosk's
+# fallback size when xrandr reports none — the kiosk itself takes the real
+# size from xrandr after `xrandr --auto`, see the generated ~/.xinitrc).
 # Must match display.dashboard / display.small in config/bcm_config.yaml.
-# Main   = 7" panel, 1024x600 (the car today; for the 10.1" 1280x800 panel
-#          set MAIN_W=1280 MAIN_H=800 — same as the commented values there)
+# Main   = 1520x720 panel (the car today; 7" 1024x600 or 10.1" 1280x800:
+#          set MAIN_W/MAIN_H to the values commented there). The splash
+#          video assets/splash/main.mp4 is generated at this size only if
+#          missing — delete it to regenerate after a panel change.
 # Small  = 6.86" widescreen panel, 1280x480 (optional, hot-pluggable)
-MAIN_W=1024
-MAIN_H=600
+MAIN_W=1520
+MAIN_H=720
 SMALL_W=1280
 SMALL_H=480
 
@@ -242,7 +246,7 @@ else
     else
         FONT_FILE="/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 
-        # Main splash (1024x600, 8s, dark background + text + fade)
+        # Main splash (MAIN_WxMAIN_H, 8s, dark background + text + fade)
         if [ ! -f "$SPLASH_DIR/main.mp4" ]; then
             if [ -f "$FONT_FILE" ]; then
                 MAIN_VF="drawtext=fontfile=${FONT_FILE}:text='ALFA ROMEO 156':fontcolor=white:fontsize=48:x=(w-text_w)/2:y=(h-text_h)/2-30,drawtext=fontfile=${FONT_FILE}:text='BCM v8.5':fontcolor=0xcccccc:fontsize=24:x=(w-text_w)/2:y=(h-text_h)/2+30,fade=t=in:st=0:d=1,fade=t=out:st=7:d=1"
@@ -411,6 +415,13 @@ cat >> "$BCM_HOME/.xinitrc" <<XINITRC_VARS
 MAIN_OUTPUT="$MAIN_OUTPUT"
 SMALL_OUTPUT="$SMALL_OUTPUT"
 TOUCH_DEVICE="$TOUCH_DEVICE"
+# Force the main panel's mode, e.g. MAIN_W=1520 MAIN_H=720, when its EDID
+# does not offer it (a cvt modeline is added). Empty = the preferred mode.
+MAIN_W=""
+MAIN_H=""
+# Used only if xrandr reports no geometry for MAIN_OUTPUT at all.
+MAIN_FALLBACK_W="$MAIN_W"
+MAIN_FALLBACK_H="$MAIN_H"
 XINITRC_VARS
 
 cat >> "$BCM_HOME/.xinitrc" <<'XINITRC'
@@ -422,14 +433,40 @@ unclutter -idle 0.5 -root &
 
 sleep 1
 
-# Detect main display resolution
-MAIN_W=$(xrandr | grep "^${MAIN_OUTPUT} " | grep -oP '\d+(?=x)' | head -1)
-MAIN_H=$(xrandr | grep "^${MAIN_OUTPUT} " | grep -oP 'x\K\d+' | head -1)
-MAIN_W=${MAIN_W:-1024}
-MAIN_H=${MAIN_H:-600}
-
-# Arrange: main at 0,0 — small to the right
+# ──── Main display geometry ────
+# 1. Let the panel switch to its preferred (EDID) mode FIRST and only then
+#    read the geometry. Reading before `--auto` saw whatever mode the
+#    output had at X start (or none) and silently fell back to 1024x600, so
+#    Chromium opened a window smaller than the panel.
 xrandr --output "$MAIN_OUTPUT" --primary --auto --pos 0x0
+
+# 2. Forced mode (MAIN_W/MAIN_H set above): a panel whose EDID does not
+#    offer it (e.g. 1520x720) gets a cvt modeline added with
+#    --newmode/--addmode, then the output is switched to it.
+if [ -n "$MAIN_W" ] && [ -n "$MAIN_H" ]; then
+    MODE_NAME="${MAIN_W}x${MAIN_H}"
+    if ! xrandr | sed -n "/^${MAIN_OUTPUT} /,/^[^ ]/p" | grep -q "^ *${MODE_NAME}[ _]"; then
+        MODELINE=$(cvt "$MAIN_W" "$MAIN_H" 60 2>/dev/null | sed -n 's/^Modeline "[^"]*" *//p')
+        if [ -n "$MODELINE" ]; then
+            # The modeline is a list of numbers and flags: split on purpose.
+            # shellcheck disable=SC2086
+            xrandr --newmode "$MODE_NAME" $MODELINE 2>/dev/null || true
+            xrandr --addmode "$MAIN_OUTPUT" "$MODE_NAME" 2>/dev/null || true
+        fi
+    fi
+    xrandr --output "$MAIN_OUTPUT" --primary --mode "$MODE_NAME" --pos 0x0 || true
+fi
+
+# 3. The geometry actually running, from "HDMI-2 connected primary
+#    1520x720+0+0 ..."; the fallback only if xrandr reports none.
+MAIN_GEOM=$(xrandr | grep "^${MAIN_OUTPUT} connected" | grep -oE '[0-9]+x[0-9]+\+[0-9]+\+[0-9]+' | head -1)
+MAIN_W=${MAIN_GEOM%%x*}
+MAIN_H=${MAIN_GEOM#*x}
+MAIN_H=${MAIN_H%%+*}
+MAIN_W=${MAIN_W:-$MAIN_FALLBACK_W}
+MAIN_H=${MAIN_H:-$MAIN_FALLBACK_H}
+
+# Small panel to the right of the main one
 if xrandr | grep -q "^${SMALL_OUTPUT} connected"; then
     xrandr --output "$SMALL_OUTPUT" --right-of "$MAIN_OUTPUT" --auto
 fi

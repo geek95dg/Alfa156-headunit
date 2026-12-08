@@ -1174,3 +1174,79 @@ class TestTimesyncMarker:
         assert up.isdigit() and epoch.isdigit() and int(epoch) > 1_700_000_000
         assert read_timesync_marker(str(marker)) == float(up)    # what car_phone reads
         assert not (tmp_path / "ok.tmp").exists()
+
+
+# ─── Kiosk geometry (generated ~/.xinitrc and xinitrc-x86-dual) ─────────
+
+
+def _xinitrc_template() -> str:
+    """The ~/.xinitrc body setup-x86.sh writes (its heredocs, concatenated)."""
+    text = _read("setup-x86.sh")
+    start = text.index('cat > "$BCM_HOME/.xinitrc"')
+    end = text.index('chown "$BCM_USER:$BCM_USER" "$BCM_HOME/.xinitrc"')
+    return text[start:end]
+
+
+XINITRCS = {
+    "setup-x86.sh": _xinitrc_template,
+    "xinitrc-x86-dual": lambda: _read("xinitrc-x86-dual"),
+}
+
+
+@pytest.mark.parametrize("name", sorted(XINITRCS))
+class TestKioskGeometry:
+    def test_auto_runs_before_the_geometry_is_read(self, name):
+        text = XINITRCS[name]()
+        auto = text.index('xrandr --output "$MAIN_OUTPUT" --primary --auto --pos 0x0')
+        parse = text.index("MAIN_GEOM=$(xrandr")
+        chromium = text.index("--window-size=${MAIN_W},${MAIN_H}")
+        assert auto < parse < chromium
+        # The old parse-before---auto with a silent 1024x600 fallback is gone.
+        assert "MAIN_W=${MAIN_W:-1024}" not in text and "MAIN_H=${MAIN_H:-600}" not in text
+        assert "MAIN_W=${MAIN_W:-$MAIN_FALLBACK_W}" in text
+        assert "MAIN_H=${MAIN_H:-$MAIN_FALLBACK_H}" in text
+
+    def test_forced_mode_adds_a_cvt_modeline(self, name):
+        text = XINITRCS[name]()
+        assert 'if [ -n "$MAIN_W" ] && [ -n "$MAIN_H" ]; then' in text
+        assert 'cvt "$MAIN_W" "$MAIN_H" 60' in text
+        assert 'xrandr --newmode "$MODE_NAME" $MODELINE' in text
+        assert 'xrandr --addmode "$MAIN_OUTPUT" "$MODE_NAME"' in text
+        assert 'xrandr --output "$MAIN_OUTPUT" --primary --mode "$MODE_NAME" --pos 0x0' in text
+        # The override is empty by default: the panel's preferred mode wins.
+        assert '\nMAIN_W=""\nMAIN_H=""\n' in text
+
+    def test_fallback_is_the_car_panel(self, name):
+        text = XINITRCS[name]()
+        if name == "setup-x86.sh":
+            # Baked from the setup's MAIN_W/MAIN_H (= the final config).
+            assert 'MAIN_FALLBACK_W="$MAIN_W"\nMAIN_FALLBACK_H="$MAIN_H"' in text
+            # ...inside the UNQUOTED heredoc, so they are expanded by setup
+            # (1520/720), not left for the xinitrc where MAIN_W is "".
+            vars_block = text[text.index("<<XINITRC_VARS"):text.index("\nXINITRC_VARS\n")]
+            assert 'MAIN_FALLBACK_W="$MAIN_W"' in vars_block
+        else:
+            assert "MAIN_FALLBACK_W=1520\nMAIN_FALLBACK_H=720\n" in text
+
+    @pytest.mark.skipif(shutil.which("sh") is None, reason="sh not installed")
+    @pytest.mark.parametrize("xrandr_line, expected", [
+        ("HDMI-2 connected primary 1520x720+0+0 (normal left inverted) 0mm x 0mm", "1520 720"),
+        ("HDMI-2 connected 1024x600+0+0 (normal) 154mm x 86mm", "1024 600"),
+        ("HDMI-2 connected (normal left inverted right x axis y axis)", "1520 720"),
+        ("HDMI-2 disconnected (normal left inverted right x axis y axis)", "1520 720"),
+    ])
+    def test_geometry_parse(self, name, xrandr_line, expected):
+        # Only the parsing lines run, against a fake xrandr shell function —
+        # nothing of the script itself is executed.
+        text = XINITRCS[name]()
+        start = text.index("MAIN_GEOM=$(xrandr")
+        end = text.index("MAIN_H=${MAIN_H:-$MAIN_FALLBACK_H}") + len("MAIN_H=${MAIN_H:-$MAIN_FALLBACK_H}")
+        snippet = (
+            'xrandr() { printf "%s\\n" "Screen 0: minimum 8 x 8" "$LINE" "   1520x720 60.00*+"; }\n'
+            'MAIN_OUTPUT=HDMI-2\nMAIN_FALLBACK_W=1520\nMAIN_FALLBACK_H=720\n'
+            + text[start:end] + '\necho "$MAIN_W $MAIN_H"\n'
+        )
+        res = subprocess.run(["sh", "-c", snippet], capture_output=True, text=True, timeout=10,
+                             env={"LINE": xrandr_line, "PATH": "/usr/bin:/bin"})
+        assert res.returncode == 0, res.stderr
+        assert res.stdout.strip() == expected

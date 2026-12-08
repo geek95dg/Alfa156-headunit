@@ -56,6 +56,7 @@ from src.network._proc import clean_error
 from src.audio import voice_announce as _voice
 from src.audio import tts as _tts
 from src.weather.weather import valid_coords
+from src.dashboard import ui_scale as _ui_scale
 
 log = get_logger("web_viewer")
 
@@ -165,6 +166,9 @@ _AA_STREAM_STALL_S = 10.0
 _AA_STREAM_MAX_CLIENTS = 2
 #: A partial frame bigger than this is garbage — drop it instead of growing.
 _AA_STREAM_MAX_BUFFER = 8 * 1024 * 1024
+#: AA canvas if src.multimedia.openauto cannot even be imported — the same
+#: panel default openauto itself uses without a config.
+_AA_FALLBACK_CANVAS = (1024, 600)
 
 
 # ── /api/config POST validation ──────────────────────────────────────────
@@ -183,6 +187,9 @@ _CONFIG_FIELDS = (
     ("speed_unit", "units.speed"),
     ("temp_unit", "units.temperature"),
     ("brightness", "display.dashboard.brightness"),
+    # Settings → Motyw → "Skala interfejsu": the factor on top of the
+    # window-derived root font (src/dashboard/ui_scale.py, index.html).
+    ("ui_scale", _ui_scale.CONFIG_KEY),
     ("aa_auto_restart", "multimedia.aa_auto_restart"),
     # Settings → "Jasność ekranu" (modules.auto_brightness): the dimming
     # backend — only the two the switch offers (xrandr / auto stay
@@ -203,6 +210,17 @@ _CONFIG_FIELDS = (
     # The Azure voice picked in Settings (one of tts.AZURE_VOICES).
     ("voice_azure_voice", "voice_announce.azure.voice"),
 )
+
+
+def _aa_view(cfg: Any) -> dict:
+    """``{"fit", "crop"}`` for the A2 screen (see openauto.aa_view); the
+    full canvas, stretched, if the multimedia module cannot be imported."""
+    try:
+        from src.multimedia.openauto import aa_view
+        return aa_view(cfg)
+    except Exception:
+        log.debug("aa_view unavailable", exc_info=True)
+        return {"fit": "stretch", "crop": [0.0, 0.0, 1.0, 1.0]}
 
 
 def _available_languages() -> tuple:
@@ -256,6 +274,11 @@ def _validate_config_update(data: Any) -> tuple[list[tuple[str, str, Any]], Opti
                 value = int(value)
             if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 100:
                 return [], (key, "brightness must be an integer 0-100")
+        elif key == "ui_scale":
+            value = _ui_scale.parse_ui_scale(value)
+            if value is None:
+                return [], (key, f"ui_scale must be a number "
+                                 f"{_ui_scale.UI_SCALE_MIN}-{_ui_scale.UI_SCALE_MAX}")
         elif key == "aa_auto_restart":
             if not isinstance(value, bool):
                 return [], (key, "aa_auto_restart must be true or false")
@@ -2812,19 +2835,16 @@ class WebViewer:
         """AA canvas size — the one Xvfb, the MJPEG capture and touch use.
 
         Imported lazily so the web viewer doesn't hard-fail if the
-        multimedia module is missing (e.g. when AA is disabled).
+        multimedia module is missing (e.g. when AA is disabled). The
+        openauto helper handles a missing config itself (panel default),
+        so there is a single fallback size for the whole AA path.
         """
-        cfg = self._config
         try:
             from src.multimedia.openauto import _aa_canvas_size
-            return _aa_canvas_size(cfg) if cfg else (1024, 504)
+            return _aa_canvas_size(self._config)
         except Exception:
-            w = cfg.get("display.multimedia.width", 1024) if cfg else 1024
-            h = cfg.get("display.multimedia.height", 504) if cfg else 504
-            try:
-                return int(w), int(h)
-            except (TypeError, ValueError):
-                return 1024, 504
+            log.debug("AA canvas size lookup failed", exc_info=True)
+            return _AA_FALLBACK_CANVAS
 
     def _get_aa_injector(self) -> Any:
         """The touch injector, created on first use; None if it can't be."""
@@ -3251,7 +3271,23 @@ class WebViewer:
 
         @app.route("/")
         def index():
-            return send_from_directory(viewer._web_dir, "index.html")
+            # The interface scale must be right at the first paint (the
+            # kiosk's localStorage is wiped at every start), so it goes into
+            # <html data-ui-scale> here. Only a validated number is written.
+            # Not cached: Settings can change the value at any time.
+            try:
+                with open(os.path.join(viewer._web_dir, "index.html"),
+                          encoding="utf-8") as fh:
+                    page = fh.read()
+            except OSError:
+                log.exception("index.html unreadable")
+                return Response("index.html missing", status=500,
+                                mimetype="text/plain")
+            page = _ui_scale.inject_into_html(
+                page, _ui_scale.ui_scale_from_config(viewer._config))
+            resp = Response(page, mimetype="text/html")
+            resp.headers["Cache-Control"] = "no-cache"
+            return resp
 
         @app.route("/css/<path:filename>")
         def css(filename):
@@ -3303,6 +3339,9 @@ class WebViewer:
                 "brightness_backend": cfg.get("display.auto_brightness.backend", "auto"),
                 "brightness_mode": cfg.get("display.auto_brightness.mode", "auto"),
                 "voice_enabled": cfg.get("voice_announce.enabled", True) is not False,
+                "ui_scale": _ui_scale.ui_scale_from_config(cfg),
+                # A2: fit mode + the part of the AA canvas to show (crop).
+                "aa_view": _aa_view(cfg),
             })
 
         @app.route("/api/config", methods=["POST"])

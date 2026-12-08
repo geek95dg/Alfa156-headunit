@@ -15,10 +15,10 @@ class TestBCMConfig:
 
     def test_dot_notation_access(self):
         cfg = BCMConfig(platform_override="x86")
-        # Main panel in the car is the 7" 1024x600 (display.dashboard in
-        # config/bcm_config.yaml; the 10.1" 1280x800 values are a comment).
-        assert cfg.get("display.dashboard.width") == 1024
-        assert cfg.get("display.dashboard.height") == 600
+        # Main panel in the car is 1520x720 (display.dashboard in
+        # config/bcm_config.yaml; the 7" / 10.1" values are a comment).
+        assert cfg.get("display.dashboard.width") == 1520
+        assert cfg.get("display.dashboard.height") == 720
 
     def test_default_value(self):
         cfg = BCMConfig(platform_override="x86")

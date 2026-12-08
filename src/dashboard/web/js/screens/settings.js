@@ -3287,6 +3287,14 @@ App.registerScreen("settings", (() => {
                                 ${_themeBtn("modern", "Modern", config.theme)}
                                 ${_themeBtn("autodelta", "Autodelta", config.theme)}
                             </div>
+                            <!-- Skala interfejsu (display.dashboard.ui_scale):
+                                 applied live by App.setUiScale, saved to
+                                 config/local.yaml through POST /api/config. -->
+                            <p class="text-[10px] font-bold uppercase tracking-wider mt-3 mb-2" style="color:var(--text-dim)">${t("ui_scale", "Skala interfejsu")}</p>
+                            <div class="flex gap-2" data-ui-scale-row>
+                                ${UI_SCALE_STEPS.map((v) => _uiScaleBtn(v, App.getUiScale ? App.getUiScale() : 1)).join("")}
+                            </div>
+                            <p class="text-xs mt-2" style="color:#f87171" data-ui-scale-note role="status"></p>
                         </div>
                         <!-- Language + Units -->
                         <div class="rounded-xl p-3 flex gap-6" style="background:var(--card-bg);border:1px solid var(--card-border)">
@@ -3382,7 +3390,7 @@ App.registerScreen("settings", (() => {
                                         class="flex-1 px-2 py-1 rounded text-xs"
                                         style="background:var(--color-surface);color:var(--text-primary);border:1px solid var(--card-border)">
                                     <button onclick="Settings.wifiTogglePwd()"
-                                        class="px-2 py-1 text-[9px] font-bold rounded"
+                                        class="px-3 py-2 text-xs font-bold rounded"
                                         style="background:var(--card-border);color:var(--text-mid)">${Settings._wifi.showPwd ? t("hide","Hide") : t("show","Show")}</button>
                                 </div>
                                 <div class="flex items-center gap-2">
@@ -3394,7 +3402,7 @@ App.registerScreen("settings", (() => {
                                     <span class="text-[9px]" style="color:var(--text-dim)">${Settings._wifi.channel >= 36 ? "5 GHz" : "2.4 GHz"}</span>
                                     <button onclick="Settings.wifiSave()"
                                         ${Settings._wifi.saving ? 'disabled' : ''}
-                                        class="ml-auto px-3 py-1 bg-green-600 text-white text-[10px] font-bold rounded hover:bg-green-500 ${Settings._wifi.saving ? 'opacity-50 cursor-not-allowed' : ''}">${Settings._wifi.saving ? t("saving","Saving...") : t("save","Save")}</button>
+                                        class="ml-auto px-4 py-2 bg-green-600 text-white text-xs font-bold rounded hover:bg-green-500 ${Settings._wifi.saving ? 'opacity-50 cursor-not-allowed' : ''}">${Settings._wifi.saving ? t("saving","Saving...") : t("save","Save")}</button>
                                 </div>
                                 ${Settings._wifi.status ? `<p class="text-[10px]" style="color:var(--text-mid)">${Settings._wifi.status}</p>` : ""}
                                 <!-- Internet Share (ALFA-NET secondary AP). Only viable on a
@@ -3428,7 +3436,7 @@ App.registerScreen("settings", (() => {
                                             class="flex-1 px-2 py-1 rounded text-xs"
                                             style="background:var(--color-surface);color:var(--text-primary);border:1px solid var(--card-border)">
                                         <button onclick="Settings._wifi.showAlfaPwd = !Settings._wifi.showAlfaPwd; App.navigateTo('settings')"
-                                            class="px-2 py-1 text-[9px] font-bold rounded"
+                                            class="px-3 py-2 text-xs font-bold rounded"
                                             style="background:var(--card-border);color:var(--text-mid)">${Settings._wifi.showAlfaPwd ? t("hide","Hide") : t("show","Show")}</button>
                                     </div>` : `
                                     <p class="text-[9px]" style="color:var(--text-dim)">${t("internet_share_needs_dongle","Plug a USB Wi-Fi dongle to enable internet sharing without dropping Android Auto.")}</p>`}
@@ -3454,12 +3462,12 @@ App.registerScreen("settings", (() => {
                                 ${_toggle(Settings._radio.bt && Settings._radio.bt.powered, "Settings.toggleBT()")}
                             </div>
                             <div class="flex gap-1">
-                                <button class="text-[9px] font-bold px-2 py-1 rounded hover:opacity-80 ${(Settings._radio.bt && Settings._radio.bt.powered) ? '' : 'opacity-50 cursor-not-allowed'}"
+                                <button class="text-xs font-bold px-3 py-2 rounded hover:opacity-80 ${(Settings._radio.bt && Settings._radio.bt.powered) ? '' : 'opacity-50 cursor-not-allowed'}"
                                         style="background:var(--card-border);color:var(--text-mid)"
                                         ${(Settings._radio.bt && Settings._radio.bt.powered) ? 'onclick="Settings.btMakeDiscoverable()"' : 'disabled'}>
                                     ${t("bt_discoverable","Discoverable")}
                                 </button>
-                                <button class="text-[9px] font-bold px-2 py-1 rounded hover:opacity-80 ${(Settings._radio.bt && Settings._radio.bt.powered) ? '' : 'opacity-50 cursor-not-allowed'}"
+                                <button class="text-xs font-bold px-3 py-2 rounded hover:opacity-80 ${(Settings._radio.bt && Settings._radio.bt.powered) ? '' : 'opacity-50 cursor-not-allowed'}"
                                         style="background:var(--card-border);color:var(--text-mid)"
                                         ${(Settings._radio.bt && Settings._radio.bt.powered) ? 'onclick="Settings.btScan()"' : 'disabled'}>
                                     ${scanning ? `<span class="animate-pulse">${t("bt_scanning","Scanning...")}</span>` : t("bt_scan", "Scan")}
@@ -3588,14 +3596,14 @@ App.registerScreen("settings", (() => {
         if (!mac) {
             actions = "";
         } else if (type === "discovered") {
-            actions = `<button class="text-[8px] font-bold px-2 py-1 rounded bg-blue-600 text-white hover:bg-blue-500" onclick="Settings.btPair('${mac}')">${t("bt_pair","Pair")}</button>`;
+            actions = `<button class="text-xs font-bold px-3 py-2 rounded bg-blue-600 text-white hover:bg-blue-500" onclick="Settings.btPair('${mac}')">${t("bt_pair","Pair")}</button>`;
         } else if (isConnected) {
-            actions = `<button class="text-[8px] font-bold px-2 py-1 rounded bg-red-600/20 text-red-400 hover:bg-red-600/30" onclick="Settings.btDisconnect()">${t("bt_disconnect","Disconnect")}</button>`;
+            actions = `<button class="text-xs font-bold px-3 py-2 rounded bg-red-600/20 text-red-400 hover:bg-red-600/30" onclick="Settings.btDisconnect()">${t("bt_disconnect","Disconnect")}</button>`;
         } else {
             actions = `<div class="flex gap-1">
-                <button class="text-[8px] font-bold px-2 py-1 rounded bg-green-700 text-white hover:bg-green-600" onclick="Settings.btConnect('${mac}')">${t("bt_connect","Connect")}</button>
-                <button class="text-[8px] font-bold px-1.5 py-1 rounded hover:opacity-80" style="background:var(--card-border);color:var(--text-mid)" onclick="Settings.btRemove('${mac}')" title="${t("bt_remove","Remove")}">
-                    <span class="material-symbols-outlined" style="font-size:12px;">delete</span>
+                <button class="text-xs font-bold px-3 py-2 rounded bg-green-700 text-white hover:bg-green-600" onclick="Settings.btConnect('${mac}')">${t("bt_connect","Connect")}</button>
+                <button class="text-xs font-bold px-2 py-2 rounded hover:opacity-80" style="background:var(--card-border);color:var(--text-mid)" onclick="Settings.btRemove('${mac}')" title="${t("bt_remove","Remove")}">
+                    <span class="material-symbols-outlined" style="font-size:18px;">delete</span>
                 </button>
             </div>`;
         }
@@ -3654,7 +3662,7 @@ App.registerScreen("settings", (() => {
                     html += `<td class="py-1.5">
                         <span class="inline-flex items-center gap-1">
                             <span class="animate-pulse font-bold" style="color:var(--color-primary)">Press button...</span>
-                            <button class="text-[9px] px-1.5 py-0.5 rounded font-bold hover:opacity-80"
+                            <button class="text-xs px-3 py-1.5 rounded font-bold hover:opacity-80"
                                     style="background:var(--card-border);color:var(--text-dim)"
                                     onclick="Settings.swcLearnCancel()">Cancel</button>
                         </span>
@@ -3663,10 +3671,10 @@ App.registerScreen("settings", (() => {
                     html += `<td class="py-1.5">
                         <span class="inline-flex items-center gap-1">
                             <span class="font-bold" style="color:var(--color-on-surface)">${cur || "---"}</span>
-                            <button class="text-[9px] px-1.5 py-0.5 rounded font-bold hover:opacity-80"
+                            <button class="text-xs px-3 py-1.5 rounded font-bold hover:opacity-80"
                                     style="background:var(--color-primary);color:#fff"
                                     onclick="Settings.swcLearnStart('${action}',${pod})">
-                                <span class="material-symbols-outlined" style="font-size:11px;vertical-align:-1px">tune</span>
+                                <span class="material-symbols-outlined" style="font-size:16px;vertical-align:-1px">tune</span>
                             </button>
                         </span>
                     </td>`;
@@ -3712,21 +3720,32 @@ App.registerScreen("settings", (() => {
         const style = isActive
             ? `background:var(--color-primary);color:#fff;border:1px solid var(--color-primary)`
             : `background:var(--card-bg);color:var(--text-mid);border:1px solid var(--card-border)`;
-        return `<button class="px-3 py-1.5 rounded-lg text-xs font-bold hover:opacity-80" style="${style}" onclick="App.setTheme('${v}')">${label}</button>`;
+        return `<button class="px-3 py-2 rounded-lg text-xs font-bold hover:opacity-80" style="${style}" onclick="App.setTheme('${v}')">${label}</button>`;
+    }
+    // Settings → Motyw → "Skala interfejsu" steps (src/dashboard/ui_scale.py
+    // UI_SCALE_PRESETS); the server accepts any value 0.8..1.5.
+    const UI_SCALE_STEPS = [0.9, 1.0, 1.1, 1.25, 1.4];
+    function _uiScaleBtn(v, current) {
+        const isActive = Math.abs(v - Number(current)) < 0.005;
+        const style = isActive
+            ? `background:var(--color-primary);color:#fff;border:1px solid var(--color-primary)`
+            : `background:var(--card-bg);color:var(--text-mid);border:1px solid var(--card-border)`;
+        // v is one of the constants above — a plain number in the markup.
+        return `<button class="px-3 py-2 rounded-lg text-xs font-bold hover:opacity-80" style="${style}" data-ui-scale="${v}" onclick="App.setUiScale(${v})">${Math.round(v * 100)}%</button>`;
     }
     function _langBtn(v, label, current) {
         const isActive = v === current;
         const style = isActive
             ? `background:var(--color-primary);color:#fff`
             : `background:var(--card-border);color:var(--text-dim)`;
-        return `<button class="px-2 py-1 rounded text-xs font-bold hover:opacity-80" style="${style}" onclick="App.setLang('${v}')">${label}</button>`;
+        return `<button class="px-3 py-2 rounded text-xs font-bold hover:opacity-80" style="${style}" onclick="App.setLang('${v}')">${label}</button>`;
     }
     function _unitBtn(v, label, current, type) {
         const isActive = v === current;
         const style = isActive
             ? `background:var(--color-primary);color:#fff`
             : `background:var(--card-border);color:var(--text-dim)`;
-        return `<button class="px-2 py-1 rounded text-xs font-bold hover:opacity-80" style="${style}" onclick="Settings.setUnit('${type}','${v}')">${label}</button>`;
+        return `<button class="px-3 py-2 rounded text-xs font-bold hover:opacity-80" style="${style}" onclick="Settings.setUnit('${type}','${v}')">${label}</button>`;
     }
 
     return { render, update };

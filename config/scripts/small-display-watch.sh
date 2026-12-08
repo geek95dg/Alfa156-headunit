@@ -15,7 +15,7 @@
 
 SMALL_OUTPUT="$1"
 MAIN_OUTPUT="$2"
-MAIN_W="${3:-1024}"
+MAIN_W="${3:-1520}"   # the car's main panel (setup-x86.sh passes the real width)
 
 [ -n "$SMALL_OUTPUT" ] || exit 0
 
