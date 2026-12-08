@@ -1146,11 +1146,20 @@ maksimum:
   ząbki w tym samym kierunku bliżej niż `volume_accel_ms` to „szybki
   obrót” — co 2 ząbki krok rośnie o jeden (x2, x3, najwyżej x4), ale nigdy
   ponad 10 % na ząbek. Z krokiem 1 % wolny obrót daje precyzję, szybki
-  przechodzi skalę w kilkunastu ząbkach. Drabinka rezystorowa nie wyśle
-  ząbków częściej niż co ok. 120 ms, dlatego domyślne okno to 200 ms, a nie
-  80 ms. Przerwa albo zmiana kierunku wraca do zwykłego kroku. Kroki
-  podane jawnie w zdarzeniu (np. `input.volume_up` z liczbą) nigdy nie są
-  przyspieszane.
+  przechodzi skalę w kilkunastu ząbkach. Domyślne okno 200 ms (a nie
+  80 ms) to **szacunek**: odstęp ząbków z drabinki rezystorowej nie został
+  zmierzony (firmware potwierdza ząbek po `SWC_CONFIRM_MS` = 60 ms) —
+  zmierz go w aucie (log `input.volume_up` z czasami) i popraw
+  `volume_accel_ms`. Przerwa albo zmiana kierunku wraca do zwykłego kroku.
+  Kroki podane jawnie w zdarzeniu (np. `input.volume_up` z liczbą) nigdy
+  nie są przyspieszane.
+* Przytrzymanie VOL+/VOL− (pokrętło albo kierownica) **nie** przyspiesza:
+  firmware wysyła jedno naciśnięcie na zdarzenie, a autorepeat evdev
+  (wartość 2) jest pomijany przez `arduino_hid`.
+* Przyspieszenie zakłada drogę Pro Micro → evdev. Bez Pro Micro
+  (stanowisko) kopia z przeglądarki spóźniona ponad `swc.knob_dedup_ms`
+  (150 ms) liczy się jak drugi ząbek i może zacząć „szybki obrót” — na
+  stanowisku zostaw `volume_accel: false`.
 
 ### 14.2 Ekran Audio i pokrętło panelu
 

@@ -3,6 +3,7 @@
 """
 
 import re
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -175,6 +176,96 @@ class TestVolumeControllerStep:
         bus.publish("input.volume_up", True)
         assert vol.volume == 52 and vol._muted is False
 
+    def test_concurrent_presses_never_lose_a_step(self):
+        # evdev listener, /ws/input and Flask reach the handlers from
+        # different threads: the read-modify-write must be atomic.
+        vol, bus = _vol(Cfg(), initial=0)
+        pushed = []
+        real = vol._pw.set_volume
+
+        def slow_set(v):
+            pushed.append(v)
+            return real(v)
+
+        vol._pw.set_volume = slow_set
+        start = threading.Barrier(8)
+
+        def worker():
+            start.wait()
+            for _ in range(25):
+                bus.publish("input.volume_up", 1)
+
+        threads = [threading.Thread(target=worker) for _ in range(8)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(10)
+        assert vol.volume == 100
+        # Levels reached PipeWire in order: never a stale one after a newer.
+        assert pushed == sorted(pushed) and pushed[-1] == 100
+
+
+class TestStartAudioWiring:
+    def test_start_audio_passes_config(self, monkeypatch):
+        """start_audio() must hand the config to VolumeController, or every
+        press silently falls back to the 5 % default."""
+        import src.audio.mic_router as mic_router
+        import src.audio.volume as volmod
+
+        class FakePw:
+            available = False
+            hardware_sink = None
+
+            def __init__(self, *a, **k):
+                self.levels = []
+
+            def set_state_saver(self, saver):
+                pass
+
+            def start_output(self):
+                pass
+
+            def set_volume(self, v):
+                self.levels.append(v)
+
+            def set_mute(self, m):
+                pass
+
+            def stop(self):
+                pass
+
+        class FakeSaver:
+            def __init__(self, *a, **k):
+                pass
+
+            def update(self, *a):
+                pass
+
+            def close(self):
+                pass
+
+        class FakeMic:
+            def __init__(self, *a, **k):
+                pass
+
+            def start(self):
+                pass
+
+        monkeypatch.setattr(volmod, "PipeWireController", FakePw)
+        monkeypatch.setattr(volmod, "AudioStateSaver", FakeSaver)
+        monkeypatch.setattr(volmod, "_restore_duck_leftovers", lambda *a: None)
+        monkeypatch.setattr(mic_router, "MicRouter", FakeMic)
+        bus = EventBus()
+        internals = []
+        bus.subscribe("audio._internals", lambda t, v, ts: internals.append(v))
+        cfg = Cfg({"audio.volume_step": 2, "audio.startup_volume": 30,
+                   "audio.spectrum_enabled": False})
+        volmod.start_audio(cfg, bus)
+        vol = internals[-1]["volume"]
+        assert vol.volume == 30
+        bus.publish("input.volume_up", True)
+        assert vol.volume == 32
+
 
 class TestAcceleration:
     def _env(self, step=1, accel=True, ms=None):
@@ -249,7 +340,7 @@ class TestAcceleration:
 # ── echo filter: one detent = one step ─────────────────────────────────────
 
 class Env:
-    def __init__(self, prefer_evdev=True):
+    def __init__(self, prefer_evdev=True, accel=False):
         self.bus = EventBus()
         self.clock = Clock()
         self.prefer = prefer_evdev
@@ -258,7 +349,9 @@ class Env:
         self.disp = ActionDispatcher(self.bus, knob_focus=self.knob)
         self.vol = VolumeController(PipeWireController(Cfg(), self.bus), self.bus,
                                     initial_volume=50,
-                                    config=Cfg({"audio.volume_step": 2}))
+                                    config=Cfg({"audio.volume_step": 2,
+                                                "audio.volume_accel": accel}),
+                                    clock=self.clock)
 
 
 class TestVolumeEcho:
@@ -306,6 +399,32 @@ class TestVolumeEcho:
         e.clock.advance(0.3)
         e.disp.dispatch_keycode(KEY_VOLUMEUP, "evdev")
         assert e.vol.volume == 54
+
+    def test_accel_with_hid_ignores_late_browser_copy(self):
+        # Car: the Pro Micro is there, the late kiosk copy is swallowed and
+        # cannot start a streak; two slow detents stay plain steps.
+        e = Env(prefer_evdev=True, accel=True)
+        e.disp.dispatch_keycode(KEY_VOLUMEUP, "evdev")
+        e.clock.advance(0.16)
+        e.disp.dispatch_keyname("+", "browser")
+        e.clock.advance(0.14)
+        e.disp.dispatch_keycode(KEY_VOLUMEUP, "evdev")
+        assert e.vol.volume == 54
+
+    def test_accel_without_hid_late_copy_counts(self):
+        # Bench, no HID: a browser copy 160 ms late is past the 150 ms
+        # dedup window, so it counts as a second press and joins the streak
+        # (documented: acceleration assumes the Pro Micro/evdev path).
+        e = Env(prefer_evdev=False, accel=True)
+        e.disp.dispatch_keycode(KEY_VOLUMEUP, "evdev")
+        e.clock.advance(0.16)
+        e.disp.dispatch_keyname("+", "browser")
+        assert e.vol.volume == 54                   # 2 + 2 (streak 1: plain)
+        # The next real detent, 170 ms after the copy (past the dedup
+        # window, inside the 200 ms accel window): streak 2, doubled.
+        e.clock.advance(0.17)
+        e.disp.dispatch_keycode(KEY_VOLUMEUP, "evdev")
+        assert e.vol.volume == 58
 
     def test_opposite_direction_and_same_source_count(self):
         e = Env()
@@ -388,6 +507,14 @@ class TestVolumeStepApi:
         env.bus.publish("input.volume_up", True)
         assert env.vol.volume == 32
 
+    def test_post_reports_not_persisted(self, env):
+        # The UI warns that the step reverts at engine off (audio.js).
+        env.cfg.save = lambda path=None: False
+        body = env.client.post("/api/audio/eq", json={"volume_step": 3}).get_json()
+        assert body["ok"] is True and body["persisted"] is False
+        env.bus.publish("input.volume_up", True)
+        assert env.vol.volume == 33
+
     @pytest.mark.parametrize("bad", [0, 6, 11, -1, 2.0, 2.5, "2", True, None, [2], {"v": 2}])
     def test_post_rejects(self, env, bad):
         res = env.client.post("/api/audio/eq", json={"volume_step": bad, "startup_volume": 40})
@@ -423,7 +550,8 @@ class TestConfigsAndText:
         from src.dashboard.i18n import STRINGS as TRANSLATIONS
         for lang in ("pl", "en"):
             for key in ("volume_step", "volume_step_one", "volume_step_few",
-                        "volume_step_many", "volume_step_hint"):
+                        "volume_step_many", "volume_step_hint",
+                        "audio_not_persisted"):
                 assert TRANSLATIONS[lang][key], (lang, key)
 
     def test_docs(self):

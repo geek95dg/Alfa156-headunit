@@ -38,8 +38,9 @@ direction from the OTHER source within ``dedup_s`` of the last counted step
 is treated as its echo. 150 ms by default: the browser copy travels
 X → Chromium → /ws/input → bus and can easily lag the evdev copy by more
 than 70 ms on a busy kiosk. The window only compares DIFFERENT sources, so
-fast detents from one source (the panel's ladder needs >= ~120 ms per
-detent, see SWC_CONFIRM_MS in the firmware) all still count.
+fast detents from one source (the panel's ladder confirms a detent after
+SWC_CONFIRM_MS = 60 ms in the firmware; the real detent interval has not
+been measured yet) all still count.
 
 Keys from non-loopback /ws/input clients (a phone on the AP) never reach
 this class: the dispatcher passes their source "remote" straight through

@@ -39,6 +39,8 @@ let screen = null;
 const posts = [];
 const gets = [];
 let postStatus = 200;
+// When set, the body of a successful POST (else the default error body).
+let postBody = null;
 // When set, each POST waits for a manual release (held.shift()()).
 let holdPosts = false;
 const held = [];
@@ -59,8 +61,10 @@ const ctx = {
         if (opts && opts.method === "POST") {
             posts.push(JSON.parse(opts.body));
             if (holdPosts) await new Promise(r => held.push(r));
+            const body = (postStatus < 400 && postBody) ? postBody
+                : { ok: false, error: "invalid", fields: ["fader"] };
             return { ok: postStatus < 400, status: postStatus,
-                     json: async () => ({ ok: false, error: "invalid", fields: ["fader"] }) };
+                     json: async () => JSON.parse(JSON.stringify(body)) };
         }
         gets.push(url);
         return { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(state)) };
@@ -580,6 +584,23 @@ const flush = () => new Promise(r => setImmediate(r));
     assert.ok(rv.el("data-volume-step", "10").classList.contains("is-active"));
     assert.ok(!rv.el("data-volume-step", "1").classList.contains("is-active"));
     postStatus = 200;
+    // Applied but not saved ({ok:true, persisted:false}): the step stays
+    // (it works now), but the driver is told it reverts at engine off.
+    postBody = { ok: true, persisted: false };
+    const okNp = await Audio.setVolumeStep(1);
+    assert.strictEqual(okNp, true, "still applied");
+    assert.strictEqual(Audio._state.volume_step, 1, "not rolled back");
+    assert.ok(Audio._error.includes("nie zapisała się"), Audio._error);
+    const errEl = rv.querySelector("[data-audio-error]");
+    assert.ok(errEl, "error line present");
+    assert.ok(String(errEl.textContent).includes("nie zapisała się"), errEl.textContent);
+    assert.strictEqual(errEl.style.display, "block");
+    // A later save that persists clears it.
+    postBody = { ok: true, persisted: true };
+    await Audio.setVolumeStep(2);
+    assert.strictEqual(Audio._error, "");
+    assert.strictEqual(errEl.style.display, "none");
+    postBody = null;
     screen.unmount();
     await flush();
 

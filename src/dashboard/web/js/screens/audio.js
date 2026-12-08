@@ -17,9 +17,11 @@
  * the app bar and the nav bar overlay (auto-hidden, ~67 px when swiped in)
  * leaves it until ~653 px. With quad + Przestrzeń and an error shown, the
  * error line and the whole rear section end at ~530 px — no scrolling, so
- * a failed rear change is never reported out of view. Presets / startup volume / Back below them, like the left column's
- * second card, are reached by scrolling the content area — intended, as on
- * the Settings screen; the nav bar is always there to leave the screen.
+ * a failed rear change is never reported out of view. Presets, the startup
+ * volume, the volume step selector below it (title, two rows of 44 px
+ * buttons, hint — ~150 px) and Back, like the left column's second card,
+ * are in the scrolled part of the content area — intended, as on the
+ * Settings screen; the nav bar is always there to leave the screen.
  *
  * Every slider is a "knob row" (components/knob_focus.js): a tap on its
  * name or value pill hands the panel knob to it (no value jump), a drag or
@@ -95,6 +97,14 @@ const AudioSettings = {
                 AudioSettings._error = fail;
                 console.warn("[Audio]", res.status, j && j.error);
                 return false;
+            }
+            // 200 {persisted:false}: applied live, but saving config/local.yaml
+            // failed — the change would silently revert at the next power cut
+            // (every engine-off). Say so; still a success for the caller.
+            const j = await res.json().catch(() => ({}));
+            if (j && j.persisted === false) {
+                AudioSettings._error = AudioSettings._t("audio_not_persisted", "Zmiana działa, ale nie zapisała się — wróci po wyłączeniu silnika");
+                return true;
             }
             AudioSettings._error = "";
             return true;
@@ -465,7 +475,7 @@ const AudioScreen = (() => {
         return `<p style="font-size:14px;font-weight:700;color:var(--text-mid);margin:12px 0 6px">${_esc(_t("volume_step", "Krok głośności"))}</p>
             <div data-volume-steps role="group" aria-label="${_esc(_t("volume_step", "Krok głośności"))}"
                  style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">${btns}</div>
-            <p style="font-size:12px;margin:6px 0 0;color:var(--text-dim)">${_esc(_t("volume_step_hint", "O ile zmienia głośność jeden ząbek pokrętła / VOL+ VOL−"))}</p>`;
+            <p style="font-size:12px;margin:6px 0 0;color:var(--text-dim)">${_esc(_t("volume_step_hint", "Tyle % zmienia jeden ząbek pokrętła albo przycisk głośności na kierownicy (suwak na ekranie głównym działa co 1 %)"))}</p>`;
     }
 
     function _channelsHtml(st) {

@@ -456,8 +456,13 @@ audio:
   # Przyspieszenie pokrętła: szybki obrót (ząbki w tym samym kierunku co
   # mniej niż volume_accel_ms, 80..400) zwiększa krok — co 2 ząbki o jeden
   # krok więcej, najwyżej x4 i najwyżej 10 % na ząbek. Przydaje się przy
-  # małym kroku (1-2 %). Ząbki z drabinki rezystorowej przychodzą nie
-  # częściej niż co ok. 120 ms, stąd domyślne 200 ms (nie 80).
+  # małym kroku (1-2 %). Domyślne okno 200 ms jest szacunkiem: odstęp
+  # ząbków z drabinki rezystorowej NIE był zmierzony (firmware potwierdza
+  # ząbek po SWC_CONFIRM_MS 60 ms) — zmierz w aucie i popraw. Przytrzymanie
+  # VOL+/VOL− nie powtarza zdarzeń (firmware wysyła jedno naciśnięcie,
+  # autorepeat evdev jest pomijany), więc nie przyspiesza. Przyspieszenie
+  # zakłada drogę Pro Micro/evdev: bez niej (stanowisko) spóźniona >150 ms
+  # kopia z przeglądarki liczy się jak drugi ząbek i może zacząć serię.
   volume_accel: false
   volume_accel_ms: 200
   spectrum_enabled: true

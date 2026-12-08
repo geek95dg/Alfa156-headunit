@@ -13,6 +13,9 @@
 //  - no horizontal scroll, nothing of the rear section wider than its card
 //    (the "Opóźnienie" label button does not clip);
 //  - every rear button is at least 44 px tall;
+//  - the volume step selector ([data-volume-steps], in the scrolled part):
+//    every [data-volume-step] button at least 44x44 px, the group not
+//    wider than its box (3 columns, "100 kroków");
 //  - no page errors.
 // The rest of the third column (presets, startup volume, Back) may need a
 // scroll of the content area — intended, see the header of audio.js.
@@ -128,7 +131,15 @@ async function run(browser, theme) {
             .map((b) => b.textContent.trim().slice(0, 40));
         const small = [...rear.querySelectorAll("button")].filter((b) => b.getBoundingClientRect().height < 44)
             .map((b) => b.outerHTML.slice(0, 80));
+        const vsGroup = document.querySelector("[data-volume-steps]");
+        const vsSmall = [...document.querySelectorAll("[data-volume-step]")].filter((b) => {
+            const e = b.getBoundingClientRect();
+            return e.width < 44 || e.height < 44;
+        }).map((b) => b.outerHTML.slice(0, 80));
+        const vsCount = document.querySelectorAll("[data-volume-step]").length;
+        const vsOverflow = vsGroup ? vsGroup.scrollWidth > vsGroup.clientWidth + 1 : true;
         return {
+            vsCount, vsSmall, vsOverflow,
             scrollTop: main.scrollTop, main: box(main),
             // The nav bar auto-hides (slides out) but may be swiped in:
             // the content must fit above it as if it were shown.
@@ -152,6 +163,9 @@ async function run(browser, theme) {
     if (g.wide.length) fail(`${tag}: wider than the card: ${g.wide.join(" | ")}`);
     if (g.clipped.length) fail(`${tag}: clipped labels: ${g.clipped.join(" | ")}`);
     if (g.small.length) fail(`${tag}: buttons under 44 px: ${g.small.join(" | ")}`);
+    if (g.vsCount !== 6) fail(`${tag}: volume step buttons: ${g.vsCount}`);
+    if (g.vsSmall.length) fail(`${tag}: volume step buttons under 44x44 px: ${g.vsSmall.join(" | ")}`);
+    if (g.vsOverflow) fail(`${tag}: volume step selector wider than its box`);
     if (errors.length) fail(`${tag}: page errors: ${errors.join("; ")}`);
     await ctx.close();
 }

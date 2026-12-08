@@ -62,7 +62,12 @@ DEFAULT_VOLUME_STEP = 5
 #: direction closer than the window (``audio.volume_accel_ms``) form a
 #: streak; every ACCEL_EVERY presses of the streak add one step, up to
 #: ACCEL_MAX_MULT steps and never more than ACCEL_MAX_STEP % per press
-#: (or the plain step, if that is larger).
+#: (or the plain step, if that is larger). 200 ms is an estimate, not a
+#: measured ladder detent interval (see docs/WDROZENIE_M910Q.md, "Krok
+#: głośności"). Holding VOL+/VOL- does not accelerate: the firmware sends
+#: one press per event and arduino_hid ignores evdev autorepeat (value 2).
+#: The streak is per controller, not per source, so it assumes the Pro
+#: Micro/evdev path (KnobFocus drops the browser copy there).
 DEFAULT_ACCEL_MS = 200
 ACCEL_MS_RANGE = (80, 400)
 ACCEL_EVERY = 2

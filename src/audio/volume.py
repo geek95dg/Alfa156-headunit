@@ -97,6 +97,12 @@ class VolumeController:
         self._accel_lock = threading.Lock()
         self._last_press: Optional[tuple[int, float]] = None
         self._streak = 0
+        # Serialises read-modify-write of the level: presses arrive from
+        # several threads (evdev listener, /ws/input browser copy, Flask
+        # /api/audio/volume), and an unlocked "read, add, write" could lose
+        # a step or push a stale level to PipeWire after a newer one.
+        # Re-entrant: the handlers hold it while calling set_volume().
+        self._vol_lock = threading.RLock()
 
         # Subscribe to input events
         self._event_bus.subscribe("input.volume_up", self._on_volume_up)
@@ -141,12 +147,16 @@ class VolumeController:
     def _on_volume_up(self, topic: str, value: Any, timestamp: float) -> None:
         if self._muted:
             self.unmute()
-        self.set_volume(self._volume + self._press_step(value, 1))
+        step = self._press_step(value, 1)
+        with self._vol_lock:
+            self.set_volume(self._volume + step)
 
     def _on_volume_down(self, topic: str, value: Any, timestamp: float) -> None:
         if self._muted:
             self.unmute()
-        self.set_volume(self._volume - self._press_step(value, -1))
+        step = self._press_step(value, -1)
+        with self._vol_lock:
+            self.set_volume(self._volume - step)
 
     def _on_mute(self, topic: str, value: Any, timestamp: float) -> None:
         # SWC MUTE is a toggle.
@@ -155,17 +165,21 @@ class VolumeController:
     def set_volume(self, volume: int) -> None:
         """Set master volume (0-100)."""
         volume = _clamp_volume(volume, None)
-        if volume is None or volume == self._volume:
+        if volume is None:
             return
-
-        self._volume = volume
-        self._pw.set_volume(volume)
-        self._event_bus.publish("audio.volume", volume)
-        if self._saver is not None:
-            try:
-                self._saver.update("last_volume", volume)
-            except Exception:
-                log.debug("Saving last volume failed", exc_info=True)
+        # Held across the PipeWire call too, so levels reach PipeWire in the
+        # same order as they are stored (no stale level after a newer one).
+        with self._vol_lock:
+            if volume == self._volume:
+                return
+            self._volume = volume
+            self._pw.set_volume(volume)
+            self._event_bus.publish("audio.volume", volume)
+            if self._saver is not None:
+                try:
+                    self._saver.update("last_volume", volume)
+                except Exception:
+                    log.debug("Saving last volume failed", exc_info=True)
         log.info("Volume: %d%%", volume)
 
     @property
