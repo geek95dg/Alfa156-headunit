@@ -220,6 +220,10 @@ class TestPickCardProfile:
         profs = _profiles("output:analog-surround-40", unavailable=("output:analog-surround-40",))
         assert pick_card_profile(profs, "output:analog-surround-40", "") is None
 
+    def test_value_without_output_prefix(self):
+        p = pick_card_profile(SB_PROFILES, "analog-surround-40", "output:analog-stereo")
+        assert p["name"] == "output:analog-surround-40"
+
     def test_nothing_or_empty(self):
         assert pick_card_profile(_profiles("output:analog-stereo"),
                                  "output:analog-surround-40", "") is None
@@ -454,6 +458,98 @@ class TestQuadFallback:
         assert "g_rl" not in started[1]          # second start is stereo
         c._stopping = True
 
+    def test_alive_quad_child_without_default_keeps_quad(self, monkeypatch, tmp_path):
+        """A slow `wpctl status` at boot is not a broken 4-channel graph."""
+        monkeypatch.setattr(pc, "EQ_FILTER_CONF", str(tmp_path / "eq.conf"))
+        c, calls = _ctrl(monkeypatch)
+        c._hw_sink = "alsa_output.usb-Card-00.analog-surround-40"
+        c._hw_sink_id = "60"
+        done = threading.Event()
+        starts = []
+
+        class LiveProc:
+            pid = 2
+
+            def poll(self):
+                return None
+
+            def terminate(self):
+                done.set()
+
+            def wait(self, timeout=None):
+                return 0
+
+        monkeypatch.setattr(pc.subprocess, "Popen",
+                            lambda argv, **kw: starts.append(argv) or LiveProc())
+        monkeypatch.setattr(pc.time, "sleep", lambda s: None)
+        monkeypatch.setattr(c, "_set_default_sink_by_name", lambda name: False)
+        c._apply_eq_dsp([0] * 10)
+        assert done.wait(5)                     # error path stopped the child
+        for _ in range(100):
+            if ["wpctl", "set-default", "60"] in calls:
+                break
+            threading.Event().wait(0.01)
+        assert c._quad_failed is False and len(starts) == 1
+        assert ["wpctl", "set-default", "60"] in calls
+        assert c._eq_running_channels == 0       # nothing runs any more
+        c._stopping = True
+
+    def test_fallback_uses_current_gains(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(pc, "EQ_FILTER_CONF", str(tmp_path / "eq.conf"))
+        c, _ = _ctrl(monkeypatch)
+        c._hw_sink = "alsa_output.usb-Card-00.analog-surround-40"
+        started = []
+        done = threading.Event()
+        gate = threading.Event()
+
+        class DeadProc:
+            pid = 1
+
+            def poll(self):
+                gate.wait(5)
+                return 1
+
+            def terminate(self):
+                pass
+
+            def wait(self, timeout=None):
+                return 1
+
+        def popen(argv, **kw):
+            started.append(open(str(tmp_path / "eq.conf")).read())
+            if len(started) >= 2:
+                done.set()
+            return DeadProc()
+
+        monkeypatch.setattr(pc.subprocess, "Popen", popen)
+        monkeypatch.setattr(pc.time, "sleep", lambda s: None)
+        c._apply_eq_dsp([0] * 10)
+        c._bass = 6                     # changed while the quad child dies
+        gate.set()
+        assert done.wait(5)
+        assert c._quad_failed is True
+        first_band = c._effective_gains(EQ_PRESETS[c.current_eq_preset])[0]
+        assert first_band != EQ_PRESETS[c.current_eq_preset][0]
+        m = re.search(r'name = eqL_1 .*?"Gain" = ([-0-9.]+)', started[1])
+        assert m and float(m.group(1)) == pytest.approx(first_band)
+        c._stopping = True
+
+    def test_stop_waits_for_restart_and_blocks_new_child(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(pc, "EQ_FILTER_CONF", str(tmp_path / "eq.conf"))
+        c, _ = _ctrl(monkeypatch)
+        c._hw_sink = "alsa_output.usb-Card-00.analog-surround-40"
+        spawned = []
+        monkeypatch.setattr(pc.subprocess, "Popen",
+                            lambda argv, **kw: spawned.append(argv) or AliveProc())
+        with c._eq_lock:                # a restart holds the lock …
+            t = threading.Thread(target=c.stop)
+            t.start()
+            t.join(0.2)
+            assert t.is_alive()         # … stop() waits for it
+        t.join(5)
+        c._apply_eq_dsp([0] * 10)       # passed the pre-check before _stopping
+        assert spawned == []
+
 
 # ── _settle_levels fix ─────────────────────────────────────────────────────
 
@@ -518,12 +614,14 @@ class TestVolumeStep:
     def test_last_volume_saved_debounced(self):
         cfg = Cfg()
         timers = FakeTimers()
-        saver = AudioStateSaver(cfg, timer_factory=timers.factory, clock=lambda: 0.0)
+        now = {"t": 0.0}
+        saver = AudioStateSaver(cfg, timer_factory=timers.factory, clock=lambda: now["t"])
         vol, bus = self._vol(saver=saver)
         assert cfg.data.get("audio.last_volume") is None      # init is not "last"
         vol.set_volume(60)
         vol.set_volume(65)
         assert cfg.data["audio.last_volume"] == 65 and cfg.saves == 0
+        now["t"] = 60.0
         timers.fire_last()
         assert cfg.saves == 1
 
@@ -535,18 +633,20 @@ class FakeTimers:
         self.made = []
 
     def factory(self, delay, fn):
-        t = SimpleNamespace(delay=delay, fn=fn, cancelled=False, started=False)
+        t = SimpleNamespace(delay=delay, fn=fn, cancelled=False, started=False,
+                            fired=False)
         t.cancel = lambda: setattr(t, "cancelled", True)
         t.start = lambda: setattr(t, "started", True)
         self.made.append(t)
         return t
 
     def live(self):
-        return [t for t in self.made if t.started and not t.cancelled]
+        return [t for t in self.made if t.started and not t.cancelled and not t.fired]
 
     def fire_last(self):
         live = self.live()
         assert live, "no pending timer"
+        live[-1].fired = True
         live[-1].fn()
 
 
@@ -564,21 +664,39 @@ class TestAudioStateSaver:
         for i in range(5):
             clock["t"] = float(i)
             s.update("fader", i)
-        assert cfg.saves == 0 and len(timers.live()) == 1
+        # One timer for the whole knob spin, not one thread per step.
+        assert cfg.saves == 0 and len(timers.made) == 1
         assert timers.live()[0].delay == 3.0
+        clock["t"] = 3.0
+        timers.fire_last()              # early: the deadline moved to t=7
+        assert cfg.saves == 0
+        assert timers.live()[-1].delay == pytest.approx(4.0)
+        clock["t"] = 7.0
         timers.fire_last()
         assert cfg.saves == 1 and cfg.data["audio.fader"] == 4
-        assert not s.pending
+        assert not s.pending and timers.live() == []
 
     def test_max_wait_bounds_the_delay(self):
         s, cfg, timers, clock = self._saver()
         s.update("bass", 1)
         clock["t"] = 9.0
         s.update("bass", 2)
-        assert timers.live()[0].delay == pytest.approx(1.0)
-        clock["t"] = 12.0
-        s.update("bass", 3)
-        assert timers.live()[0].delay == 0.0
+        clock["t"] = 3.0                # the first timer fires at t=3 …
+        timers.fire_last()
+        assert timers.live()[-1].delay == pytest.approx(7.0)   # … max_wait: t=10
+        clock["t"] = 10.0
+        s.update("bass", 3)             # past max_wait: no further delay
+        timers.fire_last()
+        assert cfg.saves == 1 and cfg.data["audio.bass"] == 3
+
+    def test_stale_timer_after_flush_does_nothing(self):
+        s, cfg, timers, _ = self._saver()
+        s.update("fader", 1)
+        stale = timers.made[-1]
+        assert s.flush() is True and cfg.saves == 1
+        s.update("fader", 2)
+        stale.fn()                      # a cancelled timer that ran anyway
+        assert cfg.saves == 1 and s.pending
 
     def test_flush_and_close(self):
         s, cfg, timers, _ = self._saver()
@@ -608,6 +726,81 @@ class TestAudioStateSaver:
         s, cfg, timers, _ = self._saver(Cfg(save_ok=False))
         s.update("fader", 1)
         assert s.flush() is False
+        assert s.pending                        # the change is NOT forgotten
+        assert s.flush() is False and cfg.saves == 2
+        cfg.save_ok = True
+        assert s.flush() is True and cfg.saves == 3
+        assert not s.pending and s.flush() is True and cfg.saves == 3
+
+    def test_failed_timer_save_retries_with_backoff(self):
+        s, cfg, timers, clock = self._saver(Cfg(save_ok=False))
+        s.update("fader", 1)
+        clock["t"] = 3.0
+        timers.fire_last()
+        assert cfg.saves == 1 and s.pending
+        retry = timers.live()[-1]
+        assert retry.delay == pytest.approx(6.0)   # 2 × delay
+        cfg.save_ok = True
+        clock["t"] = 9.0
+        timers.fire_last()
+        assert cfg.saves == 2 and not s.pending and s.saves == 1
+        assert timers.live() == []
+
+    def test_retry_backoff_capped_and_limited(self):
+        s, cfg, timers, clock = self._saver(Cfg(save_ok=False))
+        s.update("fader", 1)
+        delays = []
+        for _ in range(ast.SAVE_RETRY_LIMIT + 3):
+            live = timers.live()
+            if not live:
+                break
+            clock["t"] += live[-1].delay
+            delays.append(live[-1].delay)
+            timers.fire_last()
+        assert max(delays) == ast.SAVE_RETRY_MAX_S
+        assert timers.live() == [] and s.pending       # gave up timing, kept pending
+        cfg.save_ok = True
+        assert s.flush() is True
+
+    def test_no_timed_retry_without_overlay(self):
+        cfg = Cfg(save_ok=False)
+        cfg.local_path = None                   # BCMConfig without local.yaml
+        s, cfg, timers, clock = self._saver(cfg)
+        s.update("fader", 1)
+        clock["t"] = 3.0
+        timers.fire_last()
+        assert cfg.saves == 1 and timers.live() == [] and s.pending
+
+    def test_close_after_failure_stops_retrying(self):
+        s, cfg, timers, _ = self._saver(Cfg(save_ok=False))
+        s.update("fader", 1)
+        assert s.close() is False
+        assert timers.live() == []
+
+    def test_flush_waits_for_save_in_progress(self):
+        started, release = threading.Event(), threading.Event()
+
+        class SlowCfg(Cfg):
+            def save(self):
+                started.set()
+                release.wait(5)
+                return super().save()
+
+        cfg = SlowCfg()
+        s = AudioStateSaver(cfg, timer_factory=FakeTimers().factory)
+        s.update("fader", 3)
+        th = threading.Thread(target=s._save)       # the timer's save
+        th.start()
+        assert started.wait(5)
+        result = {}
+        fl = threading.Thread(target=lambda: result.setdefault("ok", s.flush()))
+        fl.start()
+        fl.join(0.2)
+        assert fl.is_alive()            # flush blocks while the write runs
+        release.set()
+        th.join(5)
+        fl.join(5)
+        assert result["ok"] is True and cfg.saves == 1
 
     def test_real_timer_saves(self):
         cfg = Cfg()
@@ -623,7 +816,7 @@ class TestAudioStateSaver:
     def test_controller_persists_everything(self, monkeypatch):
         c, _ = _ctrl(monkeypatch, Cfg({"audio.channels": 2}))
         c._available = False
-        s, cfg, timers, _ = self._saver(c._config)
+        s, cfg, timers, clock = self._saver(c._config)
         c.set_state_saver(s)
         c.set_custom_gains([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
         c.set_bass_treble(4, -4)
@@ -635,6 +828,7 @@ class TestAudioStateSaver:
         assert (d["audio.bass"], d["audio.treble"]) == (4, -4)
         assert (d["audio.fader"], d["audio.balance"]) == (-3, 2)
         assert cfg.saves == 0
+        clock["t"] = 60.0
         timers.fire_last()
         assert cfg.saves == 1
 
@@ -688,6 +882,23 @@ class TestStartupVolume:
     def test_backward_compatible_master_volume(self):
         assert compute_startup_volume(Cfg({"audio.master_volume": 70})) == 70
         assert compute_startup_volume(Cfg()) == ast.DEFAULT_STARTUP_VOLUME
+
+    def test_overlay_master_volume_beats_base_startup_volume(self, tmp_path):
+        from src.core.config import BCMConfig
+        local = tmp_path / "local.yaml"
+        local.write_text("audio:\n  master_volume: 60\n")
+        cfg = BCMConfig(config_path="config/bcm_config.yaml", platform_override="x86",
+                        local_path=str(local), env={})
+        assert cfg.get("audio.startup_volume") == 25       # from the base
+        assert compute_startup_volume(cfg) == 60
+        cfg.set("audio.startup_volume", 30)                 # set on the Audio screen
+        assert compute_startup_volume(cfg) == 30
+
+    def test_overlay_without_master_volume_uses_startup_volume(self, tmp_path):
+        from src.core.config import BCMConfig
+        cfg = BCMConfig(config_path="config/bcm_config.yaml", platform_override="x86",
+                        local_path=str(tmp_path / "local.yaml"), env={})
+        assert compute_startup_volume(cfg) == 25
 
     def test_garbage(self):
         cfg = Cfg({"audio.startup_volume": "loud", "audio.master_volume": 300,
@@ -776,6 +987,33 @@ class TestAudioApi:
         got = env.client.get("/api/audio/eq").get_json()
         assert (got["startup_volume"], got["startup_volume_mode"],
                 got["startup_volume_max"]) == (100, "last", 40)
+
+    def test_post_startup_volume_keeps_legacy_master_volume_in_step(self, env):
+        env.cfg.set("audio.master_volume", 60)     # an old local.yaml override
+        assert env.client.get("/api/audio/eq").get_json()["startup_volume"] == 60
+        res = env.client.post("/api/audio/eq", json={"startup_volume": 25})
+        assert res.status_code == 200
+        assert env.cfg.get("audio.master_volume") == 25
+        assert env.client.get("/api/audio/eq").get_json()["startup_volume"] == 25
+
+    def test_mixed_request_without_audio_changes_nothing(self, env, monkeypatch):
+        bus = EventBus()
+        from src.dashboard.web_viewer import WebViewer
+        viewer = WebViewer(host="127.0.0.1", port=5099, event_bus=bus, config=env.cfg)
+        client = viewer._build_app().test_client()
+        before = env.cfg.get("audio.startup_volume")
+        res = client.post("/api/audio/eq", json={"startup_volume": 77, "fader": 3})
+        assert res.status_code == 503
+        assert res.get_json() == {"ok": False, "error": "audio not available"}
+        assert env.cfg.get("audio.startup_volume") == before and env.cfg.saves == 0
+        # Startup settings alone still work without the audio controller.
+        assert client.post("/api/audio/eq", json={"startup_volume": 77}).status_code == 200
+        assert env.cfg.get("audio.startup_volume") == 77
+
+    def test_get_channels_reason(self, env):
+        env.pw._eq_target_override = "aec_sink"
+        ch = env.client.get("/api/audio/eq").get_json()["channels"]
+        assert ch["active"] == 2 and ch["reason"] == "aec"
 
     def test_post_too_large(self, env):
         res = env.client.post("/api/audio/eq", data="x" * 5000,

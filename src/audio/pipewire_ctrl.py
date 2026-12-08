@@ -366,6 +366,10 @@ def pick_card_profile(profiles: list[dict], wanted: str,
     wanted = (wanted or "").strip()
     if not wanted:
         return None
+    # Profiles are named "output:analog-surround-40[+input:…]"; accept the
+    # value the way the sink name reads it too ("analog-surround-40").
+    if not wanted.startswith(("output:", "pro-audio", "off")):
+        wanted = "output:" + wanted
     usable = [p for p in profiles
               if isinstance(p, dict) and isinstance(p.get("name"), str)
               and p.get("available") != "no"]
@@ -1180,6 +1184,9 @@ class PipeWireController:
             return False
         self._eq_target_override = target
         log.info("EQ output -> %s", target or self._hw_sink or "default")
+        if target and self._channels_cfg == 4:
+            log.info("EQ graph forced to stereo while echo cancellation is on "
+                     "(rear speakers get the front signal, fader inactive)")
         if self._available and self._eq_dsp_enabled:
             self._apply_eq_dsp(self._effective_gains(EQ_PRESETS[self._current_eq]))
         return True
@@ -1397,6 +1404,17 @@ class PipeWireController:
             return 2
         return 4
 
+    def _stereo_reason(self) -> str:
+        if self._channels_cfg != 4:
+            return ""
+        if self._eq_target_override:
+            return "aec"            # the echo canceller's reference sink is stereo
+        if self._quad_failed:
+            return "quad_failed"
+        if 0 < self._hw_sink_channels < 4:
+            return "hw_sink_stereo"
+        return ""
+
     @property
     def channels_info(self) -> dict[str, Any]:
         """For the web API: configured vs active output layout."""
@@ -1404,6 +1422,8 @@ class PipeWireController:
             "configured": self._channels_cfg,
             "active": self._eq_running_channels or self._wanted_channels(),
             "quad_failed": self._quad_failed,
+            # Why the graph is stereo although 4 channels are configured.
+            "reason": self._stereo_reason(),
             "card_profile": str(self._config.get("audio.card_profile", "") or ""),
         }
 
@@ -1517,6 +1537,10 @@ class PipeWireController:
             return
 
         with self._eq_lock:
+            # stop() may have run while we waited for the lock: re-check so
+            # no fresh child is spawned after it killed the old one.
+            if self._stopping:
+                return
             # Make sure we know where the sound is supposed to come out before
             # building a chain that has to point at it.
             if self._hw_sink is None:
@@ -1557,11 +1581,13 @@ class PipeWireController:
         # hardware sink back — leaving the default pointing at a chain that
         # failed to start is how you get a machine that is simply silent.
         def _route():
+            died = False
             for _ in range(10):
                 time.sleep(0.3)
                 if self._stopping or gen != self._eq_gen:
                     return      # stopping, or a newer restart owns the routing
                 if proc.poll() is not None:
+                    died = True
                     break       # the child died (e.g. a graph it cannot build)
                 if self._set_default_sink_by_name(EQ_SINK_NAME):
                     log.info("Default sink -> %s (EQ in path, out via %s)",
@@ -1570,22 +1596,31 @@ class PipeWireController:
                     return
             if self._stopping or gen != self._eq_gen:
                 return
-            if channels == 4:
+            # Only a child that EXITED proves the 4-channel graph cannot be
+            # built. A live child whose sink was just slow to show up in
+            # `wpctl status` (busy boot) is not a reason to give up quad for
+            # the whole run — that case takes the generic path below.
+            if channels == 4 and died:
                 log.warning(
                     "4-channel EQ graph did not start — falling back to stereo "
                     "(front/rear get the same signal through the card, no fader). "
                     "Needs PipeWire >= 0.3.60; check `pipewire -c %s` by hand.",
                     EQ_FILTER_CONF)
                 self._quad_failed = True
-                self._apply_eq_dsp(gains)
+                # Current gains, not the ones captured at spawn: tone/EQ
+                # changes made meanwhile went live to the dying child only.
+                self._apply_eq_dsp(self._effective_gains(EQ_PRESETS[self._current_eq]))
                 return
             log.error(
-                "EQ sink %s did not appear — restoring %s as default so there "
-                "is still sound. Check `pipewire -c %s` by hand.",
-                EQ_SINK_NAME, self._hw_sink or "the hardware sink",
-                EQ_FILTER_CONF,
+                "EQ sink %s did not appear (%s) — restoring %s as default so "
+                "there is still sound. Check `pipewire -c %s` by hand.",
+                EQ_SINK_NAME, "child exited" if died else "default not set",
+                self._hw_sink or "the hardware sink", EQ_FILTER_CONF,
             )
-            self._stop_eq_dsp()
+            with self._eq_lock:
+                if self._stopping or gen != self._eq_gen:
+                    return      # a newer restart owns the child now
+                self._stop_eq_dsp()
             if self._hw_sink_id:
                 _run_cmd(["wpctl", "set-default", self._hw_sink_id])
 
@@ -1650,6 +1685,9 @@ class PipeWireController:
         except Exception:
             pass
         self._eq_proc = None
+        # Nothing runs now: the API must not report the old layout as active.
+        self._eq_running_channels = 0
+        self._eq_node_cache = (None, None)
 
     def stop(self) -> None:
         """Cleanup — stop the EQ DSP child and hand the output back.
@@ -1658,7 +1696,10 @@ class PipeWireController:
         left with a default sink that points at a node about to disappear.
         """
         self._stopping = True
-        self._stop_eq_dsp()
+        # Under the lock: a restart that passed its _stopping check before
+        # we set it finishes first (and its re-check stops the next one).
+        with self._eq_lock:
+            self._stop_eq_dsp()
         if self._available and self._hw_sink_id:
             _run_cmd(["wpctl", "set-default", self._hw_sink_id])
 

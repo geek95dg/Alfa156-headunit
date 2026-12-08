@@ -3466,10 +3466,8 @@ class WebViewer:
             from src.audio import audio_state as _as
             cfg = viewer._config
             get = cfg.get if cfg is not None else (lambda k, d=None: d)
-            default = _as.clamp_int(get("audio.startup_volume"), 0, 100)
-            if default is None:
-                default = _as.clamp_int(get("audio.master_volume"), 0, 100,
-                                        _as.DEFAULT_STARTUP_VOLUME)
+            default = (_as.default_startup_volume(cfg) if cfg is not None
+                       else _as.DEFAULT_STARTUP_VOLUME)
             mode = get("audio.startup_volume_mode", "default")
             mode = mode if mode in _as.STARTUP_MODES else "default"
             cap = _as.clamp_int(get("audio.startup_volume_max"), 0, 100,
@@ -3560,24 +3558,37 @@ class WebViewer:
             if errors:
                 return jsonify({"ok": False, "error": "invalid", "fields": errors}), 400
 
-            persisted = None
-            startup_changes = [(k, v) for k, v in (("startup_volume", startup),
-                                                   ("startup_volume_mode", mode),
-                                                   ("startup_volume_max", startup_max))
-                               if v is not None]
-            if startup_changes:
-                cfg = viewer._config
-                if cfg is None:
-                    return jsonify({"ok": False, "error": "config not available"}), 503
-                for k, v in startup_changes:
-                    cfg.set(f"audio.{k}", v)
-                persisted = _save_config(cfg, "audio startup volume")
-
+            # Availability checks also come BEFORE any change: a request that
+            # will fail must not leave the startup settings half-applied.
             sound_fields = (preset is not None or gains is not None or bass is not None
                             or treble is not None or fader is not None or balance is not None)
             pw = _get_audio_ctrl()
             if sound_fields and not pw:
-                return jsonify({"error": "audio not available"}), 503
+                return jsonify({"ok": False, "error": "audio not available"}), 503
+            startup_changes = [(k, v) for k, v in (("startup_volume", startup),
+                                                   ("startup_volume_mode", mode),
+                                                   ("startup_volume_max", startup_max))
+                               if v is not None]
+            cfg = viewer._config
+            if startup_changes and cfg is None:
+                return jsonify({"ok": False, "error": "config not available"}), 503
+
+            persisted = None
+            if startup_changes:
+                for k, v in startup_changes:
+                    cfg.set(f"audio.{k}", v)
+                # An old local.yaml override of audio.master_volume would
+                # otherwise win again whenever the new startup_volume equals
+                # the base value (and so is not in the overlay): keep it equal.
+                if startup is not None:
+                    try:
+                        legacy = "master_volume" in (cfg.overlay().get("audio") or {})
+                    except Exception:
+                        legacy = False
+                    if legacy:
+                        cfg.set("audio.master_volume", startup)
+                persisted = _save_config(cfg, "audio startup volume")
+
             ok = True
             if preset is not None:
                 ok = pw.apply_eq_preset(preset) and ok

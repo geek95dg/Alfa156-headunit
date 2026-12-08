@@ -158,6 +158,44 @@ def fader_balance_gains(fader: Any, balance: Any, *, taper_db: bool = True) -> d
 
 # ── Startup volume ──────────────────────────────────────────────────────────
 
+def _overlay_audio(config: Any) -> dict:
+    """The ``audio`` section of the user's local overlay ({} when unknown)."""
+    fn = getattr(config, "overlay", None)
+    if not callable(fn):
+        return {}
+    try:
+        overlay = fn()
+    except Exception:
+        return {}
+    audio = overlay.get("audio") if isinstance(overlay, dict) else None
+    return audio if isinstance(audio, dict) else {}
+
+
+def default_startup_volume(config: Any) -> int:
+    """``audio.startup_volume``, backward compatible with ``audio.master_volume``.
+
+    The base configs now always define ``startup_volume``, so an old
+    ``config/local.yaml`` that only overrides ``master_volume`` would be
+    silently ignored. Order therefore is:
+
+    1. the overlay's ``startup_volume`` (set on the Audio screen / API);
+    2. the overlay's old ``master_volume`` (a user override from before);
+    3. the merged ``startup_volume``, then the merged ``master_volume``
+       (configs without ``startup_volume``, e.g. bcm_config_temp.yaml);
+    4. DEFAULT_STARTUP_VOLUME.
+    """
+    overlay = _overlay_audio(config)
+    if "startup_volume" not in overlay:
+        legacy = clamp_int(overlay.get("master_volume"), VOLUME_MIN, VOLUME_MAX)
+        if legacy is not None:
+            return legacy
+    for key in ("audio.startup_volume", "audio.master_volume"):
+        value = clamp_int(config.get(key), VOLUME_MIN, VOLUME_MAX)
+        if value is not None:
+            return value
+    return DEFAULT_STARTUP_VOLUME
+
+
 def compute_startup_volume(config: Any) -> int:
     """The volume to start at, from the config.
 
@@ -167,14 +205,10 @@ def compute_startup_volume(config: Any) -> int:
       :class:`AudioStateSaver`), capped at ``audio.startup_volume_max``;
       without a saved last volume the default is used.
 
-    Backward compatible: a config without ``audio.startup_volume`` falls
-    back to the old ``audio.master_volume``, then to DEFAULT_STARTUP_VOLUME.
+    The default part is :func:`default_startup_volume` (backward compatible
+    with the old ``audio.master_volume``).
     """
-    default = clamp_int(config.get("audio.startup_volume"), VOLUME_MIN, VOLUME_MAX)
-    if default is None:
-        default = clamp_int(config.get("audio.master_volume"), VOLUME_MIN, VOLUME_MAX)
-    if default is None:
-        default = DEFAULT_STARTUP_VOLUME
+    default = default_startup_volume(config)
     mode = config.get("audio.startup_volume_mode", "default")
     if isinstance(mode, str) and mode.strip().lower() == "last":
         last = clamp_int(config.get("audio.last_volume"), VOLUME_MIN, VOLUME_MAX)
@@ -187,14 +221,30 @@ def compute_startup_volume(config: Any) -> int:
 
 # ── Debounced saver ─────────────────────────────────────────────────────────
 
+#: Retry back-off cap after a failed save (seconds).
+SAVE_RETRY_MAX_S = 30.0
+#: Timed retries after consecutive failed saves (then only on the next change
+#: or flush) — a read-only flash must not mean a warning every 30 s forever.
+SAVE_RETRY_LIMIT = 8
+
+
 class AudioStateSaver:
     """Write ``audio.<key>`` into the config now, save it to disk later.
 
-    ``update()`` is cheap and non-blocking (an in-memory ``config.set`` and a
-    timer (re)start), so it may be called from event-bus callbacks and Flask
-    handlers. The disk write (``config.save()``) happens on a timer thread
-    ``delay_s`` after the last change, but never later than ``max_wait_s``
-    after the first unsaved one. ``flush()`` saves synchronously (shutdown).
+    ``update()`` is cheap and non-blocking (an in-memory ``config.set`` and,
+    at most, one timer start), so it may be called from event-bus callbacks
+    and Flask handlers. The disk write (``config.save()``) happens on a timer
+    thread ``delay_s`` after the last change, but never later than
+    ``max_wait_s`` after the first unsaved one. ``flush()`` saves
+    synchronously (shutdown) and waits for a save already in progress.
+
+    Only ONE timer is pending at a time: a later ``update()`` just moves the
+    deadline, and the timer re-arms itself for the rest of it when it fires
+    early. A fast knob spin therefore does not start a thread per step.
+
+    A failed save (full / read-only flash, I/O error) keeps the change
+    pending and schedules a retry with back-off (up to SAVE_RETRY_MAX_S);
+    ``flush()`` then reports False honestly and retries on the next call.
 
     ``timer_factory`` and ``clock`` are seams for the tests (a fake timer
     that is fired by hand, a fake monotonic clock).
@@ -213,11 +263,18 @@ class AudioStateSaver:
         self._max_wait = max(self._delay, float(max_wait_s))
         self._timer_factory = timer_factory
         self._clock = clock
+        # _lock guards the dirty/timer state only (never held during I/O);
+        # _save_lock serialises whole saves so flush() waits for a timer
+        # save that is already writing. Order: _save_lock, then _lock.
         self._lock = threading.Lock()
+        self._save_lock = threading.Lock()
         self._timer: Any = None
+        self._timer_gen = 0
+        self._deadline = 0.0
         self._first_dirty: Optional[float] = None
         self._dirty = False
         self._closed = False
+        self._failures = 0
         self.saves = 0          # successful disk saves (diagnostics / tests)
 
     @property
@@ -247,33 +304,50 @@ class AudioStateSaver:
             if not self._dirty:
                 self._first_dirty = now
             self._dirty = True
-            waited = now - (self._first_dirty if self._first_dirty is not None else now)
-            delay = max(0.0, min(self._delay, self._max_wait - waited))
-            if self._timer is not None:
-                try:
-                    self._timer.cancel()
-                except Exception:
-                    pass
-            timer = self._timer_factory(delay, self._on_timer)
+            first = self._first_dirty if self._first_dirty is not None else now
+            self._deadline = min(now + self._delay, first + self._max_wait)
+            if self._timer is None:
+                self._arm_locked(max(0.0, self._deadline - now))
+            # else: the pending timer re-arms for the new deadline when it fires.
+
+    def _arm_locked(self, delay: float) -> None:
+        """Start the (single) save timer. Caller holds ``_lock``."""
+        self._timer_gen += 1
+        gen = self._timer_gen
+        timer = self._timer_factory(delay, lambda: self._on_timer(gen))
+        try:
+            timer.daemon = True
+        except Exception:
+            pass
+        self._timer = timer
+        timer.start()
+
+    def _cancel_timer_locked(self) -> None:
+        if self._timer is not None:
             try:
-                timer.daemon = True
+                self._timer.cancel()
             except Exception:
                 pass
-            self._timer = timer
-            timer.start()
+        self._timer = None
+        self._timer_gen += 1        # a timer already running becomes stale
 
-    def _on_timer(self) -> None:
+    def _on_timer(self, gen: int) -> None:
+        with self._lock:
+            if gen != self._timer_gen:
+                return              # cancelled or superseded
+            self._timer = None
+            if self._closed or not self._dirty:
+                return
+            remaining = self._deadline - self._clock()
+            if remaining > 0.0:
+                self._arm_locked(remaining)     # the deadline moved: wait more
+                return
         self._save()
 
     def flush(self) -> bool:
         """Save now if anything is pending; True when nothing is left unsaved."""
         with self._lock:
-            if self._timer is not None:
-                try:
-                    self._timer.cancel()
-                except Exception:
-                    pass
-                self._timer = None
+            self._cancel_timer_locked()
         return self._save()
 
     def close(self) -> bool:
@@ -281,23 +355,50 @@ class AudioStateSaver:
         ok = self.flush()
         with self._lock:
             self._closed = True
+            self._cancel_timer_locked()
         return ok
 
     def _save(self) -> bool:
-        with self._lock:
-            if not self._dirty:
+        with self._save_lock:
+            with self._lock:
+                if not self._dirty:
+                    return True
+                self._dirty = False
+                self._first_dirty = None
+            try:
+                ok = bool(self._config.save())
+            except Exception:
+                log.exception("Audio state: saving the config failed")
+                ok = False
+            if ok:
+                self.saves += 1
+                with self._lock:
+                    self._failures = 0
+                log.debug("Audio settings saved")
                 return True
-            self._dirty = False
-            self._first_dirty = None
-            self._timer = None
-        try:
-            ok = bool(self._config.save())
-        except Exception:
-            log.exception("Audio state: saving the config failed")
-            ok = False
-        if ok:
-            self.saves += 1
-            log.debug("Audio settings saved")
-        else:
-            log.warning("Audio settings not persisted (config save failed or disabled)")
-        return ok
+            # Keep the change pending and retry later: with hard power cuts a
+            # dropped save means the user's last setting is simply lost.
+            # No timed retry when the config has no overlay at all (saving is
+            # disabled for good) or after SAVE_RETRY_LIMIT failures in a row —
+            # the change still stays pending for the next update()/flush().
+            persistable = getattr(self._config, "local_path", True) is not None
+            with self._lock:
+                self._failures += 1
+                failures = self._failures
+                now = self._clock()
+                if not self._dirty:
+                    self._dirty = True
+                    self._first_dirty = now
+                retry = min(SAVE_RETRY_MAX_S,
+                            max(self._delay, 1.0) * (2 ** min(failures, 5)))
+                self._deadline = now + retry
+                rearm = (persistable and failures <= SAVE_RETRY_LIMIT
+                         and not self._closed and self._timer is None)
+                if rearm:
+                    self._arm_locked(retry)
+            if failures == 1:
+                log.warning("Audio settings not persisted (config save failed)%s",
+                            f" — retry in {retry:.0f} s" if rearm else "")
+            else:
+                log.debug("Audio settings still not persisted (%d failures)", failures)
+            return False
