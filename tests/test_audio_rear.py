@@ -556,6 +556,31 @@ class TestRearApi:
         assert res.status_code == 400 and res.get_json()["fields"] == [field]
         assert env.pw.rear_settings == before and env.pw.fader == 0
 
+    def test_payload_carries_rear_and_channels(self, env):
+        data = env.viewer._get_dashboard_data()
+        assert data["audio_rear"] is None and data["audio_channels"] is None
+        env.client.post("/api/audio/eq", json={"rear_mode": "ambience", "rear_width": 63})
+        env.bus.publish("audio.channels", env.pw.channels_info)
+        data = env.viewer._get_dashboard_data()
+        assert data["audio_rear"] == {"mode": "ambience", "width": 63,
+                                      "delay_ms": ast.DEFAULT_REAR_DELAY_MS}
+        assert data["audio_channels"] == {"active": 4, "quad_failed": False,
+                                          "rear_matrix": None, "rear_reason": "pending"}
+
+    def test_payload_summaries_whitelist(self):
+        from src.dashboard import web_viewer as wv
+        assert wv._audio_rear_summary("x") is None
+        assert wv._audio_rear_summary({"mode": "<b>", "width": True, "delay_ms": 99}) == {
+            "mode": "mirror", "width": ast.DEFAULT_REAR_WIDTH, "delay_ms": ast.REAR_DELAY_MAX_MS}
+        assert wv._audio_channels_summary(None) is None
+        out = wv._audio_channels_summary({"active": "4", "quad_failed": 1,
+                                          "rear_matrix": "yes", "rear_reason": "<img>",
+                                          "card_profile": "secret"})
+        assert out == {"active": 2, "quad_failed": False, "rear_matrix": None, "rear_reason": ""}
+        assert wv._audio_channels_summary({"active": 4, "rear_matrix": False,
+                                           "rear_reason": "pipewire_old"})["rear_reason"] == \
+            "pipewire_old"
+
     def test_post_without_audio_is_503(self, env):
         from src.dashboard.web_viewer import WebViewer
         viewer = WebViewer(host="127.0.0.1", port=5097, event_bus=EventBus(), config=env.cfg)

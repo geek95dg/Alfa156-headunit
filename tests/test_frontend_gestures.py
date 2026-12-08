@@ -47,6 +47,10 @@
   redraw). Both use the fake DOM in knob_fake_dom.js;
 * settings_voice_smoke.js: screens/settings.js — the "Komunikaty głosowe"
   row (whitelisted clicks, slider bounds, the fixed-phrase test button);
+* audio_layout_browser_smoke.js: screens/audio.js in headless Chromium at
+  1520x720 — quad + "Przestrzeń" + an error shown: the error line and the
+  rear section fit above the nav bar without scrolling. Skipped without
+  playwright;
 * settings_voice_browser_smoke.js: the same row in headless Chromium at
   1024x600 (fits, "Powiedz test" tappable). Skipped without playwright;
 * settings_traccar_browser_smoke.js: the "Traccar" and "Ostatni postój"
@@ -658,6 +662,20 @@ def test_a1_gauges_in_chromium():
     """A1 side bars at 1024x600: beside the media card, readable, no
     horizontal scroll, grey without a source (see the harness)."""
     res = subprocess.run([NODE, str(JS / "a1_gauges_browser_smoke.js")],
+                         capture_output=True, text=True, timeout=120)
+    out = res.stdout.strip()
+    if res.returncode == 0 and out.startswith("SKIP:"):
+        pytest.skip(out[5:].strip())
+    assert res.returncode == 0, res.stderr or res.stdout
+    assert out.endswith("ok"), out
+
+
+@pytest.mark.timeout(150)
+def test_audio_layout_in_chromium():
+    """Audio screen at 1520x720, quad + Przestrzeń + an error shown: the
+    error line and the rear section down to the delay row fit without
+    scrolling, nothing clipped or wider than its card (see the harness)."""
+    res = subprocess.run([NODE, str(JS / "audio_layout_browser_smoke.js")],
                          capture_output=True, text=True, timeout=120)
     out = res.stdout.strip()
     if res.returncode == 0 and out.startswith("SKIP:"):

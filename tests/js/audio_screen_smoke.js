@@ -14,8 +14,14 @@
 // backend in order, even when the first response is slow. Accessible
 // labels on +/- and sliders; the startup cap has a slider and is dimmed in
 // "default" mode. Rear section (quad only): mode Lustro / Przestrzeń
-// switched in place, width (5 % a detent, "60%") and delay ("10 ms") knob
-// rows disabled in mirror mode or without the matrix (old PipeWire).
+// switched in place, width (5 % a detent, "60%"; the slider itself steps 1 so
+// an off-grid 63 is shown as it is) and delay ("10 ms") knob rows disabled
+// in mirror mode or without the matrix (old PipeWire) but NOT while the
+// matrix state is still "pending"; missing values drawn as the knob
+// defaults (60 % / 10 ms); a failed mode POST puts the old mode back; the
+// error line sits above the rear section; websocket updates (audio_channels
+// / audio_rear) apply in place, keep the slider the knob drives, and a
+// stereo <-> quad change redraws.
 // Exits non-zero on failure, prints "ok" on success.
 "use strict";
 const assert = require("assert");
@@ -356,9 +362,34 @@ const flush = () => new Promise(r => setImmediate(r));
     assert.ok(html.includes("Tył") && html.includes("Lustro") && html.includes("Przestrzeń"), html);
     assert.ok(/audio-btn is-active"\s+data-rear-mode="ambience"/.test(html), html);
     assert.ok(html.includes(">60%</button>") && html.includes(">10 ms</button>"), html);
-    assert.ok(/data-knob-input="rear_width"[^>]*step="5"/.test(html), "width slider steps 5 %");
-    assert.ok(html.includes('aria-label="Szerokość +"') && html.includes('aria-label="Opóźnienie tyłu −"'), html);
+    assert.ok(/data-knob-input="rear_width"[^>]*step="1"/.test(html), "width slider takes any integer");
+    assert.ok(html.includes('aria-label="Szerokość +"') && html.includes('aria-label="Opóźnienie −"'), html);
     assert.ok(html.includes("wokal zostaje z przodu"), html);
+    // Layout: the error line above the rear section, the rear above presets.
+    assert.ok(html.indexOf("data-audio-error") < html.indexOf("data-audio-rear"), "error above rear");
+    assert.ok(html.indexOf("data-audio-rear") < html.indexOf("data-audio-presets"), "rear above presets");
+    // Off-grid width (set elsewhere): drawn as it is, not snapped.
+    {
+        const st = rearState("ambience");
+        st.rear_width = 63;
+        const h = draw(st).html;
+        assert.ok(h.includes(">63%</button>") && /data-knob-input="rear_width"[^>]*value="63"/.test(h), h);
+    }
+    // Missing values: the knob defaults, not 0.
+    {
+        const st = rearState("ambience");
+        delete st.rear_width;
+        st.rear_delay_ms = "x";
+        const h = draw(st).html;
+        assert.ok(h.includes(">60%</button>") && h.includes(">10 ms</button>"), h);
+    }
+    // Matrix state not known yet (graph not started): enabled, normal hint.
+    html = draw(rearState("ambience", { configured: 4, active: 4, rear_matrix: null, rear_reason: "pending" })).html;
+    assert.ok(!/disabled/.test(tagOf(html, "data-knob-input", "rear_width")), "enabled while pending");
+    assert.ok(!html.includes("niedostępna") && html.includes("wokal zostaje z przodu"), html);
+    // Failed matrix graph: driver-facing text, no jargon.
+    html = draw(rearState("ambience", { configured: 4, active: 4, rear_matrix: false, rear_reason: "matrix_failed" })).html;
+    assert.ok(html.includes("Tryb Przestrzeń nie uruchomił się") && !html.includes("Graf przestrzeni"), html);
     // Mirror: rows there but disabled.
     html = draw(rearState("mirror")).html;
     assert.ok(/disabled/.test(tagOf(html, "data-knob-input", "rear_width")), "width disabled in mirror");
@@ -419,8 +450,69 @@ const flush = () => new Promise(r => setImmediate(r));
     rr.dispatch("click", { target: rr.el("data-rear-mode", "evil") });           // ignored
     await flush();
     assert.deepStrictEqual(posts, [{ rear_mode: "mirror" }, { rear_mode: "ambience" }]);
+
+    // A failed mode POST: the old mode comes back (toggle + sliders).
+    posts.length = 0;
+    postStatus = 503;
+    rr.dispatch("click", { target: rr.el("data-rear-mode", "mirror") });
+    for (let i = 0; i < 4; i++) await flush();
+    assert.deepStrictEqual(posts, [{ rear_mode: "mirror" }]);
+    assert.strictEqual(Audio._state.rear_mode, "ambience", "mode restored");
+    assert.ok(rr.el("data-rear-mode", "ambience").classList.contains("is-active"));
+    assert.strictEqual(rr.el("data-rear-mode", "mirror").getAttribute("aria-pressed"), "false");
+    assert.strictEqual(rr.el("data-knob-input", "rear_width").disabled, false);
+    assert.ok(Audio._error.includes("Nie udało się"));
+    // Network error: same.
+    const okFetch = ctx.fetch;
+    ctx.fetch = async () => { throw new Error("offline"); };
+    rr.dispatch("click", { target: rr.el("data-rear-mode", "mirror") });
+    for (let i = 0; i < 4; i++) await flush();
+    assert.strictEqual(Audio._state.rear_mode, "ambience");
+    ctx.fetch = okFetch;
+    postStatus = 200;
+
+    // Websocket: the matrix fails after the screen was drawn -> sliders
+    // off and the reason shown, in place.
+    const w0 = cr.writes;
+    const chq = (matrix, reason) => ({ active: 4, quad_failed: false, rear_matrix: matrix, rear_reason: reason });
+    screen.update({ audio_channels: chq(false, "matrix_failed") });
+    assert.strictEqual(cr.writes, w0, "no redraw for a rear-only change");
+    assert.strictEqual(rr.el("data-knob-input", "rear_delay").disabled, true);
+    assert.ok(rr.querySelector("[data-rear-hint]").textContent.includes("nie uruchomił się"));
+    // ... and comes back (e.g. a new card): enabled again.
+    screen.update({ audio_channels: chq(true, "") });
+    assert.strictEqual(rr.el("data-knob-input", "rear_delay").disabled, false);
+    // Garbage reason / matrix values are not trusted as "unavailable".
+    screen.update({ audio_channels: chq("x", 5) });
+    assert.strictEqual(rr.el("data-knob-input", "rear_delay").disabled, false);
+    // Rear changed by another client: values in place; the slider the
+    // knob drives keeps its local value.
+    K.focus("rear_delay");
+    screen.update({ audio_rear: { mode: "ambience", width: 35, delay_ms: 25 } });
+    assert.strictEqual(rr.el("data-knob-value", "rear_width").textContent, "35%");
+    assert.strictEqual(rr.el("data-knob-input", "rear_width").value, "35");
+    assert.strictEqual(Audio._state.rear_width, 35);
+    assert.strictEqual(rr.el("data-knob-value", "rear_delay").textContent, "11 ms", "driven slider kept");
+    // The same payload again changes nothing (applied once).
+    Audio._state.rear_width = 40;
+    screen.update({ audio_rear: { mode: "ambience", width: 35, delay_ms: 25 } });
+    assert.strictEqual(Audio._state.rear_width, 40);
+    // Mode from another client: toggled in place, the focus lets go.
+    screen.update({ audio_rear: { mode: "mirror", width: 999, delay_ms: -3 } });
+    assert.strictEqual(Audio._state.rear_mode, "mirror");
+    assert.strictEqual(Audio._state.rear_width, 100, "clamped");
+    assert.strictEqual(rr.el("data-knob-input", "rear_width").disabled, true);
+    assert.strictEqual(K.current(), null);
+    assert.strictEqual(cr.writes, w0);
+    // Stereo now (e.g. quad graph failed): full redraw without the rear.
+    screen.update({ audio_channels: { active: 2, quad_failed: true, rear_matrix: false, rear_reason: "" } });
+    assert.ok(cr.writes > w0, "layout change redraws");
+    assert.ok(!cr.html.includes("data-audio-rear") && cr.html.includes("Graf 4-kanałowy nie wstał"), cr.html);
+    assert.ok(posts.every(p => !("rear_width" in p)), "an update never POSTs");
     screen.unmount();
     await flush();
+    // No state (screen not loaded): ignored.
+    screen.update({ audio_rear: { mode: "ambience", width: 1, delay_ms: 1 } });
 
     // Escaping of translated strings.
     ctx.App.t = (key, fallback) => (key === "fader_needs_quad" ? "<img src=x>" : fallback || key);

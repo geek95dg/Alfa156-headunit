@@ -950,7 +950,7 @@ class TestAudioApi:
         bus.publish("audio._internals", {"pipewire": pw, "volume": vol})
         viewer = WebViewer(host="127.0.0.1", port=5098, event_bus=bus, config=cfg)
         client = viewer._build_app().test_client()
-        return SimpleNamespace(client=client, cfg=cfg, pw=pw, vol=vol)
+        return SimpleNamespace(client=client, cfg=cfg, pw=pw, vol=vol, bus=bus, viewer=viewer)
 
     def test_get_has_new_fields(self, env):
         body = env.client.get("/api/audio/eq").get_json()
