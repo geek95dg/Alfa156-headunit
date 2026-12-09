@@ -1,8 +1,8 @@
 /**
- * Audio / EQ Settings Screen — laid out for the 1520x720 main screen.
+ * Audio / EQ Settings Screen — laid out for the 1540x720 main screen.
  *
  * The 720 px height is the constraint, so the screen is split into TABS
- * (a vertical rail on the left, where the 1520 px width is plentiful):
+ * (a vertical rail on the left, where the 1540 px width is plentiful):
  *
  *   Korektor   EQ presets as large chips (the JVC set: Płasko, Jazda 1-3,
  *              Hard rock … Użytkownika), the 10-band EQ (vertical sliders)
@@ -32,7 +32,7 @@
  * switching a tab only flips display (no re-render), and the selected tab
  * is kept in memory (AudioSettings._tab) across redraws and visits.
  *
- * Height at 1520x720 (measured in Chromium, tests/js/
+ * Height at 1540x720 (measured in Chromium, tests/js/
  * audio_layout_browser_smoke.js, ui_scale 1.0 and 1.4): the content area
  * starts under the app bar; the nav bar overlay (auto-hidden, swiped in)
  * covers its bottom. At ui_scale 1.0 every tab fits above the nav bar

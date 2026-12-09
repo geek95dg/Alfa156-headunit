@@ -274,13 +274,13 @@ App.registerScreen("a2", (() => {
  *
  * The server sends aa_view = {fit, crop: [left, top, width, height]} as
  * fractions of the canvas (src/multimedia/openauto.py aa_view). On the
- * 1520x720 panel at 720p the canvas is the 1280x720 frame, the phone draws
- * its UI in the middle 1280x606 (MarginHeight 114), so crop =
- * [0, 57/720, 1, 606/720]: the <img> is drawn 720/606 times the viewport
- * height and moved up by 57/606 of it — the UI part fills the panel at
- * 1520/1280 = 720/606 ≈ 1.19 in both directions, i.e. undistorted. At 1080p
- * the canvas is 1920x1080, the UI 1920x910 (MarginHeight 170), crop =
- * [0, 85/1080, 1, 910/1080], scale 0.79.
+ * 1540x720 panel at 720p the canvas is the 1280x720 frame, the phone draws
+ * its UI in the middle 1280x598 (MarginHeight 122), so crop =
+ * [0, 61/720, 1, 598/720]: the <img> is drawn 720/598 times the viewport
+ * height and moved up by 61/598 of it — the UI part fills the panel at
+ * 1540/1280 = 720/598 ≈ 1.20 in both directions, i.e. undistorted. At 1080p
+ * the canvas is 1920x1080, the UI 1920x898 (MarginHeight 182), crop =
+ * [0, 91/1080, 1, 898/1080], scale 0.80.
  */
 const AAView = (() => {
     const FULL = Object.freeze({ left: 0, top: 0, width: 1, height: 1 });

@@ -49,7 +49,7 @@
 * settings_voice_smoke.js: screens/settings.js — the "Komunikaty głosowe"
   row (whitelisted clicks, slider bounds, the fixed-phrase test button);
 * audio_layout_browser_smoke.js: screens/audio.js in headless Chromium at
-  1520x720, ui_scale 1.0 and 1.4, every tab — quad + "Przestrzeń" + DTA +
+  1540x720, ui_scale 1.0 and 1.4, every tab — quad + "Przestrzeń" + DTA +
   an error shown: no horizontal overflow, targets >= 44 px, nothing left
   under the nav bar (1.0: without scrolling; 1.4: scrolled to the end), the
   error line and tabs always in view. Skipped without playwright;
@@ -674,7 +674,7 @@ def test_a1_gauges_in_chromium():
 
 @pytest.mark.timeout(150)
 def test_audio_layout_in_chromium(tmp_path):
-    """Audio screen at 1520x720 (ui_scale 1.0 and 1.4), every tab, quad +
+    """Audio screen at 1540x720 (ui_scale 1.0 and 1.4), every tab, quad +
     Przestrzeń + DTA + an error shown: no horizontal overflow, every target
     >= 44 px, nothing clipped, nothing under the nav bar (at 1.0 without
     scrolling, at 1.4 scrolled to the end), the error line and tabs in view;

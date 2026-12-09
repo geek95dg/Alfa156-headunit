@@ -361,7 +361,8 @@ sudo usermod -aG dialout $USER    # porty szeregowe Arduino
 ### 6.3 Rozdzielczość wyświetlacza
 
 `config/bcm_config.yaml` (konfiguracja docelowa auta, od 23.11 baza
-w unitach) ma główny panel **1520×720**; wartości dla 7" 1024×600
+w unitach) ma główny panel **1540×720** (płytka „10.1" LCD Display-G”, 10,1" IPS,
+dotyk po USB); wartości dla 7" 1024×600
 i 10,1" 1280×800 są w nim w komentarzu przy bloku `display`. Zmianę
 wpisz w nakładce `config/local.yaml` (BCM zatrzymany) — bazy z gita nie
 edytuj:
@@ -369,16 +370,16 @@ edytuj:
 ```yaml
 display:
   dashboard:
-    width: 1024       # auto: 1520; 10,1" → 1280
-    height: 600       # auto: 720;  10,1" → 800
+    width: 1024       # auto: 1540; 10,1" 1280×800 → 1280
+    height: 600       # auto: 720;  10,1" 1280×800 → 800
   multimedia:
-    width: 1024       # auto: 1520; 10,1" → 1280
-    height: 600       # auto: 720;  10,1" → 800
+    width: 1024       # auto: 1540; 10,1" 1280×800 → 1280
+    height: 600       # auto: 720;  10,1" 1280×800 → 800
 ```
 
 **Wielkość interfejsu.** Kiosk liczy podstawę czcionki z rozmiaru okna:
 17 px × min(szerokość/1024, wysokość/600) — 17 px na 1024×600, ~20,4 px
-na 1520×720 (decyduje wysokość 720 px). Na to nakłada się
+na 1540×720 (decyduje wysokość 720 px). Na to nakłada się
 `display.dashboard.ui_scale` (0.8–1.5; w aucie 1.1), zmieniane w
 *Ustawienia → Motyw → Skala interfejsu* (90/100/110/125/140 %): działa od
 razu i zapisuje się do `config/local.yaml`. Serwer wpisuje skalę do strony
@@ -388,9 +389,12 @@ ekranach mają co najmniej 40 px × skala wysokości.
 
 **Rozmiar okna kiosku** bierze `~/.xinitrc` z `xrandr` **po**
 `xrandr --auto` (wcześniej czytał go przed i przy panelu bez trybu w
-EDID otwierał okno 1024×600). Gdy panel nie zgłasza 1520×720 w EDID,
-wpisz na górze `~/.xinitrc` `MAIN_W="1520"` i `MAIN_H="720"` — skrypt doda
-tryb przez `cvt` + `xrandr --newmode/--addmode`. `MAIN_FALLBACK_W/H` to
+EDID otwierał okno 1024×600). Gdy panel nie zgłasza 1540×720 w EDID,
+wpisz na górze `~/.xinitrc` `MAIN_W="1540"` i `MAIN_H="720"` — skrypt doda
+tryb przez `cvt` + `xrandr --newmode/--addmode`. Uwaga: `cvt` zaokrągla
+szerokość w dół do wielokrotności 8 (1540 → 1536), więc skrypt prosi `cvt`
+o 1544×720 i wpisuje w linię trybu z powrotem dokładne 1540 (te same
+czasy, 4 px więcej w „front porch”) — tryb ma nazwę i rozmiar 1540x720. `MAIN_FALLBACK_W/H` to
 tylko zapas, gdy `xrandr` nie poda żadnej geometrii.
 
 ### 6.4 Test ręczny
@@ -555,7 +559,7 @@ sudo update-initramfs -u
 mkdir -p /opt/bcm/assets/splash
 
 # główny — dopasuj do rozdzielczości wyświetlacza
-# auto: ffmpeg -i source.mp4 -vf scale=1520:720 -c:v libx264 -crf 23 -c:a aac -y main.mp4
+# auto: ffmpeg -i source.mp4 -vf scale=1540:720 -c:v libx264 -crf 23 -c:a aac -y main.mp4
 #  7":  ffmpeg -i source.mp4 -vf scale=1024:600 -c:v libx264 -crf 23 -c:a aac -y main.mp4
 # 10":  ffmpeg -i source.mp4 -vf scale=1280:800 -c:v libx264 -crf 23 -c:a aac -y main.mp4
 cp twoj_splash.mp4 /opt/bcm/assets/splash/main.mp4
@@ -672,7 +676,7 @@ a wyświetlacz ma HDMI, potrzebne są **pasywne przejściówki DP → HDMI**
 
 | Wyjście | Wyświetlacz | Rozdzielczość | Zawartość | Port |
 |---------|-------------|---------------|-----------|------|
-| główne | **dotykowy 1520×720** (dziś w aucie); wcześniej 7", alternatywnie 10,1" IPS | **1520×720**; 7": **1024×600**; 10,1": **1280×800** | dashboard BCM (A1–A8 + Settings) | 5002 |
+| główne | **10,1" IPS 1540×720 z dotykiem USB** (dziś w aucie); wcześniej 7", alternatywnie 10,1" 1280×800 | **1540×720**; 7": **1024×600**; 10,1" 1280×800: **1280×800** | dashboard BCM (A1–A8 + Settings) | 5002 |
 | drugie | **6,86" widescreen** *(opcjonalne)* | **1280×480** | karuzela statystyk + kamera cofania | 5003 |
 
 Wartości pochodzą z `display.dashboard` i `display.small` w
@@ -836,10 +840,10 @@ journalctl -u bcm-headunit | grep -i openauto
 # oczekiwane: "OpenAuto found: /usr/local/bin/autoapp"
 ```
 
-**Obraz AA na panelu 1520×720 — tryb szeroki.** Protokół Android Auto
+**Obraz AA na panelu 1540×720 — tryb szeroki.** Protokół Android Auto
 (aasdk/openDsh, z którego budujemy `autoapp`) zna tylko stałe
 rozdzielczości 16:9: 480p, 720p, 1080p (`[Video] Resolution`). Telefonowi
-**nie da się zgłosić** dowolnej rozdzielczości w rodzaju 1520×720 —
+**nie da się zgłosić** dowolnej rozdzielczości w rodzaju 1540×720 —
 telefon zawsze wysyła klatkę 16:9. Szerokie radia fabryczne (np. 1920×720)
 robią to przez **marginesy** (`[Video] MarginWidth/MarginHeight`): telefon
 układa swój interfejs w obszarze *klatka − marginesy*, w proporcjach
@@ -852,8 +856,8 @@ AA*):
 
 | `aa_fit` | płótno Xvfb | openauto.ini `[Video]` | co widać |
 |----------|-------------|------------------------|----------|
-| `widescreen` — „Szeroki (zalecany)”, w aucie; stara nazwa `crop` dalej działa | = klatka (1280×720 / 1920×1080) | `MarginHeight` z proporcji panelu: **114** przy 720p, **170** przy 1080p | telefon sam układa szeroki interfejs w pasie 1280×606 (1920×910); kiosk odrzuca tylko czarne pasy i skaluje resztę na cały ekran tym samym współczynnikiem w obu osiach — nic nie jest rozciągnięte ani ucięte; dotyk przeliczany tak samo |
-| `stretch` — „Rozciągnięty”, domyślne w kodzie | = panel (1520×720) | marginesy 0 (lub ręczne) | autoapp rozciąga klatkę — obraz ~19 % za szeroki |
+| `widescreen` — „Szeroki (zalecany)”, w aucie; stara nazwa `crop` dalej działa | = klatka (1280×720 / 1920×1080) | `MarginHeight` z proporcji panelu: **122** przy 720p, **182** przy 1080p | telefon sam układa szeroki interfejs w pasie 1280×598 (1920×898); kiosk odrzuca tylko czarne pasy i skaluje resztę na cały ekran tym samym współczynnikiem w obu osiach — nic nie jest rozciągnięte ani ucięte; dotyk przeliczany tak samo |
+| `stretch` — „Rozciągnięty”, domyślne w kodzie | = panel (1540×720) | marginesy 0 (lub ręczne) | autoapp rozciąga klatkę — obraz ~20 % za szeroki |
 
 Na OPi (autoapp rysuje prosto na HDMI, bez przechwytywania) `widescreen`
 wraca do `stretch` z ostrzeżeniem w logu.
@@ -861,10 +865,10 @@ wraca do `stretch` z ostrzeżeniem w logu.
 **Rozdzielczość** (`multimedia.aa_resolution`, Ustawienia: 720p / 1080p;
 480p tylko w YAML):
 
-| | klatka | UI na 1520×720 | skala na panel | koszt |
+| | klatka | UI na 1540×720 | skala na panel | koszt |
 |-|--------|----------------|----------------|-------|
-| **720p** (domyślne, sprawdzone) | 1280×720 | 1280×606 | ×1,19 (powiększenie) | punkt odniesienia |
-| 1080p | 1920×1080 | 1920×910 | ×0,79 (pomniejszenie, ostrzejszy tekst) | ~2,25× więcej pikseli na każdym etapie |
+| **720p** (domyślne, sprawdzone) | 1280×720 | 1280×598 | ×1,20 (powiększenie) | punkt odniesienia |
+| 1080p | 1920×1080 | 1920×898 | ×0,80 (pomniejszenie, ostrzejszy tekst) | ~2,25× więcej pikseli na każdym etapie |
 
 Tor obrazu na x86: telefon koduje H.264 → `autoapp` dekoduje i rysuje
 w Xvfb (`:99`, rozmiar = klatka) → `ffmpeg -f x11grab` 25 kl./s →
@@ -875,8 +879,8 @@ z ok. ½ rdzenia przy 720p do ok. 1 rdzenia przy 1080p (kodowanie MJPEG
 i dekodowanie JPEG w Chromium to największe pozycje; strumień MJPEG po
 loopbacku to ok. 3–6 MB/s przy 720p i ok. 8–14 MB/s przy 1080p — szacunek,
 do zmierzenia: `pidstat -u 5` na `ffmpeg`/`autoapp`/`chromium`).
-Przy `widescreen` przechwytywanie nadal obejmuje czarne pasy (114/720 przy
-720p, 170/1080 przy 1080p — ok. 16 % pikseli każdej klatki). Przechwytywanie
+Przy `widescreen` przechwytywanie nadal obejmuje czarne pasy (122/720 przy
+720p, 182/1080 przy 1080p — ok. 17 % pikseli każdej klatki). Przechwytywanie
 samego pasa UI (`x11grab -i :99+0,<góra> -video_size W×H_UI`, kiosk bez
 przycinania) to możliwa późniejsza optymalizacja, gdyby 1080p okazało się
 za ciężkie — nie jest częścią tego etapu. Po stronie telefonu
@@ -895,11 +899,11 @@ rozdzielczości zmienia ostrość, a nie wielkość przycisków.
 `ScreenDPI` bez przeliczenia. Instalacja, która dochodzi do 1080p (panel
 ≥ 1080 px bez `aa_resolution` albo 1080p ustawione w YAML), dostaje teraz
 ×1,5 (np. 140 → 210). Kto miał `aa_dpi` dobrane pod 1080p, powinien je
-podzielić przez 1,5. Dla 1520×720
-(~10,3", ~163 ppi) piksel klatki 720p to ~1/137 cala: przy 160 obszar UI
-1280×606 px to 1280×606 dp, a elementy są ~17 % większe niż „fizycznie
-wierne” — czytelne z miejsca kierowcy. 200 daje 1024×485 dp (duże
-przyciski, mało mapy), 120 daje ~1707×808 dp (drobno).
+podzielić przez 1,5. Dla 1540×720
+(10,1", ~168 ppi) piksel klatki 720p to ~1/140 cala: przy 160 obszar UI
+1280×598 px to 1280×598 dp, a elementy są ~14 % większe niż „fizycznie
+wierne” — czytelne z miejsca kierowcy. 200 daje 1024×478 dp (duże
+przyciski, mało mapy), 120 daje ~1707×797 dp (drobno).
 
 `aa_margin_width/height` (domyślnie 0) ustawiają marginesy ręcznie (przy
 `widescreen` 0/0 = automat). Ręczne marginesy to piksele klatki, więc są
@@ -1232,7 +1236,7 @@ maksimum:
 
 ### 14.2 Ekran Audio i pokrętło panelu
 
-Ekran Audio jest ułożony pod główny ekran 1520×720 (ograniczeniem jest
+Ekran Audio jest ułożony pod główny ekran 1540×720 (ograniczeniem jest
 wysokość 720 px), więc ustawienia są podzielone na **zakładki** — pionowy
 pasek po lewej. Przełączenie zakładki nie przerysowuje ekranu, a wybrana
 zakładka zostaje zapamiętana do następnego wejścia (do restartu kiosku). W

@@ -55,7 +55,7 @@ const CASES = [
     { w: 1024, h: 600, touch: true },
     { w: 800, h: 480, touch: false },
     { w: 1280, h: 800, touch: false },
-    { w: 1520, h: 720, touch: true },    // the car's main screen
+    { w: 1540, h: 720, touch: true },    // the car's main screen
 ];
 const N_KEYS = 52;   // 10 + 10 + 10 (a..l, ".") + 10 (ą..ż, ",") + 9 + (hide, SPACE, OK)
 // Answer of both place searches (/api/trip/search, /api/weather/search).

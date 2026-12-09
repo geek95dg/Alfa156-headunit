@@ -786,7 +786,7 @@ tankowaniach: odczyt przy prawie pustym baku, przy połowie i do pełna
 
 | Skąd | Dokąd | Uwagi |
 |------|-------|-------|
-| M910q, wyjście główne | wyświetlacz **10,1" 1280×800** + dotyk USB | dashboard, port 5002 |
+| M910q, wyjście główne | wyświetlacz **10,1" IPS 1540×720** + dotyk USB (alternatywnie 10,1" 1280×800) | dashboard, port 5002 |
 | M910q, wyjście drugie | wyświetlacz **6,86" 1280×480** *(opcjonalny)* | statystyki, port 5003 |
 
 > **Nazwy złączy sprawdź na swojej maszynie**, nie zakładaj z góry. Na

@@ -142,7 +142,7 @@ class AATouchInjector:
         self._queue: deque[_Event] = deque()
         self._cond = threading.Condition()
         self._last_size = _DEFAULT_SIZE
-        # Prime with the real canvas (1520x720, or 1280x720 in crop mode),
+        # Prime with the real canvas (1540x720, or 1280x720 in crop mode),
         # so a size_fn that fails later keeps the right size, not 1024x600.
         self._size()
 

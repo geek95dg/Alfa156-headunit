@@ -48,7 +48,7 @@ const out = {
     }),
 };
 // A resize re-applies with the current scale.
-win.innerWidth = 1520; win.innerHeight = 720;
+win.innerWidth = 1540; win.innerHeight = 720;
 (listeners.resize || []).forEach((fn) => fn());
 out.afterResize = { fontSize: root.style.fontSize, k: props["--ui-k"] };
 process.stdout.write(JSON.stringify(out));

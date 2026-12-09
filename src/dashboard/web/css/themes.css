@@ -2,7 +2,7 @@
    BCM v8 — Theme System (CSS Custom Properties)
    ======================================== */
 
-/* ---- Screen sizing (7" 1024x600, main 1520x720, 10.1" 1280x800) ----
+/* ---- Screen sizing (7" 1024x600, main 1540x720, 10.1" 1280x800) ----
  * Tailwind utility classes (text-xs, p-2, h-12, gap-1, etc.) are all
  * defined in rem, so the root font-size scales the entire dashboard
  * chrome without any per-class edits. This is the pixel-accurate path
@@ -11,7 +11,7 @@
  *
  * The base is set ADAPTIVELY by the #bcm-adaptive-rem script in
  * index.html: 17px * min(width/1024, height/600) (17px on 1024x600,
- * ~20.4px on 1520x720, 21.25px on 1280x800) times the interface scale
+ * ~20.4px on 1540x720, 21.25px on 1280x800) times the interface scale
  * (display.dashboard.ui_scale, Settings → Motyw → "Skala interfejsu").
  * The value below is only a fallback if that script doesn't run.
  *
@@ -47,7 +47,7 @@ html {
 
 /* ---- AUDIO SCREEN (screens/audio.js) + KNOB FOCUS (components/knob_focus.js)
  * Plain CSS on purpose: the Tailwind sheet is prebuilt, new utility classes
- * would not exist. Sized for the 1520x720 main screen: every touch target is
+ * would not exist. Sized for the 1540x720 main screen: every touch target is
  * at least 44 px. */
 .audio-range {
     -webkit-appearance: none; appearance: none;
@@ -123,7 +123,7 @@ html {
 
 /* ---- Minimum touch target inside the screens ----
  * Every button and select in a content area is at least 40 px * k high
- * and wide (40 px on the 7" panel at 100 %, ~53 px on 1520x720 at 110 %):
+ * and wide (40 px on the 7" panel at 100 %, ~53 px on 1540x720 at 110 %):
  * Settings had Bluetooth / Wi-Fi buttons ~24 px tall. Exempt: the toggle
  * switch (_toggle in settings.js, it carries data-on and draws its own
  * 40x24 track; its hit area is enlarged separately below), the on-screen
@@ -156,7 +156,7 @@ header [data-bind="bar_left"], header [data-bind="bar_right"] { max-width: 34vw;
 /* ---- A1 on a wide panel (main.js) ----
  * The media column (media card + equalizer strip) is 42rem wide at most,
  * as before, on the 7" 1024x600 (1.7:1). On a 2:1-or-wider screen
- * (1520x720 = 2.11:1) the column takes the width instead (60rem) and puts
+ * (1540x720 = 2.14:1) the column takes the width instead (60rem) and puts
  * the equalizer BESIDE the media card: the width is spare there, the
  * 720 px height is not (stacked, card + strip need ~555 px, while the
  * content area = 720 - 7rem is ~563 px at 110 % (car default) and only

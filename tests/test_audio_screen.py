@@ -3,7 +3,7 @@ parts it relies on, i18n completeness and the documentation.
 
 The screen itself runs under node (tests/js/audio_screen_smoke.js, pure
 render / update) and headless Chromium (tests/js/audio_layout_browser_smoke.js,
-1520x720 at ui_scale 1.0 and 1.4, every tab) — both started from
+1540x720 at ui_scale 1.0 and 1.4, every tab) — both started from
 tests/test_frontend_gestures.py. Here:
 
 * every i18n key the screen uses (literal ``_t("key"`` calls and the key

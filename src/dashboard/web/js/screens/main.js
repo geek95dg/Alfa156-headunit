@@ -53,7 +53,7 @@ App.registerScreen("a1", (() => {
     }
 
     // Equalizer strip shown under the media card — beside it on a 2:1-or-
-    // wider screen (.a1-media / .a1-eq in themes.css: the 1520x720 panel has
+    // wider screen (.a1-media / .a1-eq in themes.css: the 1540x720 panel has
     // width to spare, not height). A class rather than an inline max-width:
     // the column/row switch (and the wider 60rem cap) depends on the screen
     // aspect ratio, which only a stylesheet media query can test.

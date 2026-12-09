@@ -176,6 +176,11 @@ Dwa kosze stalowe wg [`mechanika/kosze_HR1221W_4+3.pdf`](mechanika/kosze_HR1221W
 
 ## B. Ekran 10,1" 1280 × 800
 
+> **Stan w aucie:** dziś jest tam panel 10,1" IPS **1540 × 720** z dotykiem
+> po USB (płytka „10.1" LCD Display-G”) — na nim liczona jest konfiguracja
+> (`display` w `config/bcm_config.yaml`, WDROZENIE_M910Q.md §6.3). Poniższe
+> monitory 1280 × 800 to alternatywa.
+
 | # | Element — konkretny model | Dlaczego | Szt. | Cena (PLN) | Gdzie |
 |---|---------------------------|----------|------|-----------|-------|
 | B1 | **Waveshare 10.1HP-CAPLCD Monitor** (1280 × 800 IPS, 350 cd/m², szkło hartowane klejone optycznie, dotyk pojemnościowy 10 pkt po USB, HDMI / USB-C, zasilanie 5 V USB-C, obudowa aluminiowa **VESA 75**) | gotowy monitor w obudowie; **jasność przez DDC/CI potwierdzona** — działa „Ściemnianie: Sprzętowe (DDC/CI)” w Ustawieniach; dotyk działa w Linuksie bez sterowników | 1 | 650–750 | 🔗 [Kamami](https://kamami.pl/en/tftips-displays/1185263-10-1inch-capacitive-touch-display-wide-color-gamut-1280-800-optical-bonding-toughened-glass-panel-5906623427604.html) · [strona producenta](https://www.waveshare.com/10.1hp-caplcd-monitor.htm) |

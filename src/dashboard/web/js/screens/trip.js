@@ -1285,7 +1285,7 @@ App.registerScreen("a3", (() => {
             <main class="content-area flex overflow-hidden">
                 <!-- Left: Compact stats. min-h-0 overflow-y-auto on the
                      stacked side columns (here, A6 Modern, service, weather):
-                     on 1520x720 the content area is 720 - 7rem (~563 px at
+                     on 1540x720 the content area is 720 - 7rem (~563 px at
                      110 %, ~520 px at 140 %) while the column grows with the
                      root font, so it scrolls instead of clipping. -->
                 <div class="w-[220px] p-4 flex flex-col gap-3 border-r border-amber-900/30 bg-[#221610] shrink-0 min-h-0 overflow-y-auto">

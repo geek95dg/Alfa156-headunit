@@ -1,5 +1,5 @@
 // Headless-Chromium layout check of the Audio screen (screens/audio.js) at
-// the car's 1520x720 main screen, for tests/test_frontend_gestures.py. Needs
+// the car's 1540x720 main screen, for tests/test_frontend_gestures.py. Needs
 // the `playwright` package and its Chromium; without either it prints
 // "SKIP: <reason>" and exits 0.
 //
@@ -43,7 +43,7 @@ try {
 
 const WEB = path.resolve(__dirname, "..", "..", "src", "dashboard", "web");
 const ORIGIN = "http://localhost:5002";
-const W = 1520;
+const W = 1540;
 const H = 720;
 const MIME = {
     ".html": "text/html; charset=utf-8", ".js": "application/javascript; charset=utf-8",

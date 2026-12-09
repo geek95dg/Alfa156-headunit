@@ -185,9 +185,9 @@ def _aa_auto_margins(frame_w: int, frame_h: int,
     its UI inside ``frame - margins``, centred, with black bars in the
     margins. A wider panel needs a height margin, a narrower one a width
     margin. Rounded down to an even number so both bars are whole pixels.
-    1520x720 at 720p: 720 - round(1280 * 720 / 1520) = 720 - 606 = 114;
-    at 1080p: 1080 - round(1920 * 720 / 1520) = 1080 - 909 = 171 → 170
-    (UI area 1920x910).
+    1540x720 at 720p: 720 - round(1280 * 720 / 1540) = 720 - 598 = 122;
+    at 1080p: 1080 - round(1920 * 720 / 1540) = 1080 - 898 = 182
+    (UI area 1920x898).
     """
     if frame_w <= 0 or frame_h <= 0 or panel_w <= 0 or panel_h <= 0:
         return 0, 0
@@ -216,22 +216,22 @@ def aa_geometry(app_config: Any) -> dict:
       kiosk shows over the whole panel (A2, android_auto.js).
 
     The AA protocol (openDsh/aasdk) only knows fixed 16:9 resolutions
-    (480p / 720p / 1080p); a phone cannot be told "1520x720". A
+    (480p / 720p / 1080p); a phone cannot be told "1540x720". A
     wide head unit gets its aspect ratio through the margins instead.
     ``multimedia.aa_fit``:
 
     * ``stretch`` (code default): canvas = panel, the 16:9 frame is scaled
-      by autoapp to fill it (distorted on a panel that is not 16:9: ~19 %
-      wider on 1520x720), the kiosk shows the whole canvas.
+      by autoapp to fill it (distorted on a panel that is not 16:9: ~20 %
+      wider on 1540x720), the kiosk shows the whole canvas.
       ``aa_margin_width/height`` only add black bars.
     * ``widescreen`` (old name ``crop``): the margins come from the panel's
       aspect ratio (unless set explicitly), so the phone itself lays out a
-      wide UI in ``frame - margins`` (1280x606 at 720p, 1920x910 at 1080p on
-      1520x720) and fills the margins with black. Nothing of the UI is cut
+      wide UI in ``frame - margins`` (1280x598 at 720p, 1920x898 at 1080p on
+      1540x720) and fills the margins with black. Nothing of the UI is cut
       off — only the bars. Canvas = the exact frame size, so autoapp draws
       it 1:1 whatever its own scaling policy; the kiosk drops the bars and
-      scales the rest to the panel, the same factor both ways (x1.19 at
-      720p, x0.79 at 1080p). Touch coordinates go through the same crop
+      scales the rest to the panel, the same factor both ways (x1.20 at
+      720p, x0.80 at 1080p). Touch coordinates go through the same crop
       (android_auto.js).
     """
     panel_w, panel_h = _aa_panel_size(app_config)
@@ -589,7 +589,7 @@ def _create_openauto_config(project_dir: str, app_config: Any = None,
     # MarginWidth/MarginHeight (multimedia.aa_margin_width/height, default
     # 0) make the phone draw its UI inside the frame minus the margins; with
     # multimedia.aa_fit: widescreen they are computed from the panel's
-    # aspect ratio (1520x720: MarginHeight=114 at 720p, 170 at 1080p) — the
+    # aspect ratio (1540x720: MarginHeight=122 at 720p, 182 at 1080p) — the
     # phone lays out a wide UI itself, see aa_geometry().
     if not isinstance(geometry, dict):
         geometry = aa_geometry(app_config)

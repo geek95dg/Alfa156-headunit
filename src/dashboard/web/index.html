@@ -20,7 +20,7 @@
          * transform:scale (which blurs text + breaks touch mapping).
          *
          * base = 17 px * min(width / 1024, height / 600), clamped 14..28:
-         * the 7" 1024x600 panel keeps its 17 px, the 1520x720 main screen
+         * the 7" 1024x600 panel keeps its 17 px, the 1540x720 main screen
          * gets ~20.4 px (its HEIGHT is the limit — a width-only rule would
          * overflow the 720 px), a 10.1" 1280x800 21.25 px. Then times the
          * user's interface scale (display.dashboard.ui_scale, Settings →
@@ -86,7 +86,7 @@
         })();
     </script>
     <style>
-        /* Adaptive resolution: 1024x600, 1520x720, 1280x800 — any window */
+        /* Adaptive resolution: 1024x600, 1540x720, 1280x800 — any window */
         body { margin: 0; overflow: hidden; }
         #app { width: 100vw; height: 100vh; position: relative; }
         .screen-container { width: 100%; height: 100%; }

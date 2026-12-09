@@ -166,14 +166,14 @@ class TestFinalContent:
         assert cfg.get("multimedia.aa_auto_restart") is True
         assert cfg.get("swc.mapping.mute") == ["SWC_VOICE", "SWC2_MUTE"]
 
-    def test_screen_is_1520x720_with_the_other_panels_in_comments(self):
+    def test_screen_is_1540x720_with_the_other_panels_in_comments(self):
         cfg = _load()
         for key in ("dashboard", "multimedia"):
-            assert (cfg.get(f"display.{key}.width"), cfg.get(f"display.{key}.height")) == (1520, 720)
+            assert (cfg.get(f"display.{key}.width"), cfg.get(f"display.{key}.height")) == (1540, 720)
         text = FINAL.read_text(encoding="utf-8")
         # 7" and 10,1" values stay next to all four keys.
-        assert text.count('# 7": 1024    10,1": 1280') == 2
-        assert text.count('# 7": 600     10,1": 800') == 2
+        assert text.count('# 7": 1024    10,1" 1280x800: 1280') == 2
+        assert text.count('# 7": 600     10,1" 1280x800: 800') == 2
 
     def test_car_ui_scale_and_android_auto_fit(self):
         from src.dashboard.ui_scale import UI_SCALE_MAX, UI_SCALE_MIN, ui_scale_from_config
@@ -186,7 +186,7 @@ class TestFinalContent:
         assert cfg.get("multimedia.aa_resolution") == "720p"     # known good
         geo = aa_geometry(cfg)
         assert geo["fit"] == "widescreen"
-        assert geo["canvas"] == (1280, 720) and geo["margin"] == (0, 114)
+        assert geo["canvas"] == (1280, 720) and geo["margin"] == (0, 122)
         assert geo["dpi"] == 160
         text = FINAL.read_text(encoding="utf-8")
         # What the mode does, that it must be verified on the car, and the
@@ -209,7 +209,7 @@ class TestFinalContent:
         assert not any(line.startswith("----------|") for line in section.splitlines())
         assert section.count("Do sprawdzenia w aucie") == 1
         # The honest cost figures and the 720p DPI reference are there.
-        assert "8–14 MB/s przy 1080p" in section and "16 % pikseli" in section
+        assert "8–14 MB/s przy 1080p" in section and "17 % pikseli" in section
         assert "podzielić przez 1,5" in section
 
     def test_bench_config_says_what_it_is(self):

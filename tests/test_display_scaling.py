@@ -1,4 +1,4 @@
-"""Main screen 1520x720 and a bigger touch UI.
+"""Main screen 1540x720 and a bigger touch UI.
 
 * src/dashboard/ui_scale.py — ``display.dashboard.ui_scale`` validation and
   its injection into index.html (first paint);
@@ -171,8 +171,8 @@ class TestConfigApi:
         assert body["aa_view"]["fit"] == "widescreen"
         left, top, width, height = body["aa_view"]["crop"]
         assert left == 0.0 and width == 1.0
-        assert top == pytest.approx(57 / 720, abs=1e-6)
-        assert height == pytest.approx(606 / 720, abs=1e-6)
+        assert top == pytest.approx(61 / 720, abs=1e-6)
+        assert height == pytest.approx(598 / 720, abs=1e-6)
         assert body["aa_settings"] == {"fit": "widescreen", "resolution": "720p",
                                        "dpi": 160, "restart_needed": False}
 
@@ -205,18 +205,18 @@ def _root_font(payload):
 @needs_node
 class TestRootFont:
     def test_compute(self):
-        cases = [[1024, 600, 1], [1520, 720, 1], [1520, 720, 1.1], [1520, 720, 1.4],
-                 [1280, 800, 1], [800, 480, 1], [3840, 2160, 1.5], [1520, 720, "abc"],
-                 [1520, 720, 2], [0, 0, 1], [1024, 600, 0.9]]
+        cases = [[1024, 600, 1], [1540, 720, 1], [1540, 720, 1.1], [1540, 720, 1.4],
+                 [1280, 800, 1], [800, 480, 1], [3840, 2160, 1.5], [1540, 720, "abc"],
+                 [1540, 720, 2], [0, 0, 1], [1024, 600, 0.9]]
         out = _root_font({"cases": cases})["cases"]
         px = [c["px"] for c in out]
-        # 7" panel unchanged at 17 px; 1520x720 limited by its height.
+        # 7" panel unchanged at 17 px; 1540x720 limited by its height.
         assert px == [17, 20.4, 22.44, 28.56, 21.25, 14, 34, 20.4, 20.4, 17, 15.3]
         for c in out:
             assert c["k"] == pytest.approx(c["px"] / 17, abs=1e-4)
 
     def test_first_paint_uses_the_server_attribute_and_set_scale_is_live(self):
-        out = _root_font({"boot": {"w": 1520, "h": 720, "attr": "1.1"},
+        out = _root_font({"boot": {"w": 1540, "h": 720, "attr": "1.1"},
                           "setScale": [1.25, "junk", 0.9]})
         assert out["boot"]["fontSize"] == "22.44px" and out["boot"]["k"] == "1.32"
         assert out["boot"]["listeners"] == ["DOMContentLoaded", "resize"]
@@ -236,8 +236,8 @@ class TestRootFont:
 
 
 def _car(**extra):
-    base = {"display.dashboard.width": 1520, "display.dashboard.height": 720,
-            "display.multimedia.width": 1520, "display.multimedia.height": 720,
+    base = {"display.dashboard.width": 1540, "display.dashboard.height": 720,
+            "display.multimedia.width": 1540, "display.multimedia.height": 720,
             "multimedia.aa_resolution": "720p"}
     base.update(extra)
     return _Cfg(base)
@@ -264,33 +264,33 @@ class TestAAGeometry:
 
     def test_stretch_on_the_wide_panel(self, tmp_path):
         geo = oa.aa_geometry(_car())
-        assert geo["canvas"] == (1520, 720) and geo["margin"] == (0, 0)
-        assert oa._aa_canvas_size(_car()) == (1520, 720)
+        assert geo["canvas"] == (1540, 720) and geo["margin"] == (0, 0)
+        assert oa._aa_canvas_size(_car()) == (1540, 720)
 
     @pytest.mark.parametrize("fit", ["widescreen", "crop", " Crop ", "WIDESCREEN"])
-    def test_widescreen_on_1520x720(self, tmp_path, fit):
+    def test_widescreen_on_1540x720(self, tmp_path, fit):
         # 'crop' is the old name of 'widescreen' — same geometry, and
         # everything downstream (aa_view, log) says widescreen.
         cfg = _car(**{"multimedia.aa_fit": fit, "multimedia.aa_dpi": 160})
         geo = oa.aa_geometry(cfg)
         assert geo["fit"] == "widescreen"
         assert geo["canvas"] == (1280, 720)                   # the 720p frame, 1:1
-        assert geo["margin"] == (0, 114)
+        assert geo["margin"] == (0, 122)
         left, top, width, height = geo["crop"]
         assert (left, width) == (0.0, 1.0)
-        assert top == pytest.approx(57 / 720) and height == pytest.approx(606 / 720)
-        # Undistorted: the 1280x606 UI fills 1520x720 at the same scale both ways.
-        assert 1520 / 1280 == pytest.approx(720 / 606, rel=2e-3)
+        assert top == pytest.approx(61 / 720) and height == pytest.approx(598 / 720)
+        # Undistorted: the 1280x598 UI fills 1540x720 at the same scale both ways.
+        assert 1540 / 1280 == pytest.approx(720 / 598, rel=2e-3)
         assert oa._aa_canvas_size(cfg) == (1280, 720)
         video = _ini(tmp_path, cfg)
         assert (video["Resolution"], video["ScreenDPI"], video["MarginWidth"],
-                video["MarginHeight"]) == ("2", "160", "0", "114")
+                video["MarginHeight"]) == ("2", "160", "0", "122")
         assert oa.aa_view(cfg) == {"fit": "widescreen",
-                                   "crop": [0.0, round(57 / 720, 6), 1.0, round(606 / 720, 6)]}
+                                   "crop": [0.0, round(61 / 720, 6), 1.0, round(598 / 720, 6)]}
 
     @pytest.mark.parametrize("panel, res, expected", [
-        ((1520, 720), "720p", (0, 114)),
-        ((1520, 720), "1080p", (0, 170)),     # 1080 - round(1920*720/1520)=171 → even
+        ((1540, 720), "720p", (0, 122)),
+        ((1540, 720), "1080p", (0, 182)),     # 1080 - round(1920*720/1540) = 1080 - 898
         ((1280, 720), "720p", (0, 0)),        # 16:9 panel needs none
         ((1280, 800), "720p", (128, 0)),      # narrower: width margin
         ((1024, 600), "720p", (50, 0)),
@@ -338,7 +338,7 @@ class TestAAGeometry:
         cfg = _car(**{"multimedia.aa_fit": fit, "system.platform": "opi"})
         geo = oa.aa_geometry(cfg)
         assert geo["fit"] == "stretch"
-        assert geo["canvas"] == geo["panel"] == (1520, 720)
+        assert geo["canvas"] == geo["panel"] == (1540, 720)
         assert geo["margin"] == (0, 0) and geo["crop"] == (0.0, 0.0, 1.0, 1.0)
         with caplog.at_level("WARNING"):
             video = _ini(tmp_path, cfg)
@@ -387,9 +387,9 @@ class TestAAGeometry:
         assert "aa_fit: stretch" in text
         doc = (ROOT / "docs" / "WDROZENIE_M910Q.md").read_text(encoding="utf-8")
         assert "aa_fit: stretch" in doc
-        section = doc[doc.index("**Obraz AA na panelu 1520×720"):]
+        section = doc[doc.index("**Obraz AA na panelu 1540×720"):]
         # Margins per resolution, the alias, the cost of 1080p and the DPI.
-        for needle in ("**114**", "**170**", "1920×910", "stara nazwa `crop`",
+        for needle in ("**122**", "**182**", "1920×898", "stara nazwa `crop`",
                        "nie da się zgłosić", "x11grab", "160 → 240",
                        "dp = px × 160 / DPI", "Restartuj AA teraz"):
             assert needle in section, needle
@@ -399,27 +399,27 @@ class TestAAWidescreenResolution:
     """multimedia.aa_fit: widescreen at 720p / 1080p, the DPI that follows the
     frame height, the 'crop' alias and the settings helpers."""
 
-    def test_1080p_on_1520x720(self, tmp_path):
+    def test_1080p_on_1540x720(self, tmp_path):
         cfg = _car(**{"multimedia.aa_fit": "widescreen", "multimedia.aa_resolution": "1080p",
                       "multimedia.aa_dpi": 160})
         geo = oa.aa_geometry(cfg)
         assert geo["fit"] == "widescreen" and geo["resolution"] == 3
         assert geo["frame"] == geo["canvas"] == (1920, 1080)     # Xvfb / capture / touch
-        assert geo["margin"] == (0, 170)                         # UI area 1920x910
+        assert geo["margin"] == (0, 182)                         # UI area 1920x898
         left, top, width, height = geo["crop"]
         assert (left, width) == (0.0, 1.0)
-        assert top == pytest.approx(85 / 1080) and height == pytest.approx(910 / 1080)
-        # Downscaled x0.79, the same both ways (undistorted).
-        assert 1520 / 1920 == pytest.approx(720 / 910, rel=2e-3)
-        assert 1520 / 1920 == pytest.approx(0.79, abs=0.01)
+        assert top == pytest.approx(91 / 1080) and height == pytest.approx(898 / 1080)
+        # Downscaled x0.80, the same both ways (undistorted).
+        assert 1540 / 1920 == pytest.approx(720 / 898, rel=2e-3)
+        assert 1540 / 1920 == pytest.approx(0.80, abs=0.01)
         # DPI follows the frame height: same physical UI size as 160 at 720p.
         assert geo["dpi"] == 240 and geo["dpi_setting"] == 160
         assert oa._aa_canvas_size(cfg) == (1920, 1080)
         video = _ini(tmp_path, cfg)
         assert (video["Resolution"], video["ScreenDPI"], video["MarginWidth"],
-                video["MarginHeight"]) == ("3", "240", "0", "170")
+                video["MarginHeight"]) == ("3", "240", "0", "182")
         assert oa.aa_view(cfg) == {"fit": "widescreen",
-                                   "crop": [0.0, round(85 / 1080, 6), 1.0, round(910 / 1080, 6)]}
+                                   "crop": [0.0, round(91 / 1080, 6), 1.0, round(898 / 1080, 6)]}
 
     @pytest.mark.parametrize("res, frame, margin, ui", [
         ("720p", (1280, 720), (50, 0), (1230, 720)),
@@ -444,7 +444,7 @@ class TestAAWidescreenResolution:
     def test_stretch_at_1080p_keeps_the_panel_canvas(self):
         cfg = _car(**{"multimedia.aa_fit": "stretch", "multimedia.aa_resolution": "1080p"})
         geo = oa.aa_geometry(cfg)
-        assert geo["canvas"] == (1520, 720) and geo["frame"] == (1920, 1080)
+        assert geo["canvas"] == (1540, 720) and geo["frame"] == (1920, 1080)
         assert geo["margin"] == (0, 0) and geo["crop"] == (0.0, 0.0, 1.0, 1.0)
         assert geo["dpi"] == 210                                  # 140 x 1.5
 
@@ -468,18 +468,18 @@ class TestAAWidescreenResolution:
         assert _ini(tmp_path, cfg)["ScreenDPI"] == "210"
 
     def test_explicit_margins_for_another_resolution_warn(self, tmp_path, caplog):
-        # 114 is the 720p margin; at 1080p it gives a 1920x966 UI area.
+        # 122 is the 720p margin; at 1080p it gives a 1920x958 UI area.
         cfg = _car(**{"multimedia.aa_fit": "widescreen", "multimedia.aa_resolution": "1080p",
-                      "multimedia.aa_margin_height": 114})
+                      "multimedia.aa_margin_height": 122})
         with caplog.at_level("WARNING"):
             oa.aa_geometry(cfg)
         assert "aa_margin_" not in caplog.text            # touch path stays quiet
         with caplog.at_level("WARNING"):
             _ini(tmp_path, cfg)
-        assert "1920x966" in caplog.text and "Use 0/0" in caplog.text
+        assert "1920x958" in caplog.text and "Use 0/0" in caplog.text
 
     @pytest.mark.parametrize("extra", [
-        {"multimedia.aa_resolution": "720p", "multimedia.aa_margin_height": 114},
+        {"multimedia.aa_resolution": "720p", "multimedia.aa_margin_height": 122},
         {"multimedia.aa_resolution": "1080p"},
         {"multimedia.aa_resolution": "480p"},
     ])
@@ -511,7 +511,7 @@ class TestAAWidescreenResolution:
                     if r.getMessage().startswith("Created openauto config"))
         assert "fit=widescreen" in line and "crop" not in line
         assert "Resolution=3 1080p" in line and "DPI=240 (aa_dpi 160 at 720p)" in line
-        assert "canvas=1920x1080" in line and "margins=0x170" in line
+        assert "canvas=1920x1080" in line and "margins=0x182" in line
 
     def test_ini_uses_the_given_snapshot(self, tmp_path):
         # start() hands its snapshot in: ini and Xvfb from one geometry even
@@ -521,7 +521,7 @@ class TestAAWidescreenResolution:
         oa._create_openauto_config(str(tmp_path), app_config=cfg, mic_available=False,
                                    geometry=snap)
         text = (tmp_path / "openauto.ini").read_text()
-        assert "Resolution=2\n" in text and "MarginHeight=114\n" in text
+        assert "Resolution=2\n" in text and "MarginHeight=122\n" in text
 
     def test_settings_helpers(self):
         car = _car(**{"multimedia.aa_fit": "crop", "multimedia.aa_dpi": 160})
@@ -610,8 +610,8 @@ class TestAAConfigApi:
         # Still the running 720p canvas and crop.
         assert viewer._aa_canvas_size() == (1280, 720)
         assert web.client.get("/api/config").get_json()["aa_view"]["crop"][1] == \
-            pytest.approx(57 / 720, abs=1e-6)
-        assert viewer._get_dashboard_data()["aa_view"]["crop"][1] == pytest.approx(57 / 720, abs=1e-6)
+            pytest.approx(61 / 720, abs=1e-6)
+        assert viewer._get_dashboard_data()["aa_view"]["crop"][1] == pytest.approx(61 / 720, abs=1e-6)
         settings = web.client.get("/api/aa/config").get_json()["picture"]
         assert settings == {"fit": "widescreen", "resolution": "1080p", "dpi": 160,
                             "restart_needed": True}
@@ -620,7 +620,7 @@ class TestAAConfigApi:
         bus.publish("multimedia.aa_geometry", dict(oa.aa_geometry(web.cfg)))
         assert viewer._aa_canvas_size() == (1920, 1080)
         view = viewer._get_dashboard_data()["aa_view"]
-        assert view["fit"] == "widescreen" and view["crop"][1] == pytest.approx(85 / 1080, abs=1e-6)
+        assert view["fit"] == "widescreen" and view["crop"][1] == pytest.approx(91 / 1080, abs=1e-6)
         assert web.client.get("/api/aa/config").get_json()["picture"]["restart_needed"] is False
 
     def test_live_payload_carries_restart_needed(self, tmp_path):
@@ -660,9 +660,9 @@ class TestAAControllerSnapshot:
         bus.subscribe("multimedia.aa_geometry", lambda _t, v, _ts: seen.append(v))
         ctrl.start()                               # sandbox: Xvfb / autoapp cannot launch
         assert len(seen) == 1 and seen[0]["canvas"] == (1920, 1080)
-        assert ctrl.active_geometry["margin"] == (0, 170)
+        assert ctrl.active_geometry["margin"] == (0, 182)
         text = (tmp_path / "openauto.ini").read_text()
-        assert "Resolution=3\n" in text and "MarginHeight=170\n" in text and "ScreenDPI=240\n" in text
+        assert "Resolution=3\n" in text and "MarginHeight=182\n" in text and "ScreenDPI=240\n" in text
         # Settings changes the config: the running AA's canvas stays.
         cfg["multimedia.aa_resolution"] = "720p"
         assert ctrl._canvas_size() == (1920, 1080)
@@ -818,7 +818,7 @@ class TestScaledCss:
                     f'{{ font-size: calc({size}px * var(--ui-k, 1)) !important; }}') in CSS
 
     def test_stacked_side_columns_scroll(self):
-        # 1520x720: content area = 720 - 7rem, ~563 px at 110 % and ~520 px
+        # 1540x720: content area = 720 - 7rem, ~563 px at 110 % and ~520 px
         # at 140 %, while a column that filled the 7" content area (~481 px)
         # grows with k to ~635 / ~808 px -> each stacked side column of an
         # overflow-hidden screen scrolls instead of clipping its bottom.

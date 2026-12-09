@@ -244,7 +244,7 @@ dashboard:
   # Nazwy, które mają działać mimo to, wpisz tutaj, np. ['bcm.local'].
   allowed_hosts: []
 display:
-  # Stanowisko: panel 7" 1024x600 (w aucie jest 1520x720 — zob. blok
+  # Stanowisko: panel 7" 1024x600 (w aucie jest 1540x720 — zob. blok
   # display w bcm_config.yaml; tam też wartości dla innych paneli).
   # ui_scale (Skala interfejsu, 0.8–1.5) nie ustawione = 1.0.
   dashboard:
