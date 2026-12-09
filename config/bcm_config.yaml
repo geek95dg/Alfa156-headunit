@@ -159,9 +159,9 @@ modules:
                            # w /etc/bcm/bcm.env (docs/TRACCAR_SERWER.md §8);
                            # do tego czasu nie wysyła też nic do agenta
                            # (starszy agent < 1.6.0 dalej przyjmuje config)
-  auto_brightness: true    # jasność ekranu z czujnika światła telefonu
-                           # (phone_sensors) albo LDR Arduino (input);
-                           # blok display.auto_brightness niżej
+  auto_brightness: true    # jasność ekranu z czujnika światła: BH1750 na
+                           # Pro Micro (input) > telefon (phone_sensors) >
+                           # LDR; blok display.auto_brightness niżej
 
   # --- bezpieczeństwo (wymagają sprawdzeń na stole — docs) ---
   crash_detect: false      # wykrywanie stłuczki (blok crash_detection niżej);
@@ -195,7 +195,14 @@ modules:
   alarm: false
   battery: false           # monitor banku 12 V — wymaga sensor huba
                            # z FEATURE_BATT_*; docs/ZASILANIE_BUFOROWANE.md § 13.4
-  fuel_sender: false       # brak ADC z Arduino (fuel_sender.enabled niżej też)
+  fuel_sender: true        # paliwo z przewodu wskaźnika przez Pro Micro
+                           # (GAUGE:, firmware v8.7); NIC nie pokazuje, dopóki
+                           # nie zapiszesz ≥ 2 punktów w Ustawieniach →
+                           # Wskaźniki (fuel_sender.gauge_points niżej).
+                           # Ten przełącznik wygrywa z fuel_sender.enabled
+  coolant_gauge: true      # temperatura płynu z przewodu wskaźnika (Pro
+                           # Micro); OBD ma pierwszeństwo, gdy będzie;
+                           # blok coolant_gauge niżej
   remote_session: false    # sesja po zdalnym wybudzeniu — TYLKO wersja
                            # z buforem (Nano #2 z FEATURE_WAKE_*)
 dashboard:
@@ -274,6 +281,33 @@ display:
     manual_hold_min: 10    # dźwigienka / suwak wstrzymują auto na tyle minut
     hysteresis_pct: 10     # zmiana lux potrzebna do nowego celu
     hysteresis_pp: 5       # najmniejszy krok jasności
+    # Źródło światła — pierwsze ŚWIEŻE z listy wygrywa: sensor = czujnik
+    # BH1750/VEML7700 na Pro Micro (LUX:), phone = telefon w aucie, arduino =
+    # fotorezystor LDR. Czujnik jest pierwszy: zawsze zasilany, a bateria
+    # telefonu na mrozie pada. Uwaga: boost_pct było dobrane do telefonu pod
+    # podsufitką — po zamontowaniu BH1750 sprawdź w nocy i w dzień, czy nie
+    # zmniejszyć korekty (Ustawienia → Jasność ekranu → Korekta auto).
+    source_priority: [sensor, phone, arduino]
+    # Backend „osd” (Ustawienia: „Przyciski ekranu (OSD)”): Pro Micro naciska
+    # przez PC817 przyciski Left/Up i Right/Down płytki ekranu, które zmieniają
+    # podświetlenie bez menu. Zostaje css, dopóki nie policzysz kroków:
+    # osd_steps: 0 = niepoliczone → backend osd NIC nie wysyła (docs/TODO_2026-12-09.md §2).
+    osd_steps: 0
+    osd_brighter_key: right   # right = Right/Down rozjaśnia (domyślnie w firmware);
+                              # left = odwrotnie. Albo to, albo OSD_SWAP_KEYS w firmware — nie oba
+    osd_min_step: 1        # najniższy poziom używany przez jasność (0 = minimum panelu — nigdy)
+    osd_home: up           # zerowanie: up (do maksimum — nigdy poziom 0; w tym czasie
+                           # ekran przyciemnia nakładka css), auto (do bliższego końca),
+                           # down. auto/down TYLKO gdy sprawdzisz, że minimum panelu
+                           # NIE gasi podświetlenia (docs/TODO_2026-12-09.md §6a)
+    osd_hysteresis_pp: 10  # automat rusza panel dopiero przy zmianie ≥ 10 pkt % (pasek OSD na ekranie)
+    osd_min_interval_s: 15 # automat najwyżej co 15 s (ręczna zmiana od razu)
+    osd_rehome_min: 60     # ponowne zerowanie (gubione naciśnięcia) po tylu minutach — tylko
+                           # na postoju (< 3 km/h z OBD/GPS) albo przy ręcznej zmianie,
+                           # nigdy w czasie jazdy; 0 = nigdy
+    osd_css_below_pct: 0   # poniżej tylu % dodatkowo nakładka css (panel na osd_min_step); 0 = wyłączone
+    osd_press_ms: 0        # czas naciśnięcia / przerwy wysyłany do płytki (OSD T);
+    osd_gap_ms: 0          # 0 = domyślne firmware 80 / 120 ms
 units:
   speed: km/h
   temperature: C
@@ -691,9 +725,15 @@ brightness:
 music_panel:
   enabled: true
 fuel_sender:
-  # Brak ADC z Arduino w aucie (było false w config/local.yaml). Pojemność
-  # baku niżej czyta też dziennik tankowań (zasięg).
+  # Brak Nano z ADC czujnika w baku (było false w config/local.yaml) — o module
+  # decyduje modules.fuel_sender (wyżej). Pojemność baku niżej czyta też
+  # dziennik tankowań (zasięg). calibration: tylko ścieżka Nano (surowe ADC).
   enabled: false
+  # Punkty wskaźnika z Pro Micro (stosunek F/V, mediana 30 s) — zapisywane
+  # przyciskami w Ustawieniach → Wskaźniki: empty (pusty), reserve (zapaliła
+  # się rezerwa), half (połowa), full (zaraz po tankowaniu do pełna).
+  # Co najmniej dwa; poziom musi rosnąć albo maleć ze stosunkiem.
+  gauge_points: {}
   calibration:
   - - 20
     - 100
@@ -1026,6 +1066,29 @@ arduino:
   # przyciski SWC z Pro Micro idą przez USB HID i działają dalej; nie jest
   # czytany tylko LIGHT: z Pro Micro (dziś nic z niego nie korzysta).
   probe_ports: false
+  # Pro Micro (przyciski + port szeregowy CDC: LUX:, GAUGE:, OSD:). Port:
+  # '' = sam znajdzie /dev/serial/by-id/usb-Arduino*Micro* (tylko po nazwie,
+  # nic nie otwiera na próbę); stała ścieżka z reguły
+  # config/udev/99-bcm-promicro.rules: /dev/ttyBCM_PROMICRO. Do płytki BCM
+  # wysyła tylko OSD UP/DN/STOP/?, OSD T, LUX?, GAUGE?, VER? — nigdy CAL/RESET.
+  promicro:
+    enabled: true
+    port: ''
+coolant_gauge:
+  # Temperatura płynu z przewodu wskaźnika na konsoli (modules.coolant_gauge,
+  # src/vehicle/coolant_gauge.py). Punkty kalibracji zapisują się same do
+  # config/local.yaml (cold: po ≥ cold_soak_h postoju = temperatura
+  # zewnętrzna; warm: przycisk „Silnik rozgrzany” w Ustawieniach → Wskaźniki).
+  warm_c: 88               # temperatura „rozgrzanego” silnika (termostat)
+  cold_soak_h: 6           # postój tyle godzin = płyn ma temperaturę otoczenia
+  default_beta: 3500       # krzywa NTC, dopóki jest tylko punkt zimny
+  ntc_to_ground: true      # napięcie na przewodzie MALEJE, gdy silnik się grzeje
+                           # (pomiar z TODO §3); false = odwrotnie
+  auto_warm: false         # automatyczny punkt ciepły (stabilnie ≥ 5 min po 15 min
+                           # jazdy) — wyłączone: zimą na postoju diesel potrafi
+                           # stać stabilnie na 70 °C i kalibracja by skłamała
+  cold: null
+  warm: null
 battery:
   # Monitor banku buforowego 12 V AGM (src/power/battery.py), progi z
   # docs/ZASILANIE_BUFOROWANE.md §13.4. Działa tylko z modules.battery: true

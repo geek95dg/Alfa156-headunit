@@ -65,6 +65,11 @@
   whitelisted /api/config bodies from the delegated listeners) and its
   update() slot — numbers in place, nothing under the finger; plus
   components/dim_overlay.js's level rules;
+* settings_osd_gauges_smoke.js: screens/settings.js — the OSD part of
+  "Jasność ekranu" (backend "Przyciski ekranu (OSD)", steps 0 / 2..62,
+  which key brightens, "Kalibruj (zeruj)", the light sensor as the source)
+  and the "Wskaźniki (Pro Micro)" row (fuel points, coolant cold / warm,
+  error codes translated), whitelisted POST bodies only;
 * dim_overlay_browser_smoke.js: the software dimming overlay on the real
   dashboard in headless Chromium at 1024x600 (mouse and touch): one fixed
   black layer, z-index 190, pointer-events none, over A1 and Android Auto
@@ -520,6 +525,7 @@ def test_call112_in_chromium():
                                      "settings_parking_guard_smoke.js",
                                      "settings_cabin_watch_smoke.js",
                                      "settings_brightness_smoke.js",
+                                     "settings_osd_gauges_smoke.js",
                                      "crash_modal_smoke.js", "wake_banner_smoke.js",
                                      "spectrum_smoke.js", "settings_net_diag_smoke.js",
                                      "settings_phone_sensors_smoke.js",

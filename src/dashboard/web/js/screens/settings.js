@@ -1555,9 +1555,15 @@ const Settings = {
         const parts = [];
         const eff = ab.effective;
         if (eff === "auto") {
-            parts.push(t("bright_auto", "Auto") + (ab.source === "arduino"
-                ? " (" + t("bright_src_arduino", "czujnik Arduino") + ")"
-                : (ab.source === "phone" ? " (" + t("bright_src_phone", "telefon") + ")" : "")));
+            let src = "";
+            if (ab.source === "sensor") {
+                src = t("bright_src_sensor", "czujnik światła");
+                if (typeof ab.sensor_name === "string" && /^(BH1750@0x(23|5C)|VEML7700@0x10)$/.test(ab.sensor_name)) {
+                    src += " " + ab.sensor_name.split("@")[0];
+                }
+            } else if (ab.source === "arduino") src = t("bright_src_arduino", "czujnik Arduino");
+            else if (ab.source === "phone") src = t("bright_src_phone", "telefon");
+            parts.push(t("bright_auto", "Auto") + (src ? " (" + src + ")" : ""));
         } else if (eff === "hold") {
             const n = Number.isInteger(ab.hold_left_min) && ab.hold_left_min > 0 ? ab.hold_left_min : null;
             parts.push(t("bright_hold", "Ręczna — wraca do auto za") + (n ? " " + n + " min" : ""));
@@ -1590,7 +1596,27 @@ const Settings = {
             no_xrandr: t("bright_r_no_xrandr", "brak programu xrandr"),
             xrandr_config: t("bright_r_xrandr_config", "zła konfiguracja display.auto_brightness.xrandr"),
             xrandr_failed: t("bright_r_xrandr_failed", "xrandr odmówił"),
+            osd_uncalibrated: t("bright_r_osd_uncalibrated", "najpierw policz kroki OSD i wpisz je niżej"),
+            osd_offline: t("bright_r_osd_offline", "Pro Micro nie jest podłączone (port szeregowy)"),
+            osd_busy: t("bright_r_osd_busy", "Pro Micro w kalibracji przycisków — czekam"),
+            osd_error: t("bright_r_osd_error", "Pro Micro nie potwierdza naciśnięć — ponawiam"),
+            osd_no_osd: t("bright_r_osd_no_osd", "firmware Pro Micro bez FEATURE_OSD"),
         };
+        if (ab.backend === "osd") {
+            const osd = (ab.osd && typeof ab.osd === "object") ? ab.osd : {};
+            if (Settings._brightHas(reasons, ab.reason) && ab.reason.indexOf("osd_") === 0) {
+                const why = reasons[ab.reason];
+                return ab.active === "osd" ? why
+                    : why + " — " + t("bright_use_css", "używam programowego");
+            }
+            if (osd.state === "homing") return t("bright_osd_homing", "zeruję jasność ekranu (przyciski OSD)…");
+            if (osd.state === "moving") return t("bright_osd_moving", "zmieniam jasność ekranu…");
+            if (osd.state === "unknown") return t("bright_osd_unknown", "poziom nieznany — wyzeruję przy następnej zmianie");
+            if (osd.state === "ready" && Number.isInteger(osd.level) && Number.isInteger(osd.steps)) {
+                return t("bright_osd_ready", "Przyciski ekranu: poziom") + " " + osd.level + "/" + osd.steps;
+            }
+            return "";
+        }
         if (ab.probe === "probing") return t("bright_probing", "sprawdzam monitor (DDC/CI)…");
         if (ab.probe === "failed") {
             const why = Settings._brightHas(reasons, ab.reason) ? reasons[ab.reason] : t("bright_r_error", "nieznany błąd");
@@ -1607,8 +1633,10 @@ const Settings = {
      *  slider position): a change of this key redraws the row. */
     brightnessRowKey(ab) {
         if (!ab || typeof ab !== "object") return "null";
+        const osd = (ab.osd && typeof ab.osd === "object") ? ab.osd : {};
         return JSON.stringify([ab.mode, ab.effective, ab.source, ab.min_pct, ab.backend, ab.boost_pct,
-            ab.active, ab.probe, ab.reason, Settings._bright.msg]);
+            ab.active, ab.probe, ab.reason, ab.sensor_name, osd.state, osd.level, osd.steps,
+            osd.brighter_key, Settings._bright.msg]);
     },
 
     /** The row "Jasność ekranu: Auto (telefon) · 120 lx · 45%", Auto /
@@ -1634,7 +1662,22 @@ const Settings = {
         const pctHtml = `<span data-bright-pct style="min-width:40px;text-align:right;color:var(--text-primary);font-weight:700">${pct !== null ? pct + "%" : ""}</span>`;
         const soft = ab.backend === "css" || ab.backend === "auto";
         const backendHtml = btn('data-bright-backend="css"', t("bright_css", "Programowe"), soft)
-            + btn('data-bright-backend="ddc"', t("bright_ddc", "Sprzętowe (DDC/CI)"), ab.backend === "ddc");
+            + btn('data-bright-backend="ddc"', t("bright_ddc", "Sprzętowe (DDC/CI)"), ab.backend === "ddc")
+            + btn('data-bright-backend="osd"', t("bright_osd", "Przyciski ekranu (OSD)"), ab.backend === "osd");
+        // OSD settings: steps counted by the owner (0 = not yet), which key
+        // brightens, "Kalibruj (zeruj)". Shown only with the osd backend.
+        const osd = (ab.osd && typeof ab.osd === "object") ? ab.osd : {};
+        const osdSteps = Number.isInteger(osd.steps) && osd.steps >= 0 && osd.steps <= 62 ? osd.steps : 0;
+        const osdHtml = ab.backend !== "osd" ? "" : `<span style="flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding-left:24px">`
+            + `<span style="color:var(--text-dim);font-weight:700">${esc(t("bright_osd_steps", "Kroki OSD"))}:</span>`
+            + btn('data-bright-osd-steps="-5"', "−5", false) + btn('data-bright-osd-steps="-1"', "−1", false)
+            + `<span data-bright-osd-steps-val style="min-width:32px;text-align:center;color:var(--text-primary);font-weight:700">${osdSteps}</span>`
+            + btn('data-bright-osd-steps="1"', "+1", false) + btn('data-bright-osd-steps="5"', "+5", false)
+            + `<span style="color:var(--text-dim);font-weight:700;margin-left:8px">${esc(t("bright_osd_brighter", "Jaśniej"))}:</span>`
+            + btn('data-bright-osd-key="right"', t("bright_osd_right", "Prawy"), osd.brighter_key !== "left")
+            + btn('data-bright-osd-key="left"', t("bright_osd_left", "Lewy"), osd.brighter_key === "left")
+            + (osdSteps > 0 ? btn('data-bright-osd-home="1"', t("bright_osd_home", "Kalibruj (zeruj)"), false) : "")
+            + `</span>`;
         // Calibration of the automatic curve: −5 / +5 percentage points.
         const boost = Number.isInteger(ab.boost_pct) ? ab.boost_pct : 0;
         const boostHtml = `<span style="color:var(--text-dim);font-weight:700">${esc(t("bright_boost", "Korekta auto"))}:</span>`
@@ -1642,7 +1685,8 @@ const Settings = {
             + `<span data-bright-boost-val style="min-width:44px;text-align:center;color:var(--text-primary);font-weight:700">${boost > 0 ? "+" : ""}${boost}%</span>`
             + btn('data-bright-boost="5"', "+5", false);
         const backText = Settings.brightnessBackendText(ab, t);
-        const backColor = ab.probe === "failed" ? "#d97706" : "var(--text-mid)";
+        const backColor = ab.probe === "failed" || (ab.backend === "osd" && typeof ab.reason === "string" && ab.reason.indexOf("osd_") === 0)
+            ? "#d97706" : "var(--text-mid)";
         const msg = Settings._bright.msg;
         return `<div data-bright-row data-bright-effective="${esc(eff)}" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:8px 12px;border-radius:12px;background:var(--card-bg);border:1px solid var(--card-border);font-size:11px;line-height:1.3">
             <span class="material-symbols-outlined" style="font-size:16px;color:${color}">brightness_6</span>
@@ -1651,6 +1695,7 @@ const Settings = {
             <span style="flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding-left:24px">${modeHtml}${slider}${pctHtml}</span>
             <span style="flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding-left:24px">${boostHtml}</span>
             <span style="flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding-left:24px"><span style="color:var(--text-dim);font-weight:700">${esc(t("bright_dimming", "Ściemnianie"))}:</span>${backendHtml}</span>
+            ${osdHtml}
             <span data-bright-backend-msg style="flex-basis:100%;padding-left:24px;color:${backColor}">${esc(backText)}</span>
             <span data-bright-msg style="flex-basis:100%;padding-left:24px;color:var(--text-mid)">${esc(msg)}</span>
         </div>`;
@@ -1695,21 +1740,211 @@ const Settings = {
         }
     },
 
+    /** Next ``osd_steps`` value: 0 (not counted) or 2..62 — 0 + 1 → 2,
+     *  2 − 1 → 0, clamped at 62. */
+    osdStepsNext(cur, delta) {
+        cur = Number.isInteger(cur) && cur >= 0 && cur <= 62 ? cur : 0;
+        let next = cur + delta;
+        if (next <= 0 || (cur >= 2 && next < 2)) return 0;
+        if (next < 2) next = 2;
+        return Math.min(62, next);
+    },
+
+    /** "Kalibruj (zeruj)": POST /api/brightness/osd_home (kiosk only). */
+    async brightOsdHome() {
+        const t = (typeof App !== "undefined" && App.t) ? App.t.bind(App) : ((k, d) => d);
+        try {
+            const res = await fetch("/api/brightness/osd_home", {
+                method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+            });
+            if (res.ok) Settings._brightSay("");
+            else if (res.status === 403) Settings._brightSay(t("bright_err_forbidden", "zmiana tylko z ekranu w aucie"));
+            else Settings._brightSay(t("bright_err", "nie udało się zapisać"));
+        } catch (e) {
+            Settings._brightSay(t("bright_err", "nie udało się zapisać"));
+        }
+    },
+
+    // Wskaźniki (Pro Micro gauge tap): data.gauges = web_viewer._gauges_summary
+    // (vehicle.fuel_gauge + vehicle.coolant_gauge), null while neither module
+    // runs. Fuel: "Zapisz punkt" Pusty / Rezerwa / Połowa / Pełny (the median
+    // of the last 30 s → fuel_sender.gauge_points), Wyczyść. Coolant: "Zimny
+    // silnik" (outside temperature — only after a long stop), "Silnik
+    // rozgrzany" (88 °C), Wyczyść. Kiosk-only POSTs; one delegated listener.
+    _gauges: { listening: false, sentAt: 0, msg: "" },
+
+    gaugesRowKey(g) {
+        if (!g || typeof g !== "object") return "null";
+        const f = g.fuel && typeof g.fuel === "object" ? g.fuel : {};
+        const c = g.coolant && typeof g.coolant === "object" ? g.coolant : {};
+        return JSON.stringify([g.connected === true, !!g.fuel, f.calibrated === true, f.points,
+            !!g.coolant, c.calibration, c.cold, c.warm, c.pending, c.obd === true,
+            Settings._gauges.msg]);
+    },
+
+    _gaugeNum(v, lo, hi) {
+        return typeof v === "number" && isFinite(v) && v >= lo && v <= hi ? v : null;
+    },
+
+    /** Live line: supply V, fuel %/ratio, coolant °C/ratio (plain text). */
+    gaugesLiveText(g, t) {
+        t = t || ((k, d) => d);
+        if (!g || typeof g !== "object") return "";
+        const n = Settings._gaugeNum;
+        const parts = [];
+        if (g.connected !== true) parts.push(t("gauges_offline", "Pro Micro niepodłączone"));
+        const sv = n(g.supply_v, 0, 20);
+        if (sv !== null) parts.push(t("gauges_supply", "zasilanie wskaźników") + " " + sv.toFixed(1).replace(".", ",") + " V");
+        const f = g.fuel && typeof g.fuel === "object" ? g.fuel : null;
+        if (f) {
+            const pct = n(f.pct, 0, 100);
+            const r = n(f.ratio, 0, 1.05);
+            if (pct !== null || r !== null) {
+                parts.push(t("gauges_fuel", "Paliwo") + " " + (pct !== null ? Math.round(pct) + "%" : "—")
+                    + (r !== null ? " (" + r.toFixed(3) + ")" : ""));
+            }
+        }
+        const c = g.coolant && typeof g.coolant === "object" ? g.coolant : null;
+        if (c) {
+            const tc = n(c.temp_c, -40, 150);
+            const r = n(c.ratio, 0, 1);
+            if (tc !== null || r !== null) {
+                parts.push(t("gauges_coolant", "Temperatura silnika") + " " + (tc !== null ? Math.round(tc) + "°C" : "—")
+                    + (r !== null ? " (" + r.toFixed(3) + ")" : ""));
+            }
+        }
+        return parts.join(" · ");
+    },
+
+    gaugesRowHtml(g, t) {
+        t = t || ((k, d) => d);
+        if (!g || typeof g !== "object") return "";
+        const esc = Settings._esc;
+        const btn = (attr, label) => `<button ${attr} style="padding:6px 12px;border-radius:8px;font-size:12px;font-weight:700;min-height:44px;background:var(--card-bg);color:var(--text-mid);border:1px solid var(--card-border)">${esc(label)}</button>`;
+        const line = (inner) => `<span style="flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding-left:24px">${inner}</span>`;
+        let html = "";
+        const f = g.fuel && typeof g.fuel === "object" ? g.fuel : null;
+        if (f) {
+            const pts = f.points && typeof f.points === "object" ? f.points : {};
+            const names = [["empty", t("gauges_point_empty", "Pusty")], ["reserve", t("gauges_point_reserve", "Rezerwa")],
+                ["half", t("gauges_point_half", "Połowa")], ["full", t("gauges_point_full", "Pełny")]];
+            const have = names.filter(([k]) => Settings._gaugeNum(pts[k], 0, 1.05) !== null).map(([, l]) => l);
+            const status = f.calibrated === true ? have.join(", ") : t("gauges_fuel_uncal", "zapisz co najmniej dwa punkty");
+            html += line(`<span style="color:var(--text-dim);font-weight:700">${esc(t("gauges_fuel", "Paliwo"))} — ${esc(t("gauges_save_point", "Zapisz punkt"))}:</span>`
+                + names.map(([k, l]) => btn(`data-gauge-fuel="${k}"`, l)).join("")
+                + btn('data-gauge-fuel="clear"', t("gauges_clear", "Wyczyść"))
+                + `<span style="color:var(--text-mid)">${esc(status)}</span>`);
+        }
+        const c = g.coolant && typeof g.coolant === "object" ? g.coolant : null;
+        if (c) {
+            const cal = { none: t("gauges_cool_none", "brak kalibracji"), cold: t("gauges_cool_cold", "tylko punkt zimny — przybliżona"),
+                warm: t("gauges_cool_warm", "tylko punkt ciepły — przybliżona"), full: t("gauges_cool_full", "skalibrowana") };
+            let status = Settings._brightHas(cal, c.calibration) ? cal[c.calibration] : cal.none;
+            if (c.pending === "cold_window") status += " · " + t("gauges_pending_cold", "zimny start — zbieram punkt zimny");
+            else if (c.pending === "wait_ambient") status += " · " + t("gauges_pending_ambient", "zimny start — czekam na temperaturę zewnętrzną");
+            if (c.obd === true) status += " · " + t("gauges_cool_obd", "OBD ma pierwszeństwo");
+            const warmC = Settings._gaugeNum(c.warm_c, 70, 105);
+            html += line(`<span style="color:var(--text-dim);font-weight:700">${esc(t("gauges_coolant", "Temperatura silnika"))}:</span>`
+                + btn('data-gauge-coolant="cold"', t("gauges_cold_btn", "Zimny silnik (≥ 6 h postoju)"))
+                + btn('data-gauge-coolant="warm"', t("gauges_warm_btn", "Silnik rozgrzany") + (warmC !== null ? " (" + Math.round(warmC) + "°C)" : ""))
+                + btn('data-gauge-coolant="clear"', t("gauges_clear", "Wyczyść"))
+                + `<span style="color:var(--text-mid)">${esc(status)}</span>`);
+        }
+        return `<div data-gauges-row style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:8px 12px;border-radius:12px;background:var(--card-bg);border:1px solid var(--card-border);font-size:11px;line-height:1.3">
+            <span class="material-symbols-outlined" style="font-size:16px;color:var(--color-primary)">speed</span>
+            <span style="color:var(--text-dim);font-weight:700">${esc(t("gauges_title", "Wskaźniki (Pro Micro)"))}:</span>
+            <span data-gauges-live style="color:var(--text-primary);font-weight:700">${esc(Settings.gaugesLiveText(g, t))}</span>
+            ${html}
+            <span data-gauges-msg style="flex-basis:100%;padding-left:24px;color:#d97706">${esc(Settings._gauges.msg)}</span>
+        </div>`;
+    },
+
+    gaugesLive(slot, g, t) {
+        if (!slot || !slot.querySelector) return;
+        const live = slot.querySelector("[data-gauges-live]");
+        if (live) live.textContent = Settings.gaugesLiveText(g, t);
+    },
+
+    _gaugesSay(text) {
+        Settings._gauges.msg = text;
+        const node = typeof document !== "undefined" ? document.querySelector("[data-gauges-msg]") : null;
+        if (node) node.textContent = text;
+    },
+
+    async gaugesSend(url, body) {
+        const t = (typeof App !== "undefined" && App.t) ? App.t.bind(App) : ((k, d) => d);
+        const errors = {
+            no_reading: t("gauges_err_no_reading", "brak odczytu ze wskaźnika (zapłon? Pro Micro?)"),
+            no_ambient: t("gauges_err_no_ambient", "brak temperatury zewnętrznej"),
+            not_monotonic: t("gauges_err_not_monotonic", "punkt nie pasuje do pozostałych — sprawdź stan baku"),
+            implausible: t("gauges_err_implausible", "punkty zimny/ciepły nie pasują do czujnika NTC"),
+            not_cold: t("gauges_err_not_cold", "silnik nie jest zimny — punkt zimny tylko po ≥ 6 h postoju"),
+            low_ratio: t("gauges_err_low_ratio", "odczyt bliski zera — sprawdź przewód czujnika (zwarcie / brak połączenia)"),
+        };
+        try {
+            const res = await fetch(url, {
+                method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+            });
+            if (res.ok) { Settings._gaugesSay(""); return; }
+            if (res.status === 403) { Settings._gaugesSay(t("bright_err_forbidden", "zmiana tylko z ekranu w aucie")); return; }
+            let code = "";
+            try { const j = await res.json(); code = j && typeof j.error === "string" ? j.error : ""; } catch (e) { code = ""; }
+            Settings._gaugesSay(Settings._brightHas(errors, code) ? errors[code] : t("gauges_err", "nie udało się zapisać"));
+        } catch (e) {
+            Settings._gaugesSay(t("gauges_err", "nie udało się zapisać"));
+        }
+    },
+
+    gaugesListen() {
+        const g = Settings._gauges;
+        if (g.listening || typeof document === "undefined" || !document.addEventListener) return;
+        g.listening = true;
+        document.addEventListener("click", (e) => {
+            const el = e.target && e.target.closest ? e.target.closest("[data-gauge-fuel],[data-gauge-coolant]") : null;
+            if (!el || typeof el.getAttribute !== "function") return;
+            const fuel = el.getAttribute("data-gauge-fuel");
+            const cool = el.getAttribute("data-gauge-coolant");
+            let req = null;
+            if (["empty", "reserve", "half", "full", "clear"].indexOf(fuel) >= 0) req = ["/api/gauges/fuel_point", { point: fuel }];
+            else if (["cold", "warm", "clear"].indexOf(cool) >= 0) req = ["/api/gauges/coolant", { action: cool }];
+            if (!req) return;
+            const now = Date.now();
+            if (now - g.sentAt < 1000) return;          // double tap
+            g.sentAt = now;
+            Settings.gaugesSend(req[0], req[1]);
+        });
+    },
+
     /** One delegated listener set for the row (installed once). */
     brightListen() {
         const b = Settings._bright;
         if (b.listening || typeof document === "undefined" || !document.addEventListener) return;
         b.listening = true;
         document.addEventListener("click", (e) => {
-            const el = e.target && e.target.closest ? e.target.closest("[data-bright-mode],[data-bright-backend],[data-bright-boost]") : null;
+            const el = e.target && e.target.closest ? e.target.closest("[data-bright-mode],[data-bright-backend],[data-bright-boost],[data-bright-osd-steps],[data-bright-osd-key],[data-bright-osd-home]") : null;
             if (!el || typeof el.getAttribute !== "function") return;
-            // Only the two whitelisted values of each — never text from the page.
+            // Only the whitelisted values of each — never text from the page.
             const mode = el.getAttribute("data-bright-mode");
             const backend = el.getAttribute("data-bright-backend");
             let body = null;
             const step = el.getAttribute("data-bright-boost");
+            const osdStep = el.getAttribute("data-bright-osd-steps");
+            const osdKey = el.getAttribute("data-bright-osd-key");
+            if (el.getAttribute("data-bright-osd-home") === "1") {
+                const now = Date.now();
+                if (now - b.sentAt < 500) return;
+                b.sentAt = now;
+                Settings.brightOsdHome();
+                return;
+            }
             if (mode === "auto" || mode === "manual") body = { brightness_mode: mode };
-            else if (backend === "css" || backend === "ddc") body = { brightness_backend: backend };
+            else if (backend === "css" || backend === "ddc" || backend === "osd") body = { brightness_backend: backend };
+            else if (osdKey === "right" || osdKey === "left") body = { brightness_osd_key: osdKey };
+            else if (osdStep === "1" || osdStep === "-1" || osdStep === "5" || osdStep === "-5") {
+                const ab = (typeof DataStore !== "undefined" && DataStore.getAll) ? (DataStore.getAll().auto_brightness || {}) : {};
+                const osd = (ab.osd && typeof ab.osd === "object") ? ab.osd : {};
+                body = { brightness_osd_steps: Settings.osdStepsNext(Number.isInteger(osd.steps) ? osd.steps : 0, Number(osdStep)) };
+            }
             else if (step === "5" || step === "-5") {
                 const ab = (typeof DataStore !== "undefined" && DataStore.getAll) ? (DataStore.getAll().auto_brightness || {}) : {};
                 const cur = Number.isInteger(ab.boost_pct) ? ab.boost_pct : 0;
@@ -3241,6 +3476,8 @@ App.registerScreen("settings", (() => {
     let _voiceKey = "null";
     /** The "Paliwo" row as drawn (Settings.fuelRowKey). */
     let _fuelKey = "null";
+    /** The "Wskaźniki" row as drawn (Settings.gaugesRowKey). */
+    let _gaugesKey = "null";
     function _voiceKeyOf(data) {
         return Settings.voiceRowKey(data && data.voice_announce);
     }
@@ -3397,6 +3634,17 @@ App.registerScreen("settings", (() => {
                 slot.innerHTML = Settings.fuelRowHtml(data && data.fuel_log, t);
             }
         }
+        const gaugesKey = Settings.gaugesRowKey(data && data.gauges);
+        const gaugesSlot = document.querySelector("[data-gauges-slot]");
+        if (gaugesSlot) {
+            if (gaugesKey !== _gaugesKey) {
+                _gaugesKey = gaugesKey;
+                if (data && data.gauges) Settings.gaugesListen();
+                gaugesSlot.innerHTML = Settings.gaugesRowHtml(data && data.gauges, t);
+            } else if (data && data.gauges) {
+                Settings.gaugesLive(gaugesSlot, data.gauges, t);
+            }
+        }
         const gpsKey = _gpsKeyOf(data);
         if (gpsKey !== _gpsKey) {
             const slot = document.querySelector("[data-gps-slot]");
@@ -3425,6 +3673,8 @@ App.registerScreen("settings", (() => {
         _voiceKey = _voiceKeyOf(data);
         _fuelKey = Settings.fuelRowKey(data && data.fuel_log);
         if (data && data.fuel_log) Settings.fuelListen();
+        _gaugesKey = Settings.gaugesRowKey(data && data.gauges);
+        if (data && data.gauges) Settings.gaugesListen();
         const paired = Settings._btPaired;
         const discovered = Settings._btDiscovered;
         const scanning = Settings._btScanning;
@@ -3524,6 +3774,10 @@ App.registerScreen("settings", (() => {
                         <!-- Paliwo (modules.fuel_log): manual consumption, tank
                              and reserve (read-only). Empty slot = module off. -->
                         <div data-fuel-settings-slot style="display:contents">${Settings.fuelRowHtml(data && data.fuel_log, t)}</div>
+                        <!-- Wskaźniki (Pro Micro gauge tap: modules.fuel_sender /
+                             coolant_gauge): calibration points. Empty slot =
+                             neither module publishes; update() swaps it. -->
+                        <div data-gauges-slot style="display:contents">${Settings.gaugesRowHtml(data && data.gauges, t)}</div>
                         <!-- Wybudzanie (modules.remote_session, buffered build):
                              last wake, refusals, Nano link — read-only; the
                              buttons are in the global banner. -->

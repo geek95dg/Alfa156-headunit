@@ -763,6 +763,80 @@ picocom -b 115200 /dev/ttyUSB1
 Okablowanie pin-po-pinie: [`ARDUINO_SETUP_GUIDE.md`](ARDUINO_SETUP_GUIDE.md)
 §7 (Nano always-on) i §7b (sensor hub).
 
+### 11.5 Pro Micro v8.7 — jasność ekranu przyciskami OSD i wskaźniki
+
+Od firmware v8.7 Pro Micro poza klawiaturą HID ma port szeregowy CDC
+(115200). BCM czyta go modułem `src/input/promicro_serial.py`
+(`arduino.promicro` w `config/bcm_config.yaml`, włączony domyślnie):
+
+- port: `/dev/ttyBCM_PROMICRO` z reguły `config/udev/99-bcm-promicro.rules`
+  (opcjonalna, zalecana), bez niej nazwa z `/dev/serial/by-id/`
+  (`…Arduino…Micro…`) — BCM nie otwiera „na próbę” innych portów, a ten
+  port jest wyłączony ze skanu Nano i wyświetlacza ESP32;
+- linie przyjmowane tylko po ścisłej walidacji: `LUX:` (0..200000 lx),
+  `LUXSENS:`, `GAUGE:F=,T=,V=` (trzy liczby 0..1023), `LIGHT:`, odpowiedzi
+  `OSD:` z białej listy, `CAL:START`/`CAL:END` (płytka zajęta — BCM nic nie
+  wysyła, najdłużej 10 min); reszta tylko do logu;
+- do płytki BCM wysyła **wyłącznie**: `OSD UP/DN <1..64>`, `OSD STOP`,
+  `OSD?`, `OSD T <p> <g>`, `LUX?`, `GAUGE?`, `VER?` — najwyżej 5 poleceń na
+  sekundę. **Nigdy** `CAL`, `RESET` ani `OSD PWR`.
+
+**Źródło jasności.** `display.auto_brightness.source_priority`
+(domyślnie `[sensor, phone, arduino]`): czujnik światła na Pro Micro
+(BH1750 / VEML7700) → telefon → LDR z Nano. Źródło bez świeżego odczytu jest
+pomijane. Ustawienia → „Jasność ekranu” pokazuje, które źródło działa.
+
+**Backend „Przyciski ekranu (OSD)”.** Płytka ekranu nie mówi, na jakim
+poziomie jest, więc BCM **liczy** naciśnięcia:
+
+1. Policz kroki OSD od minimum do maksimum (`OSD DN 64`, potem `OSD UP 1`
+   po kolei z Serial Monitora — `docs/TODO_2026-12-09.md` §2) i wpisz
+   w Ustawienia → Jasność ekranu → „Kroki OSD” (albo
+   `display.auto_brightness.osd_steps`). Dopóki `osd_steps: 0`, backend
+   „osd” **nic nie wysyła** i jasność działa nakładką css.
+2. „Jaśniej”: `Prawy` (domyślnie, Right/Down rozjaśnia) albo `Lewy`. Albo to,
+   albo `OSD_SWAP_KEYS` w firmware — nie oba.
+3. Wybierz backend „Przyciski ekranu (OSD)” i naciśnij „Kalibruj (zeruj)”:
+   domyślnie (`osd_home: up`) BCM wysyła `OSD UP <kroki+2>` (do oporu, do
+   maksimum), potem `OSD DN` do celu — poziomu 0 nie używa nigdy, a na czas
+   zerowania i ruchu do celu ekran przyciemnia nakładka css. `auto`
+   (do bliższego końca) albo `down` tylko wtedy, gdy minimum panelu
+   **nie gasi** podświetlenia.
+4. Zabezpieczenia: najniższy używany krok `osd_min_step` (≥ 1, nigdy 0),
+   automat rusza panel dopiero przy zmianie ≥ `osd_hysteresis_pp` (10 pkt %)
+   i najwyżej co `osd_min_interval_s` (15 s) — pasek OSD na ekranie nie
+   miga; jedno polecenie naraz, poziom liczony dopiero po `OSD:IDLE`;
+   ponowne zerowanie po `osd_rehome_min` (60 min) — tylko na postoju
+   (< 3 km/h z OBD/GPS) albo przy ręcznej zmianie, nigdy w jeździe — i po
+   każdym ponownym podłączeniu płytki (gubione naciśnięcia); w oknie `CAL`
+   nic nie idzie. Gdy poziom panelu nie jest pewny (płytka odłączona, bez
+   FEATURE_OSD, błąd, kalibracja drabinki, zerowanie), ekran przyciemnia
+   nakładka css. Przy zmianie backendu z „osd” na inny (także „Kroki OSD”
+   → 0) BCM przywraca pełną jasność panelu starą liczbą kroków. Nowa liczba
+   kroków / klawisz działa po ~3 s bez kolejnej zmiany.
+5. Gubi kroki? `osd_press_ms` / `osd_gap_ms` (np. 150 / 200) — BCM wysyła
+   `OSD T` po każdym podłączeniu płytki.
+
+**Wskaźniki (podgląd przewodów za zegarami).** `GAUGE:` daje surowe ADC;
+BCM liczy stosunek F/V i T/V do zasilania wskaźników (napięcie instalacji
+się skraca). Ustawienia → „Wskaźniki (Pro Micro)”:
+
+- **Paliwo** (`modules.fuel_sender`): zapisz co najmniej dwa punkty przy
+  znanym stanie baku — Pusty / Rezerwa / Połowa / Pełny (mediana ostatnich
+  30 s). Punkty muszą być monotoniczne, inaczej zapis jest odrzucany.
+  Trafiają do `fuel_sender.gauge_points` w `config/local.yaml`. Droga z Nano
+  (`vehicle.fuel_raw`) działa jak dotąd.
+- **Temperatura płynu** (`modules.coolant_gauge`): krzywa NTC
+  `1/T = a + b·ln(r/(1−r))` z dwóch punktów. Zimny = temperatura zewnętrzna
+  (DS18B20 albo pogoda) po **≥ 6 h postoju** — BCM bierze go sam w pierwszej
+  minucie zimnego startu albo z przycisku „Zimny silnik”. Ciepły =
+  `coolant_gauge.warm_c` (88 °C) — przycisk „Silnik rozgrzany” po długiej
+  jeździe, gdy wskazówka stoi na swoim miejscu (automat `auto_warm`
+  domyślnie wyłączony). Z jednym punktem temperatura jest przybliżona
+  (Beta 3500 K, na A1 „· przybl.”). Para punktów dająca nierealną Betę jest
+  odrzucana. OBD (`obd.coolant_temp`) zawsze ma pierwszeństwo. BCM nie
+  podejmuje na tej podstawie żadnych działań (to tylko podgląd).
+
 > **Czwarta płytka — opcjonalna.** Wyświetlacz pomocniczy 1,8" ma własny
 > ESP32-S3 (`arduino/esp32_display`), też wgrywany przez `make -C arduino`,
 > ale z rdzeniem `esp32:esp32` i po natywnym USB. Cała procedura: §20.

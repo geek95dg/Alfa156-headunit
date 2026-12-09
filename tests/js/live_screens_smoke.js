@@ -42,6 +42,15 @@ assert.strictEqual(Live.fmt(null, 1, "V"), "—");
 assert.strictEqual(Live.fmt({ v: 12.44 }, 1, "V"), "12.4V");
 assert.strictEqual(Live.src({ v: 1, src: "gps" }), "GPS");
 assert.strictEqual(Live.src({ v: 1, src: "<b>" }), "", "unknown source code never shown");
+assert.strictEqual(Live.src({ v: 1, src: "gauge" }), "wskaźnik");
+assert.strictEqual(Live.src({ v: 1, src: "toString" }), "", "prototype keys never shown");
+{
+    // English UI: the gauge source goes through App.t (i18n key a1_gauge).
+    const t0 = ctx.App.t;
+    ctx.App.t = (k, d) => (k === "a1_gauge" ? "gauge" : d);
+    assert.strictEqual(Live.src({ v: 1, src: "gauge" }), "gauge");
+    ctx.App.t = t0;
+}
 assert.strictEqual(Live.JUDGE.coolant(106), "bad");
 assert.strictEqual(Live.JUDGE.battery_v(12.0), "warn");
 assert.strictEqual(Live.JUDGE.tpms([2.2, 2.2, 1.9, 2.2]), "warn");

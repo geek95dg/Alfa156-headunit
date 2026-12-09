@@ -13,7 +13,7 @@ from src.core.event_bus import EventBus
 from src.core.logger import get_logger
 from src.input.action_dispatch import ActionDispatcher
 from src.input.arduino_hid import ArduinoHidListener
-from src.input.arduino_serial import ArduinoSerialListener
+from src.input.arduino_serial import ArduinoSerialListener, owned_serial_ports
 from src.input.voice_aa import VoiceAAHandler
 
 log = get_logger("input.bt_remote")
@@ -145,7 +145,20 @@ def start_input(config: Any, event_bus: EventBus, hal: Any = None,
     # Arduino serial listener (light sensor, sensor_hub telemetry, BATT: +
     # debug). The config picks the port: arduino.sensor_hub_port, or probing
     # (arduino.probe_ports) that keeps away from ports of enabled modules.
-    arduino_serial = ArduinoSerialListener(event_bus, config)
+    # Pro Micro CDC serial (v8.7: LUX:, GAUGE:, OSD: replies; whitelisted
+    # OSD commands back) — its own port, found by udev symlink / by-id name.
+    # Started first so the sensor_hub probe (if ever switched on) keeps
+    # away from it.
+    from src.input.promicro_serial import start_promicro_serial
+    promicro = None
+    try:
+        promicro = start_promicro_serial(event_bus, config)
+    except Exception:
+        log.exception("Pro Micro serial failed to start (non-critical)")
+    exclude = owned_serial_ports(config)
+    if promicro is not None and promicro.port:
+        exclude = exclude + [promicro.port]
+    arduino_serial = ArduinoSerialListener(event_bus, config, exclude=exclude)
     arduino_serial.start()
 
     # Voice-AA handler (duck audio + tap AA mic on SWC voice button)
@@ -165,6 +178,7 @@ def start_input(config: Any, event_bus: EventBus, hal: Any = None,
         "input_bridge": input_bridge,
         "arduino_hid": arduino_hid,
         "arduino_serial": arduino_serial,
+        "promicro_serial": promicro,
         "bt_remote": bt_remote,
         "voice_aa": voice_aa,
         "knob_focus": knob_focus,

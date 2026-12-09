@@ -53,6 +53,8 @@ ON = {
     "voice_announce", "location", "tracking", "trip_gps", "fuel_log", "car_phone",
     "car_phone_hotspot", "phone_sensors", "car_phone_agent", "traccar", "auto_brightness",
     "blinker_monitor", "performance", "last_park",
+    # Pro Micro gauge tap (firmware v8.7): fuel points + coolant calibration.
+    "fuel_sender", "coolant_gauge",
 }
 
 

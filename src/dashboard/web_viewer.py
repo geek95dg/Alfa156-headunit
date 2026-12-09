@@ -52,6 +52,8 @@ from src.safety import crash_sms as _crash_sms
 from src.safety import parking_guard as _parking_guard
 from src.sensors import phone_sensors as _phone_sensors
 from src.trip import fuel_log as _fuel_log
+from src.vehicle import coolant_gauge as _coolant_gauge
+from src.vehicle import fuel_sender as _fuel_sender
 from src.network._proc import clean_error
 from src.audio import voice_announce as _voice
 from src.audio import tts as _tts
@@ -199,6 +201,11 @@ _CONFIG_FIELDS = (
     ("brightness_mode", "display.auto_brightness.mode"),
     # Calibration offset of the automatic curve (percentage points).
     ("brightness_boost", "display.auto_brightness.boost_pct"),
+    # Backend "osd" (the panel's own keys through the Pro Micro): how many
+    # presses the full range takes (0 = not counted yet → the backend stays
+    # off) and which key brightens.
+    ("brightness_osd_steps", "display.auto_brightness.osd_steps"),
+    ("brightness_osd_key", "display.auto_brightness.osd_brighter_key"),
     # Settings → "Komunikaty głosowe" (modules.voice_announce): the runtime
     # on/off, the voice volume and the three category switches. The module
     # re-reads them on config.changed. Never the text of a message.
@@ -316,6 +323,14 @@ def _validate_config_update(data: Any) -> tuple[list[tuple[str, str, Any]], Opti
                     or not _brightness.BOOST_MIN <= value <= _brightness.BOOST_MAX:
                 return [], (key, f"brightness_boost must be an integer "
                                  f"{_brightness.BOOST_MIN}..{_brightness.BOOST_MAX}")
+        elif key == "brightness_osd_steps":
+            value = _brightness.parse_osd_steps(value)
+            if value is None:
+                return [], (key, f"brightness_osd_steps must be 0 or an integer "
+                                 f"{_brightness.OSD_STEPS_MIN}..{_brightness.OSD_STEPS_MAX}")
+        elif key == "brightness_osd_key":
+            if not isinstance(value, str) or value not in _brightness.OSD_KEYS:
+                return [], (key, f"brightness_osd_key must be one of {list(_brightness.OSD_KEYS)}")
         elif key in ("voice_enabled", "voice_cat_weather", "voice_cat_traffic",
                      "voice_cat_system"):
             if not isinstance(value, bool):
@@ -592,6 +607,11 @@ _NET_TEST_MIN_INTERVAL_S = 10.0
 #: tap on "Zapisz" must not store the refuel twice).
 _FUEL_MIN_INTERVAL_S = 3.0
 _FUEL_MAX_BODY = 2048
+#: POST /api/brightness/osd_home: each one sweeps the panel's backlight.
+_OSD_HOME_MIN_INTERVAL_S = 10.0
+#: Error codes of the gauge calibration routes the screen translates.
+_GAUGE_ERRORS = ("bad_point", "bad_action", "no_reading", "no_ambient", "not_monotonic",
+                 "implausible", "low_ratio", "not_cold")
 _FUEL_STATUSES = ("empty", "need_first_full", "need_second_full", "manual", "no_distance",
                   "intervals_skipped", "ok")
 _FUEL_SOURCES = ("odometer", "gps", "none")
@@ -719,10 +739,13 @@ def _fuel_log_summary(config: Any, stats: Any) -> dict:
 # the level from before the sensor dropped out lies to the driver.
 A1_FUEL_FRESH_S = 120.0
 A1_COOLANT_FRESH_S = 60.0
+#: The gauge tap reports every 2 s: a value older than this is a lost link.
+A1_GAUGE_FRESH_S = 15.0
 
 
 def _a1_gauges(fuel_last: Any, coolant_last: Any, simulation: bool,
-               fuel_log: Any, now: float, reserve_pct: Optional[float] = None) -> dict:
+               fuel_log: Any, now: float, reserve_pct: Optional[float] = None,
+               coolant_gauge_last: Any = None, coolant_gauge_state: Any = None) -> dict:
     """The A1 side bars → ``data.a1_gauges``.
 
     ``fuel_last``/``coolant_last`` are ``EventBus.get_last()`` results
@@ -742,6 +765,11 @@ def _a1_gauges(fuel_last: Any, coolant_last: Any, simulation: bool,
     ``reserve_pct``: the reserve (fuel_sender.reserve_litres of the tank,
     Alfa 156: 8 of 63 l ≈ 13 %) — the bar's red zone and tick. None = the
     screen's own 15 %.
+
+    Coolant: ``obd.coolant_temp`` (K-Line) when fresh, else
+    ``coolant_gauge_last`` (``vehicle.coolant_temp`` from the gauge tap,
+    src/vehicle/coolant_gauge.py) → source ``gauge``, with ``approx`` True
+    while only one calibration point exists.
     """
     def _fresh(last: Any, max_age: float, lo: float, hi: float) -> Optional[float]:
         if not isinstance(last, tuple) or len(last) != 2:
@@ -786,6 +814,12 @@ def _a1_gauges(fuel_last: Any, coolant_last: Any, simulation: bool,
     temp = _fresh(coolant_last, A1_COOLANT_FRESH_S, -40, 150)
     if temp is not None:
         coolant = {"source": live, "c": round(temp)}
+    else:
+        gtemp = _fresh(coolant_gauge_last, A1_GAUGE_FRESH_S, -40, 150)
+        if gtemp is not None:
+            cal = coolant_gauge_state.get("calibration") \
+                if isinstance(coolant_gauge_state, dict) else None
+            coolant = {"source": "gauge", "c": round(gtemp), "approx": cal != "full"}
     return {"fuel": fuel, "coolant": coolant}
 
 
@@ -795,7 +829,8 @@ def _a1_gauges(fuel_last: Any, coolant_last: Any, simulation: bool,
 # the screen says "brak danych" — never the payload's old placeholders
 # (12.6 V, 2.4 bar tyres, 4500 km to service, "All OK").
 _LIVE_SPECS: dict[str, tuple[tuple[tuple[str, str], ...], float, float, float]] = {
-    "coolant": ((("obd.coolant_temp", "obd"),), 60.0, -40, 150),
+    # OBD first; the gauge tap (src/vehicle/coolant_gauge.py) until then.
+    "coolant": ((("obd.coolant_temp", "obd"), ("vehicle.coolant_temp", "gauge")), 60.0, -40, 150),
     "battery_v": ((("battery.voltage", "batt"), ("arduino.battery_voltage", "batt"),
                    ("obd.battery_voltage", "obd")), 60.0, 5, 20),
     "oil_pressure": ((("obd.oil_pressure", "obd"),), 60.0, 0, 15),
@@ -1619,11 +1654,39 @@ def _auto_brightness_summary(value: Any) -> Optional[dict]:
     hold = value.get("hold_left_min")
     if isinstance(hold, bool) or not isinstance(hold, int) or not 0 < hold <= 1440:
         hold = None
+
+    def lux_of(v: Any) -> Optional[float]:
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) \
+                or not 0 <= v <= _brightness.LUX_MAX:
+            return None
+        return v
+
+    def small_int(v: Any, hi: int) -> Optional[int]:
+        return v if isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= hi else None
+
+    osd_in = value.get("osd") if isinstance(value.get("osd"), dict) else {}
+    from src.power import osd_brightness as _osd_mod
+    osd = {
+        "state": word(osd_in.get("state"), _osd_mod.STATES, "off"),
+        "level": small_int(osd_in.get("level"), _osd_mod.STEPS_MAX),
+        "steps": small_int(osd_in.get("steps"), _osd_mod.STEPS_MAX) or 0,
+        "target": small_int(osd_in.get("target"), _osd_mod.STEPS_MAX),
+        "brighter_key": word(osd_in.get("brighter_key"), _osd_mod.KEYS, "right"),
+    }
+    name = value.get("sensor_name")
+    prio = value.get("source_priority")
     return {
         "mode": word(value.get("mode"), _brightness.MODES, "auto"),
         "effective": word(value.get("effective"), _brightness.EFFECTIVE, "no_source"),
         "source": word(value.get("source"), _brightness.SOURCES, ""),
         "lux": lux,
+        "sensor_lux": lux_of(value.get("sensor_lux")),
+        "phone_lux": lux_of(value.get("phone_lux")),
+        "sensor_name": name if isinstance(name, str)
+        and _brightness._SENSOR_NAME_RE.match(name) else "",
+        "source_priority": [p for p in prio if p in _brightness.LIGHT_SOURCES][:3]
+        if isinstance(prio, list) else list(_brightness.DEFAULT_PRIORITY),
+        "osd": osd,
         "adc": adc,
         "pct": pct(value.get("pct")),
         "target_pct": pct(value.get("target_pct")),
@@ -1640,6 +1703,66 @@ def _auto_brightness_summary(value: Any) -> Optional[dict]:
                       and _brightness.BOOST_MIN <= value.get("boost_pct") <= _brightness.BOOST_MAX
                       else 0),
     }
+
+
+def _gauges_summary(fuel: Any, coolant: Any, raw_last: Any, connected: Any,
+                    now: float) -> Optional[dict]:
+    """Settings row "Wskaźniki" (Pro Micro gauge tap). ``fuel`` =
+    ``vehicle.fuel_gauge`` (src/vehicle/fuel_sender.py), ``coolant`` =
+    ``vehicle.coolant_gauge`` (src/vehicle/coolant_gauge.py). Numbers by
+    type and range, words from whitelists. None when neither module has
+    published anything (the row is not shown)."""
+    if not isinstance(fuel, dict) and not isinstance(coolant, dict):
+        return None
+
+    def num(v: Any, lo: float, hi: float, nd: int) -> Optional[float]:
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) \
+                or not lo <= v <= hi:
+            return None
+        return round(float(v), nd)
+
+    def point(p: Any) -> Optional[dict]:
+        if not isinstance(p, dict):
+            return None
+        t = num(p.get("temp_c"), -40, 130, 1)
+        if t is None:
+            return None
+        return {"temp_c": t, "ts": _ts(p.get("ts")), "auto": p.get("auto") is True}
+
+    out: dict = {"connected": connected is True, "fuel": None, "coolant": None,
+                 "supply_v": None}
+    if isinstance(raw_last, tuple) and len(raw_last) == 2 and isinstance(raw_last[0], dict) \
+            and isinstance(raw_last[1], (int, float)) and 0 <= now - raw_last[1] <= 15:
+        from src.input.promicro_serial import gauge_ratios
+        r = raw_last[0]
+        vals = [r.get(k) for k in ("f", "t", "v")]
+        if all(isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 1023 for v in vals):
+            g = gauge_ratios(*vals)
+            out["supply_v"] = g["supply_v"] if g else None
+    if isinstance(fuel, dict):
+        pts = fuel.get("points") if isinstance(fuel.get("points"), dict) else {}
+        out["fuel"] = {
+            "calibrated": fuel.get("calibrated") is True,
+            "ratio": num(fuel.get("ratio"), 0, 1.05, 4),
+            "pct": num(fuel.get("pct"), 0, 100, 1),
+            "points": {k: num(pts.get(k), 0, 1.05, 4) for k in _fuel_sender.GAUGE_POINTS
+                       if num(pts.get(k), 0, 1.05, 4) is not None},
+        }
+    if isinstance(coolant, dict):
+        cal = coolant.get("calibration")
+        pending = coolant.get("pending")
+        out["coolant"] = {
+            "calibration": cal if cal in ("none", "cold", "warm", "full") else "none",
+            "temp_c": num(coolant.get("temp_c"), -40, 150, 1),
+            "ratio": num(coolant.get("ratio"), 0, 1, 4),
+            "cold": point(coolant.get("cold")),
+            "warm": point(coolant.get("warm")),
+            "warm_c": num(coolant.get("warm_c"), 70, 105, 1),
+            "auto_warm": coolant.get("auto_warm") is True,
+            "pending": pending if pending in ("", "cold_window", "wait_ambient") else "",
+            "obd": coolant.get("obd") is True,
+        }
+    return out
 
 
 #: rear_reason words the Audio screen knows (pipewire_ctrl.channels_info).
@@ -2647,7 +2770,14 @@ class WebViewer:
             # A1 side bars: fuel (sensor → refuel-log estimate) and coolant.
             "a1_gauges": _a1_gauges(
                 bus.get_last("obd.fuel_level"), bus.get_last("obd.coolant_temp"),
-                _simulation, _fuel_summary, _now, self._reserve_pct()),
+                _simulation, _fuel_summary, _now, self._reserve_pct(),
+                bus.get_last(_coolant_gauge.TOPIC_TEMP), _val(_coolant_gauge.TOPIC_STATE)),
+            # Settings → "Wskaźniki" (Pro Micro gauge tap): fuel points and
+            # the coolant calibration; None while neither module runs.
+            "gauges": _gauges_summary(_val("vehicle.fuel_gauge"),
+                                      _val(_coolant_gauge.TOPIC_STATE),
+                                      bus.get_last("promicro.gauge"),
+                                      _val("promicro.connected"), _now),
             # A5 / A7: real, fresh readings only (None = "brak danych").
             "live": _live_metrics(bus.get_last, _simulation, _now),
             # BT Media
@@ -3516,6 +3646,9 @@ class WebViewer:
                 "aa_auto_restart": cfg.get("multimedia.aa_auto_restart", True),
                 "brightness_backend": cfg.get("display.auto_brightness.backend", "auto"),
                 "brightness_mode": cfg.get("display.auto_brightness.mode", "auto"),
+                "brightness_osd_steps": cfg.get("display.auto_brightness.osd_steps", 0),
+                "brightness_osd_key": cfg.get("display.auto_brightness.osd_brighter_key",
+                                              "right"),
                 "voice_enabled": cfg.get("voice_announce.enabled", True) is not False,
                 "ui_scale": _ui_scale.ui_scale_from_config(cfg),
                 # A2: fit mode + the part of the AA canvas to show (crop).
@@ -6279,6 +6412,109 @@ class WebViewer:
                     log.exception("Applying the manual consumption failed")
             return jsonify({"ok": True, "manual_l100": value, "persisted": persisted,
                             "applied": applied})
+
+        # ── Pro Micro: OSD homing, gauge calibration (kiosk only) ─────────
+
+        @app.route("/api/brightness/osd_home", methods=["POST"])
+        def api_brightness_osd_home():
+            """Settings "Kalibruj (zeruj)": the OSD backend forgets its
+            counted panel level and re-homes. Kiosk only, one per
+            _OSD_HOME_MIN_INTERVAL_S (each one sweeps the backlight)."""
+            refused = _crash_kiosk_only("re-homing the screen brightness")
+            if refused is not None:
+                return refused
+            ctrl = _brightness.get_brightness_controller()
+            if ctrl is None:
+                return jsonify({"ok": False, "error": "not_running"}), 409
+            now = time.monotonic()
+            with viewer._crash_lock:
+                last = viewer._crash_last.get("osd_home")
+                if last is not None and 0 <= now - last < _OSD_HOME_MIN_INTERVAL_S:
+                    wait = int(_OSD_HOME_MIN_INTERVAL_S - (now - last)) + 1
+                    res = jsonify({"ok": False, "error": "too many requests",
+                                   "retry_after": wait})
+                    res.headers["Retry-After"] = str(wait)
+                    return res, 429
+                viewer._crash_last["osd_home"] = now
+            if not ctrl.request_osd_home():
+                return jsonify({"ok": False, "error": "not_osd"}), 409
+            return jsonify({"ok": True})
+
+        @app.route("/api/gauges/fuel_point", methods=["POST"])
+        def api_gauges_fuel_point():
+            """``{point: empty|reserve|half|full|clear}``: the median of the
+            last 30 s of the fuel gauge ratio becomes that calibration point
+            (``clear`` drops them all). Kiosk only, own rate-limit slot.
+            Saved to ``fuel_sender.gauge_points`` in config/local.yaml."""
+            refused = _crash_kiosk_only("calibrating the fuel gauge")
+            if refused is not None:
+                return refused
+            data, err = _fuel_body()
+            if err is not None:
+                return err
+            point = data.get("point")
+            if set(data) != {"point"} or not isinstance(point, str) \
+                    or point not in _fuel_sender.GAUGE_POINTS + ("clear",):
+                return jsonify({"ok": False, "error": "bad_point"}), 400
+            sender = _fuel_sender.get_fuel_sender()
+            if sender is None:
+                return jsonify({"ok": False, "error": "not_running"}), 409
+            cfg = viewer._config
+            if cfg is None:
+                return jsonify({"ok": False, "error": "no_config"}), 503
+            now = time.monotonic()
+            limited, previous = _fuel_reserve(now, "gauge_fuel")
+            if limited is not None:
+                return limited
+            result = sender.clear_points() if point == "clear" else sender.record_point(point)
+            if not result.get("ok"):
+                _fuel_release(previous, now, "gauge_fuel")
+                error = result.get("error")
+                return jsonify({"ok": False, "error": error if error in _GAUGE_ERRORS
+                                else "bad_request"}), 409 if error == "no_reading" else 400
+            points = {k: v for k, v in (result.get("points") or {}).items()
+                      if k in _fuel_sender.GAUGE_POINTS}
+            cfg.set(_fuel_sender.GAUGE_POINTS_CFG, points)
+            persisted = _save_config(cfg, "fuel gauge calibration")
+            return jsonify({"ok": True, "points": points, "persisted": persisted})
+
+        @app.route("/api/gauges/coolant", methods=["POST"])
+        def api_gauges_coolant():
+            """``{action: cold|warm|clear}``: coolant gauge calibration —
+            ``cold`` = outside temperature (only after a long stop), ``warm``
+            = coolant_gauge.warm_c (88 °C, needle in its usual place after a
+            long drive). Kiosk only, own slot; saved to coolant_gauge.cold /
+            .warm in config/local.yaml."""
+            refused = _crash_kiosk_only("calibrating the coolant gauge")
+            if refused is not None:
+                return refused
+            data, err = _fuel_body()
+            if err is not None:
+                return err
+            action = data.get("action")
+            if set(data) != {"action"} or action not in ("cold", "warm", "clear"):
+                return jsonify({"ok": False, "error": "bad_action"}), 400
+            cg = _coolant_gauge.get_coolant_gauge()
+            if cg is None:
+                return jsonify({"ok": False, "error": "not_running"}), 409
+            cfg = viewer._config
+            if cfg is None:
+                return jsonify({"ok": False, "error": "no_config"}), 503
+            now = time.monotonic()
+            limited, previous = _fuel_reserve(now, "gauge_coolant")
+            if limited is not None:
+                return limited
+            result = cg.record(action)
+            if not result.get("ok"):
+                _fuel_release(previous, now, "gauge_coolant")
+                error = result.get("error")
+                return jsonify({"ok": False, "error": error if error in _GAUGE_ERRORS
+                                else "bad_request"}), 409 if error in ("no_reading",
+                                                                       "no_ambient") else 400
+            cfg.set("coolant_gauge.cold", result.get("cold"))
+            cfg.set("coolant_gauge.warm", result.get("warm"))
+            persisted = _save_config(cfg, "coolant gauge calibration")
+            return jsonify({"ok": True, "persisted": persisted})
 
         @app.route("/api/fuel/log")
         def api_fuel_log():

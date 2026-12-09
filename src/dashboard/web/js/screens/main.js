@@ -181,7 +181,16 @@ App.registerScreen("a1", (() => {
             else if (c >= 80) { color = GREEN; state = "ok"; }
             else if (c >= 60) { color = CYAN; state = "warming"; }
             else { color = BLUE; state = "cold"; }
-            return { fill, color, value: Math.round(c) + "°", note: src === "demo" ? t("a1_demo", "demo") : "", state };
+            // "gauge": read from the centre-console gauge's sender wire
+            // (Pro Micro, src/vehicle/coolant_gauge.py) until OBD works;
+            // "approx" while only one calibration point exists.
+            let note = "";
+            if (src === "demo") note = t("a1_demo", "demo");
+            else if (src === "gauge") {
+                note = t("a1_gauge", "wskaźnik");
+                if (g.approx === true) note += " · " + t("a1_approx", "przybl.");
+            }
+            return { fill, color, value: Math.round(c) + "°", note, state };
         }
 
         function html(kind, tk) {
