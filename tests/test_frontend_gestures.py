@@ -37,8 +37,22 @@
   listener, "Wyślij pozycję teraz" = one POST with {}) and "Ostatni postój"
   (time, coordinates, the map URL as text — no navigation away from the
   kiosk) with their update() slots;
+* knob_focus_smoke.js: components/knob_focus.js — the panel knob drives
+  one Audio slider: whitelist, the cumulative step counter (seq/steps),
+  focus by tap without a value change, steps applied in place and clamped,
+  one debounced commit per burst, release on idle / second tap / tap
+  outside / call / backend null / no confirmation / unbind, the app bar
+  chip; audio_screen_smoke.js: screens/audio.js with it (tabs switched
+  without a redraw, no full redraw per change, the JVC-style settings via
+  /api/audio/dsp, DTA, volume adjust, startup volume, channel layout, focus
+  kept over a preset redraw). Both use the fake DOM in knob_fake_dom.js;
 * settings_voice_smoke.js: screens/settings.js — the "Komunikaty głosowe"
   row (whitelisted clicks, slider bounds, the fixed-phrase test button);
+* audio_layout_browser_smoke.js: screens/audio.js in headless Chromium at
+  1540x720, ui_scale 1.0 and 1.4, every tab — quad + "Przestrzeń" + DTA +
+  an error shown: no horizontal overflow, targets >= 44 px, nothing left
+  under the nav bar (1.0: without scrolling; 1.4: scrolled to the end), the
+  error line and tabs always in view. Skipped without playwright;
 * settings_voice_browser_smoke.js: the same row in headless Chromium at
   1024x600 (fits, "Powiedz test" tappable). Skipped without playwright;
 * settings_traccar_browser_smoke.js: the "Traccar" and "Ostatni postój"
@@ -51,6 +65,11 @@
   whitelisted /api/config bodies from the delegated listeners) and its
   update() slot — numbers in place, nothing under the finger; plus
   components/dim_overlay.js's level rules;
+* settings_osd_gauges_smoke.js: screens/settings.js — the OSD part of
+  "Jasność ekranu" (backend "Przyciski ekranu (OSD)", steps 0 / 2..62,
+  which key brightens, "Kalibruj (zeruj)", the light sensor as the source)
+  and the "Wskaźniki (Pro Micro)" row (fuel points, coolant cold / warm,
+  error codes translated), whitelisted POST bodies only;
 * dim_overlay_browser_smoke.js: the software dimming overlay on the real
   dashboard in headless Chromium at 1024x600 (mouse and touch): one fixed
   black layer, z-index 190, pointer-events none, over A1 and Android Auto
@@ -66,6 +85,11 @@
   pairing popup, notification cards) never becomes markup or script, and a
   phonebook number reaches the dialer only through data-dial + a validated
   delegated click;
+* caller_id_smoke.js: screens/phone.js caller ID fallback — number keys like
+  contact_lookup.number_keys, the phonebook name on the call overlays when
+  bt_call_info has none (escaped), "Numer zastrzeżony" / "Nieznany numer",
+  digit search in contacts, a new bt_contacts_ts reloading the lists without
+  navigating away from another screen;
 * gps_visibility_smoke.js: the Settings "GPS" row (source, fix, sender, the
   "send NMEA to <bnep0 IP>:10110" hint, escaping, change-only update()), the
   weather map badge following gps_fix, and the travel plan's
@@ -128,6 +152,10 @@
 * trip_fuel_smoke.js: the A3 refuel panel (data.fuel_log) in all three
   themes — real values, "—" instead of 0 without a source, no made-up chart,
   module off / read-only states, escaping;
+* trip_fuel_odo_smoke.js: the A3 "Licznik" and "Spalanie" modals (hints,
+  POST bodies, jump/backwards confirmation, delete-last reading), the panel's
+  source labels and "?" when the km since the fill are unknown, and the
+  Settings "Paliwo" row;
 * trip_fuel_browser_smoke.js: the "Zatankowano" form in headless Chromium at
   1024x600 — fields above the on-screen keyboard, "," key, "Do pełna"
   default, odometer confirmation, POST body. Skipped without playwright.
@@ -489,6 +517,7 @@ def test_call112_in_chromium():
 @pytest.mark.parametrize("harness", ["app_smoke.js", "aa_screen_smoke.js",
                                      "call_nav_smoke.js", "settings_tether_smoke.js",
                                      "appbar_phone_smoke.js", "phone_escape_smoke.js",
+                                     "caller_id_smoke.js",
                                      "gps_visibility_smoke.js", "dial_result_smoke.js",
                                      "settings_modules_smoke.js", "weather_escape_smoke.js",
                                      "settings_car_phone_smoke.js",
@@ -496,13 +525,16 @@ def test_call112_in_chromium():
                                      "settings_parking_guard_smoke.js",
                                      "settings_cabin_watch_smoke.js",
                                      "settings_brightness_smoke.js",
+                                     "settings_osd_gauges_smoke.js",
                                      "crash_modal_smoke.js", "wake_banner_smoke.js",
                                      "spectrum_smoke.js", "settings_net_diag_smoke.js",
                                      "settings_phone_sensors_smoke.js",
-                                     "trip_fuel_smoke.js", "weather_alerts_smoke.js",
+                                     "trip_fuel_smoke.js", "trip_fuel_odo_smoke.js",
+                                     "weather_alerts_smoke.js",
                                      "settings_voice_smoke.js",
                                      "settings_traccar_smoke.js",
-                                     "a1_gauges_smoke.js", "live_screens_smoke.js"])
+                                     "a1_gauges_smoke.js", "live_screens_smoke.js",
+                                     "audio_screen_smoke.js", "knob_focus_smoke.js"])
 def test_screen_harness(harness):
     res = subprocess.run([NODE, str(JS / harness)], capture_output=True, text=True,
                          timeout=60)
@@ -638,6 +670,27 @@ def test_a1_gauges_in_chromium():
     """A1 side bars at 1024x600: beside the media card, readable, no
     horizontal scroll, grey without a source (see the harness)."""
     res = subprocess.run([NODE, str(JS / "a1_gauges_browser_smoke.js")],
+                         capture_output=True, text=True, timeout=120)
+    out = res.stdout.strip()
+    if res.returncode == 0 and out.startswith("SKIP:"):
+        pytest.skip(out[5:].strip())
+    assert res.returncode == 0, res.stderr or res.stdout
+    assert out.endswith("ok"), out
+
+
+@pytest.mark.timeout(150)
+def test_audio_layout_in_chromium(tmp_path):
+    """Audio screen at 1540x720 (ui_scale 1.0 and 1.4), every tab, quad +
+    Przestrzeń + DTA + an error shown: no horizontal overflow, every target
+    >= 44 px, nothing clipped, nothing under the nav bar (at 1.0 without
+    scrolling, at 1.4 scrolled to the end), the error line and tabs in view;
+    the full preset list with the Polish labels (see the harness)."""
+    from src.dashboard.i18n import STRINGS
+    pl = tmp_path / "pl.json"
+    pl.write_text(json.dumps(STRINGS["pl"]), encoding="utf-8")
+    en = tmp_path / "en.json"
+    en.write_text(json.dumps(STRINGS["en"]), encoding="utf-8")
+    res = subprocess.run([NODE, str(JS / "audio_layout_browser_smoke.js"), str(pl), str(en)],
                          capture_output=True, text=True, timeout=120)
     out = res.stdout.strip()
     if res.returncode == 0 and out.startswith("SKIP:"):

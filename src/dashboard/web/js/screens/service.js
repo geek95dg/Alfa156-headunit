@@ -195,7 +195,7 @@ App.registerScreen("a5", (() => {
         return `<div class="screen-container bg-black text-white">
             ${AppBar.render("autodelta", data)}
             <main class="content-area flex overflow-hidden">
-                <div class="w-[260px] border-r border-[#ec5b13]/30 flex flex-col p-3 gap-2 shrink-0">
+                <div class="w-[260px] border-r border-[#ec5b13]/30 flex flex-col p-3 gap-2 shrink-0 min-h-0 overflow-y-auto">
                     <div class="flex items-center justify-between mb-1">
                         <h2 class="text-[#ec5b13] font-bold text-lg uppercase tracking-wider">${t("diagnostics")}</h2>
                     </div>

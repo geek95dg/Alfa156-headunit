@@ -1089,7 +1089,11 @@ class TestModule:
 GOOD_STATE = {"mode": "auto", "effective": "auto", "source": "phone", "lux": 120.0, "adc": None,
               "pct": 47, "target_pct": 47, "manual_pct": 70, "hold_left_min": None,
               "min_pct": 15, "max_pct": 100, "backend": "ddc", "active": "css",
-              "probe": "failed", "reason": "no_i2c", "boost_pct": 20}
+              "probe": "failed", "reason": "no_i2c", "boost_pct": 20,
+              "sensor_lux": 95.0, "phone_lux": 120.0, "sensor_name": "BH1750@0x23",
+              "source_priority": ["sensor", "phone", "arduino"],
+              "osd": {"state": "off", "level": None, "steps": 0, "target": None,
+                      "brighter_key": "right"}}
 
 
 class TestPayload:
@@ -1106,7 +1110,10 @@ class TestPayload:
                        "adc": None, "pct": None, "target_pct": None, "manual_pct": None,
                        "hold_left_min": None, "min_pct": None, "max_pct": None,
                        "backend": "auto", "active": "css", "probe": "idle", "reason": "",
-                       "boost_pct": 0}
+                       "boost_pct": 0, "sensor_lux": None, "phone_lux": None, "sensor_name": "",
+                       "source_priority": ["sensor", "phone", "arduino"],
+                       "osd": {"state": "off", "level": None, "steps": 0, "target": None,
+                               "brighter_key": "right"}}
         assert wv._auto_brightness_summary({"lux": float("nan")})["lux"] is None
         assert wv._auto_brightness_summary(None) is None
         assert wv._auto_brightness_summary("auto") is None

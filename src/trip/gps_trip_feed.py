@@ -113,7 +113,11 @@ class GpsTripFeed:
     def _take_fuel(self, stats: Any) -> None:
         if not isinstance(stats, dict):
             return
-        avg = _finite(stats.get("avg_l100_overall"))
+        # The log's effective consumption (measured, else the driver's
+        # manual value); older payloads without it: overall, then last.
+        avg = _finite(stats.get("avg_l100_effective"))
+        if avg is None:
+            avg = _finite(stats.get("avg_l100_overall"))
         if avg is None:
             avg = _finite(stats.get("avg_l100_last"))
         rng = _finite(stats.get("est_range_km"))

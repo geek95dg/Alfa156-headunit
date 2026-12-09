@@ -13,7 +13,10 @@ const Live = (() => {
 
     const COLORS = { ok: "#22c55e", warn: "#f59e0b", bad: "#ef4444", none: "#71717a" };
     const SOURCES = { obd: "OBD", gps: "GPS", phone: "telefon", batt: "BATT",
-                      tpms: "TPMS", service: "serwis", demo: "demo" };
+                      tpms: "TPMS", service: "serwis", demo: "demo",
+                      gauge: "wskaźnik" };
+    /** Labels with a translation (the rest are codes / not yet translated). */
+    const SOURCE_KEYS = { gauge: "a1_gauge" };
 
     /** The entry for `name`, or null when there is no trustworthy value. */
     function get(data, name) {
@@ -32,7 +35,9 @@ const Live = (() => {
 
     /** Short source tag ("GPS", "OBD", "demo"…), "" without a reading. */
     function src(e) {
-        return e && typeof e.src === "string" && SOURCES[e.src] ? SOURCES[e.src] : "";
+        if (!e || typeof e.src !== "string" || !Object.prototype.hasOwnProperty.call(SOURCES, e.src)) return "";
+        const key = SOURCE_KEYS[e.src];
+        return key ? t(key, SOURCES[e.src]) : SOURCES[e.src];
     }
 
     /** {level: ok|warn|bad|none, text, color} for a card's corner label.

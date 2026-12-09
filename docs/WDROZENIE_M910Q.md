@@ -361,19 +361,41 @@ sudo usermod -aG dialout $USER    # porty szeregowe Arduino
 ### 6.3 Rozdzielczość wyświetlacza
 
 `config/bcm_config.yaml` (konfiguracja docelowa auta, od 23.11 baza
-w unitach) ma panel 7" 1024×600; wartości dla 10,1" 1280×800 są w nim
-w komentarzu przy bloku `display`. Zmianę wpisz w nakładce
-`config/local.yaml` (BCM zatrzymany) — bazy z gita nie edytuj:
+w unitach) ma główny panel **1540×720** (płytka „10.1" LCD Display-G”, 10,1" IPS,
+dotyk po USB); wartości dla 7" 1024×600
+i 10,1" 1280×800 są w nim w komentarzu przy bloku `display`. Zmianę
+wpisz w nakładce `config/local.yaml` (BCM zatrzymany) — bazy z gita nie
+edytuj:
 
 ```yaml
 display:
   dashboard:
-    width: 1024       # 7"; dla 10,1" → 1280
-    height: 600       # 7"; dla 10,1" → 800
+    width: 1024       # auto: 1540; 10,1" 1280×800 → 1280
+    height: 600       # auto: 720;  10,1" 1280×800 → 800
   multimedia:
-    width: 1024       # 7"; dla 10,1" → 1280
-    height: 600       # 7"; dla 10,1" → 800
+    width: 1024       # auto: 1540; 10,1" 1280×800 → 1280
+    height: 600       # auto: 720;  10,1" 1280×800 → 800
 ```
+
+**Wielkość interfejsu.** Kiosk liczy podstawę czcionki z rozmiaru okna:
+17 px × min(szerokość/1024, wysokość/600) — 17 px na 1024×600, ~20,4 px
+na 1540×720 (decyduje wysokość 720 px). Na to nakłada się
+`display.dashboard.ui_scale` (0.8–1.5; w aucie 1.1), zmieniane w
+*Ustawienia → Motyw → Skala interfejsu* (90/100/110/125/140 %): działa od
+razu i zapisuje się do `config/local.yaml`. Serwer wpisuje skalę do strony
+przy jej wczytaniu, więc jest właściwa od pierwszej klatki (profil
+Chromium kiosku jest kasowany przy każdym starcie). Przyciski i listy na
+ekranach mają co najmniej 40 px × skala wysokości.
+
+**Rozmiar okna kiosku** bierze `~/.xinitrc` z `xrandr` **po**
+`xrandr --auto` (wcześniej czytał go przed i przy panelu bez trybu w
+EDID otwierał okno 1024×600). Gdy panel nie zgłasza 1540×720 w EDID,
+wpisz na górze `~/.xinitrc` `MAIN_W="1540"` i `MAIN_H="720"` — skrypt doda
+tryb przez `cvt` + `xrandr --newmode/--addmode`. Uwaga: `cvt` zaokrągla
+szerokość w dół do wielokrotności 8 (1540 → 1536), więc skrypt prosi `cvt`
+o 1544×720 i wpisuje w linię trybu z powrotem dokładne 1540 (te same
+czasy, 4 px więcej w „front porch”) — tryb ma nazwę i rozmiar 1540x720. `MAIN_FALLBACK_W/H` to
+tylko zapas, gdy `xrandr` nie poda żadnej geometrii.
 
 ### 6.4 Test ręczny
 
@@ -537,6 +559,7 @@ sudo update-initramfs -u
 mkdir -p /opt/bcm/assets/splash
 
 # główny — dopasuj do rozdzielczości wyświetlacza
+# auto: ffmpeg -i source.mp4 -vf scale=1540:720 -c:v libx264 -crf 23 -c:a aac -y main.mp4
 #  7":  ffmpeg -i source.mp4 -vf scale=1024:600 -c:v libx264 -crf 23 -c:a aac -y main.mp4
 # 10":  ffmpeg -i source.mp4 -vf scale=1280:800 -c:v libx264 -crf 23 -c:a aac -y main.mp4
 cp twoj_splash.mp4 /opt/bcm/assets/splash/main.mp4
@@ -653,7 +676,7 @@ a wyświetlacz ma HDMI, potrzebne są **pasywne przejściówki DP → HDMI**
 
 | Wyjście | Wyświetlacz | Rozdzielczość | Zawartość | Port |
 |---------|-------------|---------------|-----------|------|
-| główne | **7" dotykowy** (dziś w aucie); docelowo **10,1" IPS** | **1024×600**; 10,1": **1280×800** | dashboard BCM (A1–A8 + Settings) | 5002 |
+| główne | **10,1" IPS 1540×720 z dotykiem USB** (dziś w aucie); wcześniej 7", alternatywnie 10,1" 1280×800 | **1540×720**; 7": **1024×600**; 10,1" 1280×800: **1280×800** | dashboard BCM (A1–A8 + Settings) | 5002 |
 | drugie | **6,86" widescreen** *(opcjonalne)* | **1280×480** | karuzela statystyk + kamera cofania | 5003 |
 
 Wartości pochodzą z `display.dashboard` i `display.small` w
@@ -740,6 +763,80 @@ picocom -b 115200 /dev/ttyUSB1
 Okablowanie pin-po-pinie: [`ARDUINO_SETUP_GUIDE.md`](ARDUINO_SETUP_GUIDE.md)
 §7 (Nano always-on) i §7b (sensor hub).
 
+### 11.5 Pro Micro v8.7 — jasność ekranu przyciskami OSD i wskaźniki
+
+Od firmware v8.7 Pro Micro poza klawiaturą HID ma port szeregowy CDC
+(115200). BCM czyta go modułem `src/input/promicro_serial.py`
+(`arduino.promicro` w `config/bcm_config.yaml`, włączony domyślnie):
+
+- port: `/dev/ttyBCM_PROMICRO` z reguły `config/udev/99-bcm-promicro.rules`
+  (opcjonalna, zalecana), bez niej nazwa z `/dev/serial/by-id/`
+  (`…Arduino…Micro…`) — BCM nie otwiera „na próbę” innych portów, a ten
+  port jest wyłączony ze skanu Nano i wyświetlacza ESP32;
+- linie przyjmowane tylko po ścisłej walidacji: `LUX:` (0..200000 lx),
+  `LUXSENS:`, `GAUGE:F=,T=,V=` (trzy liczby 0..1023), `LIGHT:`, odpowiedzi
+  `OSD:` z białej listy, `CAL:START`/`CAL:END` (płytka zajęta — BCM nic nie
+  wysyła, najdłużej 10 min); reszta tylko do logu;
+- do płytki BCM wysyła **wyłącznie**: `OSD UP/DN <1..64>`, `OSD STOP`,
+  `OSD?`, `OSD T <p> <g>`, `LUX?`, `GAUGE?`, `VER?` — najwyżej 5 poleceń na
+  sekundę. **Nigdy** `CAL`, `RESET` ani `OSD PWR`.
+
+**Źródło jasności.** `display.auto_brightness.source_priority`
+(domyślnie `[sensor, phone, arduino]`): czujnik światła na Pro Micro
+(BH1750 / VEML7700) → telefon → LDR z Nano. Źródło bez świeżego odczytu jest
+pomijane. Ustawienia → „Jasność ekranu” pokazuje, które źródło działa.
+
+**Backend „Przyciski ekranu (OSD)”.** Płytka ekranu nie mówi, na jakim
+poziomie jest, więc BCM **liczy** naciśnięcia:
+
+1. Policz kroki OSD od minimum do maksimum (`OSD DN 64`, potem `OSD UP 1`
+   po kolei z Serial Monitora — `docs/TODO_2026-12-09.md` §2) i wpisz
+   w Ustawienia → Jasność ekranu → „Kroki OSD” (albo
+   `display.auto_brightness.osd_steps`). Dopóki `osd_steps: 0`, backend
+   „osd” **nic nie wysyła** i jasność działa nakładką css.
+2. „Jaśniej”: `Prawy` (domyślnie, Right/Down rozjaśnia) albo `Lewy`. Albo to,
+   albo `OSD_SWAP_KEYS` w firmware — nie oba.
+3. Wybierz backend „Przyciski ekranu (OSD)” i naciśnij „Kalibruj (zeruj)”:
+   domyślnie (`osd_home: up`) BCM wysyła `OSD UP <kroki+2>` (do oporu, do
+   maksimum), potem `OSD DN` do celu — poziomu 0 nie używa nigdy, a na czas
+   zerowania i ruchu do celu ekran przyciemnia nakładka css. `auto`
+   (do bliższego końca) albo `down` tylko wtedy, gdy minimum panelu
+   **nie gasi** podświetlenia.
+4. Zabezpieczenia: najniższy używany krok `osd_min_step` (≥ 1, nigdy 0),
+   automat rusza panel dopiero przy zmianie ≥ `osd_hysteresis_pp` (10 pkt %)
+   i najwyżej co `osd_min_interval_s` (15 s) — pasek OSD na ekranie nie
+   miga; jedno polecenie naraz, poziom liczony dopiero po `OSD:IDLE`;
+   ponowne zerowanie po `osd_rehome_min` (60 min) — tylko na postoju
+   (< 3 km/h z OBD/GPS) albo przy ręcznej zmianie, nigdy w jeździe — i po
+   każdym ponownym podłączeniu płytki (gubione naciśnięcia); w oknie `CAL`
+   nic nie idzie. Gdy poziom panelu nie jest pewny (płytka odłączona, bez
+   FEATURE_OSD, błąd, kalibracja drabinki, zerowanie), ekran przyciemnia
+   nakładka css. Przy zmianie backendu z „osd” na inny (także „Kroki OSD”
+   → 0) BCM przywraca pełną jasność panelu starą liczbą kroków. Nowa liczba
+   kroków / klawisz działa po ~3 s bez kolejnej zmiany.
+5. Gubi kroki? `osd_press_ms` / `osd_gap_ms` (np. 150 / 200) — BCM wysyła
+   `OSD T` po każdym podłączeniu płytki.
+
+**Wskaźniki (podgląd przewodów za zegarami).** `GAUGE:` daje surowe ADC;
+BCM liczy stosunek F/V i T/V do zasilania wskaźników (napięcie instalacji
+się skraca). Ustawienia → „Wskaźniki (Pro Micro)”:
+
+- **Paliwo** (`modules.fuel_sender`): zapisz co najmniej dwa punkty przy
+  znanym stanie baku — Pusty / Rezerwa / Połowa / Pełny (mediana ostatnich
+  30 s). Punkty muszą być monotoniczne, inaczej zapis jest odrzucany.
+  Trafiają do `fuel_sender.gauge_points` w `config/local.yaml`. Droga z Nano
+  (`vehicle.fuel_raw`) działa jak dotąd.
+- **Temperatura płynu** (`modules.coolant_gauge`): krzywa NTC
+  `1/T = a + b·ln(r/(1−r))` z dwóch punktów. Zimny = temperatura zewnętrzna
+  (DS18B20 albo pogoda) po **≥ 6 h postoju** — BCM bierze go sam w pierwszej
+  minucie zimnego startu albo z przycisku „Zimny silnik”. Ciepły =
+  `coolant_gauge.warm_c` (88 °C) — przycisk „Silnik rozgrzany” po długiej
+  jeździe, gdy wskazówka stoi na swoim miejscu (automat `auto_warm`
+  domyślnie wyłączony). Z jednym punktem temperatura jest przybliżona
+  (Beta 3500 K, na A1 „· przybl.”). Para punktów dająca nierealną Betę jest
+  odrzucana. OBD (`obd.coolant_temp`) zawsze ma pierwszeństwo. BCM nie
+  podejmuje na tej podstawie żadnych działań (to tylko podgląd).
+
 > **Czwarta płytka — opcjonalna.** Wyświetlacz pomocniczy 1,8" ma własny
 > ESP32-S3 (`arduino/esp32_display`), też wgrywany przez `make -C arduino`,
 > ale z rdzeniem `esp32:esp32` i po natywnym USB. Cała procedura: §20.
@@ -817,6 +914,93 @@ journalctl -u bcm-headunit | grep -i openauto
 # oczekiwane: "OpenAuto found: /usr/local/bin/autoapp"
 ```
 
+**Obraz AA na panelu 1540×720 — tryb szeroki.** Protokół Android Auto
+(aasdk/openDsh, z którego budujemy `autoapp`) zna tylko stałe
+rozdzielczości 16:9: 480p, 720p, 1080p (`[Video] Resolution`). Telefonowi
+**nie da się zgłosić** dowolnej rozdzielczości w rodzaju 1540×720 —
+telefon zawsze wysyła klatkę 16:9. Szerokie radia fabryczne (np. 1920×720)
+robią to przez **marginesy** (`[Video] MarginWidth/MarginHeight`): telefon
+układa swój interfejs w obszarze *klatka − marginesy*, w proporcjach
+panelu, a marginesy wypełnia czernią. Prawdziwy protokół AA ma jeszcze
+pole proporcji piksela, ale proto openDsh go nie przenosi — aasdk nie
+łatamy.
+
+`multimedia.aa_fit` (Ustawienia → **Obraz Android Auto** → *Tryb obrazu
+AA*):
+
+| `aa_fit` | płótno Xvfb | openauto.ini `[Video]` | co widać |
+|----------|-------------|------------------------|----------|
+| `widescreen` — „Szeroki (zalecany)”, w aucie; stara nazwa `crop` dalej działa | = klatka (1280×720 / 1920×1080) | `MarginHeight` z proporcji panelu: **122** przy 720p, **182** przy 1080p | telefon sam układa szeroki interfejs w pasie 1280×598 (1920×898); kiosk odrzuca tylko czarne pasy i skaluje resztę na cały ekran tym samym współczynnikiem w obu osiach — nic nie jest rozciągnięte ani ucięte; dotyk przeliczany tak samo |
+| `stretch` — „Rozciągnięty”, domyślne w kodzie | = panel (1540×720) | marginesy 0 (lub ręczne) | autoapp rozciąga klatkę — obraz ~20 % za szeroki |
+
+Na OPi (autoapp rysuje prosto na HDMI, bez przechwytywania) `widescreen`
+wraca do `stretch` z ostrzeżeniem w logu.
+
+**Rozdzielczość** (`multimedia.aa_resolution`, Ustawienia: 720p / 1080p;
+480p tylko w YAML):
+
+| | klatka | UI na 1540×720 | skala na panel | koszt |
+|-|--------|----------------|----------------|-------|
+| **720p** (domyślne, sprawdzone) | 1280×720 | 1280×598 | ×1,20 (powiększenie) | punkt odniesienia |
+| 1080p | 1920×1080 | 1920×898 | ×0,80 (pomniejszenie, ostrzejszy tekst) | ~2,25× więcej pikseli na każdym etapie |
+
+Tor obrazu na x86: telefon koduje H.264 → `autoapp` dekoduje i rysuje
+w Xvfb (`:99`, rozmiar = klatka) → `ffmpeg -f x11grab` 25 kl./s →
+MJPEG `-q:v 3` → `/aa/stream` → `<img>` w Chromium (dekodowanie JPEG
+i skalowanie). Przy 1080p każdy z tych kroków obsługuje 2,25 raza więcej
+pikseli. Szacunek dla i5 M910q (4 rdzenie; **niezmierzony**): cały tor AA
+z ok. ½ rdzenia przy 720p do ok. 1 rdzenia przy 1080p (kodowanie MJPEG
+i dekodowanie JPEG w Chromium to największe pozycje; strumień MJPEG po
+loopbacku to ok. 3–6 MB/s przy 720p i ok. 8–14 MB/s przy 1080p — szacunek,
+do zmierzenia: `pidstat -u 5` na `ffmpeg`/`autoapp`/`chromium`).
+Przy `widescreen` przechwytywanie nadal obejmuje czarne pasy (122/720 przy
+720p, 182/1080 przy 1080p — ok. 17 % pikseli każdej klatki). Przechwytywanie
+samego pasa UI (`x11grab -i :99+0,<góra> -video_size W×H_UI`, kiosk bez
+przycinania) to możliwa późniejsza optymalizacja, gdyby 1080p okazało się
+za ciężkie — nie jest częścią tego etapu. Po stronie telefonu
+1080p to cięższe kodowanie i ~2× większa przepływność Wi-Fi; część
+telefonów wysyła 1080p dopiero po włączeniu go w opcjach programisty AA.
+Dlatego w aucie zostaje **720p**, a 1080p to opcja do sprawdzenia.
+
+**Skala (DPI)** — `multimedia.aa_dpi` (Ustawienia: 120/140/160/180/200;
+domyślnie w kodzie 140, w aucie 160). Android Auto rozmieszcza interfejs
+w dp: *dp = px × 160 / DPI*. Wyższe DPI = większe przyciski i napisy,
+mniej mieści się na mapie; niższe = drobniej, więcej szczegółów.
+`aa_dpi` to wartość **przy 720p** — do `ScreenDPI` w openauto.ini trafia
+przeliczona z wysokością klatki (160 → 240 przy 1080p), więc zmiana
+rozdzielczości zmienia ostrość, a nie wielkość przycisków.
+**Zmiana względem wcześniejszych wersji:** dawniej `aa_dpi` trafiało do
+`ScreenDPI` bez przeliczenia. Instalacja, która dochodzi do 1080p (panel
+≥ 1080 px bez `aa_resolution` albo 1080p ustawione w YAML), dostaje teraz
+×1,5 (np. 140 → 210). Kto miał `aa_dpi` dobrane pod 1080p, powinien je
+podzielić przez 1,5. Dla 1540×720
+(10,1", ~168 ppi) piksel klatki 720p to ~1/140 cala: przy 160 obszar UI
+1280×598 px to 1280×598 dp, a elementy są ~14 % większe niż „fizycznie
+wierne” — czytelne z miejsca kierowcy. 200 daje 1024×478 dp (duże
+przyciski, mało mapy), 120 daje ~1707×797 dp (drobno).
+
+`aa_margin_width/height` (domyślnie 0) ustawiają marginesy ręcznie (przy
+`widescreen` 0/0 = automat). Ręczne marginesy to piksele klatki, więc są
+**osobne dla każdej rozdzielczości** — przy zmianie 720p ↔ 1080p trzeba je
+przeliczyć albo wrócić do 0/0; gdy proporcje obszaru UI nie pasują do
+panelu, w logu pojawia się ostrzeżenie. Linia `Created openauto config ...
+Resolution=…, DPI=… (aa_dpi … at 720p), margins=…, fit=…, canvas=…`
+w journalu pokazuje, co zapisano.
+
+**Zmiana w Ustawieniach działa od następnego startu AA** — działający
+`autoapp`, Xvfb, przechwytywanie i mapowanie dotyku trzymają ustawienia, z
+którymi wystartowały (BCM nigdy nie restartuje AA sam, bo kierowca może na
+nie patrzeć). Karta pokazuje wtedy „Restartuj AA teraz”; bez tego zmiana
+wejdzie przy następnym uruchomieniu auta.
+
+**Do sprawdzenia w aucie (`widescreen`, i osobno 1080p):** obraz bez
+czarnych pasów i bez uciętych krawędzi, okrągłe elementy okrągłe,
+stuknięcia w rogach trafiają w przyciski; przy 1080p dodatkowo `top`
+(obciążenie `autoapp`, `ffmpeg`, Chromium) i płynność. Gdy nie:
+*Rozciągnięty* / *720p* w Ustawieniach (albo
+`multimedia: {aa_fit: stretch}` w `config/local.yaml`) i restart AA
+(przycisk w Ustawieniach lub na ekranie A2).
+
 ---
 
 ## 14. Audio
@@ -861,9 +1045,8 @@ tylko full-speed, a DAC to urządzenie high-speed UAC2. Karta USB 7.1
 sens tylko, gdyby kiedyś naprawdę potrzebny był fader przód/tył.
 
 Software: PipeWire + WirePlumber, 10-pasmowy EQ, analizator widma, ducking
-(`src/audio/`). Profil EQ: `config/pipewire/eq-profile.json`. Przód i tył
-dostają ten sam sygnał stereo przez rozgałęźniki Y — balans L/P w software,
-bez fadera.
+(`src/audio/`). Presety EQ są w `src/audio/pipewire_ctrl.py`
+(`config/pipewire/eq-profile.json` to tylko opis).
 
 Bluetooth: profil HFP przez oFono (`config/systemd/ofono.service.d/`,
 `config/wireplumber/wireplumber.conf.d/51-bcm-hfp-ofono.conf`), z wymuszeniem
@@ -937,6 +1120,513 @@ wzmacniacz + subwoofer** (szczyty ~12–17 A): podnieś F14 do ATO 25–30 A
 na przewodzie 6 mm² i sprawdź KA 30 A oraz F7 40 A, które w szczytach
 zbliżają się do granicy (ZB §13.5); wariant 24 V wymaga ponownego
 przeliczenia.
+
+### 14.1 Kwadro (4 kanały), fader, balans, zapis ustawień
+
+Wariant z **kartą USB 5.1** (4 wyjścia analogowe w użyciu) zamiast DAC-a
+stereo z rozgałęźnikami Y: przednie gniazdo karty (FL/FR) → kanały przednie
+wzmacniacza TDA7850, tylne gniazdo (RL/RR) → kanały tylne. Fader działa
+wtedy naprawdę.
+
+| Klucz `audio.` | Auto | Stanowisko | Co robi |
+|----------------|------|------------|---------|
+| `channels` | `4` | `2` | 4 = graf EQ gra FL FR RL RR (fader + balans), 2 = stereo (sam balans) |
+| `card_profile` | `output:analog-surround-40` | `''` | profil karty ustawiany przed wyborem sinka; brak → `surround-51`, brak obu → bez zmian |
+| `startup_volume` | `25` | `25` | głośność po starcie (zmienialna z ekranu Audio przez API) |
+| `startup_volume_mode` | `default` | `default` | `last` = ostatnia głośność, ale najwyżej `startup_volume_max` |
+| `startup_volume_max` | `45` | `45` | sufit dla trybu `last` |
+| `volume_step` | `5` | `5` | krok VOL+/VOL− w %: `1`, `2`, `3`, `4`, `5` albo `10` (inna wartość = 5), zmienialny na ekranie Audio |
+| `volume_accel` | `false` | `false` | przyspieszenie pokrętła przy szybkim obrocie |
+| `volume_accel_ms` | `200` | `200` | ząbki bliżej niż tyle ms (80..400) liczą się jako „szybki obrót” |
+| `rear_mode` | `ambience` | `ambience` | tył: `mirror` = kopia przodu, `ambience` = przestrzeń (matryca + opóźnienie), patrz niżej |
+| `rear_width` | `60` | `60` | szerokość przestrzeni 0..100 % (0 = kopia przodu) |
+| `rear_delay_ms` | `10` | `10` | opóźnienie tyłu 0..30 ms (tylko w trybie `ambience`) |
+
+* Sink `bcm_eq_sink` zostaje **2-kanałowy** — A2DP, rozmowy HFP, widmo,
+  komunikaty głosowe i ściszanie działają jak dotąd. Dopiero wyjście grafu
+  (`bcm_eq_sink_output`) ma 4 kanały: lewy tor EQ idzie na FL i RL, prawy na
+  FR i RR (tył wprost albo przez matrycę „Przestrzeń”, patrz niżej), każdy kanał przez własne wzmocnienie (węzeł `mixer`, wymaga
+  **PipeWire ≥ 0.3.60**). Jeśli graf 4-kanałowy nie wstanie, BCM zapisze
+  ostrzeżenie i gra stereo — nigdy cisza.
+* Fader/balans tylko **ściszają** stronę przeciwną (krok 1 ≈ -4 dB, ±10 =
+  wyłączona), nic nie jest podbijane, więc nie ma przesterowania.
+* Zmiany EQ, basu/sopranu, fadera i balansu idą na żywo
+  (`pw-cli set-param`), bez restartu łańcucha i bez przerwy w dźwięku;
+  restart jest tylko awaryjny. Restart nie cofa już głośności do wartości
+  z konfiguracji.
+* Preset, własny EQ, bas/sopran, fader, balans i ostatnia głośność zapisują
+  się same do `config/local.yaml` ok. 3 s po ostatniej zmianie i przy
+  wyłączaniu (zapis atomowy z kopią `.bak` — zgaszenie silnika to na razie
+  twarde odcięcie zasilania).
+* Sprawdzenie w aucie: `wpctl status` (sink `…analog-surround-40`),
+  `wpctl inspect <id karty>` (aktywny profil), a w logu BCM
+  `Card … profile … -> output:analog-surround-40` i `EQ filter-chain
+  started (… 4 ch)`. Tylne głośniki milczą → sprawdź w `alsamixer -c <karta>`
+  kontrolki Surround/Rear (BCM odcisza je przy starcie).
+
+#### Tył: lustro czy przestrzeń
+
+**Dlaczego nie ma „prawdziwego” kwadro.** Wszystkie źródła w aucie —
+telefon przez A2DP, Android Auto, radio, pliki — dają **stereo** (L/P).
+Nie ma skąd wziąć osobnej treści na tył, więc „pełne kwadro” to zawsze jakiś
+sposób rozłożenia dwóch kanałów na cztery. Są dwa:
+
+* **Lustro** (`rear_mode: mirror`) — tył gra dokładnie to samo co przód
+  (RL = L, RR = P). Tak było do tej pory. Wada: wokal i cała scena są też
+  za głową, przy fader = 0 scena „siedzi” w środku auta.
+* **Przestrzeń** (`rear_mode: ambience`) — pasywny dekoder matrycowy, jak
+  tryb „surround/ambience” w fabrycznych radiach:
+
+  ```
+  RL = (L − w·P) / (1 + w)        RR = (P − w·L) / (1 + w)
+  ```
+
+  `w` = `rear_width` / 100. To, co wspólne dla L i P (wokal, środek miksu,
+  większość basu), w tyle się znosi (przy 60 % o ok. 12 dB), a zostaje to,
+  co się różni — pogłos sali, szerokie instrumenty, efekty. Scena zostaje
+  z przodu, a tył dokłada przestrzeń zamiast drugiego wokalisty za głową.
+  Dzielenie przez `1 + w` gwarantuje, że tył nigdy nie przekroczy poziomu
+  wejścia (nawet sygnał w przeciwfazie), więc szerokość nie powoduje
+  przesterowania — tył jest za to trochę cichszy (ok. −3 dB przy 60 %),
+  co w razie potrzeby wyrównuje fader.
+  Do tego **opóźnienie tyłu** (`rear_delay_ms`): dźwięk z tyłu przychodzi
+  5–20 ms po przednim, więc ucho łączy go z przodem i lokalizuje scenę
+  z przodu (efekt Haasa). W 156 sedan tylne głośniki są ok. 1 m dalej od
+  kierowcy (~3 ms), domyślne +10 ms daje razem ~13 ms — środek okna, daleko
+  od progu echa (~30 ms). Ostatni element to łagodna półka −6 dB·w powyżej
+  7 kHz na tyle (jak pasmo 7 kHz kanału surround w dekoderze Dolby
+  Surround): ostre syczące wysokie z tyłu ciągną wokal do tyłu.
+
+Graf (`/tmp/bcm_eq_filter.conf`): na każdy tylny kanał węzeł `invert`
+(odwrócony przeciwny kanał), `mixer` (Gain 1 = własny, Gain 2 = odwrócony
+przeciwny), `bq_highshelf` 7 kHz i `delay`, potem jak dotąd wzmocnienie
+fadera/balansu. **Topologia jest stała** — „Lustro” to te same węzły
+z wartościami neutralnymi (1 / 0 / 0 dB / 0 s), więc przełączanie trybu,
+szerokości i opóźnienia idzie na żywo przez `pw-cli set-param`, bez
+restartu i bez przerwy w dźwięku. Wbudowane węzły zmieniają wartości
+skokowo (bez płynnego przejścia), więc przy zmianie opóźnienia **i przy
+przełączeniu Lustro ↔ Przestrzeń** (wzmocnienia 1/0 → 0,625/0,375 plus
+opóźnienie 0 → 10 ms naraz) może być słychać jedno ciche kliknięcie z tyłu.
+Suwak zapisuje zmianę dopiero po puszczeniu / chwili bez ruchu pokrętła,
+więc to jedno kliknięcie na gest, nie seria.
+
+**Wymaga PipeWire ≥ 1.0** (węzeł `invert` filter-chaina; Debian 13 ma
+1.4.x). BCM raz sprawdza `pipewire --version`; na starszym (albo gdy wersji
+nie da się odczytać) buduje dawny graf „lustro” i pisze w logu jedną z linii
+(obie zawierają `rear ambience needs PipeWire >= 1.0`):
+
+* `PipeWire 0.3.65 has no filter-chain 'invert' node — rear ambience needs
+  PipeWire >= 1.0 …` — za stara wersja,
+* `PipeWire version unknown — rear ambience matrix off: rear ambience needs
+  PipeWire >= 1.0 …` — wersji nie dało się odczytać.
+
+Gdy graf z matrycą padnie przy starcie, BCM raz próbuje go ponownie (jedna
+czkawka, np. chwilowy zanik karty USB, nie wyłącza przestrzeni do końca
+jazdy); dopiero po drugim padnięciu gra kwadro z tyłem jako kopią przodu,
+a gdy i to padnie — stereo. Wybór innej karty / wyjścia daje matrycy nową
+szansę. Ekran Audio pokazuje, czemu przestrzeń nie działa („Tryb Przestrzeń
+nie uruchomił się…”, „…wymaga PipeWire 1.0…”); zaraz po starcie, zanim graf
+wstanie, suwaki tyłu są aktywne, a stan odświeża się sam, bez przeładowania
+ekranu.
+
+**Strojenie na ucho w aucie** (ekran Audio → „Tył”, suwaki chodzą też
+pokrętłem panelu):
+
+1. Fader na 0, balans na 0, utwór z wyraźnym wokalem i pogłosem.
+2. Tryb „Przestrzeń”, szerokość 60 %, opóźnienie 10 ms (domyślne).
+3. Z fotela kierowcy wokal ma być **przed** tobą, tył ma tylko „otwierać”
+   dźwięk. Wokal ciągnie do tyłu → zwiększ opóźnienie (12–18 ms) albo
+   szerokość. Tył za chudy / bez basu → zmniejsz szerokość (40–50 %).
+4. Słychać echo / „dwa źródła” → opóźnienie za duże, zejdź poniżej 15 ms.
+5. Z tyłu za cicho → fader o 1–2 kroki w stronę tyłu (nie podbijaj
+   szerokości, ona nie zwiększa głośności).
+6. Posłuchaj z tylnej kanapy: pasażerowie mają słyszeć muzykę, nie sam
+   pogłos — jeśli tak, szerokość w dół.
+
+**Weryfikacja:**
+
+* Log BCM: `EQ filter-chain started (… 4 ch, rear matrix)`; bez
+  `, rear matrix` = graf lustra (sprawdź wersję: `pipewire --version`).
+* `speaker-test -D pipewire -c 2 -t wav` z „Przestrzenią” na 100 %:
+  „Front Left” słychać z przodu tylko po lewej, a z tyłu z **obu**
+  głośników po równo (prawy w przeciwfazie) — w „Lustrze” tylko z tylnego
+  lewego. To znak, że matryca działa. Ten sam dźwięk na obu kanałach naraz
+  (mono, np. wokal w nagraniu mono) przy 100 % z tyłu prawie znika.
+* Szerokość 0 % albo tryb „Lustro” = dokładnie dawne zachowanie (tył =
+  przód); opóźnienie 0 ms + szerokość 0 % w „Przestrzeni” brzmi tak samo
+  jak „Lustro”.
+* Kanały tylne bez dźwięku w ogóle → to nie matryca: `alsamixer -c <karta>`
+  (Surround/Rear) i fader, jak wyżej.
+
+#### Krok głośności
+
+Jedno VOL+/VOL− (ząbek pokrętła panelu, przycisk na kierownicy, klawisz)
+zmienia głośność o `audio.volume_step` procent. Ekran Audio ma pod
+„Głośność po starcie” wybór **Krok głośności** z liczbą kroków od ciszy do
+maksimum:
+
+| Krok | Kroków 0 → 100 |
+|------|----------------|
+| 1 % | 100 |
+| 2 % | 50 |
+| 3 % | 34 (ostatni krótszy: 99 → 100) |
+| 4 % | 25 |
+| 5 % | 20 (domyślnie, jak dotąd) |
+| 10 % | 10 |
+
+* Zmiana działa od razu (BCM czyta krok przy każdym naciśnięciu) i od razu
+  zapisuje się do `config/local.yaml` (zapis atomowy) — to rzadkie,
+  świadome ustawienie, więc nie czeka na zbiorczy zapis co 3 s.
+* Głośność nie jest „przyciągana” do siatki kroku: zostaje liczbą 0..100,
+  a końce są obcinane, więc z 3 % krokiem 5 % zawsze dojdziesz do 0 i do
+  100. Głośność po starcie i limit działają tak samo przy każdym kroku.
+* Suwak głośności na ekranie A1 ustawia dowolną wartość (co 1 %) —
+  krok dotyczy tylko VOL+/VOL−.
+* **Jeden ząbek = jeden krok.** Każdy ząbek dociera do BCM dwiema drogami
+  (evdev z Pro Micro i kopia z przeglądarki kiosku) i dotąd obie zmieniały
+  głośność — ząbek dawał 2 × 5 = 10 %, czyli tylko 10 kroków. Teraz kopia
+  jest odrzucana: ten sam kierunek z drugiego źródła w ciągu
+  `swc.knob_dedup_ms` (150 ms), a przy podłączonym Pro Micro kopia
+  z przeglądarki do 0,5 s po ząbku z evdev. Pojedynczy klawisz
+  z przeglądarki (klawiatura na stanowisku) dalej działa.
+* **Przyspieszenie** (`audio.volume_accel: true`, domyślnie wyłączone):
+  ząbki w tym samym kierunku bliżej niż `volume_accel_ms` to „szybki
+  obrót” — co 2 ząbki krok rośnie o jeden (x2, x3, najwyżej x4), ale nigdy
+  ponad 10 % na ząbek. Z krokiem 1 % wolny obrót daje precyzję, szybki
+  przechodzi skalę w kilkunastu ząbkach. Domyślne okno 200 ms (a nie
+  80 ms) to **szacunek**: odstęp ząbków z drabinki rezystorowej nie został
+  zmierzony (firmware potwierdza ząbek po `SWC_CONFIRM_MS` = 60 ms) —
+  zmierz go w aucie (log `input.volume_up` z czasami) i popraw
+  `volume_accel_ms`. Przerwa albo zmiana kierunku wraca do zwykłego kroku.
+  Kroki podane jawnie w zdarzeniu (np. `input.volume_up` z liczbą) nigdy
+  nie są przyspieszane.
+* Przytrzymanie VOL+/VOL− (pokrętło albo kierownica) **nie** przyspiesza:
+  firmware wysyła jedno naciśnięcie na zdarzenie, a autorepeat evdev
+  (wartość 2) jest pomijany przez `arduino_hid`.
+* Przyspieszenie zakłada drogę Pro Micro → evdev. Bez Pro Micro
+  (stanowisko) kopia z przeglądarki spóźniona ponad `swc.knob_dedup_ms`
+  (150 ms) liczy się jak drugi ząbek i może zacząć „szybki obrót” — na
+  stanowisku zostaw `volume_accel: false`.
+
+### 14.2 Ekran Audio i pokrętło panelu
+
+Ekran Audio jest ułożony pod główny ekran 1540×720 (ograniczeniem jest
+wysokość 720 px), więc ustawienia są podzielone na **zakładki** — pionowy
+pasek po lewej. Przełączenie zakładki nie przerysowuje ekranu, a wybrana
+zakładka zostaje zapamiętana do następnego wejścia (do restartu kiosku). W
+pasku pod zakładkami: **„Preamp (auto): −X dB”** (tylko do odczytu —
+automatyczny zapas przed przesterowaniem z § 14.3, liczony z ustawień,
+głośności i głośności źródła; 0 dB = nic nie jest ściszane), wiersz błędu (widoczny na
+każdej zakładce) i „Powrót do panelu”.
+
+| Zakładka | Co tam jest | Klucze `audio.` |
+|---|---|---|
+| **Korektor** | presety jako duże przyciski (Płasko, Jazda 1–3, Hard rock, Hip-hop, Jazz, Pop, R&B, Klasyczna, Użytkownika; stare Rock / Bas+ tylko gdy wybrane), korektor 10-pasmowy (suwaki pionowe, dB), barwa: bas / środek / sopran | `eq_preset`, `eq_custom_gains`, `bass`, `mid`, `treble` |
+| **Efekty** | Loudness (Wył./1/2), podbicie basu (Wył./+1…+5), korekcja z głośnością (Wył./Wł.), dynamika (Wył./1–3), podniesienie sceny (Wył./Niski/Średni/Wysoki), poszerzenie przodu (Wył./Mały/Średni/Duży) — przyciski z jednozdaniowym opisem; pod spodem „Teraz: 80 Hz … · 2,5 kHz … · 8 kHz …” (co efekty dają przy bieżącej głośności) | `loudness`, `bass_boost`, `vol_link`, `sound_response`, `sound_lift`, `space_enhance` |
+| **Scena** | układ wyjścia (Kwadro / Stereo, tylko odczyt), fader (T10…P10) i balans (L10…P10), tył **Lustro / Przestrzeń** z szerokością i opóźnieniem (tylko kwadro); DTA: miejsce odsłuchu **Wył. / Kierowca / Pasażer / Cały przód**, dla każdego głośnika odległość (cm) i poziom (dB) z wyliczonym opóźnieniem, obok widok auta z góry (4 głośniki w drzwiach, tweetery w słupkach A, głowa słuchacza), **„Przywróć preset 156”** (pyta o potwierdzenie; przywraca odległości i 0 dB tylko dla wybranego miejsca) | `fader`, `balance`, `rear_mode`, `rear_width`, `rear_delay_ms`, `dta_position`, `dta_distances`, `dta_gains` |
+| **Zwrotnica** | filtr górnoprzepustowy przodu i tyłu: Wył. albo 30…250 Hz, nachylenie 12 / 24 dB/okt | `hpf_front_hz`, `hpf_front_slope`, `hpf_rear_hz`, `hpf_rear_slope` |
+| **Głośność** | głośność po starcie (**Domyślna / Ostatnia**, wartość, limit), krok głośności (1/2/3/4/5/10 % z liczbą kroków), głośność źródła −15…+6 dB (Android Auto, Bluetooth, Radio FM — zarezerwowane) z obwódką i „gra teraz” przy źródle, które właśnie gra; przycisk „Restart komputera” | `startup_volume`, `startup_volume_mode`, `startup_volume_max`, `volume_step`, `volume_adjust` |
+
+Wartości mają jednostki (dB, %, ms, cm; fader P = przód, T = tył; balans
+L / P). Wszystkie pola dotykowe mają co najmniej 44 px. Przy skali
+interfejsu 1,0 każda zakładka mieści się nad paskiem nawigacji bez
+przewijania; przy większej skali (do 1,4) zakładka może się przewijać, ale
+ostatni element zawsze da się wysunąć nad pasek nawigacji, a pasek zakładek
+stoi w miejscu (sprawdza to `tests/js/audio_layout_browser_smoke.js`).
+Zmiana suwaka nie przerysowuje ekranu i idzie do BCM ok. 0,4 s po ostatnim
+ruchu (na żywo, bez przerwy w dźwięku): korektor, barwa, fader, tył i
+głośność po starcie przez `/api/audio/eq`, reszta przez `/api/audio/dsp`.
+Przyciski wyboru (efekty, filtry, miejsce DTA) zmieniają się od razu; gdy
+BCM odrzuci zmianę, wraca poprzednia wartość i pojawia się błąd. Tak samo
+suwaki: odrzucona zmiana wraca do ostatniej wartości potwierdzonej przez
+BCM (wartość, suwak i pokrętło). Ostrzeżenie „Zmiana działa, ale nie
+zapisała się” zostaje w pasku zakładek, dopóki zapis się nie uda — inne
+udane zmiany go nie kasują. Odległość DTA zmienia się co 2 cm na ząbek
+pokrętła / stuknięcie −/+ (0,06 ms), środek barwy pokazuje dB (1 krok =
+1 dB). Nachylenie filtra jest wyszarzone, gdy filtr jest „Wył.”.
+
+Gdy efekty nie są w działającym grafie (`audio.dsp_enabled: false` albo
+awaryjny powrót do samego korektora), pasek zakładek pokazuje „Preamp:
+brak (efekty wyłączone)” zamiast wartości, linia „Teraz: …” na zakładce
+Efekty jest pusta, a zakładki Efekty, Scena (DTA), Zwrotnica i Głośność
+mówią, dlaczego zapisane ustawienia nie grają. W czasie rozmowy żadne
+źródło nie jest oznaczone „gra teraz” (rozmowa nie dostaje korekty
+głośności źródła).
+
+**Pokrętło.** Każdy suwak (także środek, odległości i poziomy DTA, głośność
+źródła, głośność po starcie i jej limit) można kręcić pokrętłem panelu.
+Stuknięcie w nazwę albo wartość suwaka (nie w sam suwak —
+wartość nie skacze) przełącza pokrętło panelu z głośności na ten suwak:
+wiersz dostaje obwódkę, plakietkę „Pokrętło” z dużą wartością i pasek
+odliczania, a górny pasek pokazuje „pokrętło: Bas”. Przeciągnięcie suwaka
+albo −/+ też go wybiera. Pokrętło wraca do głośności:
+
+* po 5 s bez obrotu (`swc.knob_focus_ttl_s`, liczone też w BCM — zawieszony
+  albo przeładowany kiosk nie zostawi martwej głośności; ekran bierze ten
+  czas z BCM, więc pasek odliczania zgadza się z ustawieniem),
+* po drugim stuknięciu w ten sam suwak, stuknięciu obok, zmianie ekranu
+  albo zakładki,
+* od razu przy rozmowie telefonicznej, oknie wypadkowym (odliczanie / SMS /
+  połączenie 112) i wyłączaniu BCM, oraz gdy kiosk rozłączy się z BCM.
+
+Szczegóły: bramka jest w BCM (`src/input/knob_focus.py`,
+`ActionDispatcher.dispatch_keycode`), bo każdy ząbek przychodzi dwiema
+drogami — evdev z Pro Micro i kopia z przeglądarki kiosku. Gdy Pro Micro
+jest podłączony, liczy się tylko kopia evdev; bez niego (stanowisko) kopia
+z przeglądarki. Dodatkowo ten sam kierunek z drugiego źródła w ciągu
+`swc.knob_dedup_ms` (150 ms) jest pomijany. Przejęcie pokrętła przyjmuje
+tylko kiosk (loopback) — telefon w sieci auta nie może go zabrać, a jego
+klawisze VOL+/− zawsze zmieniają głośność (nigdy nie ruszają suwaka).
+
+> **Uwaga:** przyciski VOL+/− na kierownicy wysyłają te same kody co
+> pokrętło, więc gdy suwak jest wybrany, one też nim ruszają (najdłużej 5 s
+> po ostatnim ruchu). Wyciszenie (MUTE) działa zawsze.
+
+### 14.3 Ustawienia dźwięku w stylu JVC
+
+Zestaw ustawień jak w menu audio typowego radia JVC (KD-X382BT i podobne):
+presety EQ, EASY EQ (bas / **środek** / sopran), Loudness, podbicie basu,
+korekcja z głośnością, dynamika, podniesienie i poszerzenie sceny, filtry
+górnoprzepustowe, wyrównanie czasowe (DTA) i głośność osobno dla źródła.
+K2 Technology (zastrzeżony algorytm JVC) i ustawienia subwoofera pominięte —
+w aucie nie ma subwoofera. Kod i uzasadnienie każdej krzywej:
+`src/audio/dsp.py`; graf: `src/audio/pipewire_ctrl.py`.
+
+**Auto, dla którego to jest strojone:** Alfa Romeo 156 sedan, kierownica
+po lewej (kierowca = **lewy przód**), 4 × Kenwood KFC-S1756 (16,5 cm,
+współosiowe) w **czterech drzwiach** (tylne w tylnych drzwiach, nie na
+półce), fabryczne głośniki wysokotonowe w słupkach A na **tym samym**
+kanale co przednie drzwi (pasywnie, bez dodatkowych zwrotnic), **bez
+subwoofera**, 4 kanały FL FR RL RR z TDA7850 przez wtyczkę ISO.
+
+#### Tor sygnału
+
+```
+wejście L/P → przedwzmacniacz (zapas + głośność źródła)
+  → korektor 10-pasmowy (preset + bas / środek / sopran)
+  → efekty: półka 80 Hz (podbicie basu + Loudness + korekcja z głośnością
+            + dynamika), szczyt 2,5 kHz (dynamika), półka 8 kHz (Loudness
+            + korekcja z głośnością)
+  → PRZÓD: poszerzenie (środek/bok, bok powyżej 160 Hz) → podniesienie
+           sceny (500 Hz / 4 kHz) → filtr górnoprzepustowy przodu → DTA
+           → fader × balans × poziom DTA → FL / FR
+  → TYŁ:   matryca „Przestrzeń” (§ 14.1) → półka 7 kHz → filtr
+           górnoprzepustowy tyłu → opóźnienie „Przestrzeni” → DTA
+           → fader × balans × poziom DTA → RL / RR
+```
+
+* **Topologia grafu jest stała** — każde ustawienie to wartość węzła,
+  zmieniana na żywo (`pw-cli set-param`), bez restartu i bez przerwy
+  w dźwięku. „Wyłączone” = te same węzły z wartością neutralną.
+* **Zapas przed przesterowaniem (preamp).** Najwyższy punkt
+  charakterystyki całego toru (preset, bas / środek / sopran, efekty,
+  podniesienie sceny, poszerzenie — liczony z prawdziwych filtrów, osobno
+  dla przodu i tyłu, RAZEM z filtrami górnoprzepustowymi, w krokach
+  0,5 dB) to `status.headroom_db`. Głośność (`wpctl`) działa PRZED grafem,
+  więc przedwzmacniacz ścisza tylko o tyle, ile przy **bieżącej**
+  głośności (i bieżącym `volume_adjust`) przekroczyłoby 0 dBFS
+  (`status.attenuation_db`). Przy cichym słuchaniu nic nie jest ściszane —
+  Loudness i podbicia działają w pełni; dopiero blisko maksimum gałki
+  preamp zaczyna odejmować i dalsze kręcenie w górę już nie zwiększa
+  poziomu (zamiast przesterowania). Przy podgłaśnianiu preamp idzie od
+  razu (bez czekania), przy ściszaniu z małym opóźnieniem.
+  `GET /api/audio/dsp` → `status.headroom_db`, `status.attenuation_db`,
+  `status.preamp_db`.
+* **Koszt CPU:** 62 węzły w kwadro z matrycą (42 filtry biquad, 12
+  mikserów, 6 linii opóźniających, 2 odwracacze) — ok. 10 mln mnożeń na
+  sekundę, poniżej 1 % jednego rdzenia (szacunek; sprawdź `pw-top`).
+* Wyłącznik awaryjny: `audio.dsp_enabled: false` = graf bez tych stopni
+  (jak przed tą zmianą). Gdy graf z efektami nie wstanie (dwa razy pod
+  rząd), BCM **najpierw** rezygnuje z efektów i uruchamia ten sam układ
+  (kwadro, matryca tyłu, fader) bez nich — w logu: `EQ graph with the JVC
+  DSP stages did not start`. Dopiero gdy i taki graf nie wstanie, działają
+  wcześniejsze kroki awaryjne (lustro tyłu, potem stereo).
+
+#### Klucze `audio.` (wszystkie zmienialne przez `/api/audio/dsp`)
+
+| Klucz | Auto | Stanowisko | Wartości / co robi |
+|-------|------|------------|--------------------|
+| `dsp_enabled` | `true` | `true` | stopnie DSP w grafie |
+| `mid` | `0` | `0` | środek −9..+9 kroków (krok = +1 dB na każdym z pasm 500 Hz / 1 kHz / 2 kHz; pasma się nakładają, więc +9 daje szczyt ok. +12,6 dB przy 1 kHz); bas i sopran zostają w dB, −12..+12 (zgodność z zapisanymi ustawieniami) |
+| `loudness` | `0` | `0` | 0 / 1 / 2: bas +4 / +7 dB, sopran +2 / +3 dB przy cichym słuchaniu, zanika liniowo (w dB) od ok. 25 % do ok. 71 % głośności |
+| `bass_boost` | `0` | `0` | 0..5 → +2 / +3 / +4 / +5 / +6 dB na półce 80 Hz |
+| `vol_link` | `false` | `false` | korekcja z głośnością: od ok. 32 % do ok. 79 % głośności bas rośnie do +3 dB, sopran do +1 dB |
+| `sound_response` | `0` | `0` | 0..3: bas +1,5 / +3 / +4 dB i 2,5 kHz +1 / +1,5 / +2 dB |
+| `sound_lift` | `off` | `off` | `off` / `low` / `middle` / `high`: tylko przód, 4 kHz +1 / +2 / +3 dB i 500 Hz −1 / −1,5 / −2 dB |
+| `space_enhance` | `off` | `off` | `off` / `small` / `medium` / `large`: poszerzenie przodu, bok ×0,15 / 0,3 / 0,5 |
+| `hpf_front_hz`, `hpf_rear_hz` | `50` | `0` | `0` = wył. albo 30, 40, 50, 60, 70, 80, 90, 100, 120, 150, 180, 220, 250 Hz |
+| `hpf_front_slope`, `hpf_rear_slope` | `12` | `12` | 12 albo 24 dB/okt |
+| `dta_position` | `driver` | `off` | `off` / `driver` / `passenger` / `front_all` |
+| `dta_car` | `alfa156_sedan` | `alfa156_sedan` | preset odległości („typ auta”) |
+| `dta_distances` | tabela niżej | z presetu | cm 0..610, osobno dla każdego miejsca i głośnika |
+| `dta_gains` | same `0` | same `0` | dB −8..0, osobno dla każdego miejsca i głośnika |
+| `volume_adjust` | same `0` | same `0` | dB −15..+6 dla `android_auto`, `bluetooth`, `fm_radio` (zarezerwowane, patrz niżej) |
+
+Sumy efektów mają sufity: **półka basu najwyżej +9 dB** (tyle zniosą
+głośniki 16,5 cm w drzwiach bez subwoofera — więcej to tylko wychylenie
+membrany i stuki boczków), **półka sopranu najwyżej +4 dB**, podniesienie
+sceny najwyżej +3 dB — fabryczne głośniki wysokotonowe w słupkach są
+pasywne i delikatne. Wartości zależne od głośności (Loudness, korekcja
+z głośnością) zmieniają się w krokach 1 dB, ok. 0,3 s po ostatnim ruchu
+gałki (najpóźniej 3 s przy ciągłym kręceniu; nie przy każdym ząbku):
+zmiana wzmocnienia filtra zeruje jego stan, a na półce basu przy głośnej
+muzyce to słyszalne „pyknięcie”. Pełne Loudness 2 to w całym zakresie
+głośności ok. 7 takich zmian basu i 3 sopranu.
+
+**Dlaczego filtr 50 Hz / 12 dB w aucie.** KFC-S1756 w nieszczelnych
+drzwiach (to nie jest obudowa) poniżej ok. 50 Hz daje głównie wychylenie
+membrany i drgania boczków, a nie ciśnienie akustyczne — a podbicie basu,
+Loudness i najniższe pasmo EQ pchałyby tam najwięcej energii. Łagodne
+12 dB/okt. zostawia „ciepło” basu (wnętrze sedana samo podbija najniższą
+oktawę), a nie ma subwoofera, który przejąłby niższe częstotliwości — więc
+nie ustawiaj wyżej niż 60–70 Hz. 24 dB/okt. (Linkwitz-Riley, −6 dB na
+częstotliwości filtra) tnie ostrzej, gdy przy podbiciu basu drzwi dalej
+stukają. „Wył.” = oba filtry na 10 Hz (niesłyszalne, chronią przed
+podźwiękami).
+
+**Poszerzenie przodu.** `L' = L + s·HP(L − P)`: sygnał bezpośredni
+zostaje bez zmian (wzmocnienie 1), dochodzi tylko różnica kanałów powyżej
+160 Hz. Środek (wokal) i bas grają dokładnie tak głośno jak przedtem,
+a balans przód/tył się nie przesuwa; to, co szerokie w nagraniu
+(instrumenty z boku, pogłos), staje się wyraźniejsze — to daje wrażenie
+szerszej sceny. Najgorszy przypadek (sygnał w przeciwfazie, +1,2..+6 dB)
+pokrywa zapas preampu. Bas poniżej ok. 160 Hz zostaje mono (fale > 1,7 m, w aucie i tak
+nielokalizowalne; różnica w przeciwfazie między drzwiami tylko by się
+znosiła). Wymaga `channels: 4` i PipeWire ≥ 1.0 (węzeł `invert`, jak
+„Przestrzeń”); inaczej `status.space_available` = `false` i ustawienie
+czeka.
+
+#### DTA — wyrównanie czasowe
+
+Każdy głośnik dostaje opóźnienie `(najdalszy − własna odległość) / 343 m/s`
+— dźwięk ze wszystkich czterech dociera do głowy naraz, a scena przesuwa
+się na środek przed słuchaczem. Mniejsza odległość = większe opóźnienie
+tego głośnika. Zmiana odległości jest wysyłana ok. 0,3 s po ostatnim
+ruchu gałki i może raz cicho cyknąć (przesuwa się linia opóźniająca). Najdalszy głośnik ma 0, maks. 610 cm ≈
+17,8 ms. Poziom (−8..0 dB) dodatkowo ścisza bliższe głośniki. Opóźnienie
+„Przestrzeni” (`rear_delay_ms`, § 14.1) **dodaje się** do opóźnienia DTA
+tyłu (dwa węzły po kolei), więc tył przychodzi dokładnie `rear_delay_ms`
+po przodzie.
+
+**Odległość przodu** = punkt między tweeterem w słupku A a głośnikiem
+w drzwiach: oba grają ten sam kanał przez fabryczną zwrotnicę, głośnik
+w drzwiach niesie prawie wszystko, co lokalizuje głos, więc punkt leży
+bliżej niego — zmierz oba i weź ok. `(2 × drzwi + słupek) / 3`.
+
+Preset `alfa156_sedan` (SZACUNKI — zmierz taśmą):
+
+| Miejsce | FL | FR | RL | RR |
+|---------|----|----|----|----|
+| `driver` (kierowca) | 75 | 130 | 105 | 150 |
+| `passenger` (lustro) | 130 | 75 | 150 | 105 |
+| `front_all` (między fotelami) | 95 | 95 | 125 | 125 |
+
+`POST /api/audio/dsp` z `{"dta_reset": true}` przywraca odległości
+z presetu i poziomy 0 dB dla **wybranego** miejsca (inne zostają).
+
+#### Głośność źródła
+
+Przesunięcie −15..+6 dB na przedwzmacniaczu, przełączane samo, gdy zmienia
+się źródło:
+
+* `android_auto` — telefon połączony z Android Auto
+  (`multimedia.openauto_status` = `connected`); ma pierwszeństwo,
+* `bluetooth` — telefon gra przez A2DP (`bt.media_playing`),
+* `fm_radio` — zarezerwowane: w kodzie nie ma modułu radia FM, więc dziś
+  nigdy nie jest aktywne (ustawienie czeka na moduł radia),
+* wszystko inne (dźwięki systemowe, nierozpoznane) — 0 dB. Odtwarzacza
+  plików i AUX w kodzie nie ma.
+
+Przy zmianie źródła nowe przesunięcie idzie od razu (jeden skok poziomu,
+bez narastania). Stan źródła jest odczytywany także przy starcie modułu
+audio (gdy Android Auto już jest połączone albo telefon już gra). W czasie
+rozmowy telefonicznej przesunięcie = 0 dB (rozmowa też idzie przez
+`bcm_eq_sink`, a nie jest źródłem muzyki).
+
+Plus (+1..+6 dB) dla źródeł, które grają za cicho, działa tylko tak
+daleko, jak pozwala zapas: przy niższej głośności w pełni, blisko maksimum
+gałki (szczególnie z podbiciami) preamp go znosi — nic nie przesteruje.
+
+#### API
+
+* `GET /api/audio/dsp` — ustawienia, `status` (co DSP robi teraz:
+  `effects_db`, `headroom_db`, `attenuation_db`, `preamp_db`, `source`,
+  `call_active`, `dta_delay_ms`, `space_available`, `reason`) i `choices`
+  (dozwolone wartości).
+* `POST /api/audio/dsp` — dowolny podzbiór kluczy z tabeli plus
+  `dta_reset`; tabele DTA i `volume_adjust` można podać częściowo
+  (`{"dta_distances": {"driver": {"fl": 80}}}`). Wszystko jest
+  sprawdzane przed zmianą: zła wartość = 400 z listą `fields`, nic się nie
+  zmienia; liczby są obcinane do zakresu, a częstotliwości filtra muszą być
+  z listy (55 Hz = błąd, nie zaokrąglenie). Ciało do 4 KB.
+* `GET/POST /api/audio/eq` — dodatkowo `mid` (z `mid_step_db`; bas i sopran
+  w `tone_unit` = dB), a preset `user` = `custom`. Stare nazwy presetów
+  z `local.yaml` (`rock`, `bass_boost`) działają dalej, ale na liście
+  `presets` (przyciski) są tylko wtedy, gdy jeden z nich jest wybrany —
+  obok efektu BASS BOOST i presetu `hard_rock` byłyby duplikatami.
+* Pokrętło panelu (§ 14.2) może prowadzić `mid`, odległości i poziomy DTA
+  (`dta_dist_fl` … `dta_gain_rr`, dla wybranego miejsca) i głośność źródeł
+  (`vol_adj_android_auto`, `vol_adj_bluetooth`, `vol_adj_fm_radio` —
+  ostatnie zarezerwowane, jak wyżej).
+  Przełączniki (Loudness, filtr, miejsce…) nie są celem pokrętła.
+
+#### Strojenie w Alfie 156 — krok po kroku
+
+Postój, silnik na biegu jałowym (szum jak w trasie, tylko cichszy), drzwi
+zamknięte. Utwór dobrze znany, z wyraźnym wokalem w środku; potem coś
+z basem.
+
+1. **Start od zera:** preset `flat`, bas / środek / sopran 0, efekty
+   wyłączone, fader i balans 0, „Przestrzeń” jak w § 14.1.
+2. **Zmierz odległości taśmą** z fotela kierowcy w normalnej pozycji, od
+   miejsca między uszami (np. zagłówek przesunięty do głowy):
+   * do środka siatki głośnika w lewych i prawych przednich drzwiach oraz
+     do tweetera w lewym i prawym słupku A; przód = `(2 × drzwi + słupek) / 3`,
+   * do środka siatek w tylnych drzwiach,
+   * wpisz w `dta_distances.driver` (cm, zaokrąglone do 1 cm). Pasażer:
+     to samo z jego fotela (albo lustro), `front_all` — z punktu między
+     zagłówkami.
+3. **DTA = `driver`.** Wokal ma stać na środku deski, nie przy lewych
+   drzwiach. Ciągnie w lewo → ZMNIEJSZ odległość FL o 5–10 cm (mniejsza
+   odległość = więcej opóźnienia lewego przodu), w prawo → zmniejsz FR. Gdy środek jest, a jeden
+   bok wciąż głośniejszy — poziom DTA tego głośnika −1..−2 dB.
+4. **Filtry:** przód i tył 50 Hz / 12 dB. Utwór z mocnym basem, gałka do
+   typowej głośności w trasie: boczki drzwi stukają albo bas „trzepocze” →
+   60–70 Hz albo 24 dB/okt. Tył możesz dać wyżej (70–80 Hz) — tylne drzwi
+   mają grać przestrzeń, nie bas.
+5. **Barwa:** preset albo bas / środek / sopran. Za dużo dudnienia przy
+   ~100–200 Hz w drzwiach → środek albo pasmo 125/250 Hz w dół, nie bas.
+6. **Efekty (w trasie):**
+   * Loudness 1 — gdy często słuchasz cicho; przy głośnym słuchaniu i tak
+     zanika,
+   * korekcja z głośnością — przy szybszej jeździe (szum opon), sprawdź na
+     autostradzie, czy bas nie dudni przy wysokiej głośności,
+   * podbicie basu najwyżej 2–3 na tych głośnikach; jeśli drzwi stukają,
+     cofnij albo podnieś filtr,
+   * podniesienie sceny `low`/`middle` — scena ma się podnieść z drzwi na
+     wysokość deski; jeśli sopran zaczyna kłuć / syczeć, zejdź niżej
+     (tweetery są fabryczne i pasywne),
+   * poszerzenie `small` — scena szersza niż słupki, wokal nadal w środku;
+     jeśli wokal „rozjeżdża się” albo słychać fazowe „kręcenie” w głowie,
+     wyłącz.
+7. **Głośność źródeł:** ten sam utwór z telefonu przez Bluetooth i przez
+   Android Auto; cichsze źródło podnieś o kilka dB albo głośniejsze ścisz
+   (lepiej ściszać — minus nigdy nie przesteruje).
+8. **Na koniec posłuchaj z kanapy** (tył: muzyka, nie sam pogłos) i z fotela
+   pasażera z `dta_position: front_all` albo `passenger`.
+
+**Co sprawdzić w aucie (nie dało się na stanowisku):**
+
+* log BCM: `EQ filter-chain started (… 4 ch, rear matrix, JVC DSP)`; brak
+  `, JVC DSP` → `audio.dsp_enabled` albo fallback (patrz wyżej),
+* `pw-top`: obciążenie łańcucha EQ (kolumna BUSY / W/Q) — powinno być
+  pomijalne,
+* brak trzasków przy kręceniu głośnością z włączonym Loudness / korekcją
+  z głośnością (krok 0,5 dB); jeśli słychać — zgłoś, krok zostanie
+  zwiększony,
+* `speaker-test -D pipewire -c 2 -t wav` z DTA `driver`: „Front Left”
+  i „Front Right” z fotela kierowcy w tej samej odległości od środka,
+* odległości z presetu to szacunki — po pomiarze wpisz prawdziwe.
 
 ---
 

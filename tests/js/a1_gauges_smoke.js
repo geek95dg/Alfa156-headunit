@@ -68,6 +68,13 @@ assert.strictEqual(v.fill, 100, "clamped");
 v = view("fuel", { source: "estimate", pct: 40, litres: 23.4 });
 assert.strictEqual(v.note, "szac. 23 l");
 assert.strictEqual(v.estimate, true);
+// Stale log: "?" — "wpisz licznik", or, with no odometer at the last full
+// fill (readings cannot fix it), "licznik przy tankowaniu".
+v = view("fuel", { source: "stale", pct: null });
+assert.strictEqual(v.value, "?");
+assert.strictEqual(v.note, "wpisz licznik");
+v = view("fuel", { source: "stale", pct: null, reason: "no_fill_odometer" });
+assert.strictEqual(v.note, "licznik przy tankowaniu");
 v = view("fuel", { source: "demo", pct: 50 });
 assert.strictEqual(v.note, "demo");
 
@@ -85,6 +92,10 @@ assert.strictEqual(zone(130).fill, 100);
 assert.ok(Math.abs(zone(85).fill - 50) < 1e-9, "85 °C is mid-scale");
 assert.strictEqual(zone(-20).fill, 0, "clamped low");
 assert.strictEqual(view("coolant", { source: "demo", c: 88 }).note, "demo");
+// the gauge tap (Pro Micro, until OBD): marked, approximate with one point
+assert.strictEqual(view("coolant", { source: "gauge", c: 88 }).note, "wskaźnik");
+assert.strictEqual(view("coolant", { source: "gauge", c: 70, approx: true }).note, "wskaźnik · przybl.");
+assert.strictEqual(view("coolant", { source: "gauge", c: 110 }).state, "hot");
 
 // ── HTML in all three themes + live apply ────────────────────────────────
 for (const theme of ["heritage", "modern", "autodelta"]) {

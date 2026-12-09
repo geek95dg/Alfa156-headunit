@@ -754,7 +754,8 @@ class TestFuelRoutes:
         assert data["cost_per_100km"] == 42.0
 
     def test_payload_without_module(self):
-        assert wv._fuel_log_summary(None, None) == {"enabled": False, "running": False}
+        assert wv._fuel_log_summary(None, None) == {"enabled": False, "running": False,
+                                                    "manual_l100": None}
         out = wv._fuel_log_summary(None, {"status": "<x>", "avg_l100_last": "7",
                                           "recent": "nope", "count": True})
         assert out["status"] == "empty" and out["avg_l100_last"] is None

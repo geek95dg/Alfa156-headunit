@@ -64,7 +64,10 @@ KEYS = frozenset({"m"})
 #: Per-command xdotool timeout. A wedged X server must not wedge the worker.
 XDOTOOL_TIMEOUT_S = 2.0
 
-#: Used until ``size_fn`` returns something sane (and if it ever raises).
+#: Only if ``size_fn`` has never returned a sane size (it is asked once at
+#: construction and then for every event, and the last good answer is kept).
+#: The same panel default as ``openauto._AA_DEFAULT_PANEL``; normally
+#: ``size_fn`` is ``WebViewer._aa_canvas_size`` → ``openauto.aa_geometry``.
 _DEFAULT_SIZE = (1024, 600)
 
 #: Upper bound for a canvas dimension; anything larger is a config typo.
@@ -139,6 +142,9 @@ class AATouchInjector:
         self._queue: deque[_Event] = deque()
         self._cond = threading.Condition()
         self._last_size = _DEFAULT_SIZE
+        # Prime with the real canvas (1540x720, or 1280x720 in crop mode),
+        # so a size_fn that fails later keeps the right size, not 1024x600.
+        self._size()
 
         # Button state — only ever changed while holding self._cond.
         self._button_down = False

@@ -317,9 +317,9 @@ class TestAADisplay:
 
     def test_display_dimensions(self):
         disp = AADisplaySimulator(self.config, self.bus)
-        # Main display in the car is the 7" 1024x600 panel (display.multimedia).
-        assert disp.width == 1024
-        assert disp.height == 600
+        # Main display in the car is the 1540x720 panel (display.multimedia).
+        assert disp.width == 1540
+        assert disp.height == 720
 
 
 # ---------------------------------------------------------------------------

@@ -40,8 +40,20 @@ const Settings = {
         ["zasilanie", "modules_group_zasilanie", "Zasilanie i wybudzanie"],
     ],
 
-    // Android Auto settings & control
-    _aa: { autoRestart: true, loaded: false, restarting: false },
+    // Android Auto settings & control. `picture`: Settings → "Obraz Android
+    // Auto" = {fit, resolution, dpi, restart_needed} from /api/aa/config
+    // (normalised by aaPictureNorm), null until loaded; `pictureNote`: the
+    // last save error, shown under the card (amber when `pictureNoteWarn`);
+    // `liveStatus`: aa_status of the last live push (restart confirm).
+    _aa: { autoRestart: true, loaded: false, restarting: false,
+           picture: null, pictureNote: "", pictureNoteWarn: false, pictureBusy: false,
+           liveStatus: null },
+
+    // The only values the AA picture buttons send (POST /api/config
+    // whitelist in web_viewer.py: aa_fit / aa_resolution / aa_dpi).
+    AA_FITS: ["widescreen", "stretch"],
+    AA_RESOLUTIONS: ["720p", "1080p"],
+    AA_DPI_STEPS: [120, 140, 160, 180, 200],
 
     // Internet from the phone (Bluetooth PAN, src/network/phone_tether.py).
     // data.phone_tether = {state, ip, iface, hint} from the dashboard payload,
@@ -1543,9 +1555,15 @@ const Settings = {
         const parts = [];
         const eff = ab.effective;
         if (eff === "auto") {
-            parts.push(t("bright_auto", "Auto") + (ab.source === "arduino"
-                ? " (" + t("bright_src_arduino", "czujnik Arduino") + ")"
-                : (ab.source === "phone" ? " (" + t("bright_src_phone", "telefon") + ")" : "")));
+            let src = "";
+            if (ab.source === "sensor") {
+                src = t("bright_src_sensor", "czujnik światła");
+                if (typeof ab.sensor_name === "string" && /^(BH1750@0x(23|5C)|VEML7700@0x10)$/.test(ab.sensor_name)) {
+                    src += " " + ab.sensor_name.split("@")[0];
+                }
+            } else if (ab.source === "arduino") src = t("bright_src_arduino", "czujnik Arduino");
+            else if (ab.source === "phone") src = t("bright_src_phone", "telefon");
+            parts.push(t("bright_auto", "Auto") + (src ? " (" + src + ")" : ""));
         } else if (eff === "hold") {
             const n = Number.isInteger(ab.hold_left_min) && ab.hold_left_min > 0 ? ab.hold_left_min : null;
             parts.push(t("bright_hold", "Ręczna — wraca do auto za") + (n ? " " + n + " min" : ""));
@@ -1578,7 +1596,27 @@ const Settings = {
             no_xrandr: t("bright_r_no_xrandr", "brak programu xrandr"),
             xrandr_config: t("bright_r_xrandr_config", "zła konfiguracja display.auto_brightness.xrandr"),
             xrandr_failed: t("bright_r_xrandr_failed", "xrandr odmówił"),
+            osd_uncalibrated: t("bright_r_osd_uncalibrated", "najpierw policz kroki OSD i wpisz je niżej"),
+            osd_offline: t("bright_r_osd_offline", "Pro Micro nie jest podłączone (port szeregowy)"),
+            osd_busy: t("bright_r_osd_busy", "Pro Micro w kalibracji przycisków — czekam"),
+            osd_error: t("bright_r_osd_error", "Pro Micro nie potwierdza naciśnięć — ponawiam"),
+            osd_no_osd: t("bright_r_osd_no_osd", "firmware Pro Micro bez FEATURE_OSD"),
         };
+        if (ab.backend === "osd") {
+            const osd = (ab.osd && typeof ab.osd === "object") ? ab.osd : {};
+            if (Settings._brightHas(reasons, ab.reason) && ab.reason.indexOf("osd_") === 0) {
+                const why = reasons[ab.reason];
+                return ab.active === "osd" ? why
+                    : why + " — " + t("bright_use_css", "używam programowego");
+            }
+            if (osd.state === "homing") return t("bright_osd_homing", "zeruję jasność ekranu (przyciski OSD)…");
+            if (osd.state === "moving") return t("bright_osd_moving", "zmieniam jasność ekranu…");
+            if (osd.state === "unknown") return t("bright_osd_unknown", "poziom nieznany — wyzeruję przy następnej zmianie");
+            if (osd.state === "ready" && Number.isInteger(osd.level) && Number.isInteger(osd.steps)) {
+                return t("bright_osd_ready", "Przyciski ekranu: poziom") + " " + osd.level + "/" + osd.steps;
+            }
+            return "";
+        }
         if (ab.probe === "probing") return t("bright_probing", "sprawdzam monitor (DDC/CI)…");
         if (ab.probe === "failed") {
             const why = Settings._brightHas(reasons, ab.reason) ? reasons[ab.reason] : t("bright_r_error", "nieznany błąd");
@@ -1595,8 +1633,10 @@ const Settings = {
      *  slider position): a change of this key redraws the row. */
     brightnessRowKey(ab) {
         if (!ab || typeof ab !== "object") return "null";
+        const osd = (ab.osd && typeof ab.osd === "object") ? ab.osd : {};
         return JSON.stringify([ab.mode, ab.effective, ab.source, ab.min_pct, ab.backend, ab.boost_pct,
-            ab.active, ab.probe, ab.reason, Settings._bright.msg]);
+            ab.active, ab.probe, ab.reason, ab.sensor_name, osd.state, osd.level, osd.steps,
+            osd.brighter_key, Settings._bright.msg]);
     },
 
     /** The row "Jasność ekranu: Auto (telefon) · 120 lx · 45%", Auto /
@@ -1622,7 +1662,22 @@ const Settings = {
         const pctHtml = `<span data-bright-pct style="min-width:40px;text-align:right;color:var(--text-primary);font-weight:700">${pct !== null ? pct + "%" : ""}</span>`;
         const soft = ab.backend === "css" || ab.backend === "auto";
         const backendHtml = btn('data-bright-backend="css"', t("bright_css", "Programowe"), soft)
-            + btn('data-bright-backend="ddc"', t("bright_ddc", "Sprzętowe (DDC/CI)"), ab.backend === "ddc");
+            + btn('data-bright-backend="ddc"', t("bright_ddc", "Sprzętowe (DDC/CI)"), ab.backend === "ddc")
+            + btn('data-bright-backend="osd"', t("bright_osd", "Przyciski ekranu (OSD)"), ab.backend === "osd");
+        // OSD settings: steps counted by the owner (0 = not yet), which key
+        // brightens, "Kalibruj (zeruj)". Shown only with the osd backend.
+        const osd = (ab.osd && typeof ab.osd === "object") ? ab.osd : {};
+        const osdSteps = Number.isInteger(osd.steps) && osd.steps >= 0 && osd.steps <= 62 ? osd.steps : 0;
+        const osdHtml = ab.backend !== "osd" ? "" : `<span style="flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding-left:24px">`
+            + `<span style="color:var(--text-dim);font-weight:700">${esc(t("bright_osd_steps", "Kroki OSD"))}:</span>`
+            + btn('data-bright-osd-steps="-5"', "−5", false) + btn('data-bright-osd-steps="-1"', "−1", false)
+            + `<span data-bright-osd-steps-val style="min-width:32px;text-align:center;color:var(--text-primary);font-weight:700">${osdSteps}</span>`
+            + btn('data-bright-osd-steps="1"', "+1", false) + btn('data-bright-osd-steps="5"', "+5", false)
+            + `<span style="color:var(--text-dim);font-weight:700;margin-left:8px">${esc(t("bright_osd_brighter", "Jaśniej"))}:</span>`
+            + btn('data-bright-osd-key="right"', t("bright_osd_right", "Prawy"), osd.brighter_key !== "left")
+            + btn('data-bright-osd-key="left"', t("bright_osd_left", "Lewy"), osd.brighter_key === "left")
+            + (osdSteps > 0 ? btn('data-bright-osd-home="1"', t("bright_osd_home", "Kalibruj (zeruj)"), false) : "")
+            + `</span>`;
         // Calibration of the automatic curve: −5 / +5 percentage points.
         const boost = Number.isInteger(ab.boost_pct) ? ab.boost_pct : 0;
         const boostHtml = `<span style="color:var(--text-dim);font-weight:700">${esc(t("bright_boost", "Korekta auto"))}:</span>`
@@ -1630,7 +1685,8 @@ const Settings = {
             + `<span data-bright-boost-val style="min-width:44px;text-align:center;color:var(--text-primary);font-weight:700">${boost > 0 ? "+" : ""}${boost}%</span>`
             + btn('data-bright-boost="5"', "+5", false);
         const backText = Settings.brightnessBackendText(ab, t);
-        const backColor = ab.probe === "failed" ? "#d97706" : "var(--text-mid)";
+        const backColor = ab.probe === "failed" || (ab.backend === "osd" && typeof ab.reason === "string" && ab.reason.indexOf("osd_") === 0)
+            ? "#d97706" : "var(--text-mid)";
         const msg = Settings._bright.msg;
         return `<div data-bright-row data-bright-effective="${esc(eff)}" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:8px 12px;border-radius:12px;background:var(--card-bg);border:1px solid var(--card-border);font-size:11px;line-height:1.3">
             <span class="material-symbols-outlined" style="font-size:16px;color:${color}">brightness_6</span>
@@ -1639,6 +1695,7 @@ const Settings = {
             <span style="flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding-left:24px">${modeHtml}${slider}${pctHtml}</span>
             <span style="flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding-left:24px">${boostHtml}</span>
             <span style="flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding-left:24px"><span style="color:var(--text-dim);font-weight:700">${esc(t("bright_dimming", "Ściemnianie"))}:</span>${backendHtml}</span>
+            ${osdHtml}
             <span data-bright-backend-msg style="flex-basis:100%;padding-left:24px;color:${backColor}">${esc(backText)}</span>
             <span data-bright-msg style="flex-basis:100%;padding-left:24px;color:var(--text-mid)">${esc(msg)}</span>
         </div>`;
@@ -1683,21 +1740,211 @@ const Settings = {
         }
     },
 
+    /** Next ``osd_steps`` value: 0 (not counted) or 2..62 — 0 + 1 → 2,
+     *  2 − 1 → 0, clamped at 62. */
+    osdStepsNext(cur, delta) {
+        cur = Number.isInteger(cur) && cur >= 0 && cur <= 62 ? cur : 0;
+        let next = cur + delta;
+        if (next <= 0 || (cur >= 2 && next < 2)) return 0;
+        if (next < 2) next = 2;
+        return Math.min(62, next);
+    },
+
+    /** "Kalibruj (zeruj)": POST /api/brightness/osd_home (kiosk only). */
+    async brightOsdHome() {
+        const t = (typeof App !== "undefined" && App.t) ? App.t.bind(App) : ((k, d) => d);
+        try {
+            const res = await fetch("/api/brightness/osd_home", {
+                method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+            });
+            if (res.ok) Settings._brightSay("");
+            else if (res.status === 403) Settings._brightSay(t("bright_err_forbidden", "zmiana tylko z ekranu w aucie"));
+            else Settings._brightSay(t("bright_err", "nie udało się zapisać"));
+        } catch (e) {
+            Settings._brightSay(t("bright_err", "nie udało się zapisać"));
+        }
+    },
+
+    // Wskaźniki (Pro Micro gauge tap): data.gauges = web_viewer._gauges_summary
+    // (vehicle.fuel_gauge + vehicle.coolant_gauge), null while neither module
+    // runs. Fuel: "Zapisz punkt" Pusty / Rezerwa / Połowa / Pełny (the median
+    // of the last 30 s → fuel_sender.gauge_points), Wyczyść. Coolant: "Zimny
+    // silnik" (outside temperature — only after a long stop), "Silnik
+    // rozgrzany" (88 °C), Wyczyść. Kiosk-only POSTs; one delegated listener.
+    _gauges: { listening: false, sentAt: 0, msg: "" },
+
+    gaugesRowKey(g) {
+        if (!g || typeof g !== "object") return "null";
+        const f = g.fuel && typeof g.fuel === "object" ? g.fuel : {};
+        const c = g.coolant && typeof g.coolant === "object" ? g.coolant : {};
+        return JSON.stringify([g.connected === true, !!g.fuel, f.calibrated === true, f.points,
+            !!g.coolant, c.calibration, c.cold, c.warm, c.pending, c.obd === true,
+            Settings._gauges.msg]);
+    },
+
+    _gaugeNum(v, lo, hi) {
+        return typeof v === "number" && isFinite(v) && v >= lo && v <= hi ? v : null;
+    },
+
+    /** Live line: supply V, fuel %/ratio, coolant °C/ratio (plain text). */
+    gaugesLiveText(g, t) {
+        t = t || ((k, d) => d);
+        if (!g || typeof g !== "object") return "";
+        const n = Settings._gaugeNum;
+        const parts = [];
+        if (g.connected !== true) parts.push(t("gauges_offline", "Pro Micro niepodłączone"));
+        const sv = n(g.supply_v, 0, 20);
+        if (sv !== null) parts.push(t("gauges_supply", "zasilanie wskaźników") + " " + sv.toFixed(1).replace(".", ",") + " V");
+        const f = g.fuel && typeof g.fuel === "object" ? g.fuel : null;
+        if (f) {
+            const pct = n(f.pct, 0, 100);
+            const r = n(f.ratio, 0, 1.05);
+            if (pct !== null || r !== null) {
+                parts.push(t("gauges_fuel", "Paliwo") + " " + (pct !== null ? Math.round(pct) + "%" : "—")
+                    + (r !== null ? " (" + r.toFixed(3) + ")" : ""));
+            }
+        }
+        const c = g.coolant && typeof g.coolant === "object" ? g.coolant : null;
+        if (c) {
+            const tc = n(c.temp_c, -40, 150);
+            const r = n(c.ratio, 0, 1);
+            if (tc !== null || r !== null) {
+                parts.push(t("gauges_coolant", "Temperatura silnika") + " " + (tc !== null ? Math.round(tc) + "°C" : "—")
+                    + (r !== null ? " (" + r.toFixed(3) + ")" : ""));
+            }
+        }
+        return parts.join(" · ");
+    },
+
+    gaugesRowHtml(g, t) {
+        t = t || ((k, d) => d);
+        if (!g || typeof g !== "object") return "";
+        const esc = Settings._esc;
+        const btn = (attr, label) => `<button ${attr} style="padding:6px 12px;border-radius:8px;font-size:12px;font-weight:700;min-height:44px;background:var(--card-bg);color:var(--text-mid);border:1px solid var(--card-border)">${esc(label)}</button>`;
+        const line = (inner) => `<span style="flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding-left:24px">${inner}</span>`;
+        let html = "";
+        const f = g.fuel && typeof g.fuel === "object" ? g.fuel : null;
+        if (f) {
+            const pts = f.points && typeof f.points === "object" ? f.points : {};
+            const names = [["empty", t("gauges_point_empty", "Pusty")], ["reserve", t("gauges_point_reserve", "Rezerwa")],
+                ["half", t("gauges_point_half", "Połowa")], ["full", t("gauges_point_full", "Pełny")]];
+            const have = names.filter(([k]) => Settings._gaugeNum(pts[k], 0, 1.05) !== null).map(([, l]) => l);
+            const status = f.calibrated === true ? have.join(", ") : t("gauges_fuel_uncal", "zapisz co najmniej dwa punkty");
+            html += line(`<span style="color:var(--text-dim);font-weight:700">${esc(t("gauges_fuel", "Paliwo"))} — ${esc(t("gauges_save_point", "Zapisz punkt"))}:</span>`
+                + names.map(([k, l]) => btn(`data-gauge-fuel="${k}"`, l)).join("")
+                + btn('data-gauge-fuel="clear"', t("gauges_clear", "Wyczyść"))
+                + `<span style="color:var(--text-mid)">${esc(status)}</span>`);
+        }
+        const c = g.coolant && typeof g.coolant === "object" ? g.coolant : null;
+        if (c) {
+            const cal = { none: t("gauges_cool_none", "brak kalibracji"), cold: t("gauges_cool_cold", "tylko punkt zimny — przybliżona"),
+                warm: t("gauges_cool_warm", "tylko punkt ciepły — przybliżona"), full: t("gauges_cool_full", "skalibrowana") };
+            let status = Settings._brightHas(cal, c.calibration) ? cal[c.calibration] : cal.none;
+            if (c.pending === "cold_window") status += " · " + t("gauges_pending_cold", "zimny start — zbieram punkt zimny");
+            else if (c.pending === "wait_ambient") status += " · " + t("gauges_pending_ambient", "zimny start — czekam na temperaturę zewnętrzną");
+            if (c.obd === true) status += " · " + t("gauges_cool_obd", "OBD ma pierwszeństwo");
+            const warmC = Settings._gaugeNum(c.warm_c, 70, 105);
+            html += line(`<span style="color:var(--text-dim);font-weight:700">${esc(t("gauges_coolant", "Temperatura silnika"))}:</span>`
+                + btn('data-gauge-coolant="cold"', t("gauges_cold_btn", "Zimny silnik (≥ 6 h postoju)"))
+                + btn('data-gauge-coolant="warm"', t("gauges_warm_btn", "Silnik rozgrzany") + (warmC !== null ? " (" + Math.round(warmC) + "°C)" : ""))
+                + btn('data-gauge-coolant="clear"', t("gauges_clear", "Wyczyść"))
+                + `<span style="color:var(--text-mid)">${esc(status)}</span>`);
+        }
+        return `<div data-gauges-row style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:8px 12px;border-radius:12px;background:var(--card-bg);border:1px solid var(--card-border);font-size:11px;line-height:1.3">
+            <span class="material-symbols-outlined" style="font-size:16px;color:var(--color-primary)">speed</span>
+            <span style="color:var(--text-dim);font-weight:700">${esc(t("gauges_title", "Wskaźniki (Pro Micro)"))}:</span>
+            <span data-gauges-live style="color:var(--text-primary);font-weight:700">${esc(Settings.gaugesLiveText(g, t))}</span>
+            ${html}
+            <span data-gauges-msg style="flex-basis:100%;padding-left:24px;color:#d97706">${esc(Settings._gauges.msg)}</span>
+        </div>`;
+    },
+
+    gaugesLive(slot, g, t) {
+        if (!slot || !slot.querySelector) return;
+        const live = slot.querySelector("[data-gauges-live]");
+        if (live) live.textContent = Settings.gaugesLiveText(g, t);
+    },
+
+    _gaugesSay(text) {
+        Settings._gauges.msg = text;
+        const node = typeof document !== "undefined" ? document.querySelector("[data-gauges-msg]") : null;
+        if (node) node.textContent = text;
+    },
+
+    async gaugesSend(url, body) {
+        const t = (typeof App !== "undefined" && App.t) ? App.t.bind(App) : ((k, d) => d);
+        const errors = {
+            no_reading: t("gauges_err_no_reading", "brak odczytu ze wskaźnika (zapłon? Pro Micro?)"),
+            no_ambient: t("gauges_err_no_ambient", "brak temperatury zewnętrznej"),
+            not_monotonic: t("gauges_err_not_monotonic", "punkt nie pasuje do pozostałych — sprawdź stan baku"),
+            implausible: t("gauges_err_implausible", "punkty zimny/ciepły nie pasują do czujnika NTC"),
+            not_cold: t("gauges_err_not_cold", "silnik nie jest zimny — punkt zimny tylko po ≥ 6 h postoju"),
+            low_ratio: t("gauges_err_low_ratio", "odczyt bliski zera — sprawdź przewód czujnika (zwarcie / brak połączenia)"),
+        };
+        try {
+            const res = await fetch(url, {
+                method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+            });
+            if (res.ok) { Settings._gaugesSay(""); return; }
+            if (res.status === 403) { Settings._gaugesSay(t("bright_err_forbidden", "zmiana tylko z ekranu w aucie")); return; }
+            let code = "";
+            try { const j = await res.json(); code = j && typeof j.error === "string" ? j.error : ""; } catch (e) { code = ""; }
+            Settings._gaugesSay(Settings._brightHas(errors, code) ? errors[code] : t("gauges_err", "nie udało się zapisać"));
+        } catch (e) {
+            Settings._gaugesSay(t("gauges_err", "nie udało się zapisać"));
+        }
+    },
+
+    gaugesListen() {
+        const g = Settings._gauges;
+        if (g.listening || typeof document === "undefined" || !document.addEventListener) return;
+        g.listening = true;
+        document.addEventListener("click", (e) => {
+            const el = e.target && e.target.closest ? e.target.closest("[data-gauge-fuel],[data-gauge-coolant]") : null;
+            if (!el || typeof el.getAttribute !== "function") return;
+            const fuel = el.getAttribute("data-gauge-fuel");
+            const cool = el.getAttribute("data-gauge-coolant");
+            let req = null;
+            if (["empty", "reserve", "half", "full", "clear"].indexOf(fuel) >= 0) req = ["/api/gauges/fuel_point", { point: fuel }];
+            else if (["cold", "warm", "clear"].indexOf(cool) >= 0) req = ["/api/gauges/coolant", { action: cool }];
+            if (!req) return;
+            const now = Date.now();
+            if (now - g.sentAt < 1000) return;          // double tap
+            g.sentAt = now;
+            Settings.gaugesSend(req[0], req[1]);
+        });
+    },
+
     /** One delegated listener set for the row (installed once). */
     brightListen() {
         const b = Settings._bright;
         if (b.listening || typeof document === "undefined" || !document.addEventListener) return;
         b.listening = true;
         document.addEventListener("click", (e) => {
-            const el = e.target && e.target.closest ? e.target.closest("[data-bright-mode],[data-bright-backend],[data-bright-boost]") : null;
+            const el = e.target && e.target.closest ? e.target.closest("[data-bright-mode],[data-bright-backend],[data-bright-boost],[data-bright-osd-steps],[data-bright-osd-key],[data-bright-osd-home]") : null;
             if (!el || typeof el.getAttribute !== "function") return;
-            // Only the two whitelisted values of each — never text from the page.
+            // Only the whitelisted values of each — never text from the page.
             const mode = el.getAttribute("data-bright-mode");
             const backend = el.getAttribute("data-bright-backend");
             let body = null;
             const step = el.getAttribute("data-bright-boost");
+            const osdStep = el.getAttribute("data-bright-osd-steps");
+            const osdKey = el.getAttribute("data-bright-osd-key");
+            if (el.getAttribute("data-bright-osd-home") === "1") {
+                const now = Date.now();
+                if (now - b.sentAt < 500) return;
+                b.sentAt = now;
+                Settings.brightOsdHome();
+                return;
+            }
             if (mode === "auto" || mode === "manual") body = { brightness_mode: mode };
-            else if (backend === "css" || backend === "ddc") body = { brightness_backend: backend };
+            else if (backend === "css" || backend === "ddc" || backend === "osd") body = { brightness_backend: backend };
+            else if (osdKey === "right" || osdKey === "left") body = { brightness_osd_key: osdKey };
+            else if (osdStep === "1" || osdStep === "-1" || osdStep === "5" || osdStep === "-5") {
+                const ab = (typeof DataStore !== "undefined" && DataStore.getAll) ? (DataStore.getAll().auto_brightness || {}) : {};
+                const osd = (ab.osd && typeof ab.osd === "object") ? ab.osd : {};
+                body = { brightness_osd_steps: Settings.osdStepsNext(Number.isInteger(osd.steps) ? osd.steps : 0, Number(osdStep)) };
+            }
             else if (step === "5" || step === "-5") {
                 const ab = (typeof DataStore !== "undefined" && DataStore.getAll) ? (DataStore.getAll().auto_brightness || {}) : {};
                 const cur = Number.isInteger(ab.boost_pct) ? ab.boost_pct : 0;
@@ -1740,6 +1987,128 @@ const Settings = {
     // payload never carries the text of a message. data-* + ONE delegated
     // listener (voiceListen); the slider is never redrawn under the finger.
     _voice: { listening: false, down: false, inputAt: 0, sentAt: 0, testAt: 0, msg: "" },
+
+    // Paliwo (src/trip/fuel_log.py, data.fuel_log = web_viewer._fuel_log_summary):
+    // the manual consumption (POST /api/fuel/settings — kiosk only, saved to
+    // config/local.yaml, applied live) and the tank/reserve, read-only. The
+    // same value as A3 "Spalanie"; A3 stays the main place (refuels, odometer).
+    _fuel: { listening: false, sentAt: 0, msg: "" },
+
+    /** Row key: redraw only when something shown changes. */
+    fuelRowKey(fl) {
+        if (!fl || typeof fl !== "object") return "null";
+        return JSON.stringify([fl.enabled === true, fl.running === true, fl.manual_l100,
+            fl.avg_l100_effective, fl.consumption_source, fl.consumption_blend,
+            fl.tank_capacity_l, fl.reserve_l, fl.read_only === true]);
+    },
+
+    /** The row; '' when the module is off and nothing to set. Inline styles,
+     *  numbers type-checked, every text escaped. */
+    fuelRowHtml(fl, t) {
+        t = t || ((k, d) => d);
+        const esc = Settings._esc;
+        fl = (fl && typeof fl === "object") ? fl : {};
+        if (fl.enabled !== true) return "";
+        const num = (v, lo, hi) => typeof v === "number" && isFinite(v) && v >= lo && v <= hi;
+        const fmt = (v, d) => String(v.toFixed(d)).replace(".", ",");
+        // The exact stored value (like A3 "Spalanie"): rounding it here
+        // would make "Zapisz" without an edit change the stored value.
+        const manual = num(fl.manual_l100, 2, 30) ? String(fl.manual_l100).replace(".", ",") : "";
+        let now = "—";
+        if (num(fl.avg_l100_effective, 0, 100)) {
+            const src = fl.consumption_source === "manual" ? t("fuel_src_manual", "ręczne")
+                : (fl.consumption_blend === true ? t("fuel_src_blend", "mierzone + ręczne")
+                    : t("fuel_src_measured", "mierzone"));
+            now = fmt(fl.avg_l100_effective, 1) + " l/100 km (" + src + ")";
+        }
+        const tank = num(fl.tank_capacity_l, 0, 1000) ? fmt(fl.tank_capacity_l, 0) + " l" : "—";
+        const reserve = num(fl.reserve_l, 0, 500) ? fmt(fl.reserve_l, 0) + " l" : "—";
+        const btn = "min-height:48px;padding:0 16px;border-radius:10px;font-size:14px;font-weight:700;";
+        return `<div data-fuel-settings style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:8px 12px;border-radius:12px;background:var(--card-bg);border:1px solid var(--card-border);font-size:12px;line-height:1.3">
+            <span class="material-symbols-outlined" style="font-size:16px;color:var(--text-mid)">local_gas_station</span>
+            <span style="color:var(--text-dim);font-weight:700">${esc(t("fuel_settings_title", "Paliwo"))}:</span>
+            <span data-fuel-settings-now style="color:var(--text-primary);font-weight:700">${esc(t("fuel_settings_now", "Spalanie do szacunków"))}: ${esc(now)}</span>
+            ${fl.running !== true ? `<span style="flex-basis:100%;padding-left:24px;color:#d97706">${esc(t("fuel_settings_off", "dziennik tankowań nie działa — spalanie ręczne zadziała po jego włączeniu"))}</span>` : ""}
+            <span style="flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-left:24px">
+                <label style="display:flex;align-items:center;gap:6px;color:var(--text-dim);font-weight:700">${esc(t("fuel_manual_title", "Spalanie ręczne"))}
+                    <input data-fuel-manual type="text" inputmode="decimal" autocomplete="off" maxlength="6" value="${esc(manual)}" placeholder="—"
+                           style="width:96px;height:48px;font-size:20px;font-weight:700;padding:0 10px;border-radius:10px;border:2px solid var(--card-border);background:var(--color-surface);color:var(--color-on-surface)">
+                    <span>l/100 km</span>
+                </label>
+                <button type="button" data-fuel-manual-save style="${btn}border:none;background:var(--color-primary);color:#fff">${esc(t("fuel_save", "Zapisz"))}</button>
+                <button type="button" data-fuel-manual-clear style="${btn}border:1px solid var(--card-border);background:transparent;color:var(--text-mid)">${esc(t("fuel_manual_clear", "Wyczyść"))}</button>
+            </span>
+            <span style="flex-basis:100%;padding-left:24px;color:#d97706;font-weight:700">${esc(t("fuel_manual_note", "ręczne — po 2 tankowaniach do pełna będzie mierzone"))}</span>
+            <span data-fuel-settings-tank style="flex-basis:100%;padding-left:24px;color:var(--text-mid)">${esc(t("fuel_settings_tank", "Bak"))}: ${esc(tank)} · ${esc(t("fuel_settings_reserve", "Rezerwa"))}: ${esc(reserve)} <span style="color:var(--text-dim)">(${esc(t("fuel_settings_tank_hint", "pojemność i rezerwa: fuel_sender.* w konfiguracji"))})</span></span>
+            <span data-fuel-settings-msg style="flex-basis:100%;padding-left:24px;color:var(--text-mid)">${esc(Settings._fuel.msg)}</span>
+        </div>`;
+    },
+
+    /** True while the driver is typing the value (no redraw under the OSK). */
+    fuelTyping() {
+        const a = typeof document !== "undefined" ? document.activeElement : null;
+        return !!(a && a.hasAttribute && a.hasAttribute("data-fuel-manual"));
+    },
+
+    _fuelSay(text) {
+        Settings._fuel.msg = text;
+        const node = typeof document !== "undefined" ? document.querySelector("[data-fuel-settings-msg]") : null;
+        if (node) node.textContent = text;
+    },
+
+    /** POST {manual_l100} (string from the field, or null to clear). */
+    async fuelSave(value) {
+        const t = (typeof App !== "undefined" && App.t) ? App.t.bind(App) : ((k, d) => d);
+        const now = Date.now();
+        if (now - Settings._fuel.sentAt < 500) return;      // double tap
+        Settings._fuel.sentAt = now;
+        try {
+            const res = await fetch("/api/fuel/settings", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ manual_l100: value }),
+            });
+            let body = {};
+            try { body = await res.json(); } catch (e) { /* not JSON */ }
+            if (res.ok && body && body.ok) {
+                let text = value === null ? t("fuel_manual_cleared", "Spalanie ręczne wyłączone")
+                    : t("fuel_manual_saved", "Zapisano spalanie ręczne");
+                if (body.persisted === false) text += " — " + t("fuel_manual_not_persisted", "zapisano tylko do restartu (błąd zapisu konfiguracji)");
+                Settings._fuelSay(text);
+            } else if (res.status === 403) Settings._fuelSay(t("fuel_err_kiosk", "Tylko z ekranu w aucie"));
+            else if (res.status === 429) Settings._fuelSay(t("fuel_err_busy", "Za szybko — spróbuj za chwilę"));
+            else if (body && body.error === "manual_range") Settings._fuelSay(t("fuel_err_manual_range", "Spalanie: od 2 do 30 l/100 km"));
+            else Settings._fuelSay(t("fuel_err_other", "Nie udało się zapisać"));
+        } catch (e) {
+            Settings._fuelSay(t("fuel_err_other", "Nie udało się zapisać"));
+        }
+    },
+
+    /** One delegated click listener for the row (installed once). */
+    fuelListen() {
+        const f = Settings._fuel;
+        if (f.listening || typeof document === "undefined" || !document.addEventListener) return;
+        f.listening = true;
+        document.addEventListener("click", (e) => {
+            const el = e.target && e.target.closest
+                ? e.target.closest("[data-fuel-manual-save],[data-fuel-manual-clear]") : null;
+            if (!el || typeof el.hasAttribute !== "function") return;
+            if (el.hasAttribute("data-fuel-manual-clear")) {
+                Settings.fuelSave(null);
+                return;
+            }
+            const field = document.querySelector("[data-fuel-manual]");
+            const v = field && typeof field.value === "string" ? field.value.trim() : "";
+            // Only "Wyczyść" clears: an empty field on "Zapisz" (e.g. drawn
+            // before the value arrived) must not wipe the stored value.
+            if (v === "") {
+                const t = (typeof App !== "undefined" && App.t) ? App.t.bind(App) : ((k, d) => d);
+                Settings._fuelSay(t("fuel_err_manual_required", "Wpisz spalanie"));
+                return;
+            }
+            Settings.fuelSave(v);
+        });
+    },
     _voiceCats: [
         ["weather", "voice_cat_weather", "pogoda"],
         ["traffic", "voice_cat_traffic", "utrudnienia"],
@@ -2077,9 +2446,128 @@ const Settings = {
             const res = await fetch("/api/aa/config");
             const data = await res.json();
             Settings._aa.autoRestart = !!data.auto_restart;
+            Settings._aa.picture = Settings.aaPictureNorm(data.picture);
             Settings._aa.loaded = true;
-            App.navigateTo("settings");
+            // Only redraw Settings while it is on screen (a delayed refresh
+            // after an AA restart must not pull the driver back here).
+            if (!App.getCurrentScreen || App.getCurrentScreen() === "settings") {
+                App.navigateTo("settings");
+            }
         } catch (e) {}
+    },
+
+    /** Server AA picture settings → known values only (anything else is
+     *  shown as "none selected", never put into the markup). */
+    aaPictureNorm(p) {
+        if (!p || typeof p !== "object") return null;
+        const fit = p.fit === "crop" ? "widescreen" : p.fit;
+        return {
+            fit: Settings.AA_FITS.includes(fit) ? fit : null,
+            resolution: Settings.AA_RESOLUTIONS.includes(p.resolution) ? p.resolution : null,
+            dpi: Number.isInteger(p.dpi) && p.dpi >= 80 && p.dpi <= 400 ? p.dpi : null,
+            restart_needed: p.restart_needed === true,
+        };
+    },
+
+    /** One choice button of the AA picture card; `v` is one of the
+     *  Settings.AA_* constants (never a server string). */
+    aaChoiceBtn(field, v, label, current) {
+        const isActive = v === current;
+        const style = (isActive
+            ? `background:var(--color-primary);color:#fff;border:1px solid var(--color-primary)`
+            : `background:var(--card-bg);color:var(--text-mid);border:1px solid var(--card-border)`)
+            + ";min-height:44px;min-width:44px";
+        const arg = typeof v === "number" ? String(v) : `'${v}'`;
+        return `<button class="px-3 py-2 rounded-lg text-xs font-bold hover:opacity-80" style="${style}" data-aa-${field}="${v}" aria-pressed="${isActive}" onclick="Settings.setAAPicture('${field}', ${arg})">${label}</button>`;
+    },
+
+    /** Settings → "Obraz Android Auto" (`aa` = Settings._aa). Values in the
+     *  markup are the Settings.AA_* constants; the server's copy (already
+     *  normalised by aaPictureNorm) only decides which button is lit and
+     *  whether the "restart AA now" row shows. All text is escaped. */
+    aaPictureCardHtml(aa, t) {
+        const esc = Settings._esc;
+        const p = (aa && aa.picture) || {};
+        const fitLabels = {
+            widescreen: t("aa_fit_widescreen", "Szeroki (zalecany)"),
+            stretch: t("aa_fit_stretch", "Rozciągnięty"),
+        };
+        const row = (title, desc, buttons) => `
+            <p class="text-[10px] font-bold uppercase tracking-wider mt-3 mb-1" style="color:var(--text-dim)">${esc(title)}</p>
+            <p class="text-[10px] mb-2" style="color:var(--text-dim)">${esc(desc)}</p>
+            <div class="flex gap-2" style="flex-wrap:wrap">${buttons}</div>`;
+        const restarting = !!(aa && aa.restarting);
+        const restart = p.restart_needed === true ? `
+            <div class="flex items-center justify-between gap-3 mt-3 rounded-lg" style="background:var(--color-surface);padding:10px" data-aa-picture-pending>
+                <p class="text-xs" style="color:var(--color-on-surface)">${esc(t("aa_picture_pending", "Android Auto działa jeszcze z poprzednimi ustawieniami obrazu."))}</p>
+                <button class="px-3 py-2 rounded-lg text-xs font-bold hover:opacity-80 flex items-center gap-1"
+                        style="background:var(--color-primary);color:#fff;min-height:44px"
+                        onclick="Settings.restartAAConfirm()" ${restarting ? "disabled" : ""}>
+                    <span class="material-symbols-outlined text-sm">sync</span>
+                    ${esc(restarting ? t("aa_restarting", "Restartowanie...") : t("aa_restart_now", "Restartuj AA teraz"))}
+                </button>
+            </div>` : "";
+        return `<div class="rounded-xl p-3 mt-3" style="background:var(--card-bg);border:1px solid var(--card-border)" data-aa-picture>
+            <p class="text-[10px] font-bold uppercase tracking-wider" style="color:var(--text-dim)">${esc(t("aa_picture", "Obraz Android Auto"))}</p>
+            <p class="text-[10px]" style="color:var(--text-dim)">${esc(t("aa_picture_hint", "Zmiana działa po restarcie AA (przycisk poniżej) albo przy następnym uruchomieniu auta."))}</p>
+            ${row(t("aa_fit", "Tryb obrazu AA"),
+                  t("aa_fit_desc", "Szeroki: telefon sam układa ekran w proporcjach panelu — nic nie jest rozciągane ani ucinane."),
+                  Settings.AA_FITS.map((v) => Settings.aaChoiceBtn("fit", v, esc(fitLabels[v]), p.fit)).join(""))}
+            ${row(t("aa_resolution", "Rozdzielczość AA"),
+                  t("aa_resolution_desc", "1080p: ostrzejszy tekst, ale więcej pracy dla telefonu i komputera."),
+                  Settings.AA_RESOLUTIONS.map((v) => Settings.aaChoiceBtn("resolution", v, v, p.resolution)).join(""))}
+            ${row(t("aa_dpi", "Skala AA (DPI)"),
+                  t("aa_dpi_desc", "Więcej = większe przyciski i napisy, mniej szczegółów mapy."),
+                  Settings.AA_DPI_STEPS.map((v) => Settings.aaChoiceBtn("dpi", v, String(v), p.dpi)).join(""))}
+            ${restart}
+            <p class="text-xs mt-2" style="color:${aa && aa.pictureNoteWarn ? "#fbbf24" : "#f87171"}" role="status" data-aa-picture-note>${esc((aa && aa.pictureNote) || "")}</p>
+        </div>`;
+    },
+
+    /** Settings → "Obraz Android Auto": save one of fit / resolution / dpi
+     *  through POST /api/config. Never restarts AA — the card offers the
+     *  restart button when the running AA uses other settings. */
+    async setAAPicture(field, value) {
+        const keys = { fit: "aa_fit", resolution: "aa_resolution", dpi: "aa_dpi" };
+        const allowed = { fit: Settings.AA_FITS, resolution: Settings.AA_RESOLUTIONS,
+                          dpi: Settings.AA_DPI_STEPS };
+        if (!keys[field] || !allowed[field].includes(value) || Settings._aa.pictureBusy) return;
+        const t = (k, fb) => App.t(k, fb);
+        const prev = Settings._aa.picture;
+        Settings._aa.picture = Object.assign({ fit: null, resolution: null, dpi: null,
+                                               restart_needed: false }, prev || {},
+                                             { [field]: value });
+        Settings._aa.pictureNote = "";
+        Settings._aa.pictureNoteWarn = false;
+        Settings._aa.pictureBusy = true;
+        App.navigateTo("settings");
+        try {
+            const res = await fetch("/api/config", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ [keys[field]]: value }),
+            });
+            const body = await res.json();
+            if (!res.ok || !body || body.ok !== true) throw new Error("refused");
+            const fresh = Settings.aaPictureNorm(body.aa_settings);
+            if (fresh) Settings._aa.picture = fresh;
+            if (body.persisted === false) {
+                // Saved in memory only: every engine-off is a hard power
+                // cut, so the setting is lost at the next car start (amber:
+                // a warning, not a refusal).
+                Settings._aa.pictureNote = t("aa_picture_not_persisted",
+                    "Nie zapisano na dysku — ustawienie zniknie po wyłączeniu auta");
+                Settings._aa.pictureNoteWarn = true;
+            }
+        } catch (e) {
+            Settings._aa.picture = prev;
+            Settings._aa.pictureNote = t("aa_picture_refused", "Nie udało się zapisać ustawienia AA");
+        } finally {
+            Settings._aa.pictureBusy = false;
+        }
+        if (!App.getCurrentScreen || App.getCurrentScreen() === "settings") {
+            App.navigateTo("settings");
+        }
     },
 
     async toggleAAAutoRestart() {
@@ -2098,6 +2586,58 @@ const Settings = {
         }
     },
 
+    /** "Restartuj AA teraz" on the picture card: with a live AA session
+     *  (navigation, a call) ask first — a stray tap must not drop it. Not
+     *  connected: restart at once. */
+    restartAAConfirm() {
+        if (Settings._aa.restarting) return;
+        if (Settings._aa.liveStatus !== "connected") {
+            Settings.restartAA();
+            return;
+        }
+        const esc = Settings._esc;
+        const t = (k, fb) => App.t(k, fb);
+        let overlay = document.getElementById("aa-restart-modal");
+        if (!overlay) {
+            overlay = document.createElement("div");
+            overlay.id = "aa-restart-modal";
+            document.body.appendChild(overlay);
+        }
+        overlay.className = "fixed inset-0 flex items-center justify-center p-4";
+        overlay.style.background = "rgba(0,0,0,0.85)";
+        overlay.style.zIndex = "200";
+        overlay.innerHTML = `
+            <div class="rounded-2xl p-6 shadow-2xl text-center"
+                 style="width:380px;max-width:100%;background:var(--card-bg);border:1px solid var(--card-border);color:var(--color-on-surface)">
+                <p class="text-xs mb-6" style="color:var(--text-mid)" data-aa-restart-confirm>${esc(t("aa_restart_confirm", "Android Auto rozłączy się na ok. 10 s (nawigacja/rozmowa). Restartować teraz?"))}</p>
+                <div class="flex gap-3 justify-center">
+                    <button class="rounded-xl text-xs font-bold hover:opacity-80"
+                            style="background:var(--card-border);color:var(--text-mid);padding:10px 20px;min-height:44px"
+                            onclick="document.getElementById('aa-restart-modal').remove()">
+                        ${esc(t("cancel", "Anuluj"))}
+                    </button>
+                    <button class="rounded-xl text-xs font-bold hover:opacity-80"
+                            style="background:var(--color-primary);color:#fff;padding:10px 24px;min-height:44px"
+                            onclick="document.getElementById('aa-restart-modal').remove(); Settings.restartAA()">
+                        ${esc(t("aa_restart_now", "Restartuj AA teraz"))}
+                    </button>
+                </div>
+            </div>`;
+    },
+
+    /** Live push: keep the card's "restart AA" hint true to what is
+     *  running (AA may be restarted from A2, by the watchdog or by a car
+     *  restart while the kiosk stays up). Returns true if it changed. */
+    aaLiveSync(data) {
+        if (!data) return false;
+        if (typeof data.aa_status === "string") Settings._aa.liveStatus = data.aa_status;
+        const p = Settings._aa.picture;
+        if (!p || typeof data.aa_restart_needed !== "boolean"
+            || p.restart_needed === data.aa_restart_needed) return false;
+        p.restart_needed = data.aa_restart_needed;
+        return true;
+    },
+
     async restartAA() {
         Settings._aa.restarting = true;
         App.navigateTo("settings");
@@ -2106,8 +2646,13 @@ const Settings = {
         } catch (e) {}
         setTimeout(() => {
             Settings._aa.restarting = false;
-            App.navigateTo("settings");
+            if (!App.getCurrentScreen || App.getCurrentScreen() === "settings") {
+                App.navigateTo("settings");
+            }
         }, 3000);
+        // restart() takes ~10 s; then the running AA has the new picture
+        // settings and the "restart AA" hint goes away.
+        setTimeout(() => Settings.aaLoad(true), 15000);
     },
 
     async modulesLoad(force) {
@@ -2929,6 +3474,10 @@ App.registerScreen("settings", (() => {
 
     /** The "Komunikaty głosowe" row as drawn. */
     let _voiceKey = "null";
+    /** The "Paliwo" row as drawn (Settings.fuelRowKey). */
+    let _fuelKey = "null";
+    /** The "Wskaźniki" row as drawn (Settings.gaugesRowKey). */
+    let _gaugesKey = "null";
     function _voiceKeyOf(data) {
         return Settings.voiceRowKey(data && data.voice_announce);
     }
@@ -2948,6 +3497,10 @@ App.registerScreen("settings", (() => {
      *  re-render — that would reset the scroll position and the OSK. */
     function update(data) {
         const t = App.t.bind(App);
+        if (Settings.aaLiveSync(data)) {
+            const card = document.querySelector("[data-aa-picture]");
+            if (card) card.outerHTML = Settings.aaPictureCardHtml(Settings._aa, t);
+        }
         const key = _tetherKeyOf(data);
         if (key !== _tetherKey) {
             const slot = document.querySelector("[data-tether-slot]");
@@ -3071,6 +3624,27 @@ App.registerScreen("settings", (() => {
                 slot.innerHTML = Settings.voiceRowHtml(data && data.voice_announce, t);
             }
         }
+        const fuelKey = Settings.fuelRowKey(data && data.fuel_log);
+        if (fuelKey !== _fuelKey && !Settings.fuelTyping()) {
+            const slot = document.querySelector("[data-fuel-settings-slot]");
+            if (slot) {
+                _fuelKey = fuelKey;
+                // The row may first appear here: its listener comes with it.
+                if (data && data.fuel_log) Settings.fuelListen();
+                slot.innerHTML = Settings.fuelRowHtml(data && data.fuel_log, t);
+            }
+        }
+        const gaugesKey = Settings.gaugesRowKey(data && data.gauges);
+        const gaugesSlot = document.querySelector("[data-gauges-slot]");
+        if (gaugesSlot) {
+            if (gaugesKey !== _gaugesKey) {
+                _gaugesKey = gaugesKey;
+                if (data && data.gauges) Settings.gaugesListen();
+                gaugesSlot.innerHTML = Settings.gaugesRowHtml(data && data.gauges, t);
+            } else if (data && data.gauges) {
+                Settings.gaugesLive(gaugesSlot, data.gauges, t);
+            }
+        }
         const gpsKey = _gpsKeyOf(data);
         if (gpsKey !== _gpsKey) {
             const slot = document.querySelector("[data-gps-slot]");
@@ -3097,6 +3671,10 @@ App.registerScreen("settings", (() => {
         _remoteKey = _remoteKeyOf(data);
         _brightKey = _brightKeyOf(data);
         _voiceKey = _voiceKeyOf(data);
+        _fuelKey = Settings.fuelRowKey(data && data.fuel_log);
+        if (data && data.fuel_log) Settings.fuelListen();
+        _gaugesKey = Settings.gaugesRowKey(data && data.gauges);
+        if (data && data.gauges) Settings.gaugesListen();
         const paired = Settings._btPaired;
         const discovered = Settings._btDiscovered;
         const scanning = Settings._btScanning;
@@ -3112,6 +3690,7 @@ App.registerScreen("settings", (() => {
         }
         Settings.wifiLoad();
         Settings.modulesLoad();
+        Settings.aaLiveSync(data);
         Settings.aaLoad();
         if (data && data.crash_sms) {
             Settings.crashListen();
@@ -3151,6 +3730,14 @@ App.registerScreen("settings", (() => {
                                 ${_themeBtn("modern", "Modern", config.theme)}
                                 ${_themeBtn("autodelta", "Autodelta", config.theme)}
                             </div>
+                            <!-- Skala interfejsu (display.dashboard.ui_scale):
+                                 applied live by App.setUiScale, saved to
+                                 config/local.yaml through POST /api/config. -->
+                            <p class="text-[10px] font-bold uppercase tracking-wider mt-3 mb-2" style="color:var(--text-dim)">${t("ui_scale", "Skala interfejsu")}</p>
+                            <div class="flex gap-2" data-ui-scale-row>
+                                ${UI_SCALE_STEPS.map((v) => _uiScaleBtn(v, App.getUiScale ? App.getUiScale() : 1)).join("")}
+                            </div>
+                            <p class="text-xs mt-2" style="color:#f87171" data-ui-scale-note role="status"></p>
                         </div>
                         <!-- Language + Units -->
                         <div class="rounded-xl p-3 flex gap-6" style="background:var(--card-bg);border:1px solid var(--card-border)">
@@ -3184,6 +3771,13 @@ App.registerScreen("settings", (() => {
                              volume, categories, "Powiedz test". Empty slot =
                              module off; update() swaps it. -->
                         <div data-voice-slot style="display:contents">${Settings.voiceRowHtml(data && data.voice_announce, t)}</div>
+                        <!-- Paliwo (modules.fuel_log): manual consumption, tank
+                             and reserve (read-only). Empty slot = module off. -->
+                        <div data-fuel-settings-slot style="display:contents">${Settings.fuelRowHtml(data && data.fuel_log, t)}</div>
+                        <!-- Wskaźniki (Pro Micro gauge tap: modules.fuel_sender /
+                             coolant_gauge): calibration points. Empty slot =
+                             neither module publishes; update() swaps it. -->
+                        <div data-gauges-slot style="display:contents">${Settings.gaugesRowHtml(data && data.gauges, t)}</div>
                         <!-- Wybudzanie (modules.remote_session, buffered build):
                              last wake, refusals, Nano link — read-only; the
                              buttons are in the global banner. -->
@@ -3243,7 +3837,7 @@ App.registerScreen("settings", (() => {
                                         class="flex-1 px-2 py-1 rounded text-xs"
                                         style="background:var(--color-surface);color:var(--text-primary);border:1px solid var(--card-border)">
                                     <button onclick="Settings.wifiTogglePwd()"
-                                        class="px-2 py-1 text-[9px] font-bold rounded"
+                                        class="px-3 py-2 text-xs font-bold rounded"
                                         style="background:var(--card-border);color:var(--text-mid)">${Settings._wifi.showPwd ? t("hide","Hide") : t("show","Show")}</button>
                                 </div>
                                 <div class="flex items-center gap-2">
@@ -3255,7 +3849,7 @@ App.registerScreen("settings", (() => {
                                     <span class="text-[9px]" style="color:var(--text-dim)">${Settings._wifi.channel >= 36 ? "5 GHz" : "2.4 GHz"}</span>
                                     <button onclick="Settings.wifiSave()"
                                         ${Settings._wifi.saving ? 'disabled' : ''}
-                                        class="ml-auto px-3 py-1 bg-green-600 text-white text-[10px] font-bold rounded hover:bg-green-500 ${Settings._wifi.saving ? 'opacity-50 cursor-not-allowed' : ''}">${Settings._wifi.saving ? t("saving","Saving...") : t("save","Save")}</button>
+                                        class="ml-auto px-4 py-2 bg-green-600 text-white text-xs font-bold rounded hover:bg-green-500 ${Settings._wifi.saving ? 'opacity-50 cursor-not-allowed' : ''}">${Settings._wifi.saving ? t("saving","Saving...") : t("save","Save")}</button>
                                 </div>
                                 ${Settings._wifi.status ? `<p class="text-[10px]" style="color:var(--text-mid)">${Settings._wifi.status}</p>` : ""}
                                 <!-- Internet Share (ALFA-NET secondary AP). Only viable on a
@@ -3289,7 +3883,7 @@ App.registerScreen("settings", (() => {
                                             class="flex-1 px-2 py-1 rounded text-xs"
                                             style="background:var(--color-surface);color:var(--text-primary);border:1px solid var(--card-border)">
                                         <button onclick="Settings._wifi.showAlfaPwd = !Settings._wifi.showAlfaPwd; App.navigateTo('settings')"
-                                            class="px-2 py-1 text-[9px] font-bold rounded"
+                                            class="px-3 py-2 text-xs font-bold rounded"
                                             style="background:var(--card-border);color:var(--text-mid)">${Settings._wifi.showAlfaPwd ? t("hide","Hide") : t("show","Show")}</button>
                                     </div>` : `
                                     <p class="text-[9px]" style="color:var(--text-dim)">${t("internet_share_needs_dongle","Plug a USB Wi-Fi dongle to enable internet sharing without dropping Android Auto.")}</p>`}
@@ -3315,12 +3909,12 @@ App.registerScreen("settings", (() => {
                                 ${_toggle(Settings._radio.bt && Settings._radio.bt.powered, "Settings.toggleBT()")}
                             </div>
                             <div class="flex gap-1">
-                                <button class="text-[9px] font-bold px-2 py-1 rounded hover:opacity-80 ${(Settings._radio.bt && Settings._radio.bt.powered) ? '' : 'opacity-50 cursor-not-allowed'}"
+                                <button class="text-xs font-bold px-3 py-2 rounded hover:opacity-80 ${(Settings._radio.bt && Settings._radio.bt.powered) ? '' : 'opacity-50 cursor-not-allowed'}"
                                         style="background:var(--card-border);color:var(--text-mid)"
                                         ${(Settings._radio.bt && Settings._radio.bt.powered) ? 'onclick="Settings.btMakeDiscoverable()"' : 'disabled'}>
                                     ${t("bt_discoverable","Discoverable")}
                                 </button>
-                                <button class="text-[9px] font-bold px-2 py-1 rounded hover:opacity-80 ${(Settings._radio.bt && Settings._radio.bt.powered) ? '' : 'opacity-50 cursor-not-allowed'}"
+                                <button class="text-xs font-bold px-3 py-2 rounded hover:opacity-80 ${(Settings._radio.bt && Settings._radio.bt.powered) ? '' : 'opacity-50 cursor-not-allowed'}"
                                         style="background:var(--card-border);color:var(--text-mid)"
                                         ${(Settings._radio.bt && Settings._radio.bt.powered) ? 'onclick="Settings.btScan()"' : 'disabled'}>
                                     ${scanning ? `<span class="animate-pulse">${t("bt_scanning","Scanning...")}</span>` : t("bt_scan", "Scan")}
@@ -3366,6 +3960,9 @@ App.registerScreen("settings", (() => {
                     </div>
                     <div data-modules-card>${Settings.modulesCardHtml(Settings._modules, t)}</div>
                 </div>
+                <!-- Android Auto picture (multimedia.aa_fit / aa_resolution /
+                     aa_dpi) — POST /api/config, used from the next AA start. -->
+                ${Settings.aaPictureCardHtml(Settings._aa, t)}
                 <!-- System & Kiosk Control -->
                 <div class="rounded-xl p-3 mt-3" style="background:var(--card-bg);border:1px solid var(--card-border)">
                     <div class="flex items-center justify-between mb-3 gap-2 flex-wrap">
@@ -3449,14 +4046,14 @@ App.registerScreen("settings", (() => {
         if (!mac) {
             actions = "";
         } else if (type === "discovered") {
-            actions = `<button class="text-[8px] font-bold px-2 py-1 rounded bg-blue-600 text-white hover:bg-blue-500" onclick="Settings.btPair('${mac}')">${t("bt_pair","Pair")}</button>`;
+            actions = `<button class="text-xs font-bold px-3 py-2 rounded bg-blue-600 text-white hover:bg-blue-500" onclick="Settings.btPair('${mac}')">${t("bt_pair","Pair")}</button>`;
         } else if (isConnected) {
-            actions = `<button class="text-[8px] font-bold px-2 py-1 rounded bg-red-600/20 text-red-400 hover:bg-red-600/30" onclick="Settings.btDisconnect()">${t("bt_disconnect","Disconnect")}</button>`;
+            actions = `<button class="text-xs font-bold px-3 py-2 rounded bg-red-600/20 text-red-400 hover:bg-red-600/30" onclick="Settings.btDisconnect()">${t("bt_disconnect","Disconnect")}</button>`;
         } else {
             actions = `<div class="flex gap-1">
-                <button class="text-[8px] font-bold px-2 py-1 rounded bg-green-700 text-white hover:bg-green-600" onclick="Settings.btConnect('${mac}')">${t("bt_connect","Connect")}</button>
-                <button class="text-[8px] font-bold px-1.5 py-1 rounded hover:opacity-80" style="background:var(--card-border);color:var(--text-mid)" onclick="Settings.btRemove('${mac}')" title="${t("bt_remove","Remove")}">
-                    <span class="material-symbols-outlined" style="font-size:12px;">delete</span>
+                <button class="text-xs font-bold px-3 py-2 rounded bg-green-700 text-white hover:bg-green-600" onclick="Settings.btConnect('${mac}')">${t("bt_connect","Connect")}</button>
+                <button class="text-xs font-bold px-2 py-2 rounded hover:opacity-80" style="background:var(--card-border);color:var(--text-mid)" onclick="Settings.btRemove('${mac}')" title="${t("bt_remove","Remove")}">
+                    <span class="material-symbols-outlined" style="font-size:18px;">delete</span>
                 </button>
             </div>`;
         }
@@ -3515,7 +4112,7 @@ App.registerScreen("settings", (() => {
                     html += `<td class="py-1.5">
                         <span class="inline-flex items-center gap-1">
                             <span class="animate-pulse font-bold" style="color:var(--color-primary)">Press button...</span>
-                            <button class="text-[9px] px-1.5 py-0.5 rounded font-bold hover:opacity-80"
+                            <button class="text-xs px-3 py-1.5 rounded font-bold hover:opacity-80"
                                     style="background:var(--card-border);color:var(--text-dim)"
                                     onclick="Settings.swcLearnCancel()">Cancel</button>
                         </span>
@@ -3524,10 +4121,10 @@ App.registerScreen("settings", (() => {
                     html += `<td class="py-1.5">
                         <span class="inline-flex items-center gap-1">
                             <span class="font-bold" style="color:var(--color-on-surface)">${cur || "---"}</span>
-                            <button class="text-[9px] px-1.5 py-0.5 rounded font-bold hover:opacity-80"
+                            <button class="text-xs px-3 py-1.5 rounded font-bold hover:opacity-80"
                                     style="background:var(--color-primary);color:#fff"
                                     onclick="Settings.swcLearnStart('${action}',${pod})">
-                                <span class="material-symbols-outlined" style="font-size:11px;vertical-align:-1px">tune</span>
+                                <span class="material-symbols-outlined" style="font-size:16px;vertical-align:-1px">tune</span>
                             </button>
                         </span>
                     </td>`;
@@ -3573,21 +4170,32 @@ App.registerScreen("settings", (() => {
         const style = isActive
             ? `background:var(--color-primary);color:#fff;border:1px solid var(--color-primary)`
             : `background:var(--card-bg);color:var(--text-mid);border:1px solid var(--card-border)`;
-        return `<button class="px-3 py-1.5 rounded-lg text-xs font-bold hover:opacity-80" style="${style}" onclick="App.setTheme('${v}')">${label}</button>`;
+        return `<button class="px-3 py-2 rounded-lg text-xs font-bold hover:opacity-80" style="${style}" onclick="App.setTheme('${v}')">${label}</button>`;
+    }
+    // Settings → Motyw → "Skala interfejsu" steps (src/dashboard/ui_scale.py
+    // UI_SCALE_PRESETS); the server accepts any value 0.8..1.5.
+    const UI_SCALE_STEPS = [0.9, 1.0, 1.1, 1.25, 1.4];
+    function _uiScaleBtn(v, current) {
+        const isActive = Math.abs(v - Number(current)) < 0.005;
+        const style = isActive
+            ? `background:var(--color-primary);color:#fff;border:1px solid var(--color-primary)`
+            : `background:var(--card-bg);color:var(--text-mid);border:1px solid var(--card-border)`;
+        // v is one of the constants above — a plain number in the markup.
+        return `<button class="px-3 py-2 rounded-lg text-xs font-bold hover:opacity-80" style="${style}" data-ui-scale="${v}" onclick="App.setUiScale(${v})">${Math.round(v * 100)}%</button>`;
     }
     function _langBtn(v, label, current) {
         const isActive = v === current;
         const style = isActive
             ? `background:var(--color-primary);color:#fff`
             : `background:var(--card-border);color:var(--text-dim)`;
-        return `<button class="px-2 py-1 rounded text-xs font-bold hover:opacity-80" style="${style}" onclick="App.setLang('${v}')">${label}</button>`;
+        return `<button class="px-3 py-2 rounded text-xs font-bold hover:opacity-80" style="${style}" onclick="App.setLang('${v}')">${label}</button>`;
     }
     function _unitBtn(v, label, current, type) {
         const isActive = v === current;
         const style = isActive
             ? `background:var(--color-primary);color:#fff`
             : `background:var(--card-border);color:var(--text-dim)`;
-        return `<button class="px-2 py-1 rounded text-xs font-bold hover:opacity-80" style="${style}" onclick="Settings.setUnit('${type}','${v}')">${label}</button>`;
+        return `<button class="px-3 py-2 rounded text-xs font-bold hover:opacity-80" style="${style}" onclick="Settings.setUnit('${type}','${v}')">${label}</button>`;
     }
 
     return { render, update };

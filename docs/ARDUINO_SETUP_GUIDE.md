@@ -15,7 +15,7 @@ You will end up with:
 
 | Board | Role | Sketch | USB device |
 |-------|------|--------|------------|
-| **Arduino Pro Micro** (ATmega32U4) — *on the M910q USB, sleeps with it* | Inputs — buttons, rotary encoder, SWC, light sensor, fuel sender | `arduino/rotary_encoder/rotary_encoder.ino` | `/dev/ttyACM0` (also USB HID keyboard) |
+| **Arduino Pro Micro** (ATmega32U4) — *on the M910q USB, sleeps with it* | Inputs — two button ladders (SWC + knob panel), stalk button, screen brightness via the panel's OSD keys (PC817), BH1750 light sensor, fuel/coolant gauge taps | `arduino/rotary_encoder/rotary_encoder.ino` | `/dev/ttyACM0` (also USB HID keyboard) |
 | **Arduino Nano** (ATmega328P, CH340) — *always on, own 5 V* | 4-window remote, BLE-gated trunk button, **display backlight PWM** | `arduino/output_controller/output_controller.ino` | `/dev/ttyUSB0` |
 | **Arduino Nano #2** (ATmega328P, CH340) — *always on, own 5 V (presses the power button)* | **Vehicle sensor hub** — doors/bonnet/trunk, handbrake, ignition, rain, DS18B20 temp, (opt.) parking, cruise/immo/airbag | `arduino/sensor_hub/sensor_hub.ino` | `/dev/ttyUSB1` |
 
@@ -185,7 +185,7 @@ box, install each of these one at a time — click the entry, then
 
 | Library | Used by | Notes |
 |---------|---------|-------|
-| **HID-Project** by NicoHood | Pro Micro | Provides `Consumer.write(MEDIA_*)` — media-key HID support |
+| **HID-Project** by NicoHood | Pro Micro | Provides `Consumer.write(MEDIA_*)` — media-key HID support. Version 2.8.4 is pinned in `sketch.yaml`. **Do not** install the separate "Keyboard" library (macro/enum clash). `Wire` and `EEPROM` ship with the board package. |
 | **ArduinoJson** by Benoit Blanchon | Nano | **Version 7.x** (the sketch uses the v7 `JsonDocument` API) |
 | **RCSwitch** by sui77 | Nano | Required for the 433 MHz window-remote decoder |
 | **SoftwareSerial** | Nano | Bundled with the IDE — no install needed. Used for the HM-10 BLE module on D3/D4. |
@@ -200,12 +200,15 @@ The IDE downloads and installs them into `~/Arduino/libraries/`.
 
 In Arduino IDE, with the **Pro Micro sketch window active**:
 
-1. **Tools → Board → Arduino AVR Boards → Arduino Leonardo**
-   - The Pro Micro is not in the default list. It uses the same chip
-     (ATmega32U4) as the Leonardo, so the Leonardo profile flashes it
-     correctly. If you want the proper name, install the SparkFun
-     boards package: Tools → Boards Manager → search "SparkFun AVR" →
-     install → then select **SparkFun Pro Micro (5 V, 16 MHz)**.
+1. **Tools → Board → Arduino AVR Boards → Arduino Micro**
+   - The Pro Micro (5 V / 16 MHz) is not in the default list. It uses the
+     same chip (ATmega32U4) and bootloader family as the Micro; the repo's
+     build profile compiles it as `arduino:avr:micro` too, so pick
+     **Arduino Micro** in the IDE as well (Leonardo also works). Never
+     pick a 3.3 V / 8 MHz board profile for a 5 V Pro Micro — the USB
+     timing would be wrong and the board seems "bricked" (recover with
+     the double-tap reset below).
+   - **Step-by-step for Windows in Polish: §5A.**
 
 ### 5.2 Plug in the Pro Micro and select the port
 
@@ -242,31 +245,183 @@ Open **Tools → Serial Monitor**. Set baud to **115200** (bottom-right
 dropdown). You should see:
 
 ```
-BCM v7 Input Controller ready (encoder + buttons + SWC + music + brightness)
-LIGHT:512
-LIGHT:513
+BCM v8.7 Input Controller ready
+FEAT: SWC PANEL STALK OSD LUX GAUGES
+SWC (A0): progi z tabeli R_OHM
+PANEL (A6): progi z tabeli R_OHM
+PANEL UWAGA: 9 z 9 przyciskow bez progu (0 w tabeli) - wpisz pomiary albo wykonaj CAL2
+Wpisz HELP i Enter, aby zobaczyc polecenia
+LUXSENS:BH1750@0x23
+LUX:183.3
+GAUGE:F=402,T=515,V=781
 …
 ```
 
-The `LIGHT:` line repeats every 2 s — that's the LDR sensor (or a
-floating value if you haven't wired one yet).
+Type `HELP` (Enter) for the command list. All commands, pins and what
+each line means are in the sketch header and in §5A (Polish).
 
 ### 5.5 Optional — SWC calibration
 
-The Pro Micro stores SWC button thresholds in EEPROM. If you have the
-steering-wheel control pods wired, calibrate them once:
+Both ladders work out of the box from their measured-resistance tables
+(`SWC_R_OHM` for A0 is filled in; `PANEL_R_OHM` for A6 is still zeros
+until you measure the knob panel). To calibrate instead, type `CAL`
+(ladder #1, A0) or `CAL2` (ladder #2, A6) in the Serial Monitor and press
+each button it asks for; values go to EEPROM and win over the table.
+`RESET` / `RESET2` wipe the calibration and go back to the table. Details
+and the order to follow: §5A and `SCHEMATY_POLACZEN.md` §4.4.7.
 
-1. **Unplug** the Pro Micro.
-2. Press and **hold HOME + BACK** buttons.
-3. Plug the USB back in (keep holding).
-4. Open Serial Monitor at 115200.
-5. Release the buttons and follow the on-screen prompt — it asks for
-   each of the 24 buttons (Pod 1 × 12, Pod 2 × 12). Press one,
-   release, wait for "→ ADC = …".
-6. Done — values are saved to EEPROM and survive power cycles.
+---
 
-You can skip this step now and do it later — the sketch falls back to
-sane defaults.
+## 5A. Pro Micro — wgranie z Arduino IDE 2.x na Windows (PL)
+
+Krok po kroku dla laptopa z Windows. Firmware v8.7
+(`arduino/rotary_encoder/`): dwie drabinki guzików, manetka, jasność ekranu
+przyciskami OSD, czujnik światła BH1750, podgląd wskaźników. Okablowanie:
+`SCHEMATY_POLACZEN.md` §4.2 i §4.4.
+
+### 5A.1 Raz na laptopie
+
+1. Zainstaluj **Arduino IDE 2.x** (<https://www.arduino.cc/en/software>,
+   „Windows Win 10 and newer”, instalator `.exe`). Przy pytaniu o sterowniki
+   USB — zgódź się (Pro Micro to natywne USB, osobny sterownik CH340 nie jest
+   potrzebny).
+2. **Boards Manager** (ikona płytki po lewej albo *Tools → Board → Boards
+   Manager…*): wyszukaj **Arduino AVR Boards** → *Install* (wersja 1.8.6
+   albo nowsza z gałęzi 1.8.x).
+3. **Library Manager** (ikona książek, `Ctrl+Shift+I`): wyszukaj
+   **HID-Project** (autor NicoHood) → *Install* (repo jest sprawdzone
+   z 2.8.4). **Nie instaluj** biblioteki „Keyboard” — HID-Project ma własny
+   obiekt Keyboard i kompilacja by się wysypała (konflikt `KEY_*`). Jeśli
+   już jest zainstalowana: *Library Manager → Keyboard → Remove*.
+   `Wire` i `EEPROM` są w pakiecie płytki — nic nie doinstalowujesz.
+   Czujnik światła działa **bez** biblioteki BH1750 (sterownik jest
+   w sketchu).
+4. Skopiuj repo na laptopa (git clone albo ZIP z GitHuba → rozpakuj).
+
+### 5A.2 Otwórz sketch
+
+*File → Open…* → `arduino\rotary_encoder\rotary_encoder.ino`. IDE otworzy
+**cały folder** — w kartach u góry zobaczysz też `press_logic.h`,
+`ladder_logic.h`, `osd_logic.h`, `cmd_parse.h`, `lux_logic.h`,
+`gauge_logic.h`, `telemetry_fmt.h`. Wszystkie muszą zostać w tym samym folderze; folder musi
+się nazywać tak jak plik (`rotary_encoder`) — nie zmieniaj nazwy.
+
+### 5A.3 Przełączniki FEATURE_* dla TEGO auta
+
+Na górze `rotary_encoder.ino`, blok „Przełączniki funkcji”. Domyślnie
+włączone jest wszystko, co planujemy w tym aucie:
+
+| Przełącznik | Co | Zostaw włączone, gdy… |
+|---|---|---|
+| `#define FEATURE_SWC` | drabinka nr 1, A0 (adapter SWC kierownicy) | zawsze |
+| `#define FEATURE_PANEL` | drabinka nr 2, A6 = pad `4` (panel z pokrętłem) | kostka panelu podłączona |
+| `#define FEATURE_STALK` | przycisk manetki, A2 przez PC817 → następny ekran | PC817 manetki podłączony |
+| `#define FEATURE_OSD` | jasność: PC817 na Left/Up (D14) i Right/Down (D15) | transoptory na płytce ekranu |
+| `#define FEATURE_LUX` | czujnik światła BH1750 / VEML7700, D2 SDA / D3 SCL | czujnik podłączony (bez niego też nie szkodzi — raz `LUXSENS:NONE`, wykrywanie co 10 s po cichu) |
+| `#define FEATURE_GAUGES` | podgląd wskaźników: A3 paliwo, A10 temp., A9 zasilanie | dzielniki wlutowane i podpięte |
+
+Wyłączone (zostaw zakomentowane, chyba że wiesz, po co):
+`OSD_SWAP_KEYS` (odkomentuj, gdy `OSD UP` ściemnia zamiast rozjaśniać),
+`FEATURE_OSD_POWER` (trzeci PC817 na Power — D16), `FEATURE_LIGHT` (LDR na
+A1, zapas), `STALK_F9`, `FEATURE_ENCODER`, `FEATURE_BUTTONS`,
+`FEATURE_MUSIC` (stare okablowanie — kolidują z D2/D3, D9, D14/D15, A3;
+kompilacja przerwie się czytelnym `#error`).
+
+**Zasada:** wejście analogowe, na którym nic nie wisi, wyłącz (`//` przed
+`#define`) — pływający pin to śmieci w odczytach. Masz już wszystko
+podłączone → nic nie zmieniasz.
+
+Panel z pokrętłem: dopóki nie zmierzysz rezystancji, tabela `PANEL_R_OHM`
+ma zera — firmware to zgłosi i panel zadziała dopiero po kalibracji `CAL2`
+(§5A.6). Po pomiarze wpisz liczby w tabelę i wgraj ponownie.
+
+### 5A.4 Wgranie
+
+1. Podłącz Pro Micro kablem USB **z transmisją danych** (nie „do
+   ładowania”).
+2. *Tools → Board → Arduino AVR Boards → **Arduino Micro***.
+3. *Tools → Port* → `COMx (Arduino Micro)` (albo `Arduino Leonardo` /
+   nieznane urządzenie USB — to ten sam port).
+4. **✓ Verify** — kompilacja; na dole „Done compiling” i zajętość pamięci
+   (program musi się zmieścić w 28 672 B, zmienne globalne powinny zostać
+   poniżej ~75 % z 2560 B). Ostrzeżenie „Low memory available” albo błąd
+   „Sketch too big” — przepisz mi obie liczby, zanim cokolwiek wyłączysz.
+   **Przepisz mi je też wtedy, gdy wszystko jest OK** — ten sketch nie był
+   jeszcze kompilowany dla prawdziwej płytki (tylko testy na komputerze).
+   Szacunek: program ok. 18–24 KB (65–85 %), zmienne ok. 1,0–1,5 KB
+   (40–60 %).
+5. **→ Upload**. IDE resetuje płytkę i wgrywa w ~5 s.
+
+**Port znika albo „No device found on COMx” / „butterfly_recv(): programmer
+is not responding” (sztuczka z podwójnym resetem):** kliknij *Upload*, a gdy
+na dole pojawi się „Uploading…”, **dwa razy szybko (w < 0,75 s) zewrzyj RST
+z GND** (pady `RST` i `GND` obok siebie — pęsetą albo kawałkiem drutu). Pro
+Micro wchodzi wtedy na 8 s w bootloader (pojawia się nowy port COM) i IDE
+wgra program. Nie udało się — spróbuj jeszcze raz, czasem trzeba trafić
+w moment.
+
+Po wgraniu Pro Micro zgłasza się jako klawiatura USB **i** port COM — to
+normalne. Windows może pokazać „Instalowanie urządzenia” przy pierwszym
+razie.
+
+### 5A.5 Sprawdzenie — Serial Monitor 115200
+
+*Tools → Serial Monitor*, prawy dolny róg: **115200 baud** i **New Line**
+(albo „Both NL & CR”). Komunikat startowy wysyła się zanim otworzysz
+monitor — wpisz **`VER?`** i Enter:
+
+```
+BCM v8.7 Input Controller ready
+FEAT: SWC PANEL STALK OSD LUX GAUGES
+```
+
+Potem po kolei (wpisujesz polecenie i Enter; wielkość liter dowolna):
+
+| Polecenie | Co powinno się stać |
+|---|---|
+| `HELP` | lista poleceń |
+| *(naciśnij przyciski na kierownicy)* | `SWC: VOL+`, `SWC: NEXT`… — i klawisze idą do komputera |
+| *(pokrętło / przyciski panelu)* | `PANEL: VOL+`… (po `CAL2` albo wpisaniu `PANEL_R_OHM`) |
+| *(przycisk manetki)* | `STALK: Next screen` |
+| `VAL` / `VAL2` | progi ADC drabinki nr 1 / nr 2 (`brak` = przycisk bez progu) |
+| `ADC` / `ADC2` | przez 5 s odczyt A0 / A6; spoczynek > 1000, przycisk — liczba jak w `VAL` |
+| `RESET` / `RESET2` | kasuje kalibrację (gdy już skasowana: `… juz z tabeli R_OHM`, bez zapisu EEPROM) |
+| `LUX?` | `LUXSENS:BH1750@0x23`, zakres, `raw`, `lx`; zasłoń czujnik → lx spada |
+| *(samo z siebie)* | `LUX:…` co 2 s, `GAUGE:F=…,T=…,V=…` co 2 s |
+| `GAUGE?` | ADC i ~mV na przewodach paliwa / temperatury / zasilania (zapłon ON: zasilanie ~12 000–14 500 mV, ADC ~609 przy 12,0 V i ~731 przy 14,4 V; `NASYCONY` = zły dzielnik) |
+| `OSD TEST` | ekran raz ciemnieje i po 1 s wraca; port: `OSD:ACK TEST 2`, potem `OSD:IDLE 0` |
+| `OSD UP 3` / `OSD DN 3` | 3 kroki jaśniej / ciemniej (gdy odwrotnie → `OSD_SWAP_KEYS`) |
+| `OSD DN 64` | jasność na minimum — podświetlenie ma być ciemne, **nie wyłączone** |
+| `OSD STOP` | przerywa serię od razu (`OSD:STOP <n>`, `OSD:IDLE 0`) |
+| `OSD?` | `OSD:IDLE 0` albo `OSD:BUSY <ile zostało>` |
+
+Błędy: `ERR:CMD` (nie ma takiego polecenia), `ERR:ARG` (np. `OSD UP 99`),
+`ERR:OFF` (funkcja wyłączona w `FEATURE_*`), `ERR:RATE` (> 10 poleceń na
+sekundę), `ERR:LONG` (linia > 24 znaki).
+
+### 5A.6 Kalibracja drabinek (gdy trzeba)
+
+- `CAL` — drabinka nr 1 (A0), `CAL2` — nr 2 (A6). Monitor pisze „Nacisnij:
+  VOL+ …” — naciśnij, puść, następny. 30 s bez reakcji przerywa bez zmian.
+  Wynik ląduje w EEPROM i ma pierwszeństwo przed tabelą `*_R_OHM`.
+- `RESET` / `RESET2` — kasuje kalibrację, wraca do tabeli.
+- Kalibruj **z wlutowanym pull-upem 1 kΩ** (z innym progi będą złe).
+- W czasie kalibracji przyciski OSD są puszczone, druga drabinka, manetka
+  i linie `LUX:`/`GAUGE:` stoją, a polecenia wysłane w tym czasie są
+  odrzucane (port wypisze ile). Początek i koniec okna: `CAL:START SWC`
+  (albo `PANEL`) … `CAL:END OK` / `CAL:END ABORT`.
+- Kalibracja i RESET są tylko dla Ciebie z Serial Monitora — BCM ich nie
+  wysyła. Zapis jest odporny na odcięcie prądu w połowie: najpierw kasuje
+  znacznik, potem progi, znacznik na końcu (przerwany zapis = progi
+  z tabeli, nigdy mieszanka).
+
+### 5A.7 Z linii poleceń (Linux / M910q) — bez zmian
+
+`make -C arduino rotary_encoder` (kompilacja, profil `sketch.yaml`:
+`arduino:avr:micro` + HID-Project 2.8.4), `make -C arduino
+rotary_encoder-upload PORT=/dev/ttyACM0` (wgranie przez arduino-cli),
+`make -C arduino rotary_encoder-test` (testy logiki na komputerze, bez
+płytki). Przełączniki `FEATURE_*` są te same — w sketchu.
 
 ---
 
@@ -594,6 +749,9 @@ Check `journalctl -u bcm-headunit | grep -i arduino` after boot.
 | Nano not detected on Windows | Install the CH340 driver from WCH (link in §2). |
 | 7" display brightness doesn't change when you send `backlight` commands | Check the GND wire between Nano and display PWM pad. Check D9 is going to the display PWM pad (multimeter, ~2.5 V at 50 % duty). |
 | Pro Micro acts as a keyboard and types stuff into your editor | Normal during reset — it's a feature, not a bug. Switch focus to Serial Monitor while testing. |
+| Pro Micro: `LUXSENS:NONE` (and no `LUX:` lines) | No light sensor found on D2/D3 (the board retries every 10 s quietly): check VCC 5 V / GND / SDA (D2) / SCL (D3), cable ≤ 1 m, and SDA/SCL idle level 3.6–4.2 V — `SCHEMATY_POLACZEN.md` §4.4.5. |
+| Pro Micro: `LUX:` / `GAUGE:` lines stop while the port is open but nobody reads it | By design — telemetry is best-effort and is skipped when the USB buffer is full, so a stalled host cannot trip the watchdog. Lines resume as soon as the host reads again. |
+| Pro Micro: `OSD TEST` replies but the screen does not change | PC817 output polarity on the OSD switch — swap collector/emitter, or the panel needs longer presses (`OSD T 150 200`) — `SCHEMATY_POLACZEN.md` §4.4.4. |
 
 ---
 

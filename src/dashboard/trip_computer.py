@@ -307,7 +307,7 @@ class TripComputer:
                     l100 = _finite(result.get("fuel_l100"))
                     self.plan_fuel_l100 = l100 if l100 is not None and 0 < l100 < 100 else None
                     src = result.get("fuel_l100_source")
-                    self.plan_fuel_source = src if src in ("trip", "log", "default") else None
+                    self.plan_fuel_source = src if src in ("trip", "log", "manual", "default") else None
                     self.route_geometry = list(result.get("geometry", []))
                     self.route_waypoints = list(result.get("waypoints", []))
                     self.route_weather_points = list(result.get("weather_points", []))
