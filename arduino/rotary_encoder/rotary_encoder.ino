@@ -1,60 +1,124 @@
 /*
- * BCM v7 — Rotary Encoder + Buttons + SWC + Music Panel + Brightness → USB HID
+ * BCM v8.7 — Pro Micro: dwie drabinki guzików + manetka + jasność ekranu
+ *            (przyciski OSD) + czujnik światła I2C + podgląd wskaźników → USB
  *
- * Hardware: Arduino Pro Micro (ATmega32U4)
+ * Hardware: Arduino Pro Micro (ATmega32U4, 5 V / 16 MHz), USB do M910q:
+ *   klawiatura HID (przyciski) + port szeregowy CDC 115200 (linie LUX:,
+ *   GAUGE:, OSD:, polecenia). Kompilacja jako „Arduino Micro”
+ *   (arduino:avr:micro) z biblioteką HID-Project 2.8.4 — instrukcja wgrania
+ *   z Arduino IDE 2.x na Windows: docs/ARDUINO_SETUP_GUIDE.md §5A.
  *
- * Wiring:
- *   D2 ← Encoder CLK + 10kΩ pull-up to VCC
- *   D3 ← Encoder DT  + 10kΩ pull-up to VCC
- *   D1 ← Encoder SW   (push button, active LOW)
- *        !!! ZMIANA OKABLOWANIA: przycisk enkodera przeniesiony z D4 na D1
- *        (TXO). Na Pro Micro D4 i A6 to FIZYCZNIE TEN SAM pin (PD4/ADC8),
- *        więc przycisk enkodera na D4 wykluczał SWC Pod 2 na A6. Jeśli
- *        masz starsze okablowanie: przepnij jeden przewód z D4 na D1.
- *   D5 ← HOME button  (active LOW, internal pull-up)
- *   D6 ← BACK button  (active LOW, internal pull-up)
- *   D7 ← MEDIA button (active LOW, internal pull-up)
- *   D8 ← VOL+ button  (active LOW, internal pull-up)
- *   D9 ← VOL- button  (active LOW, internal pull-up)
- *   A0 ← SWC pod ("KEY", biały przewód) — analog 0-5V (drabinka rezystorów).
- *        WYMAGA pull-up z A0 do VCC (5V). Dla TEGO modułu (rezystancje padów
- *        1Ω..14,66kΩ) właściwa wartość to **1 kΩ** — 10 kΩ ściska sześć padów
- *        o niskiej rezystancji w ADC 0-70 (nakładają się), a 330 kΩ pływa i
- *        "wariuje". 1 kΩ rozkłada wszystkie 10 padów w 0-1023 (patrz swcValues).
- *   A6 ← (NIEUŻYWANE) — drugi pod wyłączony w tej wersji (jeden pod).
+ * ===========================================================================
+ * PINY — konfiguracja TEGO auta (domyślne FEATURE_* niżej)
+ * ===========================================================================
+ *   A0        ← drabinka nr 1: adapter SWC kierownicy (biały KEY)
+ *               + pull-up 1 kΩ do 5 V                         FEATURE_SWC
+ *   A6 (pad „4”) ← drabinka nr 2: panel z pokrętłem (biały KEY1)
+ *               + pull-up 1 kΩ do 5 V                         FEATURE_PANEL
+ *   A2        ← przycisk manetki przez PC817 (kolektor → A2, emiter → GND,
+ *               INPUT_PULLUP)                                 FEATURE_STALK
+ *   D14       → PC817 (przez 1 kΩ) równolegle do switcha OSD Left/Up
+ *   D15       → PC817 (przez 1 kΩ) równolegle do switcha OSD Right/Down
+ *               (domyślnie D15 = jaśniej; odwrotnie → OSD_SWAP_KEYS) FEATURE_OSD
+ *   D16       → PC817 do switcha Power płytki ekranu (opcja,
+ *               domyślnie WYŁĄCZONA)                           FEATURE_OSD_POWER
+ *   D2 / D3   ↔ I2C SDA / SCL: czujnik światła BH1750 (GY-302, 0x23/0x5C)
+ *               albo VEML7700 (0x10) — wykrywany sam         FEATURE_LUX
+ *   A3        ← paliwo: przewód wskaźnika przez 100k/33k + Zener 5V1 + 100 nF
+ *   A10 (pad „10”) ← temperatura płynu: jw.
+ *   A9  (pad „9”)  ← zasilanie wskaźników (odniesienie): jw.  FEATURE_GAUGES
+ *   A1        ← fotorezystor LDR (zapas dla BH1750, opcja)  FEATURE_LIGHT
  *
- *   Music panel (5 buttons near 7" AA screen, active LOW, internal pull-ups):
- *   D10 ← MUSIC PREV
- *   D14 ← MUSIC NEXT
- *   D15 ← MUSIC VOL+
- *   D16 ← MUSIC VOL-
- *   A3  ← MUSIC MUTE
+ *   Na Pro Micro A6..A10 to piny cyfrowe: A6 = D4, A7 = D6, A8 = D8,
+ *   A9 = D9, A10 = D10 — ten sam fizyczny pin, nie dwa. A4 i A5 NIE są
+ *   wyprowadzone na klasycznym Pro Micro. D2/D3 to sprzętowe I2C (SDA/SCL)
+ *   — dlatego enkoder (D2/D3) i czujnik światła wykluczają się.
+ *   D14/D15/D16 to piny SPI/ICSP (MISO/SCK/MOSI) — SPI nie jest używane,
+ *   a bootloader ich nie rusza (po resecie są wejściami Hi-Z → dioda PC817
+ *   zgaszona, przycisk OSD „puszczony”).
  *
- *   Brightness:
- *   A1  ← LDR light sensor (voltage divider: LDR + 10kΩ to GND → A1)
- *   A2  ← Stalk button (spare button on column stalk, active LOW, internal pull-up)
+ *   Starsze, opcjonalne grupy (domyślnie wyłączone — kolidują z powyższym):
+ *   D2/D3/D1 enkoder (FEATURE_ENCODER), D5–D9 przyciski (FEATURE_BUTTONS),
+ *   D10/D14/D15/D16/A3 panel muzyczny (FEATURE_MUSIC). Kolizje pilnuje #error.
  *
- * Adapter SWC (uczący się, z Aliexpress): kostka red → 12V ACC, black → GND,
- * KEY (biały) → A0. Masa kostki MUSI być wspólna z GND Pro Micro. Pro Micro
- * zasilany z USB M910q (nie z 12V). Pull-up 1 kΩ z A0 do VCC. Jeden pod.
+ * ===========================================================================
+ * PORT SZEREGOWY (115200, linie zakończone \n) — co wysyła płytka
+ * ===========================================================================
+ *   LUX:<lx>              co 2 s i przy dużej zmianie (≥ 25 %, ≥ 2 lx),
+ *                         nie częściej niż co 0,5 s; float, 1 miejsce po
+ *                         przecinku, 0..200000
+ *   LUXSENS:<typ>@0x<adr> wykryty czujnik (BH1750 / VEML7700); LUXSENS:NONE
+ *                         — brak albo utracony; wypisywane przy starcie i przy
+ *                         ZMIANIE (wykrywanie ponawiane po cichu co 10 s)
+ *   GAUGE:F=<adc>,T=<adc>,V=<adc>   co 2 s: paliwo, temperatura, zasilanie
+ *                         wskaźników — surowe ADC 0..1023 (mediana);
+ *                         host liczy stosunek F/V i T/V (niezależny od
+ *                         napięcia instalacji i od 5 V z USB)
+ *   LIGHT:<0-1023>        LDR co 2 s (FEATURE_LIGHT)
+ *   OSD:ACK UP|DN|TEST|PWR <n>   polecenie przyjęte
+ *   OSD:BUSY <zostało>    kolejka pracuje (odpowiedź na OSD? i ODMOWA
+ *                         nowego OSD UP/DN/TEST/PWR/T w trakcie)
+ *   OSD:IDLE 0            kolejka pusta (po ostatniej przerwie, OSD?, STOP)
+ *   OSD:STOP <porzucone>  OSD STOP — wyjścia puszczone od razu
+ *   OSD:ERR <powód>       RANGE / OFF (funkcja niewkompilowana)
+ *   ERR:CMD / ERR:ARG / ERR:LONG / ERR:CHAR / ERR:RATE / ERR:OFF
+ *                         odrzucone polecenie (nieznane / zły argument /
+ *                         linia > 24 znaki / znak spoza ASCII / > 10 poleceń
+ *                         na sekundę / funkcja wyłączona w FEATURE_*)
+ *   SWC: …, PANEL: …, STALK: …   diagnostyka wciśnięć (host tylko loguje)
+ *   CAL:START <SWC|PANEL> / CAL:END OK|ABORT   okno kalibracji CAL / CAL2:
+ *                         w nim płytka NIE odpowiada na polecenia i nie
+ *                         wysyła LUX:/GAUGE: (host: „płytka zajęta”, OSD
+ *                         z limitem czasu)
  *
- * Music panel buttons send same keycodes as SWC/encoder equivalents:
- *   MUSIC PREV  → MEDIA_PREVIOUS (consumer)
- *   MUSIC NEXT  → MEDIA_NEXT (consumer)
- *   MUSIC VOL+  → MEDIA_VOLUME_UP (consumer)
- *   MUSIC VOL-  → MEDIA_VOLUME_DOWN (consumer)
- *   MUSIC MUTE  → MEDIA_VOLUME_MUTE (consumer)
+ *   Telemetria (LUX:, GAUGE:, LIGHT:, LUXSENS:, OSD:IDLE, ADC:) jest
+ *   „best-effort”: linia jest składana w buforze i wysyłana jednym
+ *   Serial.write TYLKO, gdy bufor USB ją od razu przyjmie
+ *   (Serial.availableForWrite). Host, który przestał czytać port, nie
+ *   zablokuje pętli (USB_Send czeka do 250 ms na KAŻDY print) — linia po
+ *   prostu przepada, następna przyjdzie w kolejnym cyklu. OSD:IDLE czeka
+ *   w kolejce, aż się zmieści.
  *
- * Brightness stalk button → KEY_F9 (brightness cycle)
- * Light sensor → serial line "LIGHT:<0-1023>" every 2 s (no keypress)
- * Fuel sender → serial line "FUEL:<0-1023>" every 5 s
- *   NOTE: A4 is not broken out on a classic Pro Micro — it needs a clone
- *   with the A4 pad (or the inner bottom pad). See docs/ARDUINO_SETUP_GUIDE.md.
+ *   NIE ma linii FUEL: — ta należy do Nano #2 (sensor_hub, czujnik w baku
+ *   zasilany bezpośrednio, inna skala); BCM liczy ją modułem fuel_sender.
+ *   Podgląd wskaźnika ma inny dzielnik i inny sens, więc osobna linia GAUGE:.
  *
- * Calibration mode: hold HOME + BACK at boot (gdy FEATURE_BUTTONS jest
- *   włączone) ALBO wyślij "CAL" na port szeregowy w dowolnym momencie.
- * Watchdog: 2 s (wyłączany na czas kalibracji).
+ * ===========================================================================
+ * POLECENIA (Serial Monitor albo host; wielkość liter dowolna)
+ * ===========================================================================
+ *   HELP / ?        lista poleceń
+ *   VER?            wersja i włączone funkcje
+ *   VAL / VAL2      progi ADC drabinki nr 1 (A0) / nr 2 (A6)
+ *   ADC / ADC2      5 s podglądu surowego ADC A0 / A6 (co 200 ms,
+ *                   nie blokuje reszty)
+ *   CAL / CAL2      kalibracja drabinki nr 1 / nr 2 (naciskasz przyciski po
+ *                   kolei; zapis w EEPROM; 30 s bez przycisku = przerwane
+ *                   bez zmian). BLOKUJE pętlę (do kilku minut): wyjścia OSD
+ *                   są puszczone, druga drabinka, manetka i telemetria
+ *                   stoją, a polecenia przysłane w trakcie są wyrzucane
+ *                   (jedna linia „CMD: odrzucono N bajtow”). Początek
+ *                   i koniec: CAL:START / CAL:END. Tylko dla właściciela
+ *                   z Serial Monitora — host BCM nie wysyła CAL ani RESET.
+ *   RESET / RESET2  skasuj kalibrację z EEPROM → progi z tabeli
+ *                   SWC_R_OHM / PANEL_R_OHM (bez zapisu, gdy już skasowana)
+ *   LUX?            czujnik światła: typ, adres, zakres, surowy odczyt, lx
+ *   GAUGE?          wskaźniki: ADC i napięcie na przewodzie w aucie
+ *   OSD UP [n]      n × „jaśniej” (1..64, bez n = 1)
+ *   OSD DN [n]      n × „ciemniej” (1..64)
+ *   OSD STOP        natychmiast puść przyciski, wyczyść kolejkę
+ *   OSD?            stan kolejki (OSD:BUSY <n> / OSD:IDLE 0)
+ *   OSD TEST        jedno „ciemniej”, 1 s pauzy, jedno „jaśniej”
+ *   OSD T <p> <g>   czasy naciśnięcia / przerwy w ms (30..500 / 50..2000),
+ *                   do resetu płytki (domyślnie 80 / 120)
+ *   OSD PWR         jedno naciśnięcie Power (tylko FEATURE_OSD_POWER)
  *
+ * Kalibracja przy starcie: HOME + BACK (tylko z FEATURE_BUTTONS).
+ * Watchdog: 2 s, działa cały czas (także w kalibracji — pętle oczekiwania
+ * go odświeżają). Pętla nie blokuje: kolejka OSD, podgląd ADC, odczyt I2C
+ * (limit czasu 25 ms + reset magistrali) i wskaźniki to maszyny stanów
+ * na millis(). W trakcie naciśnięcia OSD pętla nie rusza I2C (zawieszona
+ * magistrala nie wydłuży naciśnięcia), a czas naciśnięcia liczy się od
+ * chwili, gdy wyjście naprawdę poszło HIGH (osd_logic.h).
  * ---------------------------------------------------------------------------
  * v8.5.3 — naprawa fałszywych przycisków SWC
  *
@@ -111,7 +175,27 @@
  * Manetka (FEATURE_STALK, A2 przez transoptor): F14 → input.screen_next
  *   (następny ekran). Stare zachowanie (F9, cykl jasności): STALK_F9.
  * Logika wciśnięć: press_logic.h (test na hoście: test/test_press_logic.cpp).
- * Schemat podłączenia: docs/SCHEMATY_POLACZEN.md §4.3.
+ * Schemat podłączenia: docs/SCHEMATY_POLACZEN.md §4.4.
+ * ---------------------------------------------------------------------------
+ * v8.7 — obie drabinki naraz, manetka, jasność przez OSD, czujnik światła,
+ *        podgląd wskaźników
+ *
+ * - Drabinka nr 1 (A0) też ma tabelę zmierzonych rezystancji (SWC_R_OHM),
+ *   jak panel (PANEL_R_OHM); wspólna logika: ladder_logic.h. Każda drabinka:
+ *   własna tabela, własna kalibracja (CAL / CAL2, osobne bloki EEPROM), własny
+ *   stan wciśnięć (press_logic.h). Przesłuch multipleksera ADC — adcStable().
+ * - Manetka przez press_logic.h (potwierdzenie STALK_CONFIRM_MS), F14.
+ * - Jasność: przyciski OSD płytki ekranu „naciskane” transoptorami — kolejka
+ *   osd_logic.h, polecenia z białej listy cmd_parse.h.
+ * - Czujnik światła BH1750 / VEML7700 bez zewnętrznych bibliotek
+ *   (lux_logic.h + Wire), wykrywany sam, ponawiany co 10 s.
+ * - Wskaźniki paliwa / temperatury / zasilania: gauge_logic.h.
+ * - Polecenia czytane bez blokowania (bez String i readStringUntil),
+ *   z limitem długości i tempa.
+ * - FEATURE_FUEL (A4) usunięte — A4 nie jest wyprowadzone; zastępuje go
+ *   FEATURE_GAUGES. Wariant „zegary wyjęte” (czujniki zasilane przez Arduino)
+ *   — później, opis w docs/SCHEMATY_POLACZEN.md §4.4.3 / §4.4.6.
+ * Testy hosta (g++): make -C arduino rotary_encoder-test.
  * ---------------------------------------------------------------------------
  */
 
@@ -122,6 +206,11 @@
 #include <HID-Project.h>
 #include <EEPROM.h>
 #include "press_logic.h"
+#include "ladder_logic.h"
+#include "cmd_parse.h"
+#include "osd_logic.h"
+#include "gauge_logic.h"
+#include "telemetry_fmt.h"
 
 // --- Przełączniki funkcji -------------------------------------------------
 // Zakomentuj to, czego nie masz podłączonego. Niepodłączone wejścia cyfrowe
@@ -129,26 +218,50 @@
 // z portu szeregowego. Wejścia ANALOGOWE wyłączaj zawsze, gdy nic na nich
 // nie wisi — pływający pin to śmieci w multiplekserze ADC.
 //
-// Domyślnie: tylko pody SWC. To jedyna rzecz, która ma teraz działać.
-#define FEATURE_SWC        // adapter SWC kierownicy na A0 (10 przycisków)
-#define FEATURE_PANEL      // panel z pokrętłem na A6 (KEY1 kostki odbiornika)
+// Domyślnie: komplet dla TEGO auta (docs/TODO_2026-12-09.md §4).
+#define FEATURE_SWC        // drabinka nr 1: adapter SWC kierownicy na A0
+#define FEATURE_PANEL      // drabinka nr 2: panel z pokrętłem na A6 (pad „4”)
+#define FEATURE_STALK      // przycisk manetki (A2, PC817) → F14 = następny ekran
+// #define STALK_F9        // ...albo stare F9 = cykl jasności zamiast ekranu
+#define FEATURE_OSD        // jasność ekranu: PC817 na przyciskach OSD (D14, D15)
+// #define OSD_SWAP_KEYS   // D14 (Left/Up) rozjaśnia — gdy OSD UP ściemnia
+// #define FEATURE_OSD_POWER // trzeci PC817 na przycisku Power płytki (D16)
+#define FEATURE_LUX        // czujnik światła I2C BH1750 / VEML7700 (D2, D3)
+#define FEATURE_GAUGES     // podgląd wskaźników: A3 paliwo, A10 temp., A9 zasil.
+// #define FEATURE_LIGHT   // fotorezystor LDR (A1) — zapas dla FEATURE_LUX
 // #define FEATURE_ENCODER // enkoder obrotowy + przycisk (D2, D3, D1)
 // #define FEATURE_BUTTONS // HOME / BACK / MEDIA / VOL+ / VOL− (D5–D9)
 // #define FEATURE_MUSIC   // panel muzyczny (D10, D14, D15, D16, A3)
-#define FEATURE_STALK      // przycisk manetki (A2) → F14 = następny ekran
-// #define STALK_F9        // ...albo stare F9 = cykl jasności zamiast ekranu
-// #define FEATURE_LIGHT   // fotorezystor LDR (A1)
-// #define FEATURE_FUEL    // czujnik paliwa (A4) — patrz #error niżej
 
 #if defined(FEATURE_FUEL)
-#error "A4 nie jest wyprowadzone na klasycznym Pro Micro (PF1). Potrzebny klon z padem A4 albo inna plytka — patrz docs/ARDUINO_SETUP_GUIDE.md."
+#error "FEATURE_FUEL (A4) usuniete: A4 nie jest wyprowadzone na Pro Micro. Podglad wskaznika paliwa: FEATURE_GAUGES (A3), czujnik w baku: Nano #2 FEATURE_FUEL_ADC."
+#endif
+#if defined(FEATURE_ENCODER) && defined(FEATURE_LUX)
+#error "FEATURE_ENCODER i FEATURE_LUX: oba uzywaja D2/D3 (I2C SDA/SCL). Wybierz jedno."
+#endif
+#if defined(FEATURE_MUSIC) && (defined(FEATURE_OSD) || defined(FEATURE_GAUGES))
+#error "FEATURE_MUSIC (D10, D14, D15, D16, A3) koliduje z FEATURE_OSD (D14/D15/D16) i FEATURE_GAUGES (A3, A10 = D10)."
+#endif
+#if defined(FEATURE_BUTTONS) && defined(FEATURE_GAUGES)
+#error "FEATURE_BUTTONS (VOL- na D9) koliduje z FEATURE_GAUGES (A9 = D9 — zasilanie wskaznikow)."
+#endif
+#if defined(FEATURE_OSD_POWER) && !defined(FEATURE_OSD)
+#error "FEATURE_OSD_POWER wymaga FEATURE_OSD."
 #endif
 
 #if !defined(FEATURE_SWC) && !defined(FEATURE_PANEL) && !defined(FEATURE_ENCODER) \
     && !defined(FEATURE_BUTTONS) && !defined(FEATURE_MUSIC) && !defined(FEATURE_STALK) \
-    && !defined(FEATURE_LIGHT)
+    && !defined(FEATURE_LIGHT) && !defined(FEATURE_OSD) && !defined(FEATURE_LUX) \
+    && !defined(FEATURE_GAUGES)
 #error "Wszystkie FEATURE_* sa zakomentowane — plytka nie robilaby nic. Odkomentuj przynajmniej FEATURE_SWC."
 #endif
+
+#ifdef FEATURE_LUX
+#include <Wire.h>
+#include "lux_logic.h"
+#endif
+
+#define FW_VERSION "8.7"
 
 // --- Pin definitions ---
 #define ENC_CLK 2
@@ -170,23 +283,42 @@
 #define MUS_MUTE  A3
 
 // Brightness
-#define LDR_PIN       A1   // Light sensor analog input
-#define STALK_BTN_PIN A2   // Spare stalk button (brightness cycle)
+#define LDR_PIN       A1   // Light sensor analog input (LDR fallback)
+#define STALK_BTN_PIN A2   // Stalk button via PC817 (collector → A2)
 
-// Fuel sender (resistive float in tank, via voltage divider)
-#define FUEL_PIN      A4   // Fuel sender analog input
-#define FUEL_REPORT_MS 5000 // Report fuel level every 5 seconds
+// OSD keys of the main panel board, each through 1 kΩ to a PC817 LED.
+// HIGH = LED on = transistor shorts the panel switch = key "pressed".
+#define OSD_PIN_LEFT  14   // Left/Up
+#define OSD_PIN_RIGHT 15   // Right/Down
+#define OSD_PIN_POWER 16   // Power (FEATURE_OSD_POWER only)
+#ifdef OSD_SWAP_KEYS
+#define OSD_PIN_BRIGHTER OSD_PIN_LEFT
+#define OSD_PIN_DARKER   OSD_PIN_RIGHT
+#else
+#define OSD_PIN_BRIGHTER OSD_PIN_RIGHT
+#define OSD_PIN_DARKER   OSD_PIN_LEFT
+#endif
+
+// Gauge taps (100k/33k + Zener 5V1 + 100 nF each — gauge_logic.h: why not 47k)
+#define GAUGE_FUEL_PIN   A3
+#define GAUGE_TEMP_PIN   A10   // = D10
+#define GAUGE_SUPPLY_PIN A9    // = D9
+#define GAUGE_SAMPLE_MS  150   // one channel per tick → each every 450 ms
+#define GAUGE_REPORT_MS  2000
+#define GAUGE_VCC_MV     5000  // only for the GAUGE? diagnostic (USB 5 V)
 
 // --- Debounce ---
 #define DEBOUNCE_MS 50
 #define ENCODER_DEBOUNCE_MS 5
 #define ADC_TOLERANCE 40
 #define LIGHT_REPORT_MS 2000  // Send light level every 2 seconds
+#define STALK_CONFIRM_MS 40   // PC817 output is clean; 40 ms rejects spikes
 
 // --- Odczyt ADC (patrz nota v8.5.3 w nagłówku) ---
 // Dwie konwersje na rozruch multipleksera, potem 5 próbek i mediana.
 // Koszt: ~2,4 ms na kanał. Przy dwóch podach pętla trwa ~5 ms — bez znaczenia
-// wobec 50 ms debounce'u przycisków i 2 s watchdoga.
+// wobec 50 ms debounce'u przycisków i 2 s watchdoga. Wskaźniki czytają
+// jeden kanał na GAUGE_SAMPLE_MS, więc pętli prawie nie wydłużają.
 #define ADC_SETTLE_US   200   // po przełączeniu kanału, na naładowanie S/H
 #define ADC_SAMPLES       5   // nieparzyście — mediana musi mieć środek
 #define ADC_SPACING_US  400   // rozrzut próbek, żeby nie złapać jednego piku
@@ -203,7 +335,18 @@
 #define SWC_IDLE_THRESHOLD 1000
 // Wartość „nieskalibrowany” — większa niż każdy odczyt ADC (0..1023),
 // więc taki przycisk nigdy nie zostanie rozpoznany.
-#define ADC_UNSET 0xFFFF
+#define ADC_UNSET LADDER_ADC_UNSET
+
+// Kalibracja: tyle czekamy na KAŻDY krok (puszczenie / wciśnięcie), potem
+// przerywamy bez zmian — porzucona kalibracja nie blokuje drabinek na zawsze.
+#define CAL_STEP_TIMEOUT_MS 30000UL
+
+// Podgląd ADC / ADC2: 25 odczytów co 200 ms (5 s), bez blokowania pętli.
+#define DIAG_SAMPLES     25
+#define DIAG_INTERVAL_MS 200
+
+// Ile bajtów z portu szeregowego na jeden przebieg pętli.
+#define SERIAL_BYTES_PER_LOOP 32
 
 // --- Akcje (co wysłać do komputera) ---
 enum Action : uint8_t {
@@ -221,17 +364,25 @@ const Action SWC_ACTIONS[SWC_BUTTON_COUNT] = {
   ACT_VOLUP, ACT_VOLDN, ACT_MUTE, ACT_NEXT, ACT_PREV,
   ACT_HOME, ACT_PICKUP, ACT_HANGUP, ACT_VOICE, ACT_NAV,
 };
-
-// ADC calibration values (pod 1). WSTĘPNE, policzone z rezystancji
-// zmierzonych na module SWC (biały↔GND) i pull-upu 1 kΩ do 5 V:
-//   ADC = 1023 * R / (R + 1000)
-//   VOL+ 734Ω→433  VOL- 181Ω→157  MUTE 1863Ω→666  NEXT 472Ω→328  PREV 1Ω→1
-//   HOME 331Ω→254  PICKUP 1237Ω→566  HANGUP 14660Ω→958  VOICE 4110Ω→823  NAV 82Ω→78
-// Rozrzut min. 74 (tolerancja 40) — pody rozróżnialne. Uruchom CAL, by
-// dostroić pod tolerancje własnego rezystora; te wartości działają od razu.
-uint16_t swcValues[SWC_BUTTON_COUNT] = {
-  433, 157, 666, 328, 1, 254, 566, 958, 823, 78,
+// ZMIERZONE rezystancje modułu SWC (biały ↔ GND), pull-up 1 kΩ do 5 V.
+// Progi ADC = 1023 · R / (R + SWC_PULLUP_OHM) — te same co dawna tabela
+// swcValues (433, 157, 666, 328, 1, 254, 566, 958, 823, 78); rozrzut min. 74
+// przy tolerancji 40. 0 = nie zmierzono (przycisk ignorowany do CAL).
+// Kalibracja CAL (EEPROM) ma pierwszeństwo; RESET wraca do tej tabeli.
+#define SWC_PULLUP_OHM 1000UL       // rezystor z A0 do 5 V
+const uint32_t SWC_R_OHM[SWC_BUTTON_COUNT] = {
+  734,     // VOL+
+  181,     // VOL-
+  1863,    // MUTE
+  472,     // NEXT
+  1,       // PREV   (zwiera prawie do masy)
+  331,     // HOME
+  1237,    // PICKUP (odbierz)
+  14660,   // HANGUP (odrzuć)
+  4110,    // VOICE  (mikrofon)
+  82,      // NAV
 };
+uint16_t swcValues[SWC_BUTTON_COUNT];       // wypełnia podFromOhms()
 
 // --- Pod 2: panel z pokrętłem (A6, KEY1 kostki odbiornika) — 9 przycisków ---
 #define PANEL_BUTTON_COUNT 9
@@ -249,8 +400,8 @@ const Action PANEL_ACTIONS[PANEL_BUTTON_COUNT] = {
 //   ADC = 1023 * R / (R + PANEL_PULLUP_OHM)
 // Mierzysz napięcie zamiast rezystancji? Z odczytu `ADC2` (albo z U na A6
 // przy 5 V: ADC = U / 5 V * 1023) rezystancja to R = 1000 * ADC / (1023 − ADC).
-// Kalibracja CAL2 (zapis w EEPROM) ma pierwszeństwo przed tą tabelą;
-// RESET2 kasuje ją i wraca do wartości stąd.
+// DOPÓKI TABELA MA ZERA: zrób kalibrację CAL2 (zapis w EEPROM) — ma ona
+// pierwszeństwo przed tą tabelą; RESET2 kasuje ją i wraca do wartości stąd.
 #define PANEL_PULLUP_OHM 1000UL     // rezystor z A6 do 5 V
 const uint32_t PANEL_R_OHM[PANEL_BUTTON_COUNT] = {
   0,   // VOL+   (pokrętło w prawo)
@@ -263,7 +414,9 @@ const uint32_t PANEL_R_OHM[PANEL_BUTTON_COUNT] = {
   0,   // HANGUP (odrzuć)
   0,   // VOICE  (mikrofon)
 };
-uint16_t panelValues[PANEL_BUTTON_COUNT];   // wypełnia panelFromOhms()
+uint16_t panelValues[PANEL_BUTTON_COUNT];   // wypełnia podFromOhms()
+
+#define POD_MAX_BUTTONS 10
 
 // --- EEPROM layout ---
 // Pod 1 zostaje tam, gdzie był (kalibracje z v8.5.4 przeżywają aktualizację).
@@ -274,14 +427,21 @@ uint16_t panelValues[PANEL_BUTTON_COUNT];   // wypełnia panelFromOhms()
 #define EEPROM_PANEL_MAGIC_VALUE 0xC1
 #define EEPROM_PANEL_ADDR 33      // 9 x 2 bytes = 18 bytes (33..50)
 
-// Opis jednego poda drabinki: pin, tablica nazw / akcji / progów ADC.
+// Opis jednego poda drabinki: pin, nazwy / akcje / progi ADC, tabela Ω,
+// miejsce kalibracji w EEPROM i własny stan wciśnięć.
 struct LadderPod {
   uint8_t          pin;
   uint8_t          count;
   const char* const* names;
   const Action*    actions;
   uint16_t*        values;
+  const uint32_t*  ohms;
+  uint32_t         pullup;
+  uint8_t          magicAddr;
+  uint8_t          magicValue;
+  uint8_t          dataAddr;
   const char*      tag;
+  const char*      calCmd;     // nazwa polecenia kalibracji (komunikaty)
   PressState       st;
 };
 
@@ -309,27 +469,75 @@ const int musicPins[MUSIC_BTN_COUNT] = {MUS_PREV, MUS_NEXT, MUS_VOLUP, MUS_VOLDN
 #endif
 
 #ifdef FEATURE_STALK
-// --- State: stalk brightness button ---
-unsigned long lastStalkTime = 0;
-bool lastStalkState = HIGH;
+// --- State: stalk button (press_logic.h, jeden „przycisk” nr 0) ---
+PressState stalkSt;
 #endif
 
-#if defined(FEATURE_SWC) || defined(FEATURE_PANEL)
-// --- State: pody drabinek rezystorowych ---
 #ifdef FEATURE_SWC
 LadderPod swcPod = {SWC_PIN1, SWC_BUTTON_COUNT, SWC_NAMES, SWC_ACTIONS, swcValues,
-                    "SWC", {-1, -1, 0, 0, false}};
+                    SWC_R_OHM, SWC_PULLUP_OHM,
+                    EEPROM_MAGIC_ADDR, EEPROM_MAGIC_VALUE, EEPROM_SWC_ADDR,
+                    "SWC", "CAL", {-1, -1, 0, 0, false}};
 #endif
 #ifdef FEATURE_PANEL
 LadderPod panelPod = {SWC_PIN2, PANEL_BUTTON_COUNT, PANEL_NAMES, PANEL_ACTIONS, panelValues,
-                      "PANEL", {-1, -1, 0, 0, false}};
-#endif
+                      PANEL_R_OHM, PANEL_PULLUP_OHM,
+                      EEPROM_PANEL_MAGIC_ADDR, EEPROM_PANEL_MAGIC_VALUE, EEPROM_PANEL_ADDR,
+                      "PANEL", "CAL2", {-1, -1, 0, 0, false}};
 #endif
 
 #ifdef FEATURE_LIGHT
 // --- State: light sensor ---
 unsigned long lastLightReport = 0;
 #endif
+
+#ifdef FEATURE_OSD
+// --- State: OSD brightness keys ---
+OsdQueue osdQ;
+#endif
+
+#ifdef FEATURE_LUX
+// --- State: I2C light sensor ---
+#define LUX_READ_MS      500     // odczyt co tyle
+#define LUX_DETECT_MS    10000   // brak czujnika → ponowne wykrywanie co tyle
+#define LUX_REFRESH_MS   60000   // ponowny zapis konfiguracji (czujnik mógł
+                                 // stracić zasilanie i wrócić w stanie domyślnym)
+#define LUX_MAX_FAILS    3       // tyle błędów z rzędu → „brak czujnika”
+#define LUX_I2C_HZ       50000   // wolniej niż 100 kHz: przewód do 1 m w aucie
+#define LUX_I2C_TIMEOUT_US 25000 // zawieszona magistrala: reset po 25 ms
+enum LuxChip : uint8_t { LUX_NONE = 0, LUX_BH1750 = 1, LUX_VEML7700 = 2 };
+uint8_t  luxChip = LUX_NONE;
+uint8_t  luxAddr = 0;
+uint8_t  luxMt = BH1750_MT_DEFAULT;
+uint8_t  luxStep = VEML_STEP_START;
+uint8_t  luxSkip = 0;            // tyle odczytów pominąć po zmianie zakresu
+uint8_t  luxFails = 0;
+uint16_t luxRaw = 0;
+float    luxValue = 0.0f;
+bool     luxHave = false;
+uint32_t luxNextReadAt = 0;
+uint32_t luxNextDetectAt = 0;
+uint32_t luxNextRefreshAt = 0;
+LuxReporter luxRep;
+#endif
+
+#ifdef FEATURE_GAUGES
+// --- State: gauge taps ---
+GaugeRing gaugeFuel, gaugeTemp, gaugeSupply;
+uint8_t  gaugeNextCh = 0;
+uint32_t gaugeNextSampleAt = 0;
+uint32_t gaugeNextReportAt = 0;
+#endif
+
+// --- State: polecenia z portu szeregowego ---
+LineReader cmdReader;
+CmdRate    cmdRate;
+
+// --- State: podgląd ADC / ADC2 ---
+uint8_t  diagPin = 0;
+uint8_t  diagLeft = 0;
+bool     diagSecond = false;     // false = ADC (A0), true = ADC2 (A6)
+uint32_t diagNextAt = 0;
 
 // --- Forward declarations ---
 #if defined(FEATURE_BUTTONS) || defined(FEATURE_ENCODER)
@@ -341,22 +549,60 @@ void handleMusicButton(int buttonIndex);
 #ifdef FEATURE_ENCODER
 void readEncoder();
 #endif
+void tapKey(KeyboardKeycode k);
 #if defined(FEATURE_SWC) || defined(FEATURE_PANEL)
 void doAction(Action a);
-void tapKey(KeyboardKeycode k);
 int8_t readLadder(const LadderPod &p);
 void handlePod(LadderPod &p, unsigned long now);
-void loadCalibration();
-void panelFromOhms();
-void calibratePod(LadderPod &p, uint8_t magicAddr, uint8_t magicValue, uint8_t dataAddr);
-void handleSerialCommand();
+void podFromOhms(LadderPod &p);
+void loadPod(LadderPod &p);
+void checkPod(const LadderPod &p);
+bool calibratePod(LadderPod &p);
+void resetPod(LadderPod &p);
+void printPodValues(const LadderPod &p);
 #endif
 #ifdef FEATURE_LIGHT
 void reportLightLevel();
 #endif
+#ifdef FEATURE_OSD
+void osdApply(uint8_t key);
+void osdAllOff();
+void osdService(uint32_t now);
+#endif
+#ifdef FEATURE_LUX
+bool luxDetect(uint32_t now, bool announce);
+void luxService(uint32_t now);
+void luxStatus();
+#endif
+#ifdef FEATURE_GAUGES
+void gaugeService(uint32_t now);
+void gaugeStatus();
+#endif
+void serialService(uint32_t now);
+void runCommand(const Command &c, uint32_t now);
+void diagService(uint32_t now);
+void printHelp();
+void printVersion();
+void flushSerialInput();
 int adcStable(uint8_t pin);
 
 void setup() {
+#ifdef FEATURE_OSD
+  // NAJPIERW wyjścia OSD w stan „puszczony” (LOW = dioda PC817 zgaszona).
+  // Do tej chwili piny były wejściami Hi-Z — też zgaszone. Kolejność:
+  // najpierw poziom, potem kierunek, więc nawet na mikrosekundę nie ma HIGH.
+  digitalWrite(OSD_PIN_LEFT, LOW);
+  digitalWrite(OSD_PIN_RIGHT, LOW);
+  pinMode(OSD_PIN_LEFT, OUTPUT);
+  pinMode(OSD_PIN_RIGHT, OUTPUT);
+#ifdef FEATURE_OSD_POWER
+  digitalWrite(OSD_PIN_POWER, LOW);
+  pinMode(OSD_PIN_POWER, OUTPUT);
+#endif
+  osdInit(osdQ);
+#endif
+  wdt_disable();  // czysty stan po resecie watchdogiem
+
 #ifdef FEATURE_ENCODER
   // Enkoder — INPUT_PULLUP, nie gołe INPUT. Bez podłączonej płytki enkodera
   // pin pływa, a przerwanie CHANGE sypie strzałkami do komputera. Zewnętrzne
@@ -384,7 +630,9 @@ void setup() {
 #endif
 
 #ifdef FEATURE_STALK
+  // Wyjście PC817 (kolektor) tylko zwiera do masy — pull-up daje pin.
   pinMode(STALK_BTN_PIN, INPUT_PULLUP);
+  pressInit(stalkSt, millis());
 #endif
 
 #ifdef FEATURE_SWC
@@ -404,28 +652,35 @@ void setup() {
 #ifdef FEATURE_LIGHT
   pinMode(LDR_PIN, INPUT);
 #endif
+#ifdef FEATURE_GAUGES
+  // Wejścia z dzielnikiem — BEZ pull-upu (20–50 kΩ do 5 V przesunąłby
+  // dzielnik 33 kΩ). Bez podłączonego przewodu odczyt ~0 przez 33 kΩ.
+  pinMode(GAUGE_FUEL_PIN, INPUT);
+  pinMode(GAUGE_TEMP_PIN, INPUT);
+  pinMode(GAUGE_SUPPLY_PIN, INPUT);
+  gaugeInit(gaugeFuel);
+  gaugeInit(gaugeTemp);
+  gaugeInit(gaugeSupply);
+#endif
 
   // Start USB HID
   Keyboard.begin();
   Consumer.begin();
 
-  // Start serial for calibration/debug + light sensor data
+  // Start serial for calibration/debug + sensor lines
   Serial.begin(115200);
-  // Domyślny timeout to 1000 ms — przy strumieniu bez znaku nowej linii
-  // readStringUntil() blokowałby pętlę na sekundę przy każdym przebiegu.
-  Serial.setTimeout(50);
+  lineInit(cmdReader);
+  rateInit(cmdRate, millis());
 
-#ifdef FEATURE_PANEL
-  panelFromOhms();                   // tabela z pomiarów; EEPROM (CAL2) nadpisze
-#endif
-#if defined(FEATURE_SWC) || defined(FEATURE_PANEL)
-  loadCalibration();
 #ifdef FEATURE_SWC
+  podFromOhms(swcPod);               // tabela z pomiarów; EEPROM (CAL) nadpisze
+  loadPod(swcPod);
   pressInit(swcPod.st, millis());
 #endif
 #ifdef FEATURE_PANEL
+  podFromOhms(panelPod);             // tabela z pomiarów; EEPROM (CAL2) nadpisze
+  loadPod(panelPod);
   pressInit(panelPod.st, millis());
-#endif
 #endif
 
 #if defined(FEATURE_SWC) && defined(FEATURE_BUTTONS)
@@ -434,20 +689,35 @@ void setup() {
   // pin i wchodzili w kalibrację przypadkiem.
   delay(100);
   if (digitalRead(BTN_HOME) == LOW && digitalRead(BTN_BACK) == LOW) {
-    calibratePod(swcPod, EEPROM_MAGIC_ADDR, EEPROM_MAGIC_VALUE, EEPROM_SWC_ADDR);
+    calibratePod(swcPod);
   }
 #endif
 
-  Serial.println(F("BCM v8.6 Input Controller ready"));
-#ifdef FEATURE_SWC
-  Serial.println(F("SWC (A0): wpisz CAL i Enter, aby skalibrowac"));
-#endif
-#ifdef FEATURE_PANEL
-  Serial.println(F("PANEL (A6): progi z PANEL_R_OHM; CAL2 = kalibracja, RESET2, VAL2, ADC2"));
+#ifdef FEATURE_LUX
+  Wire.begin();                      // włącza też wewnętrzne pull-upy D2/D3
+  Wire.setClock(LUX_I2C_HZ);
+  // setWireTimeout jest w rdzeniu arduino:avr od 1.8.3 (sketch.yaml: 1.8.6).
+  // Zawieszony czujnik albo zwarta linia nie zatrzymają loop().
+  Wire.setWireTimeout(LUX_I2C_TIMEOUT_US, true);
+  luxReporterInit(luxRep);
 #endif
 
-  // Watchdog ON dopiero po (ewentualnej) kalibracji — kalibracja
-  // czeka na przyciski użytkownika dłużej niż 2 s.
+  // Uwaga: port CDC wyrzuca to, co wysłano przed otwarciem go na komputerze
+  // — kto otworzy Serial Monitor później, wpisuje VER? (i LUX?).
+  printVersion();
+#ifdef FEATURE_SWC
+  checkPod(swcPod);
+#endif
+#ifdef FEATURE_PANEL
+  checkPod(panelPod);
+#endif
+  Serial.println(F("Wpisz HELP i Enter, aby zobaczyc polecenia"));
+#ifdef FEATURE_LUX
+  luxDetect(millis(), true);         // wypisuje LUXSENS:...
+#endif
+
+  // Watchdog ON dopiero po (ewentualnej) kalibracji przy starcie. Kalibracja
+  // z polecenia CAL/CAL2 działa już przy włączonym watchdogu (odświeża go).
   wdt_enable(WDTO_2S);
 }
 
@@ -466,23 +736,33 @@ int adcStable(uint8_t pin) {
   analogRead(pin);                    // 2. S/H zdążył się naładować
   delayMicroseconds(ADC_SETTLE_US);
 
-  int s[ADC_SAMPLES];
+  uint16_t s[ADC_SAMPLES];
   for (uint8_t i = 0; i < ADC_SAMPLES; i++) {
-    s[i] = analogRead(pin);
+    s[i] = (uint16_t)analogRead(pin);
     delayMicroseconds(ADC_SPACING_US);
   }
+  return (int)medianU16(s, ADC_SAMPLES);   // gauge_logic.h
+}
 
-  // Sortowanie przez wstawianie — przy 5 elementach najtańsze co do bajtów.
-  for (uint8_t i = 1; i < ADC_SAMPLES; i++) {
-    int v = s[i];
-    int8_t j = (int8_t)i - 1;
-    while (j >= 0 && s[j] > v) {
-      s[j + 1] = s[j];
-      j--;
-    }
-    s[j + 1] = v;
-  }
-  return s[ADC_SAMPLES / 2];
+// Wysyła gotową linię jednym Serial.write — tylko gdy bufor USB przyjmie ją
+// od razu. false = pominięta (host nie odbiera, port zajęty). Patrz
+// telemetry_fmt.h: pojedynczy print potrafi czekać 250 ms.
+bool txLine(const char *buf, uint8_t len) {
+  if (len == 0) return false;
+  if (Serial.availableForWrite() < (int)len) return false;
+  Serial.write((const uint8_t *)buf, len);
+  return true;
+}
+
+// Czy krótka linia diagnostyczna (do ~`n` bajtów) zmieści się bez czekania.
+bool txRoom(uint8_t n) {
+  return Serial.availableForWrite() >= (int)n;
+}
+
+void tapKey(KeyboardKeycode k) {
+  Keyboard.press(k);
+  delay(10);
+  Keyboard.release(k);
 }
 
 #if defined(FEATURE_SWC) || defined(FEATURE_PANEL)
@@ -493,7 +773,8 @@ static bool isHoldable(const LadderPod &p, int8_t b) {
 
 // Jeden pod, jeden przebieg: odczyt → press_logic.h → ewentualny HID.
 // Zasady potwierdzania (SWC_CONFIRM_MS, powrót do spoczynku między
-// przyciskami) i długie naciśnięcie są w press_logic.h.
+// przyciskami) i długie naciśnięcie są w press_logic.h. Każdy pod ma własny
+// PressState, więc wciśnięcie na jednym nie blokuje drugiego.
 void handlePod(LadderPod &p, unsigned long now) {
   int8_t btn = readLadder(p);
   int8_t which;
@@ -501,23 +782,33 @@ void handlePod(LadderPod &p, unsigned long now) {
                             [&p](int8_t b) { return isHoldable(p, b); }, which);
   if (ev == PRESS_NONE || which < 0) return;
 
-  Serial.print(p.tag);
-  Serial.print(F(": "));
-  Serial.print(p.names[which]);
+  // Diagnostyka tylko, gdy port ją przyjmie od razu — HID nie może czekać
+  // na host, który nie czyta portu szeregowego.
+  bool logIt = txRoom(40);
+  if (logIt) {
+    Serial.print(p.tag);
+    Serial.print(F(": "));
+    Serial.print(p.names[which]);
+  }
   if (ev == PRESS_LONG) {
     // Długie PLAY → F13 → BCM: input.system_sleep (stop BCM + S3).
-    Serial.println(F(" (dlugo) -> SLEEP"));
+    if (logIt) Serial.println(F(" (dlugo) -> SLEEP"));
     tapKey(KEY_F13);
     return;
   }
-  Serial.println();
+  if (logIt) Serial.println();
   doAction(p.actions[which]);        // PRESS_DOWN albo PRESS_SHORT (PLAY)
 }
 #endif
 
 void loop() {
   wdt_reset();
-  unsigned long now = millis();
+  uint32_t now = millis();
+  (void)now;                         // nieużywane przy niektórych zestawach FEATURE_*
+
+#ifdef FEATURE_OSD
+  osdService(now);                   // najpierw: puszczenie przycisku na czas
+#endif
 
 #ifdef FEATURE_ENCODER
   // --- Handle encoder rotation ---
@@ -582,42 +873,41 @@ void loop() {
 #endif
 
 #ifdef FEATURE_STALK
-  // --- Handle stalk brightness button (debounced) ---
+  // --- Przycisk manetki (PC817 → A2, LOW = wciśnięty) ---
+  // press_logic.h: stan musi trwać STALK_CONFIRM_MS, a kolejne wciśnięcie
+  // wymaga puszczenia — zakłócenie z instalacji 12 V nie przełączy ekranu.
   {
-    bool stalkState = digitalRead(STALK_BTN_PIN);
-    if (stalkState != lastStalkState && (now - lastStalkTime) > DEBOUNCE_MS) {
-      lastStalkTime = now;
-      lastStalkState = stalkState;
-
-      if (stalkState == LOW) {
+    int8_t which;
+    int8_t btn = digitalRead(STALK_BTN_PIN) == LOW ? 0 : -1;
+    PressEvent ev = pressStep(stalkSt, btn, now, STALK_CONFIRM_MS, PLAY_LONG_MS,
+                              [](int8_t) { return false; }, which);
+    if (ev == PRESS_DOWN) {
 #ifdef STALK_F9
-        Keyboard.press(KEY_F9);      // stare: cykl jasności
-        delay(10);
-        Keyboard.release(KEY_F9);
-        Serial.println(F("STALK: Brightness cycle"));
+      tapKey(KEY_F9);                // stare: cykl jasności
+      if (txRoom(24)) Serial.println(F("STALK: Brightness cycle"));
 #else
-        Keyboard.press(KEY_F14);     // BCM: input.screen_next — następny ekran
-        delay(10);
-        Keyboard.release(KEY_F14);
-        Serial.println(F("STALK: Next screen"));
+      tapKey(KEY_F14);               // BCM: input.screen_next — następny ekran
+      if (txRoom(24)) Serial.println(F("STALK: Next screen"));
 #endif
-      }
     }
   }
 #endif
 
 #ifdef FEATURE_SWC
-  handlePod(swcPod, now);            // adapter SWC kierownicy (A0)
+  handlePod(swcPod, now);            // drabinka nr 1 — adapter SWC (A0)
 #endif
 #ifdef FEATURE_PANEL
-  handlePod(panelPod, now);          // panel z pokrętłem (A6)
+  handlePod(panelPod, now);          // drabinka nr 2 — panel z pokrętłem (A6)
 #endif
-#if defined(FEATURE_SWC) || defined(FEATURE_PANEL)
-  // Kalibracja / podgląd na żądanie przez port szeregowy (CAL, CAL2, ADC2).
-  if (Serial.available() > 0) {
-    handleSerialCommand();
-  }
+
+  wdt_reset();                       // HID z podów mógł chwilę poczekać na USB
+#ifdef FEATURE_OSD
+  osdService(millis());              // drugi raz: pody trwają ~5 ms
 #endif
+
+  // Polecenia z portu (bez blokowania; CAL/CAL2 blokują, ale odświeżają WDT).
+  serialService(millis());
+  diagService(millis());
 
 #ifdef FEATURE_LIGHT
   // --- Report light level periodically via serial ---
@@ -627,6 +917,17 @@ void loop() {
   }
 #endif
 
+#ifdef FEATURE_LUX
+  luxService(millis());
+#endif
+#ifdef FEATURE_GAUGES
+  gaugeService(millis());
+#endif
+  wdt_reset();
+
+#ifdef FEATURE_OSD
+  osdService(millis());              // i trzeci: tuż przed delay(1)
+#endif
   delay(1);
 }
 
@@ -634,19 +935,13 @@ void loop() {
 void handleButtonPress(int buttonIndex) {
   switch (buttonIndex) {
     case 0:  // Encoder push → Enter
-      Keyboard.press(KEY_RETURN);
-      delay(10);
-      Keyboard.release(KEY_RETURN);
+      tapKey(KEY_RETURN);
       break;
     case 1:  // HOME
-      Keyboard.press(KEY_HOME);
-      delay(10);
-      Keyboard.release(KEY_HOME);
+      tapKey(KEY_HOME);
       break;
     case 2:  // BACK
-      Keyboard.press(KEY_BACKSPACE);
-      delay(10);
-      Keyboard.release(KEY_BACKSPACE);
+      tapKey(KEY_BACKSPACE);
       break;
     case 3:  // MEDIA
       Consumer.write(MEDIA_PLAY_PAUSE);
@@ -689,12 +984,6 @@ void handleMusicButton(int buttonIndex) {
 #endif
 
 #if defined(FEATURE_SWC) || defined(FEATURE_PANEL)
-void tapKey(KeyboardKeycode k) {
-  Keyboard.press(k);
-  delay(10);
-  Keyboard.release(k);
-}
-
 // Akcja → klawisz HID. Mapowanie po stronie BCM: src/input/action_dispatch.py.
 void doAction(Action a) {
   switch (a) {
@@ -713,177 +1002,741 @@ void doAction(Action a) {
 }
 
 int8_t readLadder(const LadderPod &p) {
-  int adc = adcStable(p.pin);
-  if (adc > SWC_IDLE_THRESHOLD) {
-    return -1;
-  }
-  int8_t bestMatch = -1;
-  int bestDiff = ADC_TOLERANCE + 1;
-  for (uint8_t i = 0; i < p.count; i++) {
-    if (p.values[i] == ADC_UNSET) continue;          // nieskalibrowany
-    int diff = abs(adc - (int)p.values[i]);
-    if (diff < bestDiff) {
-      bestDiff = diff;
-      bestMatch = (int8_t)i;
-    }
-  }
-  return bestDiff <= ADC_TOLERANCE ? bestMatch : -1;
+  return ladderMatch(adcStable(p.pin), p.values, p.count, ADC_TOLERANCE,
+                     SWC_IDLE_THRESHOLD);
 }
 #endif
 
 #ifdef FEATURE_LIGHT
 void reportLightLevel() {
-  Serial.print(F("LIGHT:"));
-  Serial.println(adcStable(LDR_PIN));
+  char line[TELEMETRY_LINE_MAX];
+  txLine(line, fmtLightLine(line, sizeof(line), (uint16_t)adcStable(LDR_PIN)));
 }
 #endif
 
+// ===========================================================================
+// Drabinki: tabela Ω, EEPROM, kalibracja
+// ===========================================================================
 #if defined(FEATURE_SWC) || defined(FEATURE_PANEL)
-// --- Kalibracja podów (EEPROM) ---
+// Tabela Ω → progi ADC (ladder_logic.h). 0 Ω = „nie zmierzono”.
+void podFromOhms(LadderPod &p) {
+  ladderFromOhms(p.ohms, p.values, p.count, p.pullup);
+}
 
-#ifdef FEATURE_PANEL
-// PANEL_R_OHM → progi ADC (zaokrąglone). 0 Ω w tabeli = „nie zmierzono”,
-// więc przycisk zwierający całkiem do masy wpisz jako 1 Ω.
-void panelFromOhms() {
-  for (uint8_t i = 0; i < PANEL_BUTTON_COUNT; i++) {
-    uint32_t r = PANEL_R_OHM[i];
-    panelValues[i] = r == 0 ? ADC_UNSET
-        : (uint16_t)((1023UL * r + (r + PANEL_PULLUP_OHM) / 2) / (r + PANEL_PULLUP_OHM));
+// Kalibracja z EEPROM (jeśli jest) zastępuje progi z tabeli.
+void loadPod(LadderPod &p) {
+  if (EEPROM.read(p.magicAddr) != p.magicValue) {
+    return;                          // zostają progi z tabeli Ω
   }
-  // Dwa przyciski za blisko siebie → myliłyby się: ostrzeżenie na porcie.
-  for (uint8_t i = 0; i < PANEL_BUTTON_COUNT; i++) {
-    for (uint8_t j = i + 1; j < PANEL_BUTTON_COUNT; j++) {
-      if (panelValues[i] != ADC_UNSET && panelValues[j] != ADC_UNSET
-          && abs((int)panelValues[i] - (int)panelValues[j]) < ADC_TOLERANCE) {
-        Serial.print(F("PANEL UWAGA: "));
-        Serial.print(PANEL_NAMES[i]);
-        Serial.print(F(" i "));
-        Serial.print(PANEL_NAMES[j]);
-        Serial.println(F(" za blisko — inny pull-up (PANEL_PULLUP_OHM)"));
-      }
-    }
-    if (panelValues[i] != ADC_UNSET && panelValues[i] > SWC_IDLE_THRESHOLD - ADC_TOLERANCE) {
-      Serial.print(F("PANEL UWAGA: "));
-      Serial.print(PANEL_NAMES[i]);
-      Serial.println(F(" prawie jak spoczynek — mniejszy pull-up albo kalibracja"));
+  for (uint8_t i = 0; i < p.count; i++) {
+    uint8_t lo = EEPROM.read(p.dataAddr + i * 2);
+    uint8_t hi = EEPROM.read(p.dataAddr + i * 2 + 1);
+    uint16_t v = (uint16_t)((hi << 8) | lo);
+    // Uszkodzony / obcy EEPROM: wartość spoza ADC = „brak progu”.
+    p.values[i] = v <= 1023 ? v : ADC_UNSET;
+  }
+}
+
+// Raport przy starcie i po zmianach: skąd progi, czego brakuje, co się myli.
+void checkPod(const LadderPod &p) {
+  bool fromEeprom = EEPROM.read(p.magicAddr) == p.magicValue;
+  Serial.print(p.tag);
+  Serial.print(F(" (A"));
+  Serial.print(p.pin == SWC_PIN1 ? 0 : 6);
+  Serial.print(F("): progi z "));
+  Serial.println(fromEeprom ? F("kalibracji EEPROM") : F("tabeli R_OHM"));
+  uint8_t unset = ladderUnsetCount(p.values, p.count);
+  if (unset > 0) {
+    Serial.print(p.tag);
+    Serial.print(F(" UWAGA: "));
+    Serial.print(unset);
+    Serial.print(F(" z "));
+    Serial.print(p.count);
+    Serial.print(F(" przyciskow bez progu (0 w tabeli) - wpisz pomiary albo wykonaj "));
+    Serial.println(p.calCmd);
+  }
+  uint8_t i = 0, j = 0;
+  while (ladderNextTooClose(p.values, p.count, ADC_TOLERANCE, i, j)) {
+    Serial.print(p.tag);
+    Serial.print(F(" UWAGA: "));
+    Serial.print(p.names[i]);
+    Serial.print(F(" i "));
+    Serial.print(p.names[j]);
+    Serial.println(F(" za blisko - inny pull-up albo kalibracja jeszcze raz"));
+    j++;
+  }
+  for (uint8_t k = 0; k < p.count; k++) {
+    if (ladderNearIdle(p.values[k], ADC_TOLERANCE, SWC_IDLE_THRESHOLD)) {
+      Serial.print(p.tag);
+      Serial.print(F(" UWAGA: "));
+      Serial.print(p.names[k]);
+      Serial.println(F(" prawie jak spoczynek - mniejszy pull-up albo kalibracja"));
     }
   }
 }
-#endif
 
-static void loadPod(LadderPod &p, uint8_t magicAddr, uint8_t magicValue, uint8_t dataAddr) {
-  if (EEPROM.read(magicAddr) != magicValue) {
+void printPodValues(const LadderPod &p) {
+  for (uint8_t i = 0; i < p.count; i++) {
     Serial.print(p.tag);
-    Serial.println(F(": wartosci domyslne (nie skalibrowano)"));
+    Serial.print(' ');
+    Serial.print(p.names[i]);
+    Serial.print(F(": "));
+    if (p.values[i] == ADC_UNSET) Serial.println(F("brak (0 w tabeli)"));
+    else Serial.println(p.values[i]);
+  }
+}
+
+// RESET / RESET2: skasuj kalibrację, wróć do tabeli Ω. Komórka EEPROM ma
+// ~100 tys. zapisów — gdy kalibracji już nie ma, nic nie zapisujemy (host,
+// który w kółko wysyła RESET, nie zużyje EEPROM); update() pisze tylko
+// przy zmianie.
+void resetPod(LadderPod &p) {
+  if (EEPROM.read(p.magicAddr) != p.magicValue) {
+    podFromOhms(p);
+    pressInit(p.st, millis());
+    Serial.print(p.tag);
+    Serial.println(F(": RESET - juz z tabeli R_OHM (EEPROM bez zmian)"));
     return;
   }
-  for (uint8_t i = 0; i < p.count; i++) {
-    uint8_t lo = EEPROM.read(dataAddr + i * 2);
-    uint8_t hi = EEPROM.read(dataAddr + i * 2 + 1);
-    p.values[i] = (uint16_t)((hi << 8) | lo);
-  }
+  EEPROM.update(p.magicAddr, 0xFF);
+  podFromOhms(p);
+  pressInit(p.st, millis());
   Serial.print(p.tag);
-  Serial.println(F(": kalibracja z EEPROM"));
+  Serial.println(F(": kalibracja skasowana, progi z tabeli R_OHM"));
+  checkPod(p);
 }
 
-void loadCalibration() {
-#ifdef FEATURE_SWC
-  loadPod(swcPod, EEPROM_MAGIC_ADDR, EEPROM_MAGIC_VALUE, EEPROM_SWC_ADDR);
-#endif
-#ifdef FEATURE_PANEL
-  loadPod(panelPod, EEPROM_PANEL_MAGIC_ADDR, EEPROM_PANEL_MAGIC_VALUE, EEPROM_PANEL_ADDR);
-#endif
+// Czeka, aż warunek na ADC poda będzie spełniony; odświeża watchdog i trzyma
+// wyjścia OSD puszczone. false = minął CAL_STEP_TIMEOUT_MS.
+static bool calWait(const LadderPod &p, bool wantPressed, int &adcOut) {
+  uint32_t t0 = millis();
+  while ((uint32_t)(millis() - t0) < CAL_STEP_TIMEOUT_MS) {
+    wdt_reset();
+    int adc = adcStable(p.pin);
+    bool pressed = adc < SWC_IDLE_THRESHOLD;
+    if (pressed == wantPressed) {
+      adcOut = adc;
+      return true;
+    }
+    delay(20);
+  }
+  return false;
 }
 
-// Pyta kolejno o każdy przycisk poda, mierzy ADC i zapisuje do EEPROM.
-// Watchdog musi być wyłączony (czeka na człowieka dłużej niż 2 s).
-void calibratePod(LadderPod &p, uint8_t magicAddr, uint8_t magicValue, uint8_t dataAddr) {
+// Pyta kolejno o każdy przycisk poda, mierzy ADC i — dopiero gdy przejdzie
+// cały pod — zapisuje do EEPROM. Przerwana (30 s bez reakcji) nie zmienia
+// niczego. Watchdog zostaje włączony (pętle go odświeżają), kolejka OSD jest
+// zatrzymana, a polecenia przysłane w trakcie są potem wyrzucane.
+bool calibratePod(LadderPod &p) {
+#ifdef FEATURE_OSD
+  osdStop(osdQ);
+  osdAllOff();
+#endif
+  diagLeft = 0;                      // podgląd ADC też stop
+  uint16_t fresh[POD_MAX_BUTTONS];
+  bool ok = p.count <= POD_MAX_BUTTONS;
+
   Serial.println();
+  Serial.print(F("CAL:START "));     // host: od teraz „płytka zajęta”
+  Serial.println(p.tag);
   Serial.print(F("=== KALIBRACJA "));
   Serial.print(p.tag);
-  Serial.println(F(" — zwalniaj przycisk miedzy wcisnieciami ==="));
+  Serial.println(F(" - zwalniaj przycisk miedzy wcisnieciami (30 s na krok) ==="));
 
-  for (uint8_t i = 0; i < p.count; i++) {
+  for (uint8_t i = 0; ok && i < p.count; i++) {
     Serial.print(F("Nacisnij: "));
     Serial.print(p.names[i]);
     Serial.println(F(" ..."));
-
-    while (adcStable(p.pin) < SWC_IDLE_THRESHOLD) {   // czekaj na rozwarcie
-      delay(50);
-    }
-    delay(300);
     int adc = 0;
-    while (true) {                                    // czekaj na wcisniecie
-      adc = adcStable(p.pin);
-      if (adc < SWC_IDLE_THRESHOLD) break;
-      delay(20);
-    }
-    delay(80);                                        // ustalenie stanu
+    ok = calWait(p, false, adc);     // czekaj na rozwarcie
+    if (!ok) break;
+    delay(300);
+    wdt_reset();
+    ok = calWait(p, true, adc);      // czekaj na wciśnięcie
+    if (!ok) break;
+    delay(80);                       // ustalenie stanu
+    wdt_reset();
     adc = adcStable(p.pin);
-    p.values[i] = (uint16_t)adc;
+    fresh[i] = (uint16_t)adc;
     Serial.print(F("  -> ADC = "));
     Serial.println(adc);
     delay(300);
+    wdt_reset();
   }
 
-  for (uint8_t i = 0; i < p.count; i++) {
-    for (uint8_t j = i + 1; j < p.count; j++) {
-      if (abs((int)p.values[i] - (int)p.values[j]) < ADC_TOLERANCE) {
-        Serial.print(F("  UWAGA: "));
-        Serial.print(p.names[i]);
-        Serial.print(F(" i "));
-        Serial.print(p.names[j]);
-        Serial.println(F(" za blisko — inny pull-up albo kalibracja jeszcze raz"));
+  if (ok) {
+    for (uint8_t i = 0; i < p.count; i++) p.values[i] = fresh[i];
+    // Kolejność odporna na odcięcie zasilania w połowie zapisu (w aucie nie
+    // ma bufora): 1) unieważnij magic, 2) dane, 3) magic NA KOŃCU. Przerwany
+    // zapis zostawia brak magic → progi z tabeli R_OHM, nigdy mieszankę
+    // starych i nowych progów. update() oszczędza komórki (zapis przy zmianie).
+    EEPROM.update(p.magicAddr, 0xFF);
+    for (uint8_t i = 0; i < p.count; i++) {
+      EEPROM.update(p.dataAddr + i * 2, p.values[i] & 0xFF);
+      EEPROM.update(p.dataAddr + i * 2 + 1, (p.values[i] >> 8) & 0xFF);
+    }
+    EEPROM.update(p.magicAddr, p.magicValue);
+    Serial.println(F("=== ZAPISANO W EEPROM ==="));
+    checkPod(p);
+  } else {
+    Serial.println(F("=== KALIBRACJA PRZERWANA (30 s bez przycisku) - bez zmian ==="));
+  }
+  Serial.println();
+  pressInit(p.st, millis());
+  flushSerialInput();                // polecenia z czasu kalibracji — precz
+  Serial.println(ok ? F("CAL:END OK") : F("CAL:END ABORT"));
+  return ok;
+}
+#endif  // FEATURE_SWC || FEATURE_PANEL
+
+// ===========================================================================
+// Jasność: przyciski OSD przez PC817
+// ===========================================================================
+#ifdef FEATURE_OSD
+// Dokładnie jeden (albo żaden) przycisk „wciśnięty”.
+void osdApply(uint8_t key) {
+  digitalWrite(OSD_PIN_BRIGHTER, key == OSD_KEY_UP ? HIGH : LOW);
+  digitalWrite(OSD_PIN_DARKER, key == OSD_KEY_DN ? HIGH : LOW);
+#ifdef FEATURE_OSD_POWER
+  digitalWrite(OSD_PIN_POWER, key == OSD_KEY_POWER ? HIGH : LOW);
+#endif
+}
+
+void osdAllOff() {
+  osdApply(OSD_KEY_NONE);
+}
+
+void osdService(uint32_t now) {
+  // Host zniknął z USB (odpięty, reset hosta): nic nie naciskamy dalej.
+  if (osdBusy(osdQ) && !USBDevice.configured()) {
+    osdStop(osdQ);
+  }
+  osdApply(osdStep(osdQ, now));       // najpierw piny, potem ewentualny wydruk
+  // OSD:IDLE czeka, aż bufor USB je przyjmie bez czekania (host je liczy).
+  if (osdQ.finished && txRoom(12)) {
+    osdQ.finished = false;
+    Serial.println(F("OSD:IDLE 0"));
+  }
+}
+
+// Zaraz po przyjęciu polecenia: pierwsze naciśnięcie rusza od razu, a jego
+// czas liczy się od tej chwili (osd_logic.h). Wołane PO odpowiedzi OSD:ACK —
+// wydruk, który by czekał na USB, opóźnia start, a nie wydłuża naciśnięcia.
+static void osdKick() {
+  osdApply(osdStep(osdQ, millis()));
+}
+
+static void osdPrintBusy() {
+  Serial.print(F("OSD:BUSY "));
+  Serial.println(osdRemaining(osdQ));
+}
+
+static void osdReply(OsdResult r, const __FlashStringHelper *what, uint16_t n) {
+  if (r == OSD_OK) {
+    Serial.print(F("OSD:ACK "));
+    Serial.print(what);
+    Serial.print(' ');
+    Serial.println(n);
+  } else if (r == OSD_ERR_BUSY) {
+    osdPrintBusy();
+  } else {
+    Serial.println(F("OSD:ERR RANGE"));
+  }
+}
+#endif
+
+void replyOff() {
+  Serial.println(F("ERR:OFF"));
+}
+
+static void osdCommand(const Command &c, uint32_t now) {
+#ifdef FEATURE_OSD
+  switch (c.type) {
+    case CMD_OSD_UP:
+      osdReply(osdStart(osdQ, OSD_KEY_UP, c.a, now), F("UP"), c.a);
+      osdKick();
+      break;
+    case CMD_OSD_DN:
+      osdReply(osdStart(osdQ, OSD_KEY_DN, c.a, now), F("DN"), c.a);
+      osdKick();
+      break;
+    case CMD_OSD_TEST:
+      osdReply(osdStartTest(osdQ, now), F("TEST"), 2);
+      osdKick();
+      break;
+    case CMD_OSD_PWR:
+#ifdef FEATURE_OSD_POWER
+      osdReply(osdStart(osdQ, OSD_KEY_POWER, 1, now), F("PWR"), 1);
+      osdKick();
+#else
+      Serial.println(F("OSD:ERR OFF"));
+#endif
+      break;
+    case CMD_OSD_STOP: {
+      uint8_t dropped = osdStop(osdQ);
+      osdAllOff();
+      Serial.print(F("OSD:STOP "));
+      Serial.println(dropped);
+      Serial.println(F("OSD:IDLE 0"));
+      break;
+    }
+    case CMD_OSD_STATUS:
+      if (osdBusy(osdQ)) osdPrintBusy();
+      else Serial.println(F("OSD:IDLE 0"));
+      break;
+    case CMD_OSD_TIMING: {
+      OsdResult r = osdSetTiming(osdQ, c.a, c.b);
+      if (r == OSD_OK) {
+        Serial.print(F("OSD:ACK T "));
+        Serial.print(c.a);
+        Serial.print(' ');
+        Serial.println(c.b);
+      } else {
+        osdReply(r, F("T"), 0);
       }
+      break;
     }
   }
+#else
+  (void)c;
+  (void)now;
+  Serial.println(F("OSD:ERR OFF"));
+#endif
+}
 
-  EEPROM.write(magicAddr, magicValue);
-  for (uint8_t i = 0; i < p.count; i++) {
-    EEPROM.write(dataAddr + i * 2, p.values[i] & 0xFF);
-    EEPROM.write(dataAddr + i * 2 + 1, (p.values[i] >> 8) & 0xFF);
+// ===========================================================================
+// Czujnik światła I2C (BH1750 / VEML7700), bez zewnętrznych bibliotek
+// ===========================================================================
+#ifdef FEATURE_LUX
+static bool i2cWrite1(uint8_t addr, uint8_t b) {
+  Wire.beginTransmission(addr);
+  Wire.write(b);
+  return Wire.endTransmission() == 0;
+}
+
+// Rejestr 16-bit VEML7700: najpierw młodszy bajt.
+static bool vemlWrite(uint8_t reg, uint16_t v) {
+  Wire.beginTransmission((uint8_t)VEML7700_ADDR);
+  Wire.write(reg);
+  Wire.write((uint8_t)(v & 0xFF));
+  Wire.write((uint8_t)(v >> 8));
+  return Wire.endTransmission() == 0;
+}
+
+static bool vemlRead(uint8_t reg, uint16_t &v) {
+  Wire.beginTransmission((uint8_t)VEML7700_ADDR);
+  Wire.write(reg);
+  if (Wire.endTransmission(false) != 0) return false;
+  if (Wire.requestFrom((uint8_t)VEML7700_ADDR, (uint8_t)2) != 2) return false;
+  // Dwa osobne odczyty: w wyrażeniu „read() | read() << 8” kolejność
+  // wywołań nie jest w C++ określona.
+  uint8_t lo = (uint8_t)Wire.read();
+  uint8_t hi = (uint8_t)Wire.read();
+  v = (uint16_t)(((uint16_t)hi << 8) | lo);
+  return true;
+}
+
+// BH1750: włącz, ustaw MTreg, tryb ciągły High-Res. Każdy bajt musi dostać ACK.
+static bool bhConfigure(uint8_t addr, uint8_t mt) {
+  return i2cWrite1(addr, BH1750_CMD_POWER_ON)
+      && i2cWrite1(addr, bh1750MtHighCmd(mt))
+      && i2cWrite1(addr, bh1750MtLowCmd(mt))
+      && i2cWrite1(addr, BH1750_CMD_CONT_HRES);
+}
+
+static bool bhRead(uint8_t addr, uint16_t &v) {
+  if (Wire.requestFrom(addr, (uint8_t)2) != 2) return false;
+  uint8_t hi = (uint8_t)Wire.read();   // BH1750: najpierw starszy bajt
+  uint8_t lo = (uint8_t)Wire.read();
+  v = (uint16_t)(((uint16_t)hi << 8) | lo);
+  return true;
+}
+
+static void luxPrintSensor() {
+  Serial.print(F("LUXSENS:"));
+  if (luxChip == LUX_NONE) {
+    Serial.println(F("NONE"));
+    return;
   }
-  Serial.println(F("=== ZAPISANO W EEPROM ==="));
+  Serial.print(luxChip == LUX_BH1750 ? F("BH1750@0x") : F("VEML7700@0x"));
+  Serial.println(luxAddr, HEX);
+}
+
+// Kolejno: BH1750 pod 0x23, BH1750 pod 0x5C, VEML7700 pod 0x10 (po ID).
+// LUXSENS: wypisuje przy starcie (announce) i przy ZMIANIE wyniku — brak
+// czujnika nie sypie „LUXSENS:NONE” co 10 s (i nie czeka na port USB).
+bool luxDetect(uint32_t now, bool announce) {
+  Wire.clearWireTimeoutFlag();
+  uint8_t before = luxChip;
+  static const uint8_t BH_ADDRS[2] = {BH1750_ADDR_LOW, BH1750_ADDR_HIGH};
+  luxChip = LUX_NONE;
+  for (uint8_t i = 0; i < 2 && luxChip == LUX_NONE; i++) {
+    if (bhConfigure(BH_ADDRS[i], BH1750_MT_DEFAULT)) {
+      luxChip = LUX_BH1750;
+      luxAddr = BH_ADDRS[i];
+      luxMt = BH1750_MT_DEFAULT;
+    }
+  }
+  if (luxChip == LUX_NONE) {
+    uint16_t id = 0;
+    if (vemlRead(VEML7700_REG_ID, id) && (id & 0xFF) == VEML7700_ID_LOW
+        && vemlWrite(VEML7700_REG_CONF, vemlConfigWord(VEML_STEP_START))) {
+      luxChip = LUX_VEML7700;
+      luxAddr = VEML7700_ADDR;
+      luxStep = VEML_STEP_START;
+    }
+  }
+  luxFails = 0;
+  luxHave = false;
+  // Pierwszy pomiar trwa do ~180 ms (BH1750) / 100 ms + rozruch (VEML).
+  luxSkip = 1;
+  luxNextReadAt = now + LUX_READ_MS;
+  luxNextRefreshAt = now + LUX_REFRESH_MS;
+  luxNextDetectAt = now + LUX_DETECT_MS;
+  if (announce || (luxChip != before && txRoom(24))) luxPrintSensor();
+  return luxChip != LUX_NONE;
+}
+
+// Ponowny zapis bieżącej konfiguracji (zmiana zakresu albo odświeżenie).
+static bool luxApplyRange() {
+  if (luxChip == LUX_BH1750) return bhConfigure(luxAddr, luxMt);
+  if (luxChip == LUX_VEML7700) return vemlWrite(VEML7700_REG_CONF, vemlConfigWord(luxStep));
+  return false;
+}
+
+static void luxFail(uint32_t now) {
+  Wire.clearWireTimeoutFlag();
+  if (++luxFails >= LUX_MAX_FAILS) {
+    luxChip = LUX_NONE;
+    luxHave = false;
+    luxNextDetectAt = now + LUX_DETECT_MS;
+    if (txRoom(24)) luxPrintSensor();  // LUXSENS:NONE — host przestaje ufać LUX
+                                       // (i tak przestaje po 10 s bez LUX:)
+  }
+}
+
+void luxService(uint32_t now) {
+#ifdef FEATURE_OSD
+  // W trakcie NACIŚNIĘCIA OSD żadnego I2C: zawieszona magistrala (do 4 × 25 ms
+  // przy wykrywaniu) wydłużyłaby naciśnięcie i mogła włączyć auto-repeat
+  // płytki. W przerwie między naciśnięciami wolno — dłuższa przerwa niczego
+  // nie psuje, a LUX: nie zamiera na całą serię (64 kroki = 12,8 s).
+  if (osdQ.phase == OSD_PRESS) return;
+#endif
+  if (luxChip == LUX_NONE) {
+    if ((int32_t)(now - luxNextDetectAt) >= 0) luxDetect(now, false);
+    return;
+  }
+  if ((int32_t)(now - luxNextReadAt) < 0) return;
+  luxNextReadAt = now + LUX_READ_MS;
+
+  if ((int32_t)(now - luxNextRefreshAt) >= 0) {
+    luxNextRefreshAt = now + LUX_REFRESH_MS;
+    if (!luxApplyRange()) {
+      luxFail(now);
+      return;
+    }
+    luxSkip = 1;                     // BH1750 zaczyna pomiar od nowa
+    return;
+  }
+
+  uint16_t raw = 0;
+  bool ok = luxChip == LUX_BH1750 ? bhRead(luxAddr, raw)
+                                  : vemlRead(VEML7700_REG_ALS, raw);
+  if (!ok) {
+    luxFail(now);
+    return;
+  }
+  luxFails = 0;
+  if (luxSkip > 0) {                 // odczyt jeszcze ze starego zakresu
+    luxSkip--;
+    return;
+  }
+
+  float lux;
+  bool rangeChanged = false;
+  // Przycięty odczyt (65535 na czułym zakresie, np. noc → pełne słońce):
+  // prawdziwe natężenie nieznane — nie raportujemy go, tylko od razu
+  // przełączamy na najmniej czuły zakres (lux_logic.h).
+  bool clipped = luxChip == LUX_BH1750 ? bh1750Clipped(raw, luxMt)
+                                       : vemlClipped(raw, luxStep);
+  if (luxChip == LUX_BH1750) {
+    lux = bh1750Lux(raw, luxMt);
+    uint8_t mt = bh1750NextMt(raw, luxMt);
+    rangeChanged = mt != luxMt;
+    luxMt = mt;
+  } else {
+    lux = vemlLux(raw, luxStep);
+    uint8_t st = vemlNextStep(raw, luxStep);
+    rangeChanged = st != luxStep;
+    luxStep = st;
+  }
+  if (rangeChanged) {
+    // Odczyt powyżej był jeszcze w starym zakresie (i jest poprawny); dwa
+    // następne mogą mieszać zakresy (BH1750 przy MT 254 mierzy do ~660 ms).
+    if (!luxApplyRange()) {
+      luxFail(now);
+      return;
+    }
+    luxSkip = 2;
+  }
+  luxRaw = raw;
+  if (clipped) return;               // ta próbka nic nie mówi
+  luxValue = luxClamp(lux);
+  luxHave = true;
+  if (luxShouldReport(luxRep, luxValue, now)) {
+    char line[TELEMETRY_LINE_MAX];
+    // Pominięta (port nie odbiera) → bez luxMarkReported: spróbujemy znowu
+    // przy następnym odczycie.
+    if (txLine(line, fmtLuxLine(line, sizeof(line), luxValue))) {
+      luxMarkReported(luxRep, luxValue, now);
+    }
+  }
+}
+
+void luxStatus() {
+  luxPrintSensor();
+  if (luxChip == LUX_NONE) {
+    Serial.println(F("LUX: brak czujnika na D2/D3 - sprawdz VCC/GND/SDA/SCL; ponawiam co 10 s"));
+    return;
+  }
+  Serial.print(F("LUX: zakres "));
+  if (luxChip == LUX_BH1750) {
+    Serial.print(F("MTreg="));
+    Serial.print(luxMt);
+  } else {
+    Serial.print(F("krok="));
+    Serial.print(luxStep);
+    Serial.print(F(" ("));
+    Serial.print(vemlResolution(luxStep), 4);
+    Serial.print(F(" lx/j)"));
+  }
+  Serial.print(F(", raw="));
+  Serial.print(luxRaw);
+  Serial.print(F(", lx="));
+  if (luxHave) Serial.print(luxValue, 1);
+  else Serial.print(F("(jeszcze brak)"));
+  bool sat = luxChip == LUX_BH1750 ? bh1750Saturated(luxRaw, luxMt)
+                                   : vemlSaturated(luxRaw, luxStep);
+  if (luxHave && sat) Serial.print(F(" NASYCENIE (wiecej niz pokazuje)"));
+  Serial.println();
+}
+#endif  // FEATURE_LUX
+
+// ===========================================================================
+// Podgląd wskaźników (zegary zostają): A3 paliwo, A10 temperatura, A9 zasil.
+// ===========================================================================
+#ifdef FEATURE_GAUGES
+void gaugeService(uint32_t now) {
+  if ((int32_t)(now - gaugeNextSampleAt) >= 0) {
+    gaugeNextSampleAt = now + GAUGE_SAMPLE_MS;
+    switch (gaugeNextCh) {
+      case 0: gaugePush(gaugeFuel, (uint16_t)adcStable(GAUGE_FUEL_PIN)); break;
+      case 1: gaugePush(gaugeTemp, (uint16_t)adcStable(GAUGE_TEMP_PIN)); break;
+      default: gaugePush(gaugeSupply, (uint16_t)adcStable(GAUGE_SUPPLY_PIN)); break;
+    }
+    gaugeNextCh = (uint8_t)((gaugeNextCh + 1) % 3);
+  }
+  if ((int32_t)(now - gaugeNextReportAt) >= 0) {
+    gaugeNextReportAt = now + GAUGE_REPORT_MS;
+    uint16_t f, t, v;
+    if (gaugeMedian(gaugeFuel, f) && gaugeMedian(gaugeTemp, t)
+        && gaugeMedian(gaugeSupply, v)) {
+      // Jedna linia, jeden Serial.write — albo nic (telemetry_fmt.h).
+      char line[TELEMETRY_LINE_MAX];
+      txLine(line, fmtGaugeLine(line, sizeof(line), f, t, v));
+    }
+  }
+}
+
+static void gaugePrintOne(const __FlashStringHelper *name, const GaugeRing &g) {
+  uint16_t m;
+  Serial.print(F("GAUGE: "));
+  Serial.print(name);
+  if (!gaugeMedian(g, m)) {
+    Serial.println(F(" (jeszcze brak probek)"));
+    return;
+  }
+  Serial.print(F(" ADC="));
+  Serial.print(m);
+  Serial.print(F(" ~"));
+  Serial.print(gaugeCarMillivolts(m, GAUGE_VCC_MV));
+  Serial.print(F(" mV na przewodzie (przy 5,00 V USB)"));
+  // ADC >= 1020: napięcie na pinie >= odniesienia — wartość i stosunki do
+  // niej są bezużyteczne (zły dzielnik, USB mocno poniżej 5 V, usterka).
+  if (gaugeSaturated(m)) Serial.print(F(" NASYCONY - sprawdz dzielnik 100k/33k"));
   Serial.println();
 }
 
-// CAL — pod SWC (A0), CAL2 — panel (A6), RESET2 — wróć do PANEL_R_OHM,
-// VAL2 — pokaż progi panelu, ADC2 — 5 s podglądu surowego ADC
-// panelu (sprawdzenie pull-upu i tego, czy kostka trzyma stan przy
-// przytrzymaniu — od tego zależy długie PLAY).
-void handleSerialCommand() {
-  String cmd = Serial.readStringUntil('\n');
-  cmd.trim();
-  wdt_disable();
-#ifdef FEATURE_SWC
-  if (cmd.equalsIgnoreCase("CAL")) {
-    calibratePod(swcPod, EEPROM_MAGIC_ADDR, EEPROM_MAGIC_VALUE, EEPROM_SWC_ADDR);
+void gaugeStatus() {
+  gaugePrintOne(F("paliwo (A3)"), gaugeFuel);
+  gaugePrintOne(F("temperatura (A10)"), gaugeTemp);
+  gaugePrintOne(F("zasilanie wskaznikow (A9)"), gaugeSupply);
+}
+#endif  // FEATURE_GAUGES
+
+// ===========================================================================
+// Polecenia z portu szeregowego
+// ===========================================================================
+void flushSerialInput() {
+  uint16_t n = 0;
+  while (Serial.available() > 0 && n < 1024) {
+    Serial.read();
+    n++;
   }
+  lineInit(cmdReader);
+  if (n > 0) {
+    Serial.print(F("CMD: odrzucono "));
+    Serial.print(n);
+    Serial.println(F(" bajtow przyslanych w trakcie kalibracji"));
+  }
+}
+
+void serialService(uint32_t now) {
+  uint8_t budget = SERIAL_BYTES_PER_LOOP;
+  while (budget-- > 0 && Serial.available() > 0) {
+    int ch = Serial.read();
+    if (ch < 0) break;
+    LineStatus st = lineFeed(cmdReader, ch);
+    if (st == LINE_NONE) continue;
+    if (!rateAllow(cmdRate, now)) {
+      if (!cmdRate.warned) {
+        cmdRate.warned = true;
+        Serial.println(F("ERR:RATE"));
+      }
+      continue;
+    }
+    if (st == LINE_TOO_LONG) {
+      Serial.println(F("ERR:LONG"));
+      continue;
+    }
+    if (st == LINE_BAD) {
+      Serial.println(F("ERR:CHAR"));
+      continue;
+    }
+    Command c;
+    if (!cmdParse(cmdReader.buf, c)) {
+      Serial.println(c.error == CMD_ERR_ARG ? F("ERR:ARG") : F("ERR:CMD"));
+      continue;
+    }
+    runCommand(c, now);
+    if (c.type == CMD_CAL || c.type == CMD_CAL2) return;   // bufor już wyczyszczony
+    now = millis();
+  }
+}
+
+void startDiag(uint8_t pin, bool second) {
+  diagPin = pin;
+  diagSecond = second;
+  diagLeft = DIAG_SAMPLES;
+  diagNextAt = millis();
+}
+
+void diagService(uint32_t now) {
+  if (diagLeft == 0 || (int32_t)(now - diagNextAt) < 0) return;
+  diagNextAt = now + DIAG_INTERVAL_MS;
+  diagLeft--;
+  if (!txRoom(16)) return;           // podgląd best-effort, jak telemetria
+  Serial.print(diagSecond ? F("ADC2: ") : F("ADC: "));
+  Serial.println(adcStable(diagPin));
+}
+
+void runCommand(const Command &c, uint32_t now) {
+  switch (c.type) {
+    case CMD_HELP: printHelp(); break;
+    case CMD_VER:  printVersion(); break;
+#ifdef FEATURE_SWC
+    case CMD_VAL:   printPodValues(swcPod); break;
+    case CMD_ADC:   startDiag(SWC_PIN1, false); break;
+    case CMD_CAL:   calibratePod(swcPod); break;
+    case CMD_RESET: resetPod(swcPod); break;
+#else
+    case CMD_VAL: case CMD_ADC: case CMD_CAL: case CMD_RESET: replyOff(); break;
 #endif
 #ifdef FEATURE_PANEL
-  if (cmd.equalsIgnoreCase("CAL2")) {
-    calibratePod(panelPod, EEPROM_PANEL_MAGIC_ADDR, EEPROM_PANEL_MAGIC_VALUE, EEPROM_PANEL_ADDR);
-  } else if (cmd.equalsIgnoreCase("RESET2")) {
-    EEPROM.write(EEPROM_PANEL_MAGIC_ADDR, 0xFF);    // kalibracja CAL2 skasowana
-    panelFromOhms();
-    Serial.println(F("PANEL: progi z tabeli PANEL_R_OHM (EEPROM skasowany)"));
-  } else if (cmd.equalsIgnoreCase("VAL2")) {
-    for (uint8_t i = 0; i < PANEL_BUTTON_COUNT; i++) {
-      Serial.print(PANEL_NAMES[i]);
-      Serial.print(F(": "));
-      Serial.println(panelValues[i]);
-    }
-  } else if (cmd.equalsIgnoreCase("ADC2")) {
-    for (uint8_t i = 0; i < 25; i++) {
-      Serial.print(F("ADC2: "));
-      Serial.println(adcStable(SWC_PIN2));
-      delay(200);
-    }
-  }
+    case CMD_VAL2:   printPodValues(panelPod); break;
+    case CMD_ADC2:   startDiag(SWC_PIN2, true); break;
+    case CMD_CAL2:   calibratePod(panelPod); break;
+    case CMD_RESET2: resetPod(panelPod); break;
+#else
+    case CMD_VAL2: case CMD_ADC2: case CMD_CAL2: case CMD_RESET2: replyOff(); break;
 #endif
-  wdt_enable(WDTO_2S);
+#ifdef FEATURE_LUX
+    case CMD_LUX: luxStatus(); break;
+#else
+    case CMD_LUX: replyOff(); break;
+#endif
+#ifdef FEATURE_GAUGES
+    case CMD_GAUGE: gaugeStatus(); break;
+#else
+    case CMD_GAUGE: replyOff(); break;
+#endif
+    case CMD_OSD_UP: case CMD_OSD_DN: case CMD_OSD_STOP: case CMD_OSD_STATUS:
+    case CMD_OSD_TEST: case CMD_OSD_TIMING: case CMD_OSD_PWR:
+      osdCommand(c, now);
+      break;
+    default:
+      Serial.println(F("ERR:CMD"));
+      break;
+  }
 }
-#endif  // FEATURE_SWC || FEATURE_PANEL
+
+void printVersion() {
+  Serial.println(F("BCM v" FW_VERSION " Input Controller ready"));
+  Serial.print(F("FEAT:"));
+#ifdef FEATURE_SWC
+  Serial.print(F(" SWC"));
+#endif
+#ifdef FEATURE_PANEL
+  Serial.print(F(" PANEL"));
+#endif
+#ifdef FEATURE_STALK
+  Serial.print(F(" STALK"));
+#endif
+#ifdef FEATURE_OSD
+  Serial.print(F(" OSD"));
+#ifdef OSD_SWAP_KEYS
+  Serial.print(F("(SWAP)"));
+#endif
+#endif
+#ifdef FEATURE_OSD_POWER
+  Serial.print(F(" OSD_POWER"));
+#endif
+#ifdef FEATURE_LUX
+  Serial.print(F(" LUX"));
+#endif
+#ifdef FEATURE_GAUGES
+  Serial.print(F(" GAUGES"));
+#endif
+#ifdef FEATURE_LIGHT
+  Serial.print(F(" LIGHT"));
+#endif
+#ifdef FEATURE_ENCODER
+  Serial.print(F(" ENCODER"));
+#endif
+#ifdef FEATURE_BUTTONS
+  Serial.print(F(" BUTTONS"));
+#endif
+#ifdef FEATURE_MUSIC
+  Serial.print(F(" MUSIC"));
+#endif
+  Serial.println();
+}
+
+void printHelp() {
+  Serial.println(F("Polecenia (115200, Enter na koncu):"));
+  Serial.println(F("  HELP / ?        ta lista;  VER?  wersja i funkcje"));
+  Serial.println(F("  VAL / VAL2      progi drabinki nr 1 (A0) / nr 2 (A6)"));
+  Serial.println(F("  ADC / ADC2      5 s surowego ADC A0 / A6"));
+  Serial.println(F("  CAL / CAL2      kalibracja drabinki nr 1 / nr 2 (EEPROM)"));
+  Serial.println(F("  RESET / RESET2  skasuj kalibracje -> tabela R_OHM"));
+  Serial.println(F("  LUX?            czujnik swiatla (typ, zakres, lx)"));
+  Serial.println(F("  GAUGE?          wskazniki paliwa / temperatury / zasilania"));
+  Serial.println(F("  OSD UP [n]      n x jasniej (1..64);  OSD DN [n]  n x ciemniej"));
+  Serial.println(F("  OSD TEST        ciemniej, 1 s, jasniej;  OSD STOP;  OSD?"));
+  Serial.println(F("  OSD T <p> <g>   czas nacisniecia / przerwy ms (30..500 / 50..2000)"));
+  Serial.println(F("  OSD PWR         przycisk Power (tylko FEATURE_OSD_POWER)"));
+}
 
 #ifdef FEATURE_ENCODER
 void readEncoder() {

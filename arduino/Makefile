@@ -24,7 +24,9 @@
 #   make esp32_display-upload PORT=/dev/ttyACM_display
 #   make esp32_display-test   # testy hosta (g++), bez płytki i bez arduino-cli
 #   make sensor_hub-test      # testy hosta: przycisk zasilania i wybudzanie (g++)
-#   make test                 # oba powyższe
+#   make rotary_encoder-test  # testy hosta Pro Micro: drabinki, OSD, polecenia,
+#                             # czujnik światła, wskaźniki, telemetria (g++)
+#   make test                 # wszystkie powyższe
 #   make sensor_hub-variants  # sensor_hub z każdą opcjonalną funkcją osobno
 #                             # i z zestawami (WAKE_* razem z BATT_*)
 #
@@ -114,6 +116,8 @@ SENSOR_HUB_FLAGS = $(if $(SENSOR_HUB_DEFINES),--build-property \
 SENSOR_HUB_TEST_BIN := $(VARIANTS_BUILD_DIR)/sensor_hub-test/test_power_logic
 SENSOR_HUB_WAKE_TEST_BIN := $(VARIANTS_BUILD_DIR)/sensor_hub-test/test_wake_logic
 ROTARY_PRESS_TEST_BIN := $(VARIANTS_BUILD_DIR)/rotary_encoder-test/test_press_logic
+# Testy hosta Pro Micro: rotary_encoder/test/test_<nazwa>.cpp
+ROTARY_HOST_TESTS := press_logic ladder_logic osd_logic cmd_parse lux_logic gauge_logic telemetry_fmt
 
 .PHONY: all $(SKETCHES) $(addsuffix -upload,$(SKETCHES)) esp32_display-test test clean \
         sensor_hub-variants sensor_hub-test rotary_encoder-test
@@ -194,13 +198,21 @@ sensor_hub-test:
 		$(CURDIR)/sensor_hub/test/test_wake_logic.cpp
 	$(SENSOR_HUB_WAKE_TEST_BIN)
 
-# press_logic.h (Pro Micro): potwierdzanie odczytu drabinki i długie
-# naciśnięcie PLAY — czysty C++, test na hoście.
+# Pro Micro — czysty C++ z nagłówków sketcha, test na hoście (g++):
+#   press_logic.h  potwierdzanie odczytu drabinki i długie naciśnięcie PLAY
+#   ladder_logic.h tabela Ω → progi ADC, dwie drabinki (A0, A6)
+#   osd_logic.h    kolejka naciśnięć przycisków OSD (jasność), czasy, STOP
+#   cmd_parse.h    polecenia z portu: biała lista, długość, tempo, śmieci
+#   lux_logic.h    BH1750 / VEML7700: luksy, automatyczny zakres, LUX:
+#   gauge_logic.h  mediana próbek wskaźników, napięcie w aucie
 rotary_encoder-test:
 	@mkdir -p $(dir $(ROTARY_PRESS_TEST_BIN))
-	$(CXX) $(HOST_CXXFLAGS) -o $(ROTARY_PRESS_TEST_BIN) \
-		$(CURDIR)/rotary_encoder/test/test_press_logic.cpp
-	$(ROTARY_PRESS_TEST_BIN)
+	@set -e; for t in $(ROTARY_HOST_TESTS); do \
+		echo "$(CXX) $(HOST_CXXFLAGS) rotary_encoder/test/test_$$t.cpp"; \
+		$(CXX) $(HOST_CXXFLAGS) -o $(dir $(ROTARY_PRESS_TEST_BIN))test_$$t \
+			$(CURDIR)/rotary_encoder/test/test_$$t.cpp; \
+		$(dir $(ROTARY_PRESS_TEST_BIN))test_$$t; \
+	done
 
 # Statyczna reguła wzorcowa, nie zwykłe „%-upload: %”: cele *-upload są w
 # .PHONY, a dla celów .PHONY make w ogóle nie szuka reguł wzorcowych — zwykły

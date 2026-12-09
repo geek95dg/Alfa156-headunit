@@ -5,7 +5,7 @@ Pełna lista do instalacji docelowej w Alfie 156 1.9 JTD:
 - **A.** zasilanie buforowe (bank 7 × AGM i ładowanie z alternatora w bagażniku, **jedna para 10 mm²** do skrzynki pod deską z LVD, dystrybucją i przetwornicą do M910q);
 - **B.** ekran 10,1" 1280 × 800 z dotykiem;
 - **C.** dane auta po K-Line (temperatura płynu, obroty, prędkość) i poziom paliwa;
-- **D.** przyciski: przełączanie ekranów przyciskiem w manetce, panel z pokrętłem (drabinka rezystorowa), **play/pause — długie naciśnięcie usypia BCM (S3)**;
+- **D.** przyciski: przełączanie ekranów przyciskiem w manetce, panel z pokrętłem (drabinka rezystorowa), **play/pause — długie naciśnięcie usypia BCM (S3)**; jasność ekranu przyciskami OSD (PC817), czujnik światła BH1750, podgląd wskaźników paliwa i temperatury (Pro Micro v8.7);
 - **E.** audio: wzmacniacz DIY na TDA7850 **pod deską** i DAC USB, **zasilane z bufora i włączane razem z BCM** (także długie PLAY na panelu → S3 gasi oba), a nie stacyjką; głośniki przez **adapter ISO** do fabrycznej wiązki radia.
 
 Uzasadnienia i nastawy toru zasilania: [`ZASILANIE_BUFOROWANE.md`](ZASILANIE_BUFOROWANE.md) (dalej **ZB**).
@@ -239,16 +239,20 @@ Dwa kosze stalowe wg [`mechanika/kosze_HR1221W_4+3.pdf`](mechanika/kosze_HR1221W
 
 ---
 
-## D. Przyciski: manetka, panel z pokrętłem
+## D. Przyciski: manetka, panel z pokrętłem; jasność, czujnik światła, wskaźniki
 
 | Funkcja | Jak | Co kupić |
 |---------|-----|----------|
 | **Przełączanie ekranów** przyciskiem w manetce | styk manetki (12 V) → transoptor PC817 → Pro Micro **A2** → następny ekran | D1 |
 | **Panel z pokrętłem** (głośność, dalej, wstecz, mikrofon, wyciszenie, odbierz, odrzuć, play/pause) | kostka odbiornika to drabinka rezystorowa: biały **KEY1 → Pro Micro A6** z **pull-upem 1 kΩ do 5 V**, czerwony → +12 V z bufora przez 1 A, czarny → masa wspólna z Arduino | D2, D3 |
 | **Play/pause: krótko = odtwarzaj/pauza, trzymane 2 s = uśpienie BCM (S3)** | w firmware Pro Micro (v8.6) — nic więcej do kupienia | — |
+| **Jasność ekranu** przyciskami OSD płytki (Left/Up, Right/Down) | Pro Micro **D14 / D15** → 1 kΩ → dioda PC817; tranzystor PC817 równolegle do switcha (§4.4.4) | D1 (2 kanały) |
+| **Czujnik światła** zamiast telefonu | BH1750 (GY-302) na I2C: **D2 SDA / D3 SCL**, 5 V, skrętka ≤ 1 m (§4.4.5) | D4 |
+| **Podgląd wskaźników** paliwa / temperatury / zasilania (zegary zostają) | dzielnik 100 kΩ / 33 kΩ + Zener 5V1 + 100 nF × 3 → **A3 / A10 / A9** (§4.4.6) | D5 |
 
 Schemat, wzór ADC, kalibracja (`CAL2`) i sprawdzenie (`ADC2`):
-`SCHEMATY_POLACZEN.md` §4.4 (PR z firmware).
+`SCHEMATY_POLACZEN.md` §4.4 (PR z firmware). Piny Pro Micro: §4.2,
+wgranie z Arduino IDE na Windows: `ARDUINO_SETUP_GUIDE.md` §5A.
 
 > **Zapłon i światła z ISO.** Sygnał zapłonu dla Nano #2 bierzesz z **ISO A7**
 > (+12 V ACC) przez adapter ISO z E12 i istniejący PC817 (A16) — bez
@@ -258,9 +262,11 @@ Schemat, wzór ADC, kalibracja (`CAL2`) i sprawdzenie (`ADC2`):
 
 | # | Element | Specyfikacja / po co | Szt. | Cena (PLN) | Gdzie |
 |---|---------|----------------------|------|-----------|-------|
-| D1 | **Moduł transoptora PC817, wersja 12 V → 5 V** (1–4 kanały) | izolacja przycisku z manetki od Arduino; wolne kanały na zapas | 1 | 8–25 | 🔎 [Allegro](https://allegro.pl/listing?string=PC817%204%20kana%C5%82y%20optoizolator%2012V%205V) · 🔎 [AliExpress](https://www.aliexpress.com/w/wholesale-PC817-4-channel-optocoupler-isolation-board-12V-to-5V.html) |
+| D1 | **Transoptory PC817 — osobno, nie jedna płytka 4-kanałowa:** (a) **gołe kostki PC817 DIP-4 × 3** (+ zapas, paczka 10) + **1 kΩ × 2** — po jednej na przycisk OSD Left/Up i Right/Down, kolektor/emiter wprost na switch; (b) manetka: **osobny 1-kanałowy moduł PC817 „12 V”** albo goła kostka + **2,2 kΩ 0,25 W** | OSD jasności (D14/D15, 5 V) i manetka (12 V → A2). Gotowe płytki „PC817 4 channel” mają jednakowe rezystory wejściowe (12 V i 5 V się nie mieszają), często wspólny emiter wyjść (koniec izolacji switchy) i wejście aktywne LOW (przycisk OSD wciśnięty na stałe) — tylko po sprawdzeniu wg `SCHEMATY_POLACZEN.md` §4.4.4 | kpl. | 5–20 | 🔎 [TME](https://www.tme.eu/pl/katalog/?search=PC817%20DIP4) · 🔎 [Allegro](https://allegro.pl/listing?string=PC817%201%20kana%C5%82%20optoizolator%2012V) |
 | D2 | **Panel z pokrętłem** — [Twój link z AliExpress](https://pl.aliexpress.com/item/1005009589029595.html) | kostka KEY1 / +12 V / GND, panel z akumulatorem ładowanym przez USB-C (na stałe: 5 V z hubu albo LM2596) | 1 | ~80 | AliExpress |
-| D3 | **Rezystor 1 kΩ 1 % 1/4 W** × 2 (pull-up A0 i A6; + 2,2 kΩ na zapas), kondensator 100 nF, bezpiecznik inline 1 A + oprawka, przewód 0,5 mm², złącza | pull-up dla drabinek, zasilanie kostki z bufora | kpl. | 10–25 | 🔎 [TME](https://www.tme.eu/pl/katalog/?search=1k%201%25%200.25W%20THT) |
+| D3 | **Rezystor 1 kΩ 1 % 1/4 W** × 4 (pull-up A0 i A6 + diody PC817 OSD), **2,2 kΩ 1/4 W** × 1 (dioda PC817 manetki przy 12 V), kondensator 100 nF, bezpiecznik inline 1 A + oprawka, przewód 0,5 mm², złącza | pull-up dla drabinek, zasilanie kostki z bufora | kpl. | 10–25 | 🔎 [TME](https://www.tme.eu/pl/katalog/?search=1k%201%25%200.25W%20THT) |
+| D4 | **BH1750 — moduł GY-302** (I2C, zasilanie 5 V, stabilizator i pull-upy na module) + 1 zapas; *(alternatywa: VEML7700 — firmware wykrywa oba)*; *(opcja)* **konwerter poziomów I2C 2-kanałowy (BSS138)** — gdy pomiar SDA/SCL z §4.4.5 da ~3,3 V albo pełne 5 V | czujnik światła zamiast telefonu, adres 0x23; + skrętka 4-żyłowa ~1 m | 2 | 10–20 | 🔎 [Allegro](https://allegro.pl/listing?string=BH1750%20GY-302) · 🔎 [AliExpress](https://www.aliexpress.com/w/wholesale-GY-302-BH1750.html) |
+| D5 | **Podgląd wskaźników (×3):** dioda Zenera **5V1** (BZX55C5V1 / 1N4733A) × 3 (+ paczka 10), kondensator **100 nF** ceramiczny × 3–5, rezystory **100 kΩ × 3** i **33 kΩ × 3** (nie 47 kΩ — przy 14,4 V kanał zasilania stałby przy 5 V, §4.4.6), płytka uniwersalna, złączki do przewodów (bez przecinania) | ochrona wejść A3 / A10 / A9 i dzielnik 20 V → 5 V | kpl. | 5–15 | 🔎 [TME](https://www.tme.eu/pl/katalog/?search=BZX55C5V1) |
 
 ## E. Audio: wzmacniacz DIY (TDA7850), DAC USB, zasilanie z bufora
 

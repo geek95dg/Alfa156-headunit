@@ -579,18 +579,41 @@ i § 7b. Poniżej to, co dotyczy okablowania międzymodułowego.
 > bramka MOSFET-a na `M_PWM` nie ma odniesienia i podświetlenie nie
 > reaguje.
 
-### 4.2 Pro Micro (wejścia — enkoder, SWC, zapłon)
+### 4.2 Pro Micro (drabinki guzików, manetka, jasność OSD, czujnik światła, wskaźniki)
 
-| Pin | Dokąd |
-|-----|-------|
-| D2, D3 | enkoder **CLK**, **DT** (+10 kΩ do VCC) |
-| D1 | przycisk enkodera → masa |
-| D5–D9 | HOME, BACK, MEDIA, VOL+, VOL− → masa |
-| D10, D14, D15, D16, A3 | panel muzyczny (PREV, NEXT, VOL+, VOL−, MUTE) |
-| A0 | adapter SWC kierownicy (biały KEY) + 1 kΩ do 5 V |
-| A6 | panel z pokrętłem (biały KEY1) + 1 kΩ do 5 V — **A6 to pad opisany `4`**, patrz §3.4 i §4.4 |
-| A1 | LDR |
-| A2 | przycisk na manetce — przez transoptor PC817 (§4.4) → **następny ekran** |
+Firmware v8.7 (`arduino/rotary_encoder/rotary_encoder.ino`), konfiguracja
+**tego auta** — przełączniki `FEATURE_*` na górze sketcha:
+
+| Pin Pro Micro | Pad na płytce | Dokąd | Elementy | `FEATURE_*` |
+|-----|-----|-------|----------|-------------|
+| A0 | `A0` | drabinka nr 1 — adapter SWC kierownicy (biały KEY) | 1 kΩ do 5 V | `SWC` |
+| A6 | **`4`** | drabinka nr 2 — panel z pokrętłem (biały KEY1), §4.4.1, §4.4.7 | 1 kΩ do 5 V | `PANEL` |
+| A2 | `A2` | przycisk manetki — wyjście PC817 (kolektor), §4.4.2 | PC817 osobny (strona auta 12 V: 2,2 kΩ + bezp. 1 A) | `STALK` |
+| D14 | `14` | PC817 równolegle do switcha OSD **Left/Up** (domyślnie „ciemniej”), §4.4.4 | goła kostka PC817 DIP-4 + 1 kΩ w szereg z diodą | `OSD` |
+| D15 | `15` | PC817 równolegle do switcha OSD **Right/Down** (domyślnie „jaśniej”), §4.4.4 | goła kostka PC817 DIP-4 + 1 kΩ w szereg z diodą | `OSD` |
+| D16 | `16` | *(opcja)* PC817 na switchu **Power** płytki ekranu | 1 kΩ | `OSD_POWER` (wył.) |
+| D2 / D3 | `2` / `3` | czujnik światła BH1750 (GY-302) **SDA / SCL**, §4.4.5 | VCC 5 V, GND; skrętka ≤ 1 m | `LUX` |
+| A3 | `A3` | podgląd: przewód **paliwa** za wskaźnikami, §4.4.6 | 100 kΩ / **33 kΩ** + Zener 5V1 + 100 nF | `GAUGES` |
+| A10 | **`10`** | podgląd: przewód **temperatury płynu** | jw. | `GAUGES` |
+| A9 | **`9`** | podgląd: **zasilanie wskaźników** (odniesienie do stosunków) | jw. | `GAUGES` |
+| A1 | `A1` | *(opcja)* LDR — zapas, gdy nie ma BH1750 | LDR + 10 kΩ do GND | `LIGHT` (wył.) |
+| VCC / GND | `VCC` / `GND` | pull-upy drabinek, BH1750, emitery PC817, masy dzielników | — | — |
+
+- **Jeden pin, dwie nazwy:** na Pro Micro A6 = D4, A7 = D6, A8 = D8,
+  A9 = D9, A10 = D10 (to ten sam fizyczny pad). **A4 i A5 nie są
+  wyprowadzone** na klasycznym Pro Micro — dlatego paliwo jest na A3,
+  a temperatura i zasilanie na padach `10` i `9`.
+- **D2/D3 to sprzętowe I2C** (SDA/SCL) — czujnik światła i enkoder
+  (`FEATURE_ENCODER`, D2/D3) wykluczają się; firmware odmówi kompilacji.
+  Stare grupy przycisków (`FEATURE_BUTTONS` D5–D9, `FEATURE_MUSIC` D10/D14/
+  D15/D16/A3) kolidują z wyjściami OSD i wskaźnikami — też `#error`.
+- **D14/D15/D16** to piny ICSP/SPI (MISO/SCK/MOSI); SPI nie jest używane.
+  Po resecie i przy wgrywaniu są wejściami (Hi-Z), firmware ustawia je na
+  LOW jako pierwszą rzecz po starcie — dioda PC817 zgaszona, przycisk OSD
+  „puszczony”. Bez USB (komputer wyłączony) Pro Micro nie ma zasilania —
+  też zgaszona.
+- Wejścia wskaźników mają tylko dzielnik — **bez** pull-upu (firmware ustawia
+  `INPUT`).
 
 > **v8.5.2:** przycisk enkodera przeniesiony z **D4 na D1** — na Pro Micro
 > D4 i A6 to ten sam fizyczny pin (PD4 / ADC8) i kolidowało z SWC Pod 2.
@@ -603,9 +626,10 @@ Patrz §3.3 i §3.4. Funkcje włącza się `#define FEATURE_*` na górze
 zwalnia pin. **A7** — poziom paliwa (`FEATURE_FUEL_ADC`), **D13** — zasilanie
 czujnika paliwa bez zegarów (`FEATURE_FUEL_DRIVE`), §4.4.
 
-### 4.4 Panel z pokrętłem, przycisk na manetce, czujnik paliwa — podłączenie
+### 4.4 Panel z pokrętłem, manetka, paliwo, jasność OSD, czujnik światła, wskaźniki — podłączenie
 
-Trzy rzeczy, trzy różne sposoby. Wszystkie kończą się na Arduino, którego
+Kilka rzeczy, kilka sposobów (§4.4.1–§4.4.3 wcześniej, §4.4.4–§4.4.7
+z firmware v8.7). Wszystkie kończą się na Arduino, którego
 **masa jest wspólna z masą auta** (Arduino zasilane z USB M910q / MP1584,
 a te z bufora, którego minus idzie do punktu masy — §2).
 
@@ -680,8 +704,12 @@ Razem z rezystancją przycisku tworzy dzielnik napięcia:
 #### 4.4.2 Przycisk na manetce → transoptor → Pro Micro A2
 
 Przycisk w manetce to styk w instalacji 12 V auta — **nie wolno** podać
-12 V wprost na pin Arduino. Pośrednik: moduł transoptora PC817 (płytka
-„12 V → 5 V”), który oddziela instalację auta od Arduino:
+12 V wprost na pin Arduino. Pośrednik: **osobny** transoptor PC817 —
+1-kanałowy moduł „12 V” albo goła kostka PC817 z rezystorem **2,2 kΩ** —
+który oddziela instalację auta od Arduino. **Nie** ten sam moduł
+wielokanałowy co przyciski OSD (§4.4.4: jedna płytka ma jednakowe
+rezystory wejściowe i wspólną masę wyjść — 12 V i 5 V na niej nie
+mieszaj):
 
 ```
   STRONA AUTA (12 V)                    STRONA ARDUINO (5 V)
@@ -701,13 +729,20 @@ Przycisk w manetce to styk w instalacji 12 V auta — **nie wolno** podać
 
 - Jeśli przycisk w manetce **zwiera do masy** (a nie podaje +12 V): IN+ na
   +12 V przez bezpiecznik 1 A, IN− na przewód przycisku.
-- Na płytce „12 V” rezystor przed diodą jest już dobrany (1–3 kΩ); goła
-  kostka PC817 wymaga rezystora **2,2 kΩ** w szereg z diodą.
+- Na module „12 V” rezystor przed diodą jest już dobrany (2–3 kΩ); goła
+  kostka PC817 wymaga rezystora **2,2 kΩ** (min. 0,25 W) w szereg z diodą:
+  przy 14,4 V to ~6 mA i ~0,08 W. **Nigdy** dioda PC817 wprost na 12 V ani
+  moduł „5 V” (1 kΩ — ~13 mA i ~0,18 W w rezystorze SMD 0805, ponad jego
+  moc). Zawsze bezpiecznik **1 A** przy odczepie +12 V.
 - Pull-up po stronie Arduino daje `INPUT_PULLUP` w firmware — zewnętrzny
   nie jest potrzebny (wyjście PC817 to tylko „zwieracz do masy”).
 - Firmware: `FEATURE_STALK` → klawisz F14 → BCM przechodzi na **następny
   ekran** (A1 → A2 → A3 → A4 → A1, jak gest z górnej krawędzi). Stare
   zachowanie (cykl jasności, F9): odkomentuj `STALK_F9`.
+- `FEATURE_STALK` jest **włączone domyślnie** (v8.7). Stan na A2 musi trwać
+  40 ms, a kolejne przełączenie wymaga puszczenia przycisku — impuls
+  zakłóceń z instalacji 12 V nie zmieni ekranu. Sprawdzenie: Serial Monitor
+  pokazuje `STALK: Next screen` przy każdym wciśnięciu.
 
 #### 4.4.3 Czujnik paliwa → Nano #2 A7
 
@@ -777,6 +812,249 @@ moduł `fuel_sender` w BCM (`modules.fuel_sender: true`). Tabelę ADC → %
 (`fuel_sender.calibration` w `config/local.yaml`) wypełnij przy
 tankowaniach: odczyt przy prawie pustym baku, przy połowie i do pełna
 (numer ADC widać w logu BCM i na porcie Nano).
+
+#### 4.4.4 Jasność ekranu: PC817 na przyciskach OSD płytki → Pro Micro D14 / D15
+
+Płytka głównego ekranu („10.1" LCD Display-G”, 1540×720) ma przyciski OSD:
+Menu, Left/Up, Right/Down, Return, Power. **Left/Up i Right/Down zmieniają
+jasność od razu, bez wchodzenia w menu, i naprawdę ściemniają podświetlenie
+LED** (sprawdzone). Pro Micro „naciska” je transoptorami PC817: tranzystor
+PC817 leży **równolegle do styków switcha**, a jego diodą steruje pin Arduino
+przez 1 kΩ. Płytka i Arduino nie mają wspólnego prądu — tylko światło
+w transoptorze, więc napięcie na switchu nie musi być znane z góry.
+
+```
+  STRONA ARDUINO (5 V)                     STRONA PŁYTKI EKRANU
+                                          (switch OSD, np. Left/Up)
+  Pro Micro D14 ── 1 kΩ ──┐               ┌──────────────┬──── nóżka „gorąca”
+                          │ 1  ┌──────┐ 4 │              │     (np. 3,3 V przez
+                          └────┤▶ PC817├──┘ kolektor   [switch]  pull-up płytki)
+                               │  ⇉   │                  │
+  Pro Micro GND ───────────────┤      ├──┐ emiter        │
+                             2 └──────┘ 3│               │
+                                         └───────────────┴──── nóżka „masa” (0 V)
+
+  D14 = HIGH → dioda świeci → tranzystor zwiera switch = przycisk „wciśnięty”
+  D14 = LOW / Hi-Z (reset, wgrywanie, brak USB) → przycisk „puszczony”
+```
+
+Tak samo **D15 → Right/Down**. Opcjonalnie trzeci kanał **D16 → Power**
+(`FEATURE_OSD_POWER`, domyślnie wyłączone — jedno naciśnięcie wyłącza ekran,
+więc tylko na wyraźne polecenie `OSD PWR`).
+
+**Polaryzacja — najpierw zmierz, potem lutuj** (ekran włączony, multimetr na
+V DC, czarna sonda na masie płytki — GND przy gnieździe zasilania):
+
+1. Dotknij czerwoną sondą jednej nóżki switcha, potem drugiej (switch
+   4-nóżkowy: dwie pary zwartych nóżek — mierz po jednej z każdej pary).
+2. Nóżka z **0 V** to „masa” → do niej **emiter** PC817 (pin 3).
+3. Nóżka z napięciem (zwykle **3,3 V**, czasem 5 V) to „gorąca” → do niej
+   **kolektor** PC817 (pin 4).
+4. Wciśnij switch palcem — napięcie na „gorącej” powinno spaść do ~0 V.
+   Jeśli tak: to typowy przycisk do masy z pull-upem, PC817 zadziała.
+5. **Obie nóżki mają napięcie** (żadna nie jest masą, np. matryca
+   przycisków skanowana przez procesor płytki): kolektor na nóżkę
+   o **wyższym** napięciu, emiter na **niższą**. Gdy po wciśnięciu `OSD TEST`
+   nic się nie dzieje — zamień kolektor z emiterem (PC817 przewodzi tylko
+   w jedną stronę) i wpisz wynik w `docs/TODO_2026-12-09.md` §2.
+6. Napięcie na switchu > 30 V albo ujemne — nie podłączaj, opisz mi pomiar.
+
+- **Zalecane: gołe kostki PC817 DIP-4, jedna na przycisk** (Left/Up,
+  Right/Down; trzecia na Power, jeśli kiedyś). Dioda: anoda (pin 1) przez
+  **1 kΩ** do D14/D15, katoda (pin 2) do GND Pro Micro → ~3,8 mA, PC817
+  (CTR ≥ 50 %) zwiera kilka mA — wielokrotnie więcej, niż daje pull-up
+  przycisku. Tranzystor: kolektor (pin 4) i emiter (pin 3) **wprost na
+  nóżki switcha** — każda kostka osobno, więc dwa switche nie mają nic
+  wspólnego ze sobą ani z GND Arduino. **Nie łącz** GND Arduino z masą
+  płytki ekranu — izolacja jest celem.
+
+> **⚠ Gotowa płytka „PC817 4 channel” — tylko po sprawdzeniu.** Typowe
+> moduły tego rodzaju nie pasują do tego układu bez przeróbek:
+>
+> 1. **Wejście aktywne LOW** (częste): anoda diody idzie przez rezystor do
+>    V1+, a pin IN to **katoda**. Wtedy stan „puszczony” firmware (pin LOW)
+>    **zapala** diodę — przycisk OSD jest wciśnięty na stałe, zabezpieczenie
+>    „po resecie wszystko puszczone” działa odwrotnie, a auto-repeat płytki
+>    ekranu przewinie jasność do końca albo otworzy menu. Sprawdź
+>    multimetrem (dioda / ciągłość): IN musi iść przez rezystor do **anody**
+>    (pin 1 kostki), a wspólny „G/GND” wejścia do **katod** (pin 2) —
+>    wejście aktywne HIGH. Inaczej modułu nie używaj.
+> 2. **Wspólny emiter / G2 i pull-upy do V2 po stronie wyjścia:** łączą
+>    oba switche ze sobą (i z GND Pro Micro, jeśli tam podłączysz G2) —
+>    koniec izolacji, a przy przyciskach w matrycy (krok 5 wyżej) nie
+>    zadziała wcale. Sprawdź, że emitery kanałów są osobno; pull-upy i diody
+>    LED na wyjściu wylutuj.
+> 3. **Wszystkie rezystory wejściowe jednakowe:** jeden kanał nie może mieć
+>    2,2 kΩ na 12 V (manetka), a inne ~1 kΩ na 5 V. **Nie mieszaj** 12 V
+>    i 5 V na jednej płytce — manetka ma osobny transoptor (§4.4.2).
+- **Która strona rozjaśnia:** firmware zakłada **Right/Down = jaśniej**
+  (D15). Jeśli `OSD UP 1` ściemnia, odkomentuj `#define OSD_SWAP_KEYS`
+  w sketchu i wgraj ponownie (przewodów nie ruszasz).
+- **Czasy:** naciśnięcie 80 ms, przerwa 120 ms. Gdy płytka gubi kroki,
+  wydłuż na próbę `OSD T 150 200` (do resetu Pro Micro); dobre wartości
+  wpisz w `OSD_PRESS_MS_DEFAULT` / `OSD_GAP_MS_DEFAULT` (osd_logic.h).
+- **Bezpieczeństwo:** kolejka przyjmuje najwyżej 64 kroki, odrzuca nowe
+  polecenie w trakcie (`OSD:BUSY`), `OSD STOP` puszcza przycisk od razu,
+  kalibracja CAL/CAL2 i utrata USB zatrzymują kolejkę. Backend „osd” po
+  stronie BCM (następny etap) nie zejdzie poniżej podłogi jasności
+  (`min_pct`) i nigdy nie wyśle Power; minimum płytki to przyciemnione,
+  nie wyłączone podświetlenie (sprawdź to raz: `OSD DN 64`).
+
+#### 4.4.5 Czujnik światła BH1750 (GY-302) → Pro Micro D2 / D3 (I2C)
+
+Zamiast telefonu (bateria w mrozie) — moduł **GY-302 z BH1750**, I2C.
+Firmware sam wykrywa BH1750 pod **0x23** (ADDR do masy / wiszące — tak jest
+na GY-302) albo **0x5C** (ADDR do VCC), a jako alternatywę **VEML7700**
+(0x10). Bez bibliotek, odczyt co 0,5 s, linia `LUX:<lx>` co 2 s i przy dużej
+zmianie.
+
+```
+  Pro Micro                 skrętka 4-żyłowa ≤ 1 m              GY-302 (BH1750)
+  VCC (5 V) ●──────────────────────────────────────────────────● VCC
+  GND       ●──────────────────────────────────────────────────● GND
+  D2  (SDA) ●─────────────── para skręcona z GND ──────────────● SDA
+  D3  (SCL) ●─────────────── para skręcona z VCC ──────────────● SCL
+                                                                ● ADDR — nie
+                                                                  podłączaj (0x23)
+```
+
+- **Zasilanie 5 V z pinu VCC Pro Micro** — GY-302 ma własny stabilizator
+  3,3 V i rezystory podciągające SDA/SCL na module. Nie dokładaj własnych
+  pull-upów; firmware włącza też słabe wewnętrzne (Wire), magistrala chodzi
+  wolno (50 kHz) z limitem czasu 25 ms — zawieszony czujnik nie zatrzyma
+  przycisków.
+- **Poziomy I2C — jeden pomiar przed montażem.** ATmega32U4 przy 5 V
+  uznaje „1” od **3,5 V** (0,7·VCC), a moduły GY-302 bywają różne: jedne
+  podciągają SDA/SCL do swoich 3,3 V, inne do 5 V z VIN. Podłącz moduł,
+  wgraj firmware, odczekaj (magistrala w spoczynku) i zmierz V DC
+  SDA→GND i SCL→GND:
+  - **~3,6–4,2 V** — dobrze (pull-up modułu 3,3 V + wewnętrzny 5 V),
+    zostaw jak jest;
+  - **~3,3 V lub mniej** — za mało dla 32U4 (błędy, `LUXSENS:NONE`);
+  - **pełne ~5 V** — moduł podciąga do 5 V, a BH1750 dostaje na piny więcej
+    niż dopuszcza jego karta.
+  W dwóch ostatnich przypadkach daj **2-kanałowy konwerter poziomów I2C
+  (BSS138)** między Pro Micro (strona HV = 5 V) a czujnikiem (strona LV =
+  3,3 V z modułu) albo moduł, który go ma (`LISTA_ZAKUPOWA.md` D4).
+- **Przewód ≤ 1 m, skrętka** (SDA skręcony z GND, SCL z VCC — np. dwie pary
+  ze skrętki sieciowej), z dala od przewodów wzmacniacza i przetwornic.
+  Dłuższy przewód = błędy I2C (widać w `LUX?` i jako `LUXSENS:NONE`).
+- **Montaż:** okienkiem czujnika **do góry**, pod przednią szybą na desce
+  (np. przy kratce nawiewu przy szybie, środek deski), tak żeby widział
+  niebo, a nie: ekran, cień słupka, odblask chromu. Nie za przyciemnianym
+  pasem szyby. Moduł w małej obudowie z otworem / przezroczystym okienkiem,
+  przyklejony taśmą 3M; płytka nie może dotykać metalu.
+- **Sprawdzenie:** Serial Monitor → `LUX?` (typ, adres, zakres, lx); zasłoń
+  czujnik dłonią — lx spada do kilku, latarka — rośnie. Bez czujnika
+  `LUXSENS:NONE` (raz, przy zmianie); wykrywanie ponawia sam co 10 s, nic
+  nie trzeba resetować.
+- **VEML7700** (np. moduł Adafruit) podłącza się tak samo (VIN 5 V, GND, SDA,
+  SCL); firmware rozpozna go po rejestrze ID i sam dobierze wzmocnienie
+  i czas integracji.
+- LDR na A1 (`FEATURE_LIGHT`, linia `LIGHT:`) zostaje jako zapas.
+  Kolejność źródeł w BCM (następny etap): lux z Arduino > telefon > LDR.
+
+#### 4.4.6 Podgląd wskaźników paliwa i temperatury (zegary zostają) → A3 / A10 / A9
+
+Wskaźniki paliwa i temperatury płynu na konsoli środkowej **zostają**
+(OBD jeszcze nie ma). Arduino tylko **podgląda napięcie** na trzech
+przewodach w kostce za wskaźnikami — przez dzielnik o dużej rezystancji,
+który nie obciąża zegarów. Trzy identyczne obwody, **100 kΩ / 33 kΩ**:
+
+```
+  przewód w kostce wskaźników         przy Pro Micro (krótko, na płytce)
+  ───────────────────────────
+  paliwo  (sygnał czujnika) ──── 100 kΩ ──┬──────────┬──────────┬──● A3
+                                          │          │          │
+                                        ┌┴┐ 33 kΩ   ─┴─ Zener  ═╪═ 100 nF
+                                        └┬┘          ▲  5V1     │
+                                          │          │ (katoda  │
+  masa Pro Micro / auta ──────────────────┴──────────┴──do pinu)┴──● GND
+
+  temperatura (sygnał czujnika) ─ 100 kΩ ─ … ten sam układ … ─────● A10 (pad „10”)
+  zasilanie wskaźników (+12/14 V) ─ 100 kΩ ─ … ten sam układ … ───● A9  (pad „9”)
+
+  U(pin) = U(przewód) · 33 / 133  →  20,2 V na przewodzie = 5 V na pinie
+  Zener 5V1 obcina skoki (rozruch, zrzut obciążenia), 100 kΩ ogranicza prąd
+  do ~0,1 mA, 100 nF tłumi zakłócenia i daje ADC niską impedancję.
+```
+
+- **Który przewód:** pomiary z `docs/TODO_2026-12-09.md` §3 (zasilanie
+  ~12/14 V, masa 0 V, paliwo i temperatura — napięcie zależne od stanu).
+  **Nie przecinaj** — podłącz się złączką / lutem z boku izolacji.
+  **Nie** podłączaj się pod czujnik temperatury ECU przy silniku.
+- **Zasilanie wskaźników (A9)** to odniesienie: wskazania paliwa
+  i temperatury zależą od napięcia instalacji (12,0 V na postoju, 14,4 V na
+  chodzie). BCM (następny etap) liczy **stosunek** F/V i T/V — niezależny od napięcia
+  instalacji i od 5 V z USB, które jest odniesieniem ADC.
+- Elementy (×3): 100 kΩ, **33 kΩ**, Zener 5V1 (BZX55C5V1 / 1N4733A),
+  100 nF — przylutuj **przy Pro Micro** (płytka uniwersalna), do kostki
+  idzie jeden przewód sygnałowy na kanał + wspólna masa.
+- **Dlaczego 33 kΩ, a nie 47 kΩ:** z 47 kΩ kanał zasilania (A9) przy
+  ładowaniu 14,4–14,8 V stałby na 4,6–4,7 V — tuż przy napięciu odniesienia
+  ADC (5 V z USB, w praktyce 4,75–5,25 V) i w miękkim kolanie Zenera 5V1.
+  ADC nasycałby się na 1023, a prąd upływu Zenera (nieliniowy, zależny od
+  temperatury, inny na każdym kanale) psułby stosunek F/V i T/V akurat na
+  pracującym silniku — kalibracja tego nie naprawi. Z 33 kΩ wszystkie trzy
+  kanały mają ten sam zapas, a Zener przy ≤ 3,7 V nie przewodzi wcale.
+  Oczekiwane odczyty (USB 5,00 V):
+
+  | Napięcie na przewodzie | Na pinie | ADC (`GAUGE?`) |
+  |---|---|---|
+  | 12,0 V (postój) | 2,98 V | ~609 |
+  | 14,4 V (ładowanie) | 3,57 V | ~731 |
+  | 14,8 V | 3,67 V | ~751 |
+  | 20 V (usterka regulatora) | 4,96 V | ~1015 |
+
+  `GAUGE?` dopisuje **NASYCONY** przy ADC ≥ 1020 — wtedy coś jest nie tak
+  (zły rezystor, USB mocno poniżej 5 V).
+- **Bez USB (komputer wyłączony, zapłon włączony):** przez 100 kΩ płynie
+  ~0,12 mA na kanał — bezpiecznie dla pinu, **ale** prąd idzie przez diodę
+  ochronną pinu na szynę VCC Pro Micro (razem ~0,35 mA) i dalej do BH1750
+  i sieci 5 V USB komputera. Może to „podzasilić” ATmegę do stanu
+  nieokreślonego (brownout) i przy następnym starcie wyjścia OSD przez
+  chwilę też. **Sprawdź raz:** USB odpięte, zapłon włączony, V DC między
+  VCC a GND Pro Micro — ma być **poniżej ~1 V**. Jeśli więcej: rezystor
+  **100 kΩ–1 MΩ** VCC→GND na płytce Pro Micro (upust), albo zasilaj
+  dzielniki z punktu włączanego razem z komputerem.
+- **Firmware:** `FEATURE_GAUGES` → co 2 s
+  `GAUGE:F=<adc>,T=<adc>,V=<adc>` (mediana próbek, surowe ADC). Linii
+  `FUEL:` Pro Micro **nie** wysyła — ta należy do Nano #2 (czujnik w baku
+  zasilany wprost, inna skala, §4.4.3). Diagnostyka: `GAUGE?` pokazuje ADC
+  i przybliżone napięcie na przewodzie (przelicza przez 133/33).
+- **Później (po wyjęciu wskaźników):** czujniki trzeba będzie zasilać
+  z Arduino (jak `FEATURE_FUEL_DRIVE` w §4.4.3) — to osobny wariant
+  firmware, jeszcze nie zrobiony; do tego czasu wskaźniki muszą być w aucie.
+
+#### 4.4.7 Dwie drabinki naraz: A0 (adapter SWC) + A6 (panel z pokrętłem)
+
+Obie drabinki działają **jednocześnie i niezależnie**: każda ma własny
+pull-up 1 kΩ do 5 V (przy Pro Micro), własną tabelę zmierzonych
+rezystancji (`SWC_R_OHM` dla A0 — już wypełniona, `PANEL_R_OHM` dla A6 —
+do wpisania), własną kalibrację w EEPROM (`CAL` / `CAL2`, kasowanie `RESET`
+/ `RESET2`) i własny stan wciśnięć — przytrzymany przycisk na kierownicy
+nie blokuje pokrętła i odwrotnie. Przesłuch multipleksera ADC między A0 i A6
+usuwa firmware (dwie konwersje „na rozruch” i mediana z pięciu).
+
+```
+          +5 V (VCC Pro Micro)
+            │            │
+           ┌┴┐ 1 kΩ     ┌┴┐ 1 kΩ
+           └┬┘          └┬┘
+  A0 ●──────┴── KEY      │            adapter SWC kierownicy (§4.2)
+  A6 ●───────────────────┴── KEY1     kostka panelu z pokrętłem (§4.4.1)
+  GND ●─────── masa obu kostek (wspólna z Arduino)
+```
+
+**Kolejność dla panelu (A6), dopóki w tabeli są zera:**
+1. Wgraj firmware. Przy starcie port pokaże `PANEL UWAGA: 9 z 9 przyciskow
+   bez progu` — to normalne, przyciski panelu jeszcze nic nie robią.
+2. Wpisz `CAL2` i naciskaj po kolei przyciski, o które pyta (30 s na krok;
+   bez reakcji = przerwane bez zmian). Od teraz panel działa z progów
+   z EEPROM.
+3. Gdy zmierzysz rezystancje (§4.4.1), wpisz je w `PANEL_R_OHM`, wgraj
+   i wpisz `RESET2` — progi z tabeli (EEPROM skasowany). `VAL2` pokazuje
+   aktualne progi, `ADC2` — 5 s surowego odczytu.
 
 ---
 
