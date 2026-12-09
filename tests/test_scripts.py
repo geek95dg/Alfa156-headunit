@@ -1285,6 +1285,29 @@ class TestKioskGeometry:
         assert int(fields[2]) > main_w
         assert fields[5] == "720" and fields[-2:] == ["-hsync", "+vsync"]
 
+    @pytest.mark.skipif(shutil.which("sh") is None or shutil.which("awk") is None,
+                        reason="sh/awk not installed")
+    def test_modeline_with_recorded_cvt_output(self, name):
+        # CI has no cvt, so replay the output of a real `cvt 1544 720 60`
+        # (CVT 1.1 timings, same values as libxcvt) and check that the awk
+        # rewrite turns it into a valid 1540x720 mode.
+        text = XINITRCS[name]()
+        start = text.index("CVT_W=$((")
+        end = text.index("NF >= 9 { $2 = w; print }')") + len("NF >= 9 { $2 = w; print }')")
+        snippet = (
+            'cvt() { [ "$1 $2 $3" = "1544 720 60" ] || exit 3; '
+            'echo "# 1544x720 59.92 Hz (CVT) hsync: 44.82 kHz; pclk: 90.00 MHz"; '
+            'echo \'Modeline "1544x720_60.00"   90.00  1544 1616 1776 2008  720 723 733 748 -hsync +vsync\'; }\n'
+            'MAIN_W=1540\nMAIN_H=720\n' + text[start:end] + '\necho "$MODELINE"\n'
+        )
+        res = subprocess.run(["sh", "-c", snippet], capture_output=True, text=True, timeout=10,
+                             env={"PATH": "/usr/bin:/bin"})
+        assert res.returncode == 0, res.stderr
+        fields = res.stdout.split()
+        assert fields[0] == "90.00"
+        assert [int(f) for f in fields[1:9]] == [1540, 1616, 1776, 2008, 720, 723, 733, 748]
+        assert fields[-2:] == ["-hsync", "+vsync"]
+
     @pytest.mark.skipif(shutil.which("cvt") is None or shutil.which("sh") is None,
                         reason="cvt not installed")
     def test_modeline_with_real_cvt(self, name):
