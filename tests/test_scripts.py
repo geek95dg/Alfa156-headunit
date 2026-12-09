@@ -1209,7 +1209,11 @@ class TestKioskGeometry:
     def test_forced_mode_adds_a_cvt_modeline(self, name):
         text = XINITRCS[name]()
         assert 'if [ -n "$MAIN_W" ] && [ -n "$MAIN_H" ]; then' in text
-        assert 'cvt "$MAIN_W" "$MAIN_H" 60' in text
+        # cvt gets the width rounded UP to a multiple of 8, the exact width
+        # goes back into hdisplay (see test_modeline_keeps_the_exact_width).
+        assert 'CVT_W=$(( (MAIN_W + 7) / 8 * 8 ))' in text
+        assert 'cvt "$CVT_W" "$MAIN_H" 60' in text
+        assert 'cvt "$MAIN_W" "$MAIN_H" 60' not in text
         assert 'xrandr --newmode "$MODE_NAME" $MODELINE' in text
         assert 'xrandr --addmode "$MAIN_OUTPUT" "$MODE_NAME"' in text
         assert 'xrandr --output "$MAIN_OUTPUT" --primary --mode "$MODE_NAME" --pos 0x0' in text
@@ -1222,18 +1226,18 @@ class TestKioskGeometry:
             # Baked from the setup's MAIN_W/MAIN_H (= the final config).
             assert 'MAIN_FALLBACK_W="$MAIN_W"\nMAIN_FALLBACK_H="$MAIN_H"' in text
             # ...inside the UNQUOTED heredoc, so they are expanded by setup
-            # (1520/720), not left for the xinitrc where MAIN_W is "".
+            # (1540/720), not left for the xinitrc where MAIN_W is "".
             vars_block = text[text.index("<<XINITRC_VARS"):text.index("\nXINITRC_VARS\n")]
             assert 'MAIN_FALLBACK_W="$MAIN_W"' in vars_block
         else:
-            assert "MAIN_FALLBACK_W=1520\nMAIN_FALLBACK_H=720\n" in text
+            assert "MAIN_FALLBACK_W=1540\nMAIN_FALLBACK_H=720\n" in text
 
     @pytest.mark.skipif(shutil.which("sh") is None, reason="sh not installed")
     @pytest.mark.parametrize("xrandr_line, expected", [
-        ("HDMI-2 connected primary 1520x720+0+0 (normal left inverted) 0mm x 0mm", "1520 720"),
+        ("HDMI-2 connected primary 1540x720+0+0 (normal left inverted) 0mm x 0mm", "1540 720"),
         ("HDMI-2 connected 1024x600+0+0 (normal) 154mm x 86mm", "1024 600"),
-        ("HDMI-2 connected (normal left inverted right x axis y axis)", "1520 720"),
-        ("HDMI-2 disconnected (normal left inverted right x axis y axis)", "1520 720"),
+        ("HDMI-2 connected (normal left inverted right x axis y axis)", "1540 720"),
+        ("HDMI-2 disconnected (normal left inverted right x axis y axis)", "1540 720"),
     ])
     def test_geometry_parse(self, name, xrandr_line, expected):
         # Only the parsing lines run, against a fake xrandr shell function —
@@ -1242,11 +1246,53 @@ class TestKioskGeometry:
         start = text.index("MAIN_GEOM=$(xrandr")
         end = text.index("MAIN_H=${MAIN_H:-$MAIN_FALLBACK_H}") + len("MAIN_H=${MAIN_H:-$MAIN_FALLBACK_H}")
         snippet = (
-            'xrandr() { printf "%s\\n" "Screen 0: minimum 8 x 8" "$LINE" "   1520x720 60.00*+"; }\n'
-            'MAIN_OUTPUT=HDMI-2\nMAIN_FALLBACK_W=1520\nMAIN_FALLBACK_H=720\n'
+            'xrandr() { printf "%s\\n" "Screen 0: minimum 8 x 8" "$LINE" "   1540x720 60.00*+"; }\n'
+            'MAIN_OUTPUT=HDMI-2\nMAIN_FALLBACK_W=1540\nMAIN_FALLBACK_H=720\n'
             + text[start:end] + '\necho "$MAIN_W $MAIN_H"\n'
         )
         res = subprocess.run(["sh", "-c", snippet], capture_output=True, text=True, timeout=10,
                              env={"LINE": xrandr_line, "PATH": "/usr/bin:/bin"})
         assert res.returncode == 0, res.stderr
         assert res.stdout.strip() == expected
+
+    @pytest.mark.skipif(shutil.which("sh") is None or shutil.which("awk") is None,
+                        reason="sh/awk not installed")
+    @pytest.mark.parametrize("main_w, cvt_w", [(1540, 1544), (1520, 1520), (1024, 1024),
+                                               (1366, 1368)])
+    def test_modeline_keeps_the_exact_width(self, name, main_w, cvt_w):
+        # The car panel is 1540x720 and 1540 is not a multiple of 8: real
+        # cvt would round it down to a 1536x720 mode. The script asks cvt
+        # for the next multiple of 8 and writes the exact width back into
+        # the modeline's hdisplay. A fake cvt (rounding down like the real
+        # one) records the width it was asked for.
+        text = XINITRCS[name]()
+        start = text.index("CVT_W=$((")
+        end = text.index("NF >= 9 { $2 = w; print }')") + len("NF >= 9 { $2 = w; print }')")
+        snippet = (
+            'cvt() { w=$(( $1 / 8 * 8 )); echo "# ${w}x$2 59.95 Hz"; '
+            'printf \'Modeline "%sx%s_60.00"   93.25  %s 1632 1792 2048  %s 723 733 760 -hsync +vsync\\n\' '
+            '"$w" "$2" "$w" "$2"; }\n'
+            f'MAIN_W={main_w}\nMAIN_H=720\n' + text[start:end] + '\necho "$CVT_W|$MODELINE"\n'
+        )
+        res = subprocess.run(["sh", "-c", snippet], capture_output=True, text=True, timeout=10,
+                             env={"PATH": "/usr/bin:/bin"})
+        assert res.returncode == 0, res.stderr
+        got_cvt_w, modeline = res.stdout.strip().split("|")
+        assert int(got_cvt_w) == cvt_w
+        fields = modeline.split()
+        assert fields[0] == "93.25" and int(fields[1]) == main_w
+        # hsync start stays past the visible width: a valid mode.
+        assert int(fields[2]) > main_w
+        assert fields[5] == "720" and fields[-2:] == ["-hsync", "+vsync"]
+
+    @pytest.mark.skipif(shutil.which("cvt") is None or shutil.which("sh") is None,
+                        reason="cvt not installed")
+    def test_modeline_with_real_cvt(self, name):
+        text = XINITRCS[name]()
+        start = text.index("CVT_W=$((")
+        end = text.index("NF >= 9 { $2 = w; print }')") + len("NF >= 9 { $2 = w; print }')")
+        snippet = 'MAIN_W=1540\nMAIN_H=720\n' + text[start:end] + '\necho "$MODELINE"\n'
+        res = subprocess.run(["sh", "-c", snippet], capture_output=True, text=True, timeout=10)
+        assert res.returncode == 0, res.stderr
+        fields = res.stdout.split()
+        assert int(fields[1]) == 1540 and int(fields[2]) > 1540 and fields[5] == "720"

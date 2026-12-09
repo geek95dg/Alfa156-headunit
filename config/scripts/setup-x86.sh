@@ -32,12 +32,12 @@ TOUCH_DEVICE="QDtech MPI5001"
 # fallback size when xrandr reports none — the kiosk itself takes the real
 # size from xrandr after `xrandr --auto`, see the generated ~/.xinitrc).
 # Must match display.dashboard / display.small in config/bcm_config.yaml.
-# Main   = 1520x720 panel (the car today; 7" 1024x600 or 10.1" 1280x800:
+# Main   = 1540x720 panel (the car today; 7" 1024x600 or 10.1" 1280x800:
 #          set MAIN_W/MAIN_H to the values commented there). The splash
 #          video assets/splash/main.mp4 is generated at this size only if
 #          missing — delete it to regenerate after a panel change.
 # Small  = 6.86" widescreen panel, 1280x480 (optional, hot-pluggable)
-MAIN_W=1520
+MAIN_W=1540
 MAIN_H=720
 SMALL_W=1280
 SMALL_H=480
@@ -415,7 +415,7 @@ cat >> "$BCM_HOME/.xinitrc" <<XINITRC_VARS
 MAIN_OUTPUT="$MAIN_OUTPUT"
 SMALL_OUTPUT="$SMALL_OUTPUT"
 TOUCH_DEVICE="$TOUCH_DEVICE"
-# Force the main panel's mode, e.g. MAIN_W=1520 MAIN_H=720, when its EDID
+# Force the main panel's mode, e.g. MAIN_W=1540 MAIN_H=720, when its EDID
 # does not offer it (a cvt modeline is added). Empty = the preferred mode.
 MAIN_W=""
 MAIN_H=""
@@ -441,12 +441,20 @@ sleep 1
 xrandr --output "$MAIN_OUTPUT" --primary --auto --pos 0x0
 
 # 2. Forced mode (MAIN_W/MAIN_H set above): a panel whose EDID does not
-#    offer it (e.g. 1520x720) gets a cvt modeline added with
+#    offer it (e.g. 1540x720) gets a cvt modeline added with
 #    --newmode/--addmode, then the output is switched to it.
 if [ -n "$MAIN_W" ] && [ -n "$MAIN_H" ]; then
     MODE_NAME="${MAIN_W}x${MAIN_H}"
     if ! xrandr | sed -n "/^${MAIN_OUTPUT} /,/^[^ ]/p" | grep -q "^ *${MODE_NAME}[ _]"; then
-        MODELINE=$(cvt "$MAIN_W" "$MAIN_H" 60 2>/dev/null | sed -n 's/^Modeline "[^"]*" *//p')
+        # cvt rounds the width DOWN to a multiple of 8 (1540 -> 1536), which
+        # would leave a 1536x720 mode on a 1540x720 panel. So cvt gets the
+        # next multiple of 8 (1544) and the exact width goes back into the
+        # modeline's hdisplay field (2nd number) — the same trick the X
+        # server uses for 1366x768. Same clock and totals; the 4 spare
+        # pixels just widen the front porch. A multiple of 8 is unchanged.
+        CVT_W=$(( (MAIN_W + 7) / 8 * 8 ))
+        MODELINE=$(cvt "$CVT_W" "$MAIN_H" 60 2>/dev/null | sed -n 's/^Modeline "[^"]*" *//p' \
+            | awk -v w="$MAIN_W" 'NF >= 9 { $2 = w; print }')
         if [ -n "$MODELINE" ]; then
             # The modeline is a list of numbers and flags: split on purpose.
             # shellcheck disable=SC2086
@@ -458,7 +466,7 @@ if [ -n "$MAIN_W" ] && [ -n "$MAIN_H" ]; then
 fi
 
 # 3. The geometry actually running, from "HDMI-2 connected primary
-#    1520x720+0+0 ..."; the fallback only if xrandr reports none.
+#    1540x720+0+0 ..."; the fallback only if xrandr reports none.
 MAIN_GEOM=$(xrandr | grep "^${MAIN_OUTPUT} connected" | grep -oE '[0-9]+x[0-9]+\+[0-9]+\+[0-9]+' | head -1)
 MAIN_W=${MAIN_GEOM%%x*}
 MAIN_H=${MAIN_GEOM#*x}
