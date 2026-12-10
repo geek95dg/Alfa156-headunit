@@ -52,9 +52,11 @@ def mock_screen(p: Params) -> Part:
     return shape
 
 
-def mock_plug(p: Params) -> Part:
-    """Wtyk USB-C kątowy wpięty w spód panelu (korpus skierowany do tyłu)."""
-    x, yc = p.usb_c_x, p.bar_front_y + p.usb_c_y
+def mock_plug(p: Params, x: float | None = None) -> Part:
+    """Wtyk USB-C kątowy wpięty w spód panelu (korpus skierowany do tyłu), oś w ``x``
+    (domyślnie usb_c_x)."""
+    x = p.usb_c_x if x is None else x
+    yc = p.bar_front_y + p.usb_c_y
     return P.box(x - p.usb_plug_w / 2, x + p.usb_plug_w / 2, yc - p.usb_plug_l / 2,
                  yc + p.usb_plug_run, p.bar_z0 - p.usb_plug_h, p.bar_z0)
 
@@ -70,7 +72,9 @@ def mock_bar(p: Params, bracket: bool = True, plug: bool = False) -> Part:
             bar = bar + P.box(x - bw / 2, x + bw / 2, y0 - p.button_protrusion, y0 + 0.01,
                               p.knob_cz - bh / 2, p.knob_cz + bh / 2)
     if plug:
-        bar = bar + mock_plug(p)
+        # przy usb_c_mirror wtyk w KAŻDYM możliwym gnieździe (strona nieznana) — sprawdzamy oba
+        for x in P.usb_socket_xs(p):
+            bar = bar + mock_plug(p, x)
     if bracket:
         bar = bar + P.box(-p.bracket_w / 2, p.bracket_w / 2, y0 + p.bar_d, p.cover_in_y,
                           p.knob_cz - p.bracket_h / 2, p.knob_cz + p.bracket_h / 2)
@@ -157,7 +161,7 @@ def main(argv=None) -> int:
         kw["split_frame"] = True
     p = DEFAULT.with_(**kw)
     try:
-        P.usb_layout(p)
+        P.usb_layouts(p)
     except ValueError as e:
         ap.error(str(e))
 

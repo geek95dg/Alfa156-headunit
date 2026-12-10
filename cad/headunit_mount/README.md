@@ -95,8 +95,9 @@ lepiej w `params.py` + `python build.py`, bo wtedy wszystkie części zmieniają
 | `button_protrusion` | 16.0 | Ile klawisze wystają przed front panelu (tylko do makiety) |
 | `knob_protrusion` | 16.0 | Ile pokrętło wystaje przed front panelu (tylko do makiety) |
 | `bracket_t` | 3.0 | Grubość uchwytu 175 × 16 (razem z taśmą/klejem, jeśli jest). Zmienia głębokość ramy |
-| `usb_c_x` | 0.0 | Położenie gniazda USB-C w spodzie panelu: od **środka panelu** (środek pokrętła) do osi gniazda; **+ w prawo** patrząc na front panelu. Otwór i tak ma ±15 mm. Gdy gniazdo jest daleko od środka, generator sam dodaje kanał boczny do przelotu i w razie potrzeby przesuwa wkręty M3 pokrywy (albo zatrzyma się z komunikatem) |
-| `usb_c_tol` | 15.0 | Nie mierzysz — po zmierzeniu `usb_c_x` zmniejsz do **~2**, wtedy wycięcie widoczne z przodu pod panelem będzie wąskie (12 + 2×2 mm zamiast 42 mm) |
+| `usb_c_x` | 27.5 | Położenie gniazda USB-C w spodzie panelu: od **środka panelu** (środek pokrętła) do osi gniazda; **+ w prawo** patrząc na front panelu. **Zmierzone: 27,5 mm**, ale nie wiadomo, po której stronie pokrętła — dlatego domyślnie `usb_c_mirror=True`. Gdy gniazdo jest daleko od środka, generator sam dodaje kanał boczny do przelotu i w razie potrzeby przesuwa wkręty M3 pokrywy (albo zatrzyma się z komunikatem) |
+| `usb_c_mirror` | True | Strona nieznana → wycinane są **dwa lustrzane gniazda** (x = +27,5 i −27,5). Gdy sprawdzisz stronę: ustaw `False` i znak `usb_c_x` (**+ = prawo patrząc z przodu**, − = lewo) |
+| `usb_c_tol` | 8.0 | Luz wycięcia na boki **±8 mm** (wycięcie 12 + 2×8 = 28 mm). Po ustaleniu strony i sprawdzeniu położenia zmniejsz do **~2** (wycięcie 16 mm) |
 | `usb_c_y` | 10.0 | Od frontu panelu do osi gniazda USB-C (w głąb) |
 | `usb_plug_h` | 8.0 | Wysokość korpusu Twojego kątowego wtyku USB-C pod spodem panelu (od spodu panelu do najniższego punktu wtyku) |
 | `stop_tab_ext` | 4.0 | O ile ramka dekoracyjna **zachodzi** na otwór kieszeni (od krawędzi otworu w ramce do ścianki kieszeni, góra i boki). Zderzaki wkładki muszą wystawać dalej niż ta różnica, żeby oprzeć się o ramkę. Jeśli otwór ramki jest dużo większy niż kieszeń — zwiększ |
@@ -145,12 +146,18 @@ Uchwyt panelu: rozstaw otworów 80.0 i Ø5.0 — zmierzone.
     i wejść do przelotu **od góry** (czoło wkładki ma tam dwa wycięcia). Uważaj na promień
     gięcia kabla.
   Proste wtyki się **nie zmieszczą**: od krawędzi płytki do krawędzi szyby jest 34.7 mm.
-- **USB-C ładowania panelu:** pod panelem w półce jest kanał na kątowy wtyk
-  (12 × 7 mm, wys. 8 mm, korpus 15 mm do tyłu), szerszy o ±15 mm, bo nie znamy dokładnego
-  położenia gniazda. Kanał jest **otwarty do przodu** (wycięcie pod panelem widoczne z
+- **USB-C ładowania panelu:** gniazdo jest **27,5 mm od środka paska**, ale nie wiadomo, po
+  której stronie pokrętła. Dlatego w półce pod panelem są **dwa lustrzane kanały** (x od
+  ±13,5 do ±41,5 mm) na kątowy wtyk (12 × 7 mm, wys. 8 mm, korpus 15 mm do tyłu), każdy
+  z luzem **±8 mm** na boki — wtyk wejdzie niezależnie od strony. Środek półki pod
+  pokrętłem (27 mm) zostaje pełny. Niewykorzystany kanał nie szkodzi (spód panelu, z
+  przodu prawie niewidoczny), może posłużyć na drugi kabel. Gdy znasz stronę: w
+  `params.py` ustaw `usb_c_mirror=False`, znak `usb_c_x` (+ = prawo patrząc z przodu) i
+  `usb_c_tol≈2`, potem `python build.py`. Każdy kanał jest **otwarty do przodu** (wycięcie pod panelem widoczne z
   przodu): panel z pokrętłem Ø40 i z **już wpiętym** wtykiem wsuwa się na uchwyt **od
   frontu**, przez otwór w ramie. Od tyłu panelu włożyć się nie da (pokrętło Ø40 zaczepia o
-  półkę i szybę). Kanał prowadzi do wycięcia w dole pokrywy i dalej do przelotu wkładki.
+  półkę i szybę). Każdy kanał prowadzi do swojego wycięcia w dole pokrywy i dalej do
+  przelotu wkładki (podgląd: `out/preview/12_przekroj_usb_c.png`).
 
 ### Zasilanie panelu po USB-C
 
@@ -225,8 +232,8 @@ przez wkładkę i podłączonymi** — po zamknięciu pokrywy do wtyków ekranu 
    USB-C kątowe. Podłącz kable wychodzące z wkładki.
 6. Uchwyt panelu 175 przykręć do pokrywy 2× M4×12 (nakrętki w gniazdach od tyłu pokrywy).
 7. Przełóż kable ekranu przez **otwór kablowy w środku pokrywy**, a kabel USB-C panelu
-   przez **wycięcie w dole pokrywy** i dalej kanałem pod panelem tak, żeby wtyk wystawał
-   z przodu przez wycięcie pod otworem panelu.
+   przez **wycięcie w dole pokrywy po stronie gniazda** i dalej kanałem pod panelem tak,
+   żeby wtyk wystawał z przodu przez wycięcie pod otworem panelu.
 8. Pokrywa: wsuń od tyłu — górna krawędź w rowek ramy, pogrubiony pas pod półkę ramy.
    Przykręć 3× M3×8 **z góry** przez półkę ramy we wtopki pokrywy i 2× M3×10 od tyłu w
    półkę pod panelem.
@@ -270,7 +277,7 @@ przez wkładkę i podłączonymi** — po zamknięciu pokrywy do wtyków ekranu 
   `build_cover`, `build_spacer`, `build_all`, `print_pose`),
 - `build.py` — eksport STL/STEP + złożenie, `preview.py` — podglądy PNG,
 - `out/` — gotowe pliki, `out/preview/` — podglądy (przód, przekroje, tył, izometrie,
-  złożenie w kieszeni, kliny).
+  złożenie w kieszeni, kliny, przekrój przez gniazdo USB-C).
 
 Pochylenie (`tilt_deg`) jest przygotowane jako parametr, ale na razie musi być 0 —
 inna wartość zatrzyma generator z komunikatem (szyny wymagałyby przeliczenia).

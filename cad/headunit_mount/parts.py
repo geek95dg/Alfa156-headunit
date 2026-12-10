@@ -133,68 +133,105 @@ def rail_poly(p: Params, x_c: float, grow: float = 0.0) -> list[tuple[float, flo
 # ----------------------------------------------------------------------
 # USB-C ładowania panelu: wycięcia w półce i położenie wkrętów M3 pokrywy
 # ----------------------------------------------------------------------
-def usb_layout(p: Params) -> dict:
-    """Geometria kanału kabla USB-C pod panelem (wspólna dla ramy, pokrywy i testów).
-
-    Zwraca słownik:
-      slot   (x0, x1)  — gniazdo na wtyk kątowy (+/- usb_c_tol), otwarte też do PRZODU
-                         (panel z wpiętym wtykiem wsuwa się od frontu),
-      y0, z0           — początek gniazda w Y (od frontu panelu) i dno kanału,
-      lane   (x0, x1, y1) albo None — kanał boczny pod panelem, gdy gniazdo jest daleko
-                         od środka (kabel musi dojść do przelotu wkładki),
-      cross  (x0, x1)  — gdzie kabel przechodzi przez pokrywę (wycięcie w dole pokrywy),
-      screws [x, x]    — osie wkrętów M3 pokrywy (odsunięte od wycięć, jeśli trzeba).
-    """
+def usb_socket_xs(p: Params) -> list[float]:
+    """Osie gniazd USB-C do wycięcia: usb_c_x i (usb_c_mirror) lustrzane -usb_c_x."""
     ux = p.usb_c_x
     if abs(ux) > p.bar_w / 2:
         raise ValueError(f"usb_c_x={ux} poza panelem (+/-{p.bar_w / 2})")
+    xs = [ux]
+    if p.usb_c_mirror and abs(ux) > 1e-9:
+        xs.append(-ux)
+    return xs
+
+
+def usb_layouts(p: Params) -> dict:
+    """Geometria kanałów kabla USB-C pod panelem (wspólna dla ramy, pokrywy i testów).
+
+    Przy ``usb_c_mirror`` (i usb_c_x != 0) są DWA gniazda: w +usb_c_x i w -usb_c_x
+    (nie wiadomo, po której stronie pokrętła jest gniazdo panelu).
+
+    Zwraca słownik:
+      sockets [dict]   — po jednym na gniazdo:
+        x                — oś gniazda,
+        slot   (x0, x1)  — wycięcie na wtyk kątowy (+/- usb_c_tol), otwarte też do PRZODU
+                           (panel z wpiętym wtykiem wsuwa się od frontu),
+        y0, z0           — początek gniazda w Y (od frontu panelu) i dno kanału,
+        lane   (x0, x1, y1) albo None — kanał boczny pod panelem, gdy gniazdo jest daleko
+                           od środka (kabel musi dojść do przelotu wkładki),
+        cross  (x0, x1)  — gdzie kabel przechodzi przez pokrywę (wycięcie w dole pokrywy),
+        target           — x, w którym kabel wchodzi w przelot wkładki,
+      screws [x, x]    — osie wkrętów M3 pokrywy (odsunięte od WSZYSTKICH wycięć, jeśli trzeba).
+    """
+    xs = usb_socket_xs(p)
     lim = p.pocket_w / 2
     uw = p.usb_plug_w / 2 + p.usb_c_tol
-    a0, a1 = max(ux - uw, -lim), min(ux + uw, lim)
     y0 = p.bar_front_y + p.usb_c_y - p.usb_plug_l / 2 - 1.0
     z0 = max(p.wall, p.bar_z0 - p.usb_plug_h - 0.5)
     cw = p.usb_cable_w
     tmax = p.passage_w / 2 - 12.0          # kabel musi trafić w przelot wkładki (z zaokrągleniami)
-    target = max(-tmax, min(tmax, ux))
     m = p.insert_m3_d / 2 + 3.0            # odstęp wtopki M3 od wycięć
     screw_lim = lim - p.insert_m3_d / 2 - 1.0
 
     def clash(x, span):
         return span[0] - m < x < span[1] + m
 
+    socks = []
+    for ux in xs:
+        socks.append({"x": ux, "slot": (max(ux - uw, -lim), min(ux + uw, lim)),
+                      "target": max(-tmax, min(tmax, ux)), "y0": y0, "z0": z0})
+
+    # strefy zakazane dla wtopek M3 (wycięcia na wtyki, scalone gdy się nakładają)
+    zones = []
+    for a0, a1 in sorted(s["slot"] for s in socks):
+        if zones and a0 - m <= zones[-1][1] + m:
+            zones[-1] = (zones[-1][0], max(zones[-1][1], a1))
+        else:
+            zones.append((a0, a1))
     screws = []
-    for s in (-1, 1):
-        x = s * p.cover_screw_x
-        if clash(x, (a0, a1)):
-            outer = a1 + m if ux >= 0 else a0 - m
-            inner = a0 - m if ux >= 0 else a1 + m
-            x = outer if abs(outer) <= screw_lim else inner
+    for sgn in (-1, 1):
+        x = sgn * p.cover_screw_x
+        for a0, a1 in zones:
+            if clash(x, (a0, a1)):
+                outer, inner = (a1 + m, a0 - m) if a0 + a1 >= 0 else (a0 - m, a1 + m)
+                x = outer if abs(outer) <= screw_lim else inner
+                break
         screws.append(x)
 
-    lane = None
-    if a0 > target - cw / 2 or a1 < target + cw / 2:
-        lx0, lx1 = (target - cw / 2, a0 + 1.0) if ux > target else (a1 - 1.0, target + cw / 2)
-        ly1 = p.cover_in_y + 0.5
-        if any(clash(x, (lx0, lx1)) for x in screws):
-            # wkręt nad kanałem: kanał boczny biegnie PRZED wtopką (bliżej frontu)
-            ly1 = p.cover_in_y - p.insert_m3_l - 1.0 - 1.5
-        if ly1 - y0 < cw:
-            raise ValueError("USB-C: brak miejsca na kanał boczny przed wtopkami M3 — "
-                             "zmniejsz usb_c_tol albo zmień cover_screw_x")
-        lane = (lx0, lx1, ly1)
-        cross = (target - cw / 2, target + cw / 2)
-    else:
-        cross = (a0, a1)
+    for s in socks:
+        ux, (a0, a1), target = s["x"], s["slot"], s["target"]
+        lane = None
+        if a0 > target - cw / 2 or a1 < target + cw / 2:
+            lx0, lx1 = (target - cw / 2, a0 + 1.0) if ux > target else (a1 - 1.0, target + cw / 2)
+            ly1 = p.cover_in_y + 0.5
+            if any(clash(x, (lx0, lx1)) for x in screws):
+                # wkręt nad kanałem: kanał boczny biegnie PRZED wtopką (bliżej frontu)
+                ly1 = p.cover_in_y - p.insert_m3_l - 1.0 - 1.5
+            if ly1 - y0 < cw:
+                raise ValueError("USB-C: brak miejsca na kanał boczny przed wtopkami M3 — "
+                                 "zmniejsz usb_c_tol albo zmień cover_screw_x")
+            lane = (lx0, lx1, ly1)
+            cross = (target - cw / 2, target + cw / 2)
+        else:
+            cross = (a0, a1)
+        s["lane"], s["cross"] = lane, cross
+
     for x in screws:
-        if clash(x, cross) or clash(x, (a0, a1)):
+        if abs(x) > screw_lim or any(clash(x, s["cross"]) or clash(x, s["slot"]) for s in socks):
             raise ValueError(f"USB-C: wkręt pokrywy x={x:.1f} koliduje z wycięciem — "
-                             "zmniejsz usb_c_tol albo zmień cover_screw_x")
+                             "zmniejsz usb_c_tol, wyłącz usb_c_mirror albo zmień cover_screw_x")
     if p.split_frame:
-        spans = [(a0, a1), cross] + ([(lane[0], lane[1])] if lane else [])
+        spans = []
+        for s in socks:
+            spans += [s["slot"], s["cross"]] + ([s["lane"][:2]] if s["lane"] else [])
         if any(sp[0] - 3 < p.split_x + 10 and sp[1] + 3 > p.split_x - 2 for sp in spans):
             raise ValueError("USB-C: wycięcie trafia w złącze ramy dzielonej — zmień split_x")
-    return {"slot": (a0, a1), "y0": y0, "z0": z0, "lane": lane, "cross": cross,
-            "target": target, "screws": screws}
+    return {"sockets": socks, "screws": screws}
+
+
+def usb_layout(p: Params) -> dict:
+    """Zgodność wstecz: pierwsze (zmierzone) gniazdo + wspólne wkręty M3."""
+    u = usb_layouts(p)
+    return {**u["sockets"][0], "screws": u["screws"]}
 
 
 # ----------------------------------------------------------------------
@@ -244,13 +281,15 @@ def build_frame_whole(p: Params = DEFAULT) -> Part:
                         amount=ch, taper=45))
     # gniazdo USB-C pod panelem (+/- usb_c_tol): otwarte do przodu (panel z wpiętym
     # wtykiem wsuwa się od frontu) i do tyłu (kanał do pokrywy); ew. kanał boczny
-    u = usb_layout(p)
+    # (przy usb_c_mirror dwa gniazda, lustrzane względem pokrętła)
+    u = usb_layouts(p)
     zt = p.bar_z0 + 0.01
-    cuts.append(box(*u["slot"], y0 - 1, p.cover_in_y + 0.5, u["z0"], zt))
-    if u["lane"]:
-        lx0, lx1, ly1 = u["lane"]
-        cuts.append(box(lx0, lx1, u["y0"], ly1, u["z0"], zt))
-        cuts.append(box(*u["cross"], u["y0"], p.cover_in_y + 0.5, u["z0"], zt))
+    for k in u["sockets"]:
+        cuts.append(box(*k["slot"], y0 - 1, p.cover_in_y + 0.5, k["z0"], zt))
+        if k["lane"]:
+            lx0, lx1, ly1 = k["lane"]
+            cuts.append(box(lx0, lx1, k["y0"], ly1, k["z0"], zt))
+            cuts.append(box(*k["cross"], k["y0"], p.cover_in_y + 0.5, k["z0"], zt))
     # otwory M3 w górnej półce (wkręty z góry w pas pokrywy)
     for sx in p.top_screw_xs:
         cuts.append(cyl_z(sx, p.top_screw_y, p.screw_m3_clear, top_in - 1, H + 1))
@@ -349,7 +388,7 @@ def build_cover(p: Params = DEFAULT) -> Part:
         bx = s * p.bracket_hole_spacing / 2
         cuts.append(cyl_y(bx, p.knob_cz, p.screw_m4_clear, yi - 1, yb + 1))
         cuts.append(hex_y(bx, p.knob_cz, p.nut_m4_af + 0.3, yb - 2.0, yb + 1))
-    u = usb_layout(p)
+    u = usb_layouts(p)
     for sx in u["screws"]:
         # wkręty M3 dół pokrywy -> półka ramy
         cuts.append(cyl_y(sx, p.cover_screw_z, p.screw_m3_clear, yi - 1, yb + 1))
@@ -368,8 +407,9 @@ def build_cover(p: Params = DEFAULT) -> Part:
     if p.conn_window:
         for a, b in conn_windows(p):
             cuts.append(box(a[0], b[0], yi - 1, yb + p.rib_h + 1, a[1], b[1]))
-    # wycięcie na kabel USB-C ładowania panelu (dół pokrywy)
-    cuts.append(box(*u["cross"], yi - 1, yb + 1, z0 - 1, p.bar_z0))
+    # wycięcia na kabel USB-C ładowania panelu (dół pokrywy) — po jednym na gniazdo
+    for k in u["sockets"]:
+        cuts.append(box(*k["cross"], yi - 1, yb + 1, z0 - 1, p.bar_z0))
     for c in cuts:
         body = body - c
     return _single(body)

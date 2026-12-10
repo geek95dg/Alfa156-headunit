@@ -218,4 +218,18 @@ def render_all(p: Params, parts: dict, outdir: Path) -> list[Path]:
     out.append(_save(img, ext, outdir / "11_kliny_przekroj.png",
                      f"Przekrój poziomy z={p.wedge_screw_z:g}: prawy klin ROZPARTY (+{p.wedge_slope * p.wedge_travel:g} mm),"
                      " lewy cofnięty; śruby M4 od czoła wkładki", "X [mm]", "Y [mm] (góra obrazka = głąb deski)"))
+
+    # 7) przekrój przez gniazdo USB-C (wtyk kątowy wpięty w panel, kanał do pokrywy)
+    cx = p.usb_c_x
+    keep = P.box(cx, 1000, -1000, 1000, -1000, 1000)
+    ms = []
+    for n, s in list(real) + [("MAKIETA_panel", B.mock_bar(p, plug=True))]:
+        c = s & keep
+        if c.volume > 1e-3:
+            ms.append((*mesh_of(c), _color(n)))
+    img, ext = render(ms, (1, 0, 0), px_per_mm=5, cut=(0, cx))
+    lustro = f" (+ lustrzane w x={-cx:g})" if len(P.usb_socket_xs(p)) > 1 else ""
+    out.append(_save(img, ext, outdir / "12_przekroj_usb_c.png",
+                     f"Przekrój przez gniazdo USB-C x={cx:g}{lustro}: wtyk kątowy pod panelem; "
+                     "lewo = przód auta", "-Y [mm] (0 = lico kieszeni DIN)", "Z [mm] (0 = dno kieszeni)"))
     return out

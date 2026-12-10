@@ -107,9 +107,13 @@ class Params:
     bracket_hole_spacing: float = 80.0  # zmierzone
     bracket_hole_d: float = 5.0     # zmierzone -> śruby M4
     # gniazdo ładowania USB-C w spodzie panelu (kabel kątowy na stałe)
-    usb_c_x: float = 0.0            # ZMIERZ położenie gniazda wzdłuż panelu (0 = środek)
+    usb_c_x: float = 27.5           # ZMIERZ 27,5 mm od środka paska (zmierzone); strona nieznana -> usb_c_mirror
     usb_c_y: float = 10.0           # ZMIERZ odległość osi gniazda od frontu panelu
-    usb_c_tol: float = 15.0         # otwór szerszy o +/- tyle (nieznane położenie); po zmierzeniu daj ~2
+    usb_c_tol: float = 8.0          # luz na boki ±8 mm (otwór szerszy o tyle); gdy strona i miejsce pewne -> ~2
+    # True = wytnij też lustrzane gniazdo w -usb_c_x: wtyk wejdzie niezależnie od tego, po której
+    # stronie pokrętła jest gniazdo. Niewykorzystane wycięcie nie szkodzi (spód panelu, niewidoczne)
+    # albo może posłużyć na kabel. Po ustaleniu strony: False i znak usb_c_x (+ = prawo patrząc z przodu).
+    usb_c_mirror: bool = True
     usb_plug_w: float = 12.0        # wtyk kątowy: szerokość
     usb_plug_l: float = 7.0         # wtyk kątowy: wymiar w głąb przy gnieździe
     usb_plug_run: float = 15.0      # długość korpusu wtyku zagiętego do tyłu

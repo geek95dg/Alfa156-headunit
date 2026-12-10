@@ -182,32 +182,30 @@ def test_cable_passage_continuous(parts, p):
         assert inter(s, main) < EPS
 
 
-USB_XS = (-100.0, -60.0, 0.0, 60.0, 100.0)
+USB_CASES = [(ux, mir) for ux in (27.5, -27.5) for mir in (True, False)] + \
+    [(ux, True) for ux in (-100.0, -60.0, 0.0, 60.0, 100.0)] + [(100.0, False), (-60.0, False)]
 
 
-@pytest.mark.parametrize("ux", USB_XS)
-def test_usb_c_opening_and_cable_route(insert, ux):
-    """Gniazdo USB-C w dowolnym miejscu panelu: wtyk się mieści, kabel dochodzi do przelotu,
-    wtopki M3 pokrywy zostają w pełnym materiale."""
-    q = DEFAULT.with_(usb_c_x=ux)
-    frame, cover = P.build_frame_whole(q), P.build_cover(q)
-    u = P.usb_layout(q)
-    # wtyk kątowy mieści się w całym zakresie +/- usb_c_tol (w obrębie kieszeni ramy)
-    for dx in (-q.usb_c_tol, 0.0, q.usb_c_tol):
-        x = max(u["slot"][0] + q.usb_plug_w / 2, min(u["slot"][1] - q.usb_plug_w / 2, ux + dx))
-        plug = P.box(x - q.usb_plug_w / 2 + 0.05, x + q.usb_plug_w / 2 - 0.05,
-                     q.bar_front_y + q.usb_c_y - q.usb_plug_l / 2,
-                     q.bar_front_y + q.usb_c_y + q.usb_plug_run, q.bar_z0 - q.usb_plug_h, q.bar_z0)
-        assert inter(frame, plug) < EPS, dx
-    # kabel: od gniazda w bok (jeśli trzeba), przez pokrywę do przelotu wkładki i w głąb
-    xc, yc, zc = u["target"], u["y0"] + 2.0, (u["z0"] + q.bar_z0) / 2
-    r = 1.5
-    rods = [P.box(min(ux, xc) - r, max(ux, xc) + r, yc - r, yc + r, zc - r, zc + r),
-            P.box(xc - r, xc + r, yc - r, q.front_block + 5, zc - r, zc + r)]
-    for rod in rods:
-        for s in (frame, cover, insert):
-            assert inter(s, rod) < EPS, ux
-    # wtopki M3 pokrywy: pełny materiał wokół, otwór w pokrywie współosiowy
+def _usb_check(q, frame, cover, insert):
+    """Wtyk mieści się w KAŻDYM gnieździe w całym zakresie +/- usb_c_tol, kabel dochodzi
+    do przelotu, wtopki M3 pokrywy zostają w pełnym materiale."""
+    u = P.usb_layouts(q)
+    for k in u["sockets"]:
+        ux = k["x"]
+        for dx in (-q.usb_c_tol, 0.0, q.usb_c_tol):
+            x = max(k["slot"][0] + q.usb_plug_w / 2, min(k["slot"][1] - q.usb_plug_w / 2, ux + dx))
+            plug = P.box(x - q.usb_plug_w / 2 + 0.05, x + q.usb_plug_w / 2 - 0.05,
+                         q.bar_front_y + q.usb_c_y - q.usb_plug_l / 2,
+                         q.bar_front_y + q.usb_c_y + q.usb_plug_run, q.bar_z0 - q.usb_plug_h, q.bar_z0)
+            assert inter(frame, plug) < EPS, (ux, dx)
+        # kabel: od gniazda w bok (jeśli trzeba), przez pokrywę do przelotu wkładki i w głąb
+        xc, yc, zc = k["target"], k["y0"] + 2.0, (k["z0"] + q.bar_z0) / 2
+        r = 1.5
+        rods = [P.box(min(ux, xc) - r, max(ux, xc) + r, yc - r, yc + r, zc - r, zc + r),
+                P.box(xc - r, xc + r, yc - r, q.front_block + 5, zc - r, zc + r)]
+        for rod in rods:
+            for s in (frame, cover, insert):
+                assert inter(s, rod) < EPS, ux
     for sx in u["screws"]:
         ring = P.cyl_y(sx, q.cover_screw_z, q.insert_m3_d + 2.4, q.cover_in_y - q.insert_m3_l,
                        q.cover_in_y - 0.1) - P.cyl_y(sx, q.cover_screw_z, q.insert_m3_d + 0.1,
@@ -215,20 +213,75 @@ def test_usb_c_opening_and_cable_route(insert, ux):
         assert inter(frame, ring) > 0.95 * vol(ring), sx
         bolt = P.cyl_y(sx, q.cover_screw_z, 2.9, q.cover_in_y - q.insert_m3_l, q.cover_back_y + 1)
         assert inter(frame, bolt) < EPS and inter(cover, bolt) < EPS, sx
+        # otwór w pokrywie ma pełny materiał wokół (nie wpada w wycięcie kablowe)
+        ring_c = P.cyl_y(sx, q.cover_screw_z, q.screw_m3_clear + 2.0, q.cover_in_y + 0.1,
+                         q.cover_back_y - 0.1) - P.cyl_y(sx, q.cover_screw_z, q.screw_m3_clear + 0.1,
+                                                         q.cover_in_y - 1, q.cover_back_y + 1)
+        assert inter(cover, ring_c) > 0.9 * vol(ring_c), sx
+
+
+def test_usb_c_default_measured_position(p):
+    """Zmierzone 27,5 mm od środka, strona nieznana -> dwa lustrzane gniazda ±8 mm."""
+    assert p.usb_c_x == pytest.approx(27.5) and p.usb_c_mirror
+    u = P.usb_layouts(p)
+    slots = sorted(k["slot"] for k in u["sockets"])
+    assert slots == [(-41.5, -13.5), (13.5, 41.5)]
+    # między wycięciami zostaje pełna półka pod pokrętłem
+    assert slots[1][0] - slots[0][1] >= 25.0
+    assert P.usb_layout(p)["slot"] == (13.5, 41.5)  # zgodność wstecz: zmierzone gniazdo
+
+
+@pytest.mark.parametrize("ux,mirror", USB_CASES)
+def test_usb_c_opening_and_cable_route(insert, ux, mirror):
+    """Gniazdo USB-C w dowolnym miejscu panelu (i lustrzane): wtyk się mieści, kabel dochodzi
+    do przelotu, wtopki M3 pokrywy zostają w pełnym materiale."""
+    q = DEFAULT.with_(usb_c_x=ux, usb_c_mirror=mirror)
+    frame, cover = P.build_frame_whole(q), P.build_cover(q)
+    for part in (frame, cover):
+        assert len(part.solids()) == 1 and part.is_valid
+    n = len(P.usb_layouts(q)["sockets"])
+    assert n == (2 if mirror and ux != 0 else 1)
+    _usb_check(q, frame, cover, insert)
+    if not mirror and ux != 0:
+        # bez lustra po drugiej stronie półka zostaje pełna
+        a0, a1 = P.usb_layouts(q)["sockets"][0]["slot"]
+        if a0 > 0 or a1 < 0:
+            other = P.box(-a1 + 1, -a0 - 1, q.bar_front_y + 2, q.bar_front_y + 15,
+                          q.bar_z0 - 3, q.bar_z0 - 0.5)
+            assert inter(frame, other) > 0.9 * vol(other)
+
+
+def test_usb_c_mirror_split_frame():
+    q = DEFAULT.with_(split_frame=True)
+    halves = P.build_frame(q)
+    assert all(len(h.solids()) == 1 and h.is_valid for h in halves)
 
 
 def test_usb_c_bad_positions_rejected():
     with pytest.raises(ValueError):
-        P.usb_layout(DEFAULT.with_(usb_c_x=200))
+        P.usb_layouts(DEFAULT.with_(usb_c_x=200))
     with pytest.raises(ValueError):
-        P.usb_layout(DEFAULT.with_(usb_c_x=60, split_frame=True))
+        P.usb_layouts(DEFAULT.with_(usb_c_x=60, split_frame=True))
+    # lustrzane gniazdo też trafia w złącze ramy dzielonej
+    with pytest.raises(ValueError):
+        P.usb_layouts(DEFAULT.with_(usb_c_x=-60, split_frame=True))
+    P.usb_layouts(DEFAULT.with_(usb_c_x=-60, usb_c_mirror=False, split_frame=True))
+    # wkręty M3 nie mają gdzie uciec -> czytelny błąd
+    with pytest.raises(ValueError):
+        P.usb_layouts(DEFAULT.with_(usb_c_x=100, usb_c_tol=60))
 
 
-def test_bar_with_plug_slides_in_from_front(parts, p):
+@pytest.mark.parametrize("ux", (27.5, -27.5))
+def test_bar_with_plug_slides_in_from_front(parts, p, ux):
     """Montaż panelu: rama+pokrywa złożone, panel z pokrętłem i WPIĘTYM wtykiem USB-C
-    wsuwany od przodu na uchwyt — cała droga bez kolizji."""
+    (w każdym z możliwych gniazd) wsuwany od przodu na uchwyt — cała droga bez kolizji."""
     from cad.headunit_mount import build as B
-    bar = B.mock_bar(p, bracket=False, plug=True)
+    q = p.with_(usb_c_x=ux)
+    bar = B.mock_bar(q, bracket=False, plug=True)
+    assert len(bar.solids()) >= 1
+    for x in (ux, -ux):  # oba wtyki są w makiecie
+        plug = B.mock_plug(q, x)
+        assert inter(bar, plug) > 0.9 * vol(plug)
     for dy in (0.0, -1.0, -3.0, -6.0, -10.0, -15.0, -20.0, -30.0):
         moved = P.Pos(0, dy, 0) * bar
         for n in ("czesc2_rama", "czesc2b_pokrywa"):
