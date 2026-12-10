@@ -5,6 +5,7 @@ Użycie (z katalogu cad/headunit_mount, w venv z requirements.txt):
     python build.py --split         # rama w dwóch połówkach (split_frame=True)
     python build.py --no-preview    # bez renderowania PNG (szybciej)
     python build.py --set decor_offset=5 --set usb_c_x=-40   # nadpisanie parametrów
+    python build.py --set side_holes_y=72,92                  # krotki: wartości po przecinku
 
 Pliki:
   out/<część>.step  — w UKŁADZIE ZŁOŻENIA (tak otwieraj w Fusion: części do siebie pasują)
@@ -16,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from dataclasses import fields
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -50,7 +52,14 @@ def mock_screen(p: Params) -> Part:
     return shape
 
 
-def mock_bar(p: Params) -> Part:
+def mock_plug(p: Params) -> Part:
+    """Wtyk USB-C kątowy wpięty w spód panelu (korpus skierowany do tyłu)."""
+    x, yc = p.usb_c_x, p.bar_front_y + p.usb_c_y
+    return P.box(x - p.usb_plug_w / 2, x + p.usb_plug_w / 2, yc - p.usb_plug_l / 2,
+                 yc + p.usb_plug_run, p.bar_z0 - p.usb_plug_h, p.bar_z0)
+
+
+def mock_bar(p: Params, bracket: bool = True, plug: bool = False) -> Part:
     y0 = p.bar_front_y
     bar = P.box(-p.bar_w / 2, p.bar_w / 2, y0, y0 + p.bar_d, p.bar_z0, p.bar_z0 + p.bar_h)
     bar = bar + P.cyl_y(0, p.knob_cz, p.knob_d, y0 - p.knob_protrusion, y0 + 0.01)
@@ -60,9 +69,12 @@ def mock_bar(p: Params) -> Part:
             x = s * (p.bar_w / 2 - 6 - bw / 2 - i * (bw + 4))
             bar = bar + P.box(x - bw / 2, x + bw / 2, y0 - p.button_protrusion, y0 + 0.01,
                               p.knob_cz - bh / 2, p.knob_cz + bh / 2)
-    bracket = P.box(-p.bracket_w / 2, p.bracket_w / 2, y0 + p.bar_d, p.cover_in_y,
-                    p.knob_cz - p.bracket_h / 2, p.knob_cz + p.bracket_h / 2)
-    return bar + bracket
+    if plug:
+        bar = bar + mock_plug(p)
+    if bracket:
+        bar = bar + P.box(-p.bracket_w / 2, p.bracket_w / 2, y0 + p.bar_d, p.cover_in_y,
+                          p.knob_cz - p.bracket_h / 2, p.knob_cz + p.bracket_h / 2)
+    return bar
 
 
 def mock_dash(p: Params) -> Part:
@@ -105,6 +117,29 @@ def export_all(p: Params, parts: dict[str, Part], out: Path = OUT) -> list[Path]
     return written
 
 
+def parse_set(items: list[str]) -> dict:
+    """Zamienia ['nazwa=wartość', ...] na słownik parametrów (ValueError przy błędzie)."""
+    kw = {}
+    names = {f.name for f in fields(Params)}
+    for item in items:
+        if "=" not in item:
+            raise ValueError(f"--set wymaga postaci NAZWA=WARTOŚĆ, jest: {item!r}")
+        k, v = (t.strip() for t in item.split("=", 1))
+        if k not in names:
+            raise ValueError(f"nieznany parametr {k!r} (lista w params.py)")
+        cur = getattr(DEFAULT, k)
+        try:
+            if isinstance(cur, bool):
+                kw[k] = v.lower() in ("1", "true", "tak")
+            elif isinstance(cur, tuple):
+                kw[k] = tuple(float(t) for t in v.replace(";", ",").split(",") if t.strip())
+            else:
+                kw[k] = type(cur)(v)
+        except ValueError:
+            raise ValueError(f"zła wartość dla {k}: {v!r}") from None
+    return kw
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--split", action="store_true", help="rama w dwóch połówkach")
@@ -114,14 +149,17 @@ def main(argv=None) -> int:
                     help="nadpisz parametr z params.py (można wiele razy)")
     a = ap.parse_args(argv)
 
-    kw = {}
-    for item in a.set:
-        k, v = item.split("=", 1)
-        cur = getattr(DEFAULT, k)
-        kw[k] = (v.lower() in ("1", "true", "tak")) if isinstance(cur, bool) else type(cur)(v)
+    try:
+        kw = parse_set(a.set)
+    except ValueError as e:
+        ap.error(str(e))
     if a.split:
         kw["split_frame"] = True
     p = DEFAULT.with_(**kw)
+    try:
+        P.usb_layout(p)
+    except ValueError as e:
+        ap.error(str(e))
 
     out = Path(a.out)
     print(f"Rama {p.frame_w:.2f} x {p.frame_h:.2f} x {p.frame_d:.2f} mm, "
