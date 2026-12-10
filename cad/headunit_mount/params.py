@@ -91,7 +91,7 @@ class Params:
     bar_w: float = 255.0            # front panelu
     bar_h: float = 24.0
     bar_d: float = 20.0             # ZMIERZ głębokość korpusu
-    bar_z0: float = 10.0            # dolna krawędź panelu nad dnem kieszeni (= góra półki)
+    bar_z0: float = 12.0            # dolna krawędź panelu nad dnem kieszeni (= góra półki)
     bar_recess: float = 1.5         # front panelu cofnięty za lico ramy
     bar_clr: float = 0.3            # luz otworu na panel (boki)
     bar_clr_top: float = 0.6        # luz nad panelem
@@ -109,11 +109,12 @@ class Params:
     # gniazdo ładowania USB-C w spodzie panelu (kabel kątowy na stałe)
     usb_c_x: float = 0.0            # ZMIERZ położenie gniazda wzdłuż panelu (0 = środek)
     usb_c_y: float = 10.0           # ZMIERZ odległość osi gniazda od frontu panelu
-    usb_c_tol: float = 15.0         # otwór szerszy o +/- tyle (nieznane położenie)
+    usb_c_tol: float = 15.0         # otwór szerszy o +/- tyle (nieznane położenie); po zmierzeniu daj ~2
     usb_plug_w: float = 12.0        # wtyk kątowy: szerokość
     usb_plug_l: float = 7.0         # wtyk kątowy: wymiar w głąb przy gnieździe
     usb_plug_run: float = 15.0      # długość korpusu wtyku zagiętego do tyłu
-    usb_plug_h: float = 7.0         # wysokość korpusu pod panelem
+    usb_plug_h: float = 8.0         # wysokość korpusu pod panelem (kątowe overmoldy 7-8 mm + wystawanie)
+    usb_cable_w: float = 6.0        # kanał na sam kabel (gdy gniazdo jest daleko od środka)
 
     # ------------------------------------------------------------------
     # Pokrywa tylna (Część 2B) z szynami
@@ -131,7 +132,8 @@ class Params:
     rail_head_flat: float = 3.0     # prosty odcinek główki
     rail_tip_w: float = 14.0        # czubek główki
     lock_insert_d: float = 5.6      # wtopka M4 (śr. otworu) w dolnym końcu szyny
-    lock_insert_l: float = 8.0
+    lock_insert_l: float = 10.0     # głębokość otworu: wtopka 8.1 + ~2 mm na wypchnięty materiał
+    lock_insert_off: float = 3.0    # oś wtopki za początkiem szyjki szyny (bliżej szyjki = grubsza ścianka)
     rib_h: float = 5.0              # żebra na pokrywie
     rib_t: float = 2.4
     bumper_x: float = 75.0          # odbojniki (gumowe nóżki M4) +/- x
@@ -144,9 +146,14 @@ class Params:
     conn_window: bool = True        # okna w pokrywie na wtyki kątowe HDMI/USB-C skierowane do tyłu
     conn_win_margin: float = 1.5    # okno zaczyna się tyle za krawędzią płytki sterownika
     cover_screw_x: float = 100.0    # wkręty M3 dół pokrywy -> półka ramy
-    cover_screw_z: float = 6.0
+    cover_screw_z: float = 7.0
     insert_m3_d: float = 4.0        # wtopka M3 (otwór)
     insert_m3_l: float = 5.7
+    screw_m3_clear: float = 3.4
+    # góra pokrywy: pas pogrubiony do tyłu + półka ramy nad nim, 3 wkręty M3 pionowo z góry
+    top_tab_d: float = 9.0          # o ile górna ścianka ramy wystaje do tyłu za pokrywę
+    top_band_h: float = 10.0        # wysokość pogrubionego pasa na górze pokrywy
+    top_screw_xs: tuple = (-80.0, 0.0, 80.0)  # wkręty M3 z góry ramy we wtopki w pasie pokrywy
     nut_m4_af: float = 7.0          # nakrętka M4 (pod klucz)
     nut_m4_t: float = 3.2
     spacer_od: float = 6.0          # tulejki dystansowe M2.5 (drukowane lub kupne)
@@ -162,6 +169,10 @@ class Params:
     passage_z0: float = 4.0
     passage_z1: float = 48.0
     top_notch: bool = True          # przelot otwarty od góry przed ramką dekor. (kable zza pokrywy)
+    top_notch_pillar: float = 8.0   # słupek dzielący wycięcie na 2 (krótsze mostki przy druku)
+    # zderzaki głębokości: opierają się o czoło ramki dekoracyjnej (wkładka nie wjedzie za głęboko)
+    stop_tab_ext: float = 4.0       # ZMIERZ ile zderzak wystaje poza obrys tulei (ramka musi zachodzić na kieszeń)
+    stop_tab_flat: float = 1.5      # prosty odcinek zderzaka (reszta to skos 45 st. — druk bez podpór)
     crush_rib_h: float = 1.3        # żeberka zgniatane na górze (wcisk ~0.3)
     side_rib_h: float = 0.9         # żeberka na bokach (wcisk ~0.4)
     side_holes_y: tuple = (72.0, 92.0)  # opcjonalne otwory na wkręty w bokach (po nawierceniu kieszeni)
@@ -303,6 +314,18 @@ class Params:
             x = cx - xr              # widok z tyłu jest lustrzany
             out += [(x, z), (-x, z)]
         return out
+
+    @property
+    def lock_y(self) -> float:        # oś wtopki/śruby blokującej (Y)
+        return self.cover_back_y + self.rail_gap + self.rail_stem_in + self.lock_insert_off
+
+    @property
+    def top_band_z1(self) -> float:   # góra pokrywy (krawędź w rowku)
+        return self.glass_z1 + self.glass_clr + self.groove_depth - self.cover_fit
+
+    @property
+    def top_screw_y(self) -> float:   # oś wkrętów M3 w górnym pasie pokrywy
+        return self.cover_back_y + (self.top_tab_d - self.cover_fit) / 2
 
     def with_(self, **kw) -> "Params":
         return replace(self, **kw)

@@ -63,6 +63,12 @@ def prism_y(pts_xz, y0, y1) -> Part:
     return extrude(pl * Polygon(*[(x, -z) for x, z in pts_xz], align=None), amount=y1 - y0, dir=(0, 1, 0))
 
 
+def prism_x(pts_yz, x0, x1) -> Part:
+    """Wielokąt (y, z) wyciągnięty wzdłuż X od x0 do x1."""
+    pl = Plane(origin=(x0, 0, 0), x_dir=(0, 1, 0), z_dir=(1, 0, 0))
+    return extrude(pl * Polygon(*pts_yz, align=None), amount=x1 - x0, dir=(1, 0, 0))
+
+
 def cyl_y(x, z, d, y0, y1) -> Part:
     y0, y1 = sorted((y0, y1))
     return Pos(x, y0, z) * Rot(-90, 0, 0) * Cylinder(
@@ -125,6 +131,73 @@ def rail_poly(p: Params, x_c: float, grow: float = 0.0) -> list[tuple[float, flo
 
 
 # ----------------------------------------------------------------------
+# USB-C ładowania panelu: wycięcia w półce i położenie wkrętów M3 pokrywy
+# ----------------------------------------------------------------------
+def usb_layout(p: Params) -> dict:
+    """Geometria kanału kabla USB-C pod panelem (wspólna dla ramy, pokrywy i testów).
+
+    Zwraca słownik:
+      slot   (x0, x1)  — gniazdo na wtyk kątowy (+/- usb_c_tol), otwarte też do PRZODU
+                         (panel z wpiętym wtykiem wsuwa się od frontu),
+      y0, z0           — początek gniazda w Y (od frontu panelu) i dno kanału,
+      lane   (x0, x1, y1) albo None — kanał boczny pod panelem, gdy gniazdo jest daleko
+                         od środka (kabel musi dojść do przelotu wkładki),
+      cross  (x0, x1)  — gdzie kabel przechodzi przez pokrywę (wycięcie w dole pokrywy),
+      screws [x, x]    — osie wkrętów M3 pokrywy (odsunięte od wycięć, jeśli trzeba).
+    """
+    ux = p.usb_c_x
+    if abs(ux) > p.bar_w / 2:
+        raise ValueError(f"usb_c_x={ux} poza panelem (+/-{p.bar_w / 2})")
+    lim = p.pocket_w / 2
+    uw = p.usb_plug_w / 2 + p.usb_c_tol
+    a0, a1 = max(ux - uw, -lim), min(ux + uw, lim)
+    y0 = p.bar_front_y + p.usb_c_y - p.usb_plug_l / 2 - 1.0
+    z0 = max(p.wall, p.bar_z0 - p.usb_plug_h - 0.5)
+    cw = p.usb_cable_w
+    tmax = p.passage_w / 2 - 12.0          # kabel musi trafić w przelot wkładki (z zaokrągleniami)
+    target = max(-tmax, min(tmax, ux))
+    m = p.insert_m3_d / 2 + 3.0            # odstęp wtopki M3 od wycięć
+    screw_lim = lim - p.insert_m3_d / 2 - 1.0
+
+    def clash(x, span):
+        return span[0] - m < x < span[1] + m
+
+    screws = []
+    for s in (-1, 1):
+        x = s * p.cover_screw_x
+        if clash(x, (a0, a1)):
+            outer = a1 + m if ux >= 0 else a0 - m
+            inner = a0 - m if ux >= 0 else a1 + m
+            x = outer if abs(outer) <= screw_lim else inner
+        screws.append(x)
+
+    lane = None
+    if a0 > target - cw / 2 or a1 < target + cw / 2:
+        lx0, lx1 = (target - cw / 2, a0 + 1.0) if ux > target else (a1 - 1.0, target + cw / 2)
+        ly1 = p.cover_in_y + 0.5
+        if any(clash(x, (lx0, lx1)) for x in screws):
+            # wkręt nad kanałem: kanał boczny biegnie PRZED wtopką (bliżej frontu)
+            ly1 = p.cover_in_y - p.insert_m3_l - 1.0 - 1.5
+        if ly1 - y0 < cw:
+            raise ValueError("USB-C: brak miejsca na kanał boczny przed wtopkami M3 — "
+                             "zmniejsz usb_c_tol albo zmień cover_screw_x")
+        lane = (lx0, lx1, ly1)
+        cross = (target - cw / 2, target + cw / 2)
+    else:
+        cross = (a0, a1)
+    for x in screws:
+        if clash(x, cross) or clash(x, (a0, a1)):
+            raise ValueError(f"USB-C: wkręt pokrywy x={x:.1f} koliduje z wycięciem — "
+                             "zmniejsz usb_c_tol albo zmień cover_screw_x")
+    if p.split_frame:
+        spans = [(a0, a1), cross] + ([(lane[0], lane[1])] if lane else [])
+        if any(sp[0] - 3 < p.split_x + 10 and sp[1] + 3 > p.split_x - 2 for sp in spans):
+            raise ValueError("USB-C: wycięcie trafia w złącze ramy dzielonej — zmień split_x")
+    return {"slot": (a0, a1), "y0": y0, "z0": z0, "lane": lane, "cross": cross,
+            "target": target, "screws": screws}
+
+
+# ----------------------------------------------------------------------
 # Część 2 — rama
 # ----------------------------------------------------------------------
 def build_frame_whole(p: Params = DEFAULT) -> Part:
@@ -143,13 +216,15 @@ def build_frame_whole(p: Params = DEFAULT) -> Part:
         pass
 
     top_in = p.glass_z1 + p.glass_clr
+    # górna ścianka wystaje do tyłu nad pogrubiony pas pokrywy (wkręty M3 z góry)
+    body = body + box(-pw2, pw2, y1 - 0.5, y1 + p.top_tab_d, top_in, H)
     cuts = [
         # wnętrze: kieszeń szyby + strefa panelu (otwarte od tyłu)
         box(-pw2, pw2, y0 + p.lip_t, y1 + 1, p.bar_z0, top_in),
         # za półką (pod pokrywą) tylko dolna ścianka
         box(-pw2, pw2, p.cover_in_y, y1 + 1, p.wall, p.bar_z0 + 1),
         # rowek na górną krawędź pokrywy
-        box(-pw2, pw2, p.cover_in_y - 0.2, y1 + 1, top_in - 0.01, top_in + p.groove_depth),
+        box(-pw2, pw2, p.cover_in_y - 0.2, y1 + p.top_tab_d + 1, top_in - 0.01, top_in + p.groove_depth),
         # otwór na panel przycisków
         box(-(p.bar_w / 2 + p.bar_clr), p.bar_w / 2 + p.bar_clr, y0 - 1, y0 + p.lip_t + 0.01,
             p.bar_z0, p.bar_open_z1),
@@ -167,14 +242,20 @@ def build_frame_whole(p: Params = DEFAULT) -> Part:
     cuts.append(extrude(Plane(origin=(0, y0 - 0.01, wz), x_dir=(1, 0, 0), z_dir=(0, 1, 0))
                         * RectangleRounded(ww + 2 * ch, wh + 2 * ch, 0.5),
                         amount=ch, taper=45))
-    # gniazdo USB-C pod panelem (fasolka +/- usb_c_tol) + kanał do tyłu
-    ux = p.usb_c_x
-    uw = p.usb_plug_w / 2 + p.usb_c_tol
-    uy0 = p.bar_front_y + p.usb_c_y - p.usb_plug_l / 2 - 1.0
-    uz0 = max(p.wall, p.bar_z0 - p.usb_plug_h - 0.5)
-    cuts.append(box(ux - uw, ux + uw, uy0, p.cover_in_y + 0.5, uz0, p.bar_z0 + 0.01))
+    # gniazdo USB-C pod panelem (+/- usb_c_tol): otwarte do przodu (panel z wpiętym
+    # wtykiem wsuwa się od frontu) i do tyłu (kanał do pokrywy); ew. kanał boczny
+    u = usb_layout(p)
+    zt = p.bar_z0 + 0.01
+    cuts.append(box(*u["slot"], y0 - 1, p.cover_in_y + 0.5, u["z0"], zt))
+    if u["lane"]:
+        lx0, lx1, ly1 = u["lane"]
+        cuts.append(box(lx0, lx1, u["y0"], ly1, u["z0"], zt))
+        cuts.append(box(*u["cross"], u["y0"], p.cover_in_y + 0.5, u["z0"], zt))
+    # otwory M3 w górnej półce (wkręty z góry w pas pokrywy)
+    for sx in p.top_screw_xs:
+        cuts.append(cyl_z(sx, p.top_screw_y, p.screw_m3_clear, top_in - 1, H + 1))
     # wtopki M3 w tylnym czole półki (wkręty pokrywy)
-    for sx in (-p.cover_screw_x, p.cover_screw_x):
+    for sx in u["screws"]:
         cuts.append(cyl_y(sx, p.cover_screw_z, p.insert_m3_d,
                           p.cover_in_y - p.insert_m3_l - 1.0, p.cover_in_y + 0.01))
 
@@ -196,7 +277,7 @@ def _dovetails(p: Params, grow: float = 0.0) -> list[Part]:
     pts = [(sx - 0.5, yc - root), (sx + ln, yc - tip), (sx + ln, yc + tip), (sx - 0.5, yc + root)]
     top_in = p.glass_z1 + p.glass_clr
     return [prism_z(pts, -1, p.bar_z0 - 0.01),
-            prism_z(pts, top_in + p.groove_depth + 0.4, p.frame_h + 1)]
+            prism_z(pts, top_in, p.frame_h + 1)]
 
 
 def build_frame(p: Params = DEFAULT) -> list[Part]:
@@ -215,8 +296,8 @@ def build_frame(p: Params = DEFAULT) -> list[Part]:
     # otwory na wkręty-kołki M3 (2.5 mm) na styku wypustu: od dołu i od góry
     pin_x = p.split_x + 6.0
     pin_y = p.frame_y0 + 12.0
-    pins = [cyl_z(pin_x, pin_y, 2.5, -1, p.bar_z0 - 2),
-            cyl_z(pin_x, pin_y, 2.5, p.frame_h - 3.5, p.frame_h + 1)]
+    pins = [cyl_z(pin_x, pin_y, 2.5, -1, p.bar_z0 - 2),      # wkręt 3x10 od dołu
+            cyl_z(pin_x, pin_y, 2.5, p.frame_h - 3.5, p.frame_h + 1)]  # wkręt 3x4 od góry (opcja)
     for c in pins:
         left = left - c
         right = right - c
@@ -230,7 +311,7 @@ def build_cover(p: Params = DEFAULT) -> Part:
     cw2 = p.pocket_w / 2 - p.cover_fit
     yi, yb = p.cover_in_y, p.cover_back_y
     z0 = p.wall + p.cover_fit
-    z1 = p.glass_z1 + p.glass_clr + p.groove_depth - p.cover_fit
+    z1 = p.top_band_z1
     body = box(-cw2, cw2, yi, yb, z0, z1)
     body = chamfer(body.faces().sort_by(Axis.Y)[0].edges(), p.first_layer_chamfer)
 
@@ -248,6 +329,8 @@ def build_cover(p: Params = DEFAULT) -> Part:
             adds.append(box(s * rx - p.rib_t / 2, s * rx + p.rib_t / 2, *rib_y, rz0, z1 - 3))
     for rz in (rz0 + 2, 110.0, z1 - 9.0):
         adds.append(box(-cw2 + 3, cw2 - 3, *rib_y, rz - p.rib_t / 2, rz + p.rib_t / 2))
+    # górny pas pogrubiony do tyłu (pod półką ramy, wtopki M3 na wkręty z góry)
+    adds.append(box(-cw2, cw2, yb - 0.5, yb + p.top_tab_d - p.cover_fit, z1 - p.top_band_h, z1))
     # tuleje odbojników (gumowe nóżki M4 na dolnej części zegarów)
     for s in (-1, 1):
         adds.append(cyl_y(s * p.bumper_x, p.bumper_z, p.bumper_boss_d, yb - 0.5, yb + p.bumper_boss_l))
@@ -257,7 +340,7 @@ def build_cover(p: Params = DEFAULT) -> Part:
     cuts = []
     for s in (-1, 1):
         # wtopka M4 w dolnym końcu szyny (śruba blokująca od dołu wkładki)
-        cuts.append(cyl_z(s * p.rail_x, yb + p.rail_gap + p.rail_stem_in + 4.0, p.lock_insert_d,
+        cuts.append(cyl_z(s * p.rail_x, p.lock_y, p.lock_insert_d,
                           p.rail_z0 - 1, p.rail_z0 + p.lock_insert_l))
         # wtopki odbojników
         cuts.append(cyl_y(s * p.bumper_x, p.bumper_z, 5.6, yb + p.bumper_boss_l - 9.0,
@@ -266,8 +349,13 @@ def build_cover(p: Params = DEFAULT) -> Part:
         bx = s * p.bracket_hole_spacing / 2
         cuts.append(cyl_y(bx, p.knob_cz, p.screw_m4_clear, yi - 1, yb + 1))
         cuts.append(hex_y(bx, p.knob_cz, p.nut_m4_af + 0.3, yb - 2.0, yb + 1))
+    u = usb_layout(p)
+    for sx in u["screws"]:
         # wkręty M3 dół pokrywy -> półka ramy
-        cuts.append(cyl_y(s * p.cover_screw_x, p.cover_screw_z, 3.4, yi - 1, yb + 1))
+        cuts.append(cyl_y(sx, p.cover_screw_z, p.screw_m3_clear, yi - 1, yb + 1))
+    for sx in p.top_screw_xs:
+        # wtopki M3 w górnym pasie (wkręty z góry przez półkę ramy)
+        cuts.append(cyl_z(sx, p.top_screw_y, p.insert_m3_d, z1 - p.insert_m3_l - 1.0, z1 + 1))
     # fasolki M2.5 na słupki ekranu
     for x, z in p.standoffs():
         cuts.append(stadium_y(x, z, p.standoff_hole, p.standoff_hole + 2 * p.standoff_slot,
@@ -281,8 +369,7 @@ def build_cover(p: Params = DEFAULT) -> Part:
         for a, b in conn_windows(p):
             cuts.append(box(a[0], b[0], yi - 1, yb + p.rib_h + 1, a[1], b[1]))
     # wycięcie na kabel USB-C ładowania panelu (dół pokrywy)
-    uw = p.usb_plug_w / 2 + p.usb_c_tol
-    cuts.append(box(p.usb_c_x - uw, p.usb_c_x + uw, yi - 1, yb + 1, z0 - 1, p.bar_z0))
+    cuts.append(box(*u["cross"], yi - 1, yb + 1, z0 - 1, p.bar_z0))
     for c in cuts:
         body = body - c
     return _single(body)
@@ -326,7 +413,7 @@ def build_insert(p: Params = DEFAULT) -> Part:
 
     adds = []
     # rampy klinów (stałe, łączą dno z sufitem tulei)
-    ry0 = p.wedge_y0 - p.wedge_travel
+    ry0 = p.front_block - 0.01      # rampa zrośnięta z blokiem czołowym (bez mostka w powietrzu)
     ry1 = p.wedge_y0 + p.wedge_len + 2.0
     x_in = W2 - t
     for s in (-1, 1):
@@ -334,7 +421,7 @@ def build_insert(p: Params = DEFAULT) -> Part:
         n = 8
         for i in range(n + 1):
             y = ry0 + (ry1 - ry0) * i / n
-            pts.append((min(wedge_inner_x(p, y) - p.fit, x_in), y))
+            pts.append((min(wedge_inner_x(p, y) - p.fit, x_in + 0.5), y))  # 0.5 w ścianę
         poly = [(p.ramp_x0, ry1), (p.ramp_x0, ry0)] + pts
         poly = [(s * x, y) for x, y in poly]
         if s < 0:
@@ -357,13 +444,15 @@ def build_insert(p: Params = DEFAULT) -> Part:
     if p.top_notch:
         # przelot otwarty od góry w części wystającej przed ramkę dekoracyjną:
         # kable z wtyków kątowych (zza pokrywy) wchodzą tu z góry
-        nw = p.passage_w / 2 - 6.0
-        cuts.append(box(-nw, nw, yn - 1, -p.decor_offset - 1.0, p.passage_z1 - 1.0, Hs + 1))
+        # dwa okna z słupkiem pośrodku -> mostki przy druku ~30 mm zamiast 68
+        nw, pw = p.passage_w / 2 - 6.0, p.top_notch_pillar / 2
+        for s in (-1, 1):
+            cuts.append(box(s * pw, s * nw, yn - 1, -p.decor_offset - 1.0, p.passage_z1 - 1.0, Hs + 1))
     for s in (-1, 1):
         # gniazdo szyny (otwarte od góry, dno = oparcie szyny)
         cuts.append(prism_z(rail_poly(p, s * p.rail_x, grow=p.fit), p.rail_z0, Hs + 1))
         # śruba blokująca M4 od dołu (łeb schowany)
-        ly = p.cover_back_y + p.rail_gap + p.rail_stem_in + 4.0
+        ly = p.lock_y
         cuts.append(cyl_z(s * p.rail_x, ly, p.screw_m4_clear, -1, p.rail_z0 + 0.01))
         cuts.append(cyl_z(s * p.rail_x, ly, p.screw_m4_head_d, -1, 4.0))
         # rowki na nakrętki uchwytu panelu (wystają z pokrywy) — otwarte od góry
@@ -384,6 +473,18 @@ def build_insert(p: Params = DEFAULT) -> Part:
         body = body + a
     for c in cuts:
         body = body - c
+    # zderzaki głębokości (opierają się o czoło ramki dekoracyjnej), spód skos 45 st.
+    e, yc = p.stop_tab_ext, -p.decor_offset
+    ya = yc - p.stop_tab_flat - e - 0.3
+    for s in (-1, 1):
+        side = [(W2 - 0.3, ya), (W2 + e, ya + e + 0.3), (W2 + e, yc), (W2 - 0.3, yc)]
+        side = [(s * x, y) for x, y in side]
+        if s < 0:
+            side = list(reversed(side))
+        body = body + prism_z(side, 10.0, Hs - 10.0)
+        top = [(ya, Hs - 0.3), (ya + e + 0.3, Hs + e), (yc, Hs + e), (yc, Hs - 0.3)]
+        x0, x1 = sorted((s * 78.0, s * 88.0))
+        body = body + prism_x(top, x0, x1)
     return _single(body)
 
 

@@ -132,8 +132,9 @@ def test_sleeve_fits_din_pocket(insert, p):
     top = insert & P.box(10, 50, 0, p.sleeve_depth, -10, 100)  # między żeberkami
     assert top.bounding_box().max.Z <= p.din_h - p.sleeve_clr_top + 1e-6
     # żeberka zgniatane wystają minimalnie (wcisk <= 0.5 mm)
-    full = insert.bounding_box()
+    full = (insert & P.box(-500, 500, 0, 500, -50, 300)).bounding_box()  # część w kieszeni
     assert p.din_h < full.max.Z <= p.din_h + 0.5
+    assert full.max.X <= p.din_w / 2 + 0.5
     assert full.max.Y <= p.din_depth
 
 
@@ -177,19 +178,107 @@ def test_wedges_expand_outward(insert, p):
 def test_cable_passage_continuous(parts, p):
     solids = [s for n, s in parts.items() if "tulejka" not in n]
     main = P.box(-4, 4, p.cover_in_y - 3, p.sleeve_depth + 1, 36, 44)
-    usb = P.box(p.usb_c_x - 4, p.usb_c_x + 4, p.bar_front_y + p.usb_c_y, p.front_block + 5, 5, 9)
-    for rod in (main, usb):
-        for s in solids:
-            assert inter(s, rod) < EPS
+    for s in solids:
+        assert inter(s, main) < EPS
 
 
-def test_usb_c_opening_tolerates_unknown_position(frame, p):
-    for dx in (-p.usb_c_tol, 0.0, p.usb_c_tol):
-        x = p.usb_c_x + dx
-        plug = P.box(x - p.usb_plug_w / 2 + 0.05, x + p.usb_plug_w / 2 - 0.05,
-                     p.bar_front_y + p.usb_c_y - p.usb_plug_l / 2,
-                     p.bar_front_y + p.usb_c_y + p.usb_plug_run, p.bar_z0 - p.usb_plug_h, p.bar_z0)
+USB_XS = (-100.0, -60.0, 0.0, 60.0, 100.0)
+
+
+@pytest.mark.parametrize("ux", USB_XS)
+def test_usb_c_opening_and_cable_route(insert, ux):
+    """Gniazdo USB-C w dowolnym miejscu panelu: wtyk się mieści, kabel dochodzi do przelotu,
+    wtopki M3 pokrywy zostają w pełnym materiale."""
+    q = DEFAULT.with_(usb_c_x=ux)
+    frame, cover = P.build_frame_whole(q), P.build_cover(q)
+    u = P.usb_layout(q)
+    # wtyk kątowy mieści się w całym zakresie +/- usb_c_tol (w obrębie kieszeni ramy)
+    for dx in (-q.usb_c_tol, 0.0, q.usb_c_tol):
+        x = max(u["slot"][0] + q.usb_plug_w / 2, min(u["slot"][1] - q.usb_plug_w / 2, ux + dx))
+        plug = P.box(x - q.usb_plug_w / 2 + 0.05, x + q.usb_plug_w / 2 - 0.05,
+                     q.bar_front_y + q.usb_c_y - q.usb_plug_l / 2,
+                     q.bar_front_y + q.usb_c_y + q.usb_plug_run, q.bar_z0 - q.usb_plug_h, q.bar_z0)
         assert inter(frame, plug) < EPS, dx
+    # kabel: od gniazda w bok (jeśli trzeba), przez pokrywę do przelotu wkładki i w głąb
+    xc, yc, zc = u["target"], u["y0"] + 2.0, (u["z0"] + q.bar_z0) / 2
+    r = 1.5
+    rods = [P.box(min(ux, xc) - r, max(ux, xc) + r, yc - r, yc + r, zc - r, zc + r),
+            P.box(xc - r, xc + r, yc - r, q.front_block + 5, zc - r, zc + r)]
+    for rod in rods:
+        for s in (frame, cover, insert):
+            assert inter(s, rod) < EPS, ux
+    # wtopki M3 pokrywy: pełny materiał wokół, otwór w pokrywie współosiowy
+    for sx in u["screws"]:
+        ring = P.cyl_y(sx, q.cover_screw_z, q.insert_m3_d + 2.4, q.cover_in_y - q.insert_m3_l,
+                       q.cover_in_y - 0.1) - P.cyl_y(sx, q.cover_screw_z, q.insert_m3_d + 0.1,
+                                                     q.cover_in_y - 10, q.cover_in_y + 1)
+        assert inter(frame, ring) > 0.95 * vol(ring), sx
+        bolt = P.cyl_y(sx, q.cover_screw_z, 2.9, q.cover_in_y - q.insert_m3_l, q.cover_back_y + 1)
+        assert inter(frame, bolt) < EPS and inter(cover, bolt) < EPS, sx
+
+
+def test_usb_c_bad_positions_rejected():
+    with pytest.raises(ValueError):
+        P.usb_layout(DEFAULT.with_(usb_c_x=200))
+    with pytest.raises(ValueError):
+        P.usb_layout(DEFAULT.with_(usb_c_x=60, split_frame=True))
+
+
+def test_bar_with_plug_slides_in_from_front(parts, p):
+    """Montaż panelu: rama+pokrywa złożone, panel z pokrętłem i WPIĘTYM wtykiem USB-C
+    wsuwany od przodu na uchwyt — cała droga bez kolizji."""
+    from cad.headunit_mount import build as B
+    bar = B.mock_bar(p, bracket=False, plug=True)
+    for dy in (0.0, -1.0, -3.0, -6.0, -10.0, -15.0, -20.0, -30.0):
+        moved = P.Pos(0, dy, 0) * bar
+        for n in ("czesc2_rama", "czesc2b_pokrywa"):
+            assert inter(parts[n], moved) < EPS, (n, dy)
+
+
+def test_cover_top_held_by_screws(frame, cover, p):
+    """Góra pokrywy: wkręty M3 z góry przez półkę ramy we wtopki w pasie pokrywy."""
+    assert len(p.top_screw_xs) >= 2
+    z1 = p.top_band_z1
+    for x in p.top_screw_xs:
+        y = p.top_screw_y
+        bolt = P.cyl_z(x, y, 2.9, z1 - p.insert_m3_l, p.frame_h + 1)
+        assert inter(frame, bolt) < EPS and inter(cover, bolt) < EPS, x
+        wall_f = P.cyl_z(x, y, 6.0, z1 + 0.3, p.frame_h - 0.1) - P.cyl_z(x, y, 3.6, 0, 300)
+        assert inter(frame, wall_f) > 0.9 * vol(wall_f), x
+        wall_c = P.cyl_z(x, y, 6.5, z1 - p.insert_m3_l, z1 - 0.1) - P.cyl_z(x, y, 4.2, 0, 300)
+        assert inter(cover, wall_c) > 0.9 * vol(wall_c), x
+    # pas pokrywy leży pod półką ramy (bez kolizji przy wsuwaniu pokrywy od tyłu)
+    band = cover & P.box(-500, 500, p.cover_back_y, 500, z1 - p.top_band_h + 0.5, 500)
+    for dy in (2.0, 5.0, 10.0):
+        assert inter(P.Pos(0, dy, 0) * band, frame) < EPS, dy
+
+
+def test_insert_depth_stop_on_trim(insert, p):
+    from cad.headunit_mount import build as B
+    dash = B.mock_dash(p) & P.box(-500, 500, -50, 1.0, -50, 300)  # ramka + lico (bez żeberek wcisku)
+    assert inter(insert, dash) < EPS
+    assert inter(P.Pos(0, 0.5, 0) * insert, dash) > EPS  # głębiej nie wejdzie
+    front = insert & P.box(-500, 500, -p.decor_offset - 1.0, -p.decor_offset - 0.01, -10, 100)
+    bb = front.bounding_box()
+    assert bb.max.X > p.din_w / 2 + 2.0 and bb.max.Z > p.din_h + 2.0
+
+
+def test_set_parser():
+    from cad.headunit_mount import build as B
+    kw = B.parse_set(["side_holes_y=70,90", "decor_offset=5", "split_frame=tak"])
+    assert kw == {"side_holes_y": (70.0, 90.0), "decor_offset": 5.0, "split_frame": True}
+    for bad in (["nie_ma=1"], ["decor_offset"], ["decor_offset=abc"]):
+        with pytest.raises(ValueError):
+            B.parse_set(bad)
+
+
+def test_heat_set_holes_deep_enough(p):
+    # wtopka M4 8.1 mm + zapas, śruba M4x16 od łba (z=4) nie dobija do dna otworu
+    assert p.lock_insert_l >= 8.1 + 1.5
+    assert 4.0 + 16.0 <= p.rail_z0 + p.lock_insert_l - 1.0
+    # M3 w półce: >= 2.4 mm nad wtopką (siedzi tam panel) i pod otworem w pokrywie
+    assert p.bar_z0 - (p.cover_screw_z + p.insert_m3_d / 2) >= 2.4
+    assert (p.cover_screw_z - p.screw_m3_clear / 2) - (p.wall + p.cover_fit) >= 2.4
 
 
 def test_mockups_fit_screen_and_bar(parts, p):
@@ -208,7 +297,8 @@ def test_tilt_not_silently_ignored(p):
 
 
 def test_rear_cable_route_from_connector_windows(parts, p):
-    """Wtyki kątowe do tyłu: okno w pokrywie -> za pokrywą w dół -> z góry do przelotu."""
+    """Cienkie kable USB-C z wtykiem kątowym do tyłu (NIE HDMI): okno w pokrywie -> za pokrywą
+    w dół -> z góry do przelotu (obok słupka dzielącego wycięcie)."""
     wins = P.conn_windows(p)
     assert wins, "brak okien złączy"
     (x0, z0), (x1, z1) = wins[-1]
@@ -218,9 +308,9 @@ def test_rear_cable_route_from_connector_windows(parts, p):
     rods = [
         P.box(x0 + 2, x0 + 8, p.cover_in_y - 2, lane_y[1], z0 + 2, z0 + 8),       # przez okno
         P.box(x0 + 2, x0 + 8, *lane_y, p.din_h + 4, z0 + 8),                       # w dół
-        P.box(-4, x0 + 8, *lane_y, p.din_h + 4, p.din_h + 10),                     # w bok
-        P.box(-4, 4, *lane_y, 30, p.din_h + 10),                                   # w dół do przelotu
-        P.box(-4, 4, p.nose_y + 1, p.sleeve_depth + 1, 30, 36),                    # w głąb tulei
+        P.box(8, x0 + 8, *lane_y, p.din_h + 4, p.din_h + 10),                      # w bok
+        P.box(8, 16, *lane_y, 30, p.din_h + 10),                                   # w dół do przelotu
+        P.box(8, 16, p.nose_y + 1, p.sleeve_depth + 1, 30, 36),                    # w głąb tulei
     ]
     solids = [s for n, s in parts.items() if "tulejka" not in n]
     for i, rod in enumerate(rods):

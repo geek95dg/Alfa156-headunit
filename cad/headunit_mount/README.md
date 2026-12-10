@@ -11,26 +11,32 @@ Wszystkie wymiary są w jednym pliku: [`params.py`](params.py). Po zmianie wysta
 
 | Plik (`out/`) | Część | Szt. | Co to jest |
 |---|---|---|---|
-| `czesc1_wkladka_din` | **Część 1** | 1 | Tuleja w kieszeni DIN (żeberka zgniatane, 2 kliny rozporowe, otwory na wkręty w bokach) + czoło wystające przed ramkę dekoracyjną z **gniazdami szyn T** (otwarte od góry) i **przelotem kabli** |
+| `czesc1_wkladka_din` | **Część 1** | 1 | Tuleja w kieszeni DIN (żeberka zgniatane, 2 kliny rozporowe, otwory na wkręty w bokach) + czoło wystające przed ramkę dekoracyjną z **gniazdami szyn T** (otwarte od góry), **przelotem kabli** i **zderzakami głębokości** opartymi o ramkę dekoracyjną |
 | `czesc1a_klin_prawy` / `_lewy` | Część 1a | 1+1 | Kliny rozporowe — wjeżdżają po rampie w oknie ściany bocznej, ściągane śrubą M4 od czoła wkładki |
-| `czesc2_rama` | **Część 2** | 1 | Rama: rant nad czarną ramką szyby, kieszeń szyby, pasek z otworem na panel, wycięcie Ø42 na pokrętło, półka pod panelem z otworem na wtyk USB-C |
-| `czesc2b_pokrywa` | Część 2b | 1 | Tył ramy (wkładany w ramę): **szyny T**, fasolki M2.5 na słupki ekranu, nakrętki uchwytu panelu, otwór kablowy, okna na wtyki kątowe, żebra, tuleje odbojników |
+| `czesc2_rama` | **Część 2** | 1 | Rama: rant nad czarną ramką szyby, kieszeń szyby, pasek z otworem na panel, wycięcie Ø42 na pokrętło, półka pod panelem z kanałem na wtyk USB-C (otwartym do przodu), górna ścianka wysunięta do tyłu nad pokrywę (3 wkręty M3) |
+| `czesc2b_pokrywa` | Część 2b | 1 | Tył ramy (wkładany w ramę): **szyny T**, fasolki M2.5 na słupki ekranu, nakrętki uchwytu panelu, otwór kablowy, okna na kable USB-C, żebra, tuleje odbojników, pogrubiony górny pas z 3 wtopkami M3 |
 | `czesc2c_tulejka` | Część 2c | 4 | Tulejka dystansowa M2.5 (słupek ekranu ↔ pokrywa), dł. `spacer_len` = **6.85 mm** |
 | `opcja_rama_dzielona/` | (opcja) | 1+1 | Rama w dwóch połówkach (jaskółczy ogon), gdy pełna rama nie zmieści się z brimem |
 | `zlozenie.step` | — | — | Wszystko w pozycji złożenia + makiety ekranu i panelu (do sprawdzania w Fusion) |
 
 **Dlaczego pokrywa jest osobno?** Szybę trzeba włożyć od tyłu, a szyny muszą być
 na tyle ramy. Rama to „wanienka” otwarta od tyłu; pokrywa zamyka ją, nosi szyny i
-trzyma ekran za jego 4 słupki. Pokrywę górną krawędzią wsuwa się w rowek w górnej
-ściance ramy, a dół przykręca 2 wkrętami M3 do półki pod panelem.
+trzyma ekran za jego 4 słupki. Pokrywę wsuwa się od tyłu: górna krawędź wchodzi w rowek
+w górnej ściance ramy, a pogrubiony górny pas pokrywy pod **półkę wysuniętą do tyłu** z
+górnej ścianki ramy. Pokrywa jest przykręcona **z obu stron**: na dole 2× M3 od tyłu w
+półkę pod panelem, na górze 3× M3 **pionowo z góry** przez półkę ramy we wtopki w pasie
+pokrywy. Rowek sam w sobie trzyma tylko w jedną stronę — to wkręty górne nie pozwalają
+ramie odchylić się od pokrywy (środek ciężkości ramy jest przed pokrywą).
 
 Główne wymiary (domyślne parametry):
 
-- rama **265.94 × 172.03 mm**, głębokość 28.5 mm; front ramy 50 mm przed licem kieszeni,
+- rama **265.94 × 174.03 mm**, głębokość 28.5 mm (+9 mm półki górnej do tyłu); front ramy
+  50 mm przed licem kieszeni,
 - dół całego zestawu = dno kieszeni (z = 0), ekran idzie w górę i zasłania 3 zegary,
 - widoczna ramka wokół okna 5.4 mm (ścianka 2.5 + luz 0.4 + rant 2.5), pochylenie 0°,
 - wnęka za szybą 21.2 mm (od lica szyby do pokrywy; płytka z HDMI ma 16.61–16.93),
-- tuleja 181 × 52 mm, 100 mm w głąb kieszeni; czoło wkładki wystaje 21 mm przed lico.
+- tuleja 181 × 52 mm, 100 mm w głąb kieszeni; czoło wkładki wystaje 21 mm przed lico,
+  zderzaki głębokości (4 mm poza obrys tulei) opierają się o czoło ramki dekoracyjnej.
 
 ### Układ współrzędnych (STEP-y i parametry)
 Patrząc z fotela kierowcy: **X** w prawo (0 = środek kieszeni), **Y** w głąb deski
@@ -89,8 +95,11 @@ lepiej w `params.py` + `python build.py`, bo wtedy wszystkie części zmieniają
 | `button_protrusion` | 16.0 | Ile klawisze wystają przed front panelu (tylko do makiety) |
 | `knob_protrusion` | 16.0 | Ile pokrętło wystaje przed front panelu (tylko do makiety) |
 | `bracket_t` | 3.0 | Grubość uchwytu 175 × 16 (razem z taśmą/klejem, jeśli jest). Zmienia głębokość ramy |
-| `usb_c_x` | 0.0 | Położenie gniazda USB-C w spodzie panelu: od **środka panelu** (środek pokrętła) do osi gniazda; **+ w prawo** patrząc na front panelu. Otwór i tak ma ±15 mm |
+| `usb_c_x` | 0.0 | Położenie gniazda USB-C w spodzie panelu: od **środka panelu** (środek pokrętła) do osi gniazda; **+ w prawo** patrząc na front panelu. Otwór i tak ma ±15 mm. Gdy gniazdo jest daleko od środka, generator sam dodaje kanał boczny do przelotu i w razie potrzeby przesuwa wkręty M3 pokrywy (albo zatrzyma się z komunikatem) |
+| `usb_c_tol` | 15.0 | Nie mierzysz — po zmierzeniu `usb_c_x` zmniejsz do **~2**, wtedy wycięcie widoczne z przodu pod panelem będzie wąskie (12 + 2×2 mm zamiast 42 mm) |
 | `usb_c_y` | 10.0 | Od frontu panelu do osi gniazda USB-C (w głąb) |
+| `usb_plug_h` | 8.0 | Wysokość korpusu Twojego kątowego wtyku USB-C pod spodem panelu (od spodu panelu do najniższego punktu wtyku) |
+| `stop_tab_ext` | 4.0 | O ile ramka dekoracyjna **zachodzi** na otwór kieszeni (od krawędzi otworu w ramce do ścianki kieszeni, góra i boki). Zderzaki wkładki muszą wystawać dalej niż ta różnica, żeby oprzeć się o ramkę. Jeśli otwór ramki jest dużo większy niż kieszeń — zwiększ |
 
 Wartości z rysunku producenta (szyba 260.14 × 130.13, obszar aktywny 232.848 × 108.864,
 płytka 160 × 72) nie wymagają mierzenia, ale warto potwierdzić szybę suwmiarką.
@@ -103,7 +112,11 @@ Uchwyt panelu: rozstaw otworów 80.0 i Ø5.0 — zmierzone.
   i nie mogą przejść przez listwę. Gniazda mają fazy 45° (drukują się bez podpór).
   Szyny opierają się na dnie gniazd → dół ramy ląduje dokładnie na z = 0.
 - **Blokada:** 2× śruba M4×16 od **dołu** wkładki (łeb schowany w pogłębieniu) wkręcana
-  we wtopkę M4 w dolnym końcu szyny. Rama nie podskoczy na dziurach.
+  we wtopkę M4 w dolnym końcu szyny (otwór 10 mm głęboki na wtopkę 8.1 mm — śruba nie
+  dobija do dna). Rama nie podskoczy na dziurach.
+- **Głębokość wkładki** wyznaczają **zderzaki** na czole (2 u góry, 2 z boków) oparte o
+  czoło ramki dekoracyjnej — wkładkę wpychasz do oporu, nie trzeba nic mierzyć. Dzięki
+  temu szyny zawsze schodzą z góry 2 mm przed ramką dekoracyjną.
 - **Mocowanie w kieszeni bez wiercenia:** żeberka zgniatane na górze (wcisk ~0.3 mm) i
   bokach + 2 **kliny**: śruba M4×70 od czoła wkładki ciągnie klin do przodu po rampie
   1:3,3 → klin wychodzi z okna ściany bocznej do 3 mm i rozpiera się o ścianki kieszeni.
@@ -118,17 +131,26 @@ Uchwyt panelu: rozstaw otworów 80.0 i Ø5.0 — zmierzone.
   pokrywie i tulejki 6.85 mm do swoich słupków — to dociska szybę do pianki.
 - **Pokrętło Ø40** jest większe niż pasek 24 mm: wycięcie Ø42 + stożkowe podcięcie na
   palce. Pokrętło wystaje 16 mm przed ramę, więc jest za co chwycić.
-- **Kable — dwie drogi**, obie prowadzą do przelotu w wkładce i dalej w deskę:
-  1. *Wewnątrz:* wtyki kątowe 90° **w płaszczyźnie ekranu** (HDMI „w dół/w górę”, USB-C
-     kątowe) albo **zestaw HDMI na taśmie FPC** — kabel idzie we wnęce w dół do otworu
-     kablowego w środku pokrywy, który leży naprzeciw przelotu wkładki.
-  2. *Do tyłu:* wtyki kątowe 90° **skierowane do tyłu** wychodzą przez okna w pokrywie
-     (prawa strona patrząc z przodu, przy złączach płytki), kabel biegnie za pokrywą nad
-     żebrami w dół i wchodzi do przelotu **od góry** (czoło wkładki ma tam wycięcie).
+- **Kable:**
+  - **HDMI — tylko wewnątrz ramy:** adapter kątowy 90° **w płaszczyźnie ekranu** (HDMI
+    „w dół” / „w górę” / „w lewo-prawo”, nie „do tyłu”) albo **zestaw HDMI na taśmie FPC**
+    (polecane: cienka taśma, gniazdo-adapter przy płytce). Kabel idzie we wnęce w dół do
+    otworu kablowego w środku pokrywy, który leży naprzeciw przelotu wkładki.
+    Wtyk HDMI skierowany do tyłu **się nie zmieści**: za pokrywą do ramki dekoracyjnej jest
+    tylko ~14 mm, a wtyk HDMI z kablem potrzebuje 35–45 mm i kabel nie zegnie się o 90° na
+    kilkunastu milimetrach.
+  - **USB-C ekranu (dotyk, zasilanie):** najlepiej też wewnątrz (kable kątowe w płaszczyźnie
+    ekranu). Wyjątkowo cienki kabel USB-C z wtykiem kątowym **do tyłu** może wyjść przez okna
+    w pokrywie (prawa strona patrząc z przodu), biec za pokrywą w pasie ~7 mm nad żebrami
+    i wejść do przelotu **od góry** (czoło wkładki ma tam dwa wycięcia). Uważaj na promień
+    gięcia kabla.
   Proste wtyki się **nie zmieszczą**: od krawędzi płytki do krawędzi szyby jest 34.7 mm.
-- **USB-C ładowania panelu:** pod panelem w półce jest gniazdo na kątowy wtyk
-  (12 × 7 mm, korpus 15 mm do tyłu), wydłużone ±15 mm, bo nie znamy dokładnego
-  położenia gniazda; kanał prowadzi do wycięcia w dole pokrywy i dalej do przelotu.
+- **USB-C ładowania panelu:** pod panelem w półce jest kanał na kątowy wtyk
+  (12 × 7 mm, wys. 8 mm, korpus 15 mm do tyłu), szerszy o ±15 mm, bo nie znamy dokładnego
+  położenia gniazda. Kanał jest **otwarty do przodu** (wycięcie pod panelem widoczne z
+  przodu): panel z pokrętłem Ø40 i z **już wpiętym** wtykiem wsuwa się na uchwyt **od
+  frontu**, przez otwór w ramie. Od tyłu panelu włożyć się nie da (pokrętło Ø40 zaczepia o
+  półkę i szybę). Kanał prowadzi do wycięcia w dole pokrywy i dalej do przelotu wkładki.
 
 ### Zasilanie panelu po USB-C
 
@@ -140,53 +162,86 @@ skierowany do tyłu.
 
 ## Druk — Anycubic 4Max Pro, Cura, ASA (lub ABS)
 
+**Najpierw ustaw drukarkę w Curze.** Wbudowany profil „Anycubic 4Max” ma stół 220 × 220 —
+rama i pokrywa się w nim nie zmieszczą (Cura pokaże je na szaro). Zrób tak:
+`Preferencje → Drukarki → (Twoja drukarka) → Ustawienia maszyny`: **Szerokość (X) 270**,
+**Głębokość (Y) 205**, **Wysokość (Z) 205**, kształt prostokątny, „Początek w środku” —
+**wyłączone** (jeśli Twój firmware nie ma inaczej), podgrzewany stół — tak. Pliki STL mają
+dłuższy bok wzdłuż X, więc oś X musi być tą 270 mm (nie obracaj części o 90°).
+
 Wspólne: dysza 0.4, warstwa 0.2 mm, **6 obrysów (2.4 mm)**, 5 warstw góra/dół, wypełnienie
 30% gyroid, dysza 245–255 °C, stół 100–110 °C, **obudowa zamknięta**, wentylator 0–15%,
-klej/taśma na stół wg Twojej praktyki. Podpory: **wyłączone** dla wszystkich części
-(nawisy ≤ 45° albo mostki).
+klej/taśma na stół wg Twojej praktyki. Przed drukiem dużych części **nagrzej komorę**:
+stół 105–110 °C przez ~10 min z zamkniętymi drzwiczkami. Podpory: **wyłączone** dla
+wszystkich części (nawisy ≤ 45° albo krótkie mostki); włącz w Curze „Włącz ustawienia
+mostków” (Enable Bridge Settings).
 
 | Część | Ułożenie (STL już tak ustawiony) | Brim | Uwagi |
 |---|---|---|---|
-| Rama | licem w dół (gładki front od szyby/PEI) | skirt; brim max ~2 mm — rama ma 265.94 mm na 270 mm stołu | Jeśli ASA się odkleja w rogach: dodaj „mouse ears” albo drukuj `opcja_rama_dzielona` z brimem 5–8 mm |
-| Pokrywa | stroną wewnętrzną w dół (szyny i żebra do góry) | 3 mm | szyny mają fazy 45° — bez podpór |
-| Wkładka DIN | czołem w dół (tuleja pionowo, 121 mm) | 5 mm | okna klinów to mostki 28 mm — OK |
+| **Rama z ASA — domyślnie: `opcja_rama_dzielona/`** (2 połówki 199 + 73 mm) | licem w dół | **8 mm** | ASA na pierścieniu 266 mm z brimem 2 mm prawie na pewno odklei się w rogach — dlatego przy ASA drukuj ramę dzieloną |
+| Rama w całości (`czesc2_rama`) — tylko ABS albo bardzo dobrze nagrzana komora | licem w dół (gładki front) | max **2 mm** (rama ma 265.94 mm na 270 mm stołu) | „mouse ears” się **nie zmieszczą** w osi X (wystają poza stół); Cura nie ma ich wbudowanych (wtyczka Tab+ z Marketplace) — jeśli już, to tylko na rogach od strony Y |
+| Pokrywa | stroną wewnętrzną w dół (szyny i żebra do góry) | **4 mm** (zapas 4.78 mm na stronę) | szyny mają fazy 45° — bez podpór |
+| Wkładka DIN | czołem w dół (tuleja pionowo, 121 mm) | 5 mm | okna klinów to mostki 28 mm, końce gniazd szyn mostki 15 mm, wycięcia kablowe na górze mostki 30 mm — OK; zderzaki mają skos 45° |
 | Kliny ×2 | profilem w dół | 3 mm | gniazdo nakrętki to mostek 3.6 mm |
 | Tulejki ×4 | pionowo | — | albo kupne dystanse nylonowe 7 mm |
 
 **Rama dzielona** (`--split` albo gotowe pliki w `out/opcja_rama_dzielona/`): cięcie przy
-x = +60 mm (z dala od pokrętła i USB-C). Połówki łączą się **jaskółczym ogonem wsuwanym
-pionowo** w półce dolnej i w górnej ściance; połącz je klejem do ASA/ABS (ASA rozpuszczony
-w acetonie albo cyjanoakryl) i wkręć 2 wkręty 3×10 w otwory Ø2.5 na styku (od dołu i od
-góry). Pokrywa jest w jednym kawałku i dodatkowo usztywnia złącze.
+x = +60 mm (z dala od pokrętła i USB-C; jeśli zmierzone gniazdo USB-C wypadnie przy
+cięciu, generator każe zmienić `split_x`). Połówki łączą się **jaskółczym ogonem wsuwanym
+pionowo** w półce dolnej i w całej grubości górnej ścianki (4 mm); połącz je klejem do
+ASA/ABS (ASA rozpuszczony w acetonie albo cyjanoakryl) i wkręć wkręt **3×10 od dołu**
+(otwór Ø2.5 × 11 mm) oraz opcjonalnie **3×4 od góry** (otwór 3.5 mm — dłuższy wszedłby
+we wnękę ekranu). Pokrywa jest w jednym kawałku i dodatkowo usztywnia złącze.
 
 **Wtopki (heat-set inserts)** — lutownicą ~230 °C, wciskać prosto:
 
 | Gdzie | Wtopka | Otwór w modelu |
 |---|---|---|
-| Szyny (dół), 2 szt. | M4 × 8.1, Ø zewn. ~5.6–6.0 | Ø5.6 × 8 |
+| Szyny (dół), 2 szt. | M4 × 8.1, Ø zewn. ~5.6–6.0 | Ø5.6 × 10 |
 | Tuleje odbojników, 2 szt. | M4 × 8.1 | Ø5.6 × 9 |
 | Półka ramy (tył), 2 szt. | M3 × 5.7, Ø zewn. ~4.5 | Ø4.0 × 6.7 |
+| Górny pas pokrywy, 3 szt. | M3 × 5.7 | Ø4.0 × 6.7 |
+
+Wtopki wtapiaj **przed** pierwszą przymiarką szyn w gniazda: jeśli wtopka wypchnie
+ściankę szyny, szyna zatnie się w gnieździe (luz 0.3 mm) — wtedy zeszlifuj/rozwierć.
 
 Jeśli masz inne wtopki — zmień `lock_insert_d`, `insert_m3_d` w `params.py`.
 
 ## Montaż w aucie
 
-1. Wtopki: 2× M4 w dole szyn i 2× M4 w tulejach odbojników (pokrywa), 2× M3 w półce ramy.
+Część 2 (rama + ekran + pokrywa) składasz **przy desce, z kablami już przeciągniętymi
+przez wkładkę i podłączonymi** — po zamknięciu pokrywy do wtyków ekranu nie ma dostępu.
+
+1. Wtopki: 2× M4 w dole szyn, 2× M4 w tulejach odbojników, 3× M3 w górnym pasie pokrywy,
+   2× M3 w półce ramy.
 2. Kliny: nakrętka M4 w gniazdo klina (od zewnętrznej strony), klin w okno, śruba M4×70
    od czoła wkładki przez rampę w nakrętkę — 2–3 obroty, klin ma być cofnięty.
-3. Wsuń wkładkę w kieszeń aż czoło będzie ~21 mm przed licem (tuleja 100 mm w głąb, dół na
-   dnie kieszeni). Przeciągnij kable (HDMI, USB dotyk, zasilanie ekranu, USB-C panelu) przez
-   wkładkę. Dokręcaj śruby klinów na zmianę, aż wkładka siedzi sztywno — nie przesadzaj
-   (ASA pęknie szybciej niż blacha).
+3. Wsuń wkładkę w kieszeń **do oporu** — zderzaki na czole oprą się o ramkę dekoracyjną
+   (dół na dnie kieszeni). Przeciągnij kable (HDMI lub taśma FPC, USB dotyk, zasilanie
+   ekranu, USB-C ładowania panelu) przez przelot wkładki na zewnątrz. Dokręcaj śruby klinów
+   na zmianę, aż wkładka siedzi sztywno — nie przesadzaj (ASA pęknie szybciej niż blacha).
 4. Ekran: pianka 1 mm (pasek ~3 mm) na wewnętrzny rant ramy, szyba od tyłu do kieszeni.
-5. Panel: uchwyt 175 przykręć do pokrywy 2× M4×12 z nakrętkami w gniazdach od tyłu,
-   zatrzaśnij panel na uchwycie, wtyk USB-C kątowy do gniazda w spodzie panelu.
-6. Pokrywa: wpuść górną krawędź w rowek ramy, dół do środka (panel wchodzi w swój otwór,
-   wtyk USB-C w kanał w półce), przykręć 2× M3×10 od tyłu.
-7. Ekran do pokrywy: 4× M2.5 przez fasolki i tulejki w słupki (sprawdź głębokość gwintu
-   słupka — zwykle M2.5×16 jest OK). Podłącz kable (wtyki kątowe!).
-8. Część 2 na szyny od góry, zjedź do oporu, od dołu 2× M4×16 (blokada).
-9. Wykręć gumowe nóżki tak, żeby oparły się o osłonę zegarów bez naprężania ramy.
+5. Na płytce ekranu: adapter HDMI kątowy (w płaszczyźnie ekranu) albo taśma FPC, kable
+   USB-C kątowe. Podłącz kable wychodzące z wkładki.
+6. Uchwyt panelu 175 przykręć do pokrywy 2× M4×12 (nakrętki w gniazdach od tyłu pokrywy).
+7. Przełóż kable ekranu przez **otwór kablowy w środku pokrywy**, a kabel USB-C panelu
+   przez **wycięcie w dole pokrywy** i dalej kanałem pod panelem tak, żeby wtyk wystawał
+   z przodu przez wycięcie pod otworem panelu.
+8. Pokrywa: wsuń od tyłu — górna krawędź w rowek ramy, pogrubiony pas pod półkę ramy.
+   Przykręć 3× M3×8 **z góry** przez półkę ramy we wtopki pokrywy i 2× M3×10 od tyłu w
+   półkę pod panelem.
+9. Ekran do pokrywy: 4× M2.5 przez fasolki i tulejki w słupki (sprawdź głębokość gwintu
+   słupka — zwykle M2.5×16 jest OK).
+10. Część 2 na szyny od góry, zjedź do oporu (kable luzem wchodzą w przelot), od dołu
+    2× M4×16 (blokada).
+11. Panel: wepnij kątowy wtyk USB-C w gniazdo w spodzie panelu (korpus do tyłu) i **wsuń
+    panel od przodu** przez otwór w ramie na uchwyt (pokrętło zostaje z przodu ramy),
+    wtyk przejeżdża przez wycięcie w półce. Zatrzaśnij/zamocuj panel na uchwycie.
+    Uwaga: model zakłada, że panel **nasuwa się/zatrzaskuje** na uchwyt od przodu. Jeśli
+    Twój uchwyt 175 przykręca się do panelu wkrętami od tyłu, te wkręty trzeba wkręcić
+    **przed** krokiem 6 (panel + uchwyt razem), a wtedy panel z pokrętłem nie przejdzie
+    przez ramę od tyłu — sprawdź to na sucho przed drukiem i daj znać.
+12. Wykręć gumowe nóżki tak, żeby oparły się o osłonę zegarów bez naprężania ramy.
 
 ## Lista zakupów (śruby i drobnica)
 
@@ -195,17 +250,18 @@ Jeśli masz inne wtopki — zmień `lock_insert_d`, `insert_m3_d` w `params.py`.
 | Śruba M4×70 imbus (DIN 912) + nakrętka M4 | 2 + 2 | kliny |
 | Śruba M4×16 imbus | 2 | blokada szyn (od dołu) |
 | Śruba M4×12 + nakrętka M4 + podkładka | 2 + 2 | uchwyt panelu 175 mm |
-| Śruba M3×10 (łeb cylindryczny/grzybkowy) | 2 | pokrywa → rama |
+| Śruba M3×10 (łeb cylindryczny/grzybkowy) | 2 | pokrywa → półka ramy (dół) |
+| Śruba M3×8 (łeb grzybkowy, czarna) | 3 | półka górna ramy → pokrywa (z góry) |
 | Śruba M2.5×16 | 4 | ekran → pokrywa |
 | Wtopki M4 × 8.1 | 4 | szyny, odbojniki |
-| Wtopki M3 × 5.7 | 2 | półka ramy |
+| Wtopki M3 × 5.7 | 5 | półka ramy (2), górny pas pokrywy (3) |
 | Tulejka dystansowa M2.5, 6.85 mm (druk) lub nylon 7 mm | 4 | słupki ekranu |
 | Nóżki gumowe regulowane z gwintem M4 (albo śruba M4×30 + kapturek gumowy) | 2 | podparcie o zegary |
 | Taśma piankowa 1 mm × 3–5 mm (EPDM/PE, jednostronna) | ~0.8 m | szyba ↔ rant |
-| Adapter HDMI kątowy 90° (w dół/w górę albo do tyłu) lub zestaw HDMI FPC | 1 | ekran |
-| Kable USB-C kątowe 90° | 2–3 | dotyk/zasilanie ekranu, ładowanie panelu |
+| Adapter HDMI kątowy 90° **w płaszczyźnie ekranu** (w dół/w górę/w bok — NIE do tyłu) lub zestaw HDMI FPC (taśma) | 1 | ekran |
+| Kable USB-C kątowe 90° (cienkie) | 2–3 | dotyk/zasilanie ekranu, ładowanie panelu (wtyk wys. ≤ 8 mm) |
 | Wkręty do blachy 4.2×13 (opcja, po nawierceniu kieszeni) | 4 | boki tulei |
-| Wkręty 3×10 (tylko rama dzielona) + klej do ASA | 2 | złącze połówek |
+| Wkręt 3×10 + wkręt 3×4 (tylko rama dzielona) + klej do ASA | 1 + 1 | złącze połówek |
 
 ## Pliki
 
