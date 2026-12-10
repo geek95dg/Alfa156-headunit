@@ -1,0 +1,6 @@
+# Generator obudowy ekranu (Python 3.12, Windows/Linux/macOS)
+build123d==0.14.0
+numpy>=1.26
+matplotlib>=3.8
+# testy (opcjonalnie)
+pytest>=8

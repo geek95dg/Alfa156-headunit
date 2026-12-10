@@ -1,0 +1,462 @@
+"""Bryły wszystkich części obudowy (build123d).
+
+Każda funkcja ``build_*`` zwraca bryłę w UKŁADZIE ZŁOŻENIA (patrz params.py):
+X w prawo, Y w głąb deski (0 = lico kieszeni DIN), Z w górę (0 = dno kieszeni).
+Orientację do druku daje :func:`print_pose`.
+
+Części:
+  Część 1   ``build_insert``   — wkładka DIN (tuleja + czoło z gniazdami szyn)
+  Część 1a  ``build_wedge``    — klin rozporowy (x2, lewy = lustro prawego)
+  Część 2   ``build_frame``    — rama: rant nad szybą, kieszeń szyby, pasek panelu
+  Część 2b  ``build_cover``    — pokrywa tylna ramy z szynami „T”, żebrami, odbojnikami
+  Część 2c  ``build_spacer``   — tulejka dystansowa M2.5 (x4) słupek ekranu <-> pokrywa
+"""
+
+from __future__ import annotations
+
+import math
+
+from build123d import (
+    Align,
+    Axis,
+    Box,
+    Cone,
+    Cylinder,
+    Location,
+    Part,
+    Plane,
+    Polygon,
+    Pos,
+    RectangleRounded,
+    RegularPolygon,
+    Rot,
+    chamfer,
+    extrude,
+    fillet,
+    mirror,
+)
+
+try:  # działa i jako pakiet (testy), i jako skrypt (python build.py)
+    from .params import DEFAULT, Params
+except ImportError:  # pragma: no cover
+    from params import DEFAULT, Params
+
+
+# ----------------------------------------------------------------------
+# Pomocnicze prymitywy (wszystko w globalnych współrzędnych)
+# ----------------------------------------------------------------------
+def box(x0, x1, y0, y1, z0, z1) -> Part:
+    x0, x1 = sorted((x0, x1))
+    y0, y1 = sorted((y0, y1))
+    z0, z1 = sorted((z0, z1))
+    return Pos((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2) * Box(x1 - x0, y1 - y0, z1 - z0)
+
+
+def prism_z(pts, z0, z1) -> Part:
+    """Wielokąt (x, y) wyciągnięty wzdłuż Z."""
+    return extrude(Plane.XY.offset(z0) * Polygon(*pts, align=None), amount=z1 - z0, dir=(0, 0, 1))
+
+
+def prism_y(pts_xz, y0, y1) -> Part:
+    """Wielokąt (x, z) wyciągnięty wzdłuż Y od y0 do y1."""
+    pl = Plane(origin=(0, y0, 0), x_dir=(1, 0, 0), z_dir=(0, 1, 0))
+    return extrude(pl * Polygon(*[(x, -z) for x, z in pts_xz], align=None), amount=y1 - y0, dir=(0, 1, 0))
+
+
+def cyl_y(x, z, d, y0, y1) -> Part:
+    y0, y1 = sorted((y0, y1))
+    return Pos(x, y0, z) * Rot(-90, 0, 0) * Cylinder(
+        d / 2, y1 - y0, align=(Align.CENTER, Align.CENTER, Align.MIN))
+
+
+def cyl_z(x, y, d, z0, z1) -> Part:
+    return Pos(x, y, z0) * Cylinder(d / 2, z1 - z0, align=(Align.CENTER, Align.CENTER, Align.MIN))
+
+
+def cyl_x(y, z, d, x0, x1) -> Part:
+    x0, x1 = sorted((x0, x1))
+    return Pos(x0, y, z) * Rot(0, 90, 0) * Cylinder(
+        d / 2, x1 - x0, align=(Align.CENTER, Align.CENTER, Align.MIN))
+
+
+def cone_y(x, z, d0, d1, y0, y1) -> Part:
+    """Stożek wzdłuż +Y: średnica d0 przy y0, d1 przy y1."""
+    return Pos(x, y0, z) * Rot(-90, 0, 0) * Cone(
+        d0 / 2, d1 / 2, y1 - y0, align=(Align.CENTER, Align.CENTER, Align.MIN))
+
+
+def stadium_y(x, z, w, h, y0, y1) -> Part:
+    """Otwór „fasolka” (prostokąt z zaokrąglonymi końcami) w płaszczyźnie XZ, przez Y."""
+    r = min(w, h) / 2 - 1e-3
+    pl = Plane(origin=(x, y0, z), x_dir=(1, 0, 0), z_dir=(0, 1, 0))
+    return extrude(pl * RectangleRounded(w, h, r), amount=y1 - y0)
+
+
+def rrect_y(x, z, w, h, r, y0, y1) -> Part:
+    pl = Plane(origin=(x, y0, z), x_dir=(1, 0, 0), z_dir=(0, 1, 0))
+    return extrude(pl * RectangleRounded(w, h, r), amount=y1 - y0)
+
+
+def hex_y(x, z, af, y0, y1) -> Part:
+    """Gniazdo sześciokątne (nakrętka) o rozmiarze pod klucz ``af`` wzdłuż Y."""
+    r = af / 2 / math.cos(math.radians(30))
+    pl = Plane(origin=(x, y0, z), x_dir=(1, 0, 0), z_dir=(0, 1, 0))
+    return extrude(pl * RegularPolygon(r, 6, major_radius=True), amount=y1 - y0)
+
+
+def _single(shape) -> Part:
+    """Zwraca jedną bryłę (Part z jednym Solid)."""
+    solids = shape.solids()
+    if len(solids) == 1:
+        return shape if isinstance(shape, Part) else Part(solids[0].wrapped)
+    real = [s for s in solids if s.volume > 1.0]
+    if len(real) != 1:
+        raise ValueError(f"bryła rozpadła się na {len(real)} części — sprawdź parametry")
+    return Part(real[0].wrapped)
+
+
+def rail_poly(p: Params, x_c: float, grow: float = 0.0) -> list[tuple[float, float]]:
+    """Pełny (symetryczny) profil szyny/gniazda w XY, w układzie złożenia."""
+    half = p.rail_profile(grow)
+    yb = p.cover_back_y
+    right = [(x_c + x, yb + y) for x, y in half]
+    left = [(x_c - x, yb + y) for x, y in reversed(half)]
+    return right + left
+
+
+# ----------------------------------------------------------------------
+# Część 2 — rama
+# ----------------------------------------------------------------------
+def build_frame_whole(p: Params = DEFAULT) -> Part:
+    W, H = p.frame_w, p.frame_h
+    y0, y1 = p.frame_y0, p.cover_back_y
+    pw2 = p.pocket_w / 2
+
+    body = box(-W / 2, W / 2, y0, y1, 0, H)
+    body = fillet(body.edges().filter_by(Axis.Y), p.corner_r)
+    front = body.faces().sort_by(Axis.Y)[0]
+    body = chamfer(front.edges(), p.front_chamfer)  # leży na stole -> fazka, nie zaokrąglenie
+    try:
+        back = body.faces().sort_by(Axis.Y)[-1]
+        body = fillet(back.edges(), p.back_fillet)
+    except Exception:  # pragma: no cover - kosmetyka
+        pass
+
+    top_in = p.glass_z1 + p.glass_clr
+    cuts = [
+        # wnętrze: kieszeń szyby + strefa panelu (otwarte od tyłu)
+        box(-pw2, pw2, y0 + p.lip_t, y1 + 1, p.bar_z0, top_in),
+        # za półką (pod pokrywą) tylko dolna ścianka
+        box(-pw2, pw2, p.cover_in_y, y1 + 1, p.wall, p.bar_z0 + 1),
+        # rowek na górną krawędź pokrywy
+        box(-pw2, pw2, p.cover_in_y - 0.2, y1 + 1, top_in - 0.01, top_in + p.groove_depth),
+        # otwór na panel przycisków
+        box(-(p.bar_w / 2 + p.bar_clr), p.bar_w / 2 + p.bar_clr, y0 - 1, y0 + p.lip_t + 0.01,
+            p.bar_z0, p.bar_open_z1),
+        # pokrętło Ø40: wycięcie + stożkowe podcięcie na palce
+        cyl_y(0, p.knob_cz, p.knob_cut_d, y0 - 1, y0 + p.lip_t),
+        cone_y(0, p.knob_cz, p.knob_cut_d + 2 * p.knob_relief + 2, p.knob_cut_d,
+               y0 - 1, y0 + p.knob_relief),
+    ]
+    # okno ekranu z fazką od frontu
+    ww = p.glass_w - 2 * p.lip_overlap
+    wh = p.glass_h - 2 * p.lip_overlap
+    wz = (p.glass_z0 + p.glass_z1) / 2
+    cuts.append(box(-ww / 2, ww / 2, y0 - 1, y0 + p.lip_t + 0.01, wz - wh / 2, wz + wh / 2))
+    ch = p.window_chamfer
+    cuts.append(extrude(Plane(origin=(0, y0 - 0.01, wz), x_dir=(1, 0, 0), z_dir=(0, 1, 0))
+                        * RectangleRounded(ww + 2 * ch, wh + 2 * ch, 0.5),
+                        amount=ch, taper=45))
+    # gniazdo USB-C pod panelem (fasolka +/- usb_c_tol) + kanał do tyłu
+    ux = p.usb_c_x
+    uw = p.usb_plug_w / 2 + p.usb_c_tol
+    uy0 = p.bar_front_y + p.usb_c_y - p.usb_plug_l / 2 - 1.0
+    uz0 = max(p.wall, p.bar_z0 - p.usb_plug_h - 0.5)
+    cuts.append(box(ux - uw, ux + uw, uy0, p.cover_in_y + 0.5, uz0, p.bar_z0 + 0.01))
+    # wtopki M3 w tylnym czole półki (wkręty pokrywy)
+    for sx in (-p.cover_screw_x, p.cover_screw_x):
+        cuts.append(cyl_y(sx, p.cover_screw_z, p.insert_m3_d,
+                          p.cover_in_y - p.insert_m3_l - 1.0, p.cover_in_y + 0.01))
+
+    for c in cuts:
+        body = body - c
+
+    # półka pod dolną krawędzią szyby (nad panelem)
+    ledge_y1 = y0 + p.lip_t + p.foam_t + p.glass_t + 2.0
+    body = body + box(-pw2, pw2, y0 + p.lip_t - 0.01, ledge_y1, p.bar_open_z1,
+                      p.glass_z0 - p.glass_clr)
+    return _single(body)
+
+
+def _dovetails(p: Params, grow: float = 0.0) -> list[Part]:
+    """Wypusty „jaskółczy ogon” na styku połówek ramy (wsuwane pionowo)."""
+    sx = p.split_x
+    yc = p.frame_y0 + 12.0
+    root, tip, ln = 8.0 / 2 + grow, 12.0 / 2 + grow, 6.0 + grow
+    pts = [(sx - 0.5, yc - root), (sx + ln, yc - tip), (sx + ln, yc + tip), (sx - 0.5, yc + root)]
+    top_in = p.glass_z1 + p.glass_clr
+    return [prism_z(pts, -1, p.bar_z0 - 0.01),
+            prism_z(pts, top_in + p.groove_depth + 0.4, p.frame_h + 1)]
+
+
+def build_frame(p: Params = DEFAULT) -> list[Part]:
+    """Rama: jedna bryła albo (split_frame=True) dwie połówki."""
+    whole = build_frame_whole(p)
+    if not p.split_frame:
+        return [whole]
+    big = 1000
+    tongues = [t & whole for t in _dovetails(p)]
+    left = whole & box(-big, p.split_x, -big, big, -big, big)
+    for t in tongues:
+        left = left + t
+    right = whole & box(p.split_x, big, -big, big, -big, big)
+    for t in _dovetails(p, grow=0.15):
+        right = right - t
+    # otwory na wkręty-kołki M3 (2.5 mm) na styku wypustu: od dołu i od góry
+    pin_x = p.split_x + 6.0
+    pin_y = p.frame_y0 + 12.0
+    pins = [cyl_z(pin_x, pin_y, 2.5, -1, p.bar_z0 - 2),
+            cyl_z(pin_x, pin_y, 2.5, p.frame_h - 3.5, p.frame_h + 1)]
+    for c in pins:
+        left = left - c
+        right = right - c
+    return [_single(left), _single(right)]
+
+
+# ----------------------------------------------------------------------
+# Część 2b — pokrywa tylna z szynami
+# ----------------------------------------------------------------------
+def build_cover(p: Params = DEFAULT) -> Part:
+    cw2 = p.pocket_w / 2 - p.cover_fit
+    yi, yb = p.cover_in_y, p.cover_back_y
+    z0 = p.wall + p.cover_fit
+    z1 = p.glass_z1 + p.glass_clr + p.groove_depth - p.cover_fit
+    body = box(-cw2, cw2, yi, yb, z0, z1)
+    body = chamfer(body.faces().sort_by(Axis.Y)[0].edges(), p.first_layer_chamfer)
+
+    # szyny „T” (profil z fazami 45 st.)
+    adds = []
+    for sx in (-p.rail_x, p.rail_x):
+        pts = rail_poly(p, sx)
+        pts = [(x, y - 0.5) if abs(y - yb) < 1e-6 else (x, y) for x, y in pts]  # wtop w płytę
+        adds.append(prism_z(pts, p.rail_z0, p.rail_z1))
+    # żebra usztywniające (tylko nad kieszenią DIN, z dala od wkładki)
+    rz0 = p.din_h + 3.0
+    rib_y = (yb - 0.5, yb + p.rib_h)
+    for rx in (30.0, 85.0, 120.0):
+        for s in (-1, 1):
+            adds.append(box(s * rx - p.rib_t / 2, s * rx + p.rib_t / 2, *rib_y, rz0, z1 - 3))
+    for rz in (rz0 + 2, 110.0, z1 - 9.0):
+        adds.append(box(-cw2 + 3, cw2 - 3, *rib_y, rz - p.rib_t / 2, rz + p.rib_t / 2))
+    # tuleje odbojników (gumowe nóżki M4 na dolnej części zegarów)
+    for s in (-1, 1):
+        adds.append(cyl_y(s * p.bumper_x, p.bumper_z, p.bumper_boss_d, yb - 0.5, yb + p.bumper_boss_l))
+    for a in adds:
+        body = body + a
+
+    cuts = []
+    for s in (-1, 1):
+        # wtopka M4 w dolnym końcu szyny (śruba blokująca od dołu wkładki)
+        cuts.append(cyl_z(s * p.rail_x, yb + p.rail_gap + p.rail_stem_in + 4.0, p.lock_insert_d,
+                          p.rail_z0 - 1, p.rail_z0 + p.lock_insert_l))
+        # wtopki odbojników
+        cuts.append(cyl_y(s * p.bumper_x, p.bumper_z, 5.6, yb + p.bumper_boss_l - 9.0,
+                          yb + p.bumper_boss_l + 1))
+        # śruby M4 uchwytu panelu: otwór + gniazdo nakrętki od tyłu
+        bx = s * p.bracket_hole_spacing / 2
+        cuts.append(cyl_y(bx, p.knob_cz, p.screw_m4_clear, yi - 1, yb + 1))
+        cuts.append(hex_y(bx, p.knob_cz, p.nut_m4_af + 0.3, yb - 2.0, yb + 1))
+        # wkręty M3 dół pokrywy -> półka ramy
+        cuts.append(cyl_y(s * p.cover_screw_x, p.cover_screw_z, 3.4, yi - 1, yb + 1))
+    # fasolki M2.5 na słupki ekranu
+    for x, z in p.standoffs():
+        cuts.append(stadium_y(x, z, p.standoff_hole, p.standoff_hole + 2 * p.standoff_slot,
+                              yi - 1, yb + 1))
+    # otwór kablowy (HDMI/USB/zasilanie + przewody panelu)
+    cuts.append(stadium_y(0, (p.cable_z0 + p.cable_z1) / 2, p.cable_w, p.cable_z1 - p.cable_z0,
+                          yi - 1, yb + 1))
+    # okna na wtyki kątowe (złącza na prawej krawędzi płytki, patrząc z przodu);
+    # mostek wokół górnego prawego słupka zostaje
+    if p.conn_window:
+        for a, b in conn_windows(p):
+            cuts.append(box(a[0], b[0], yi - 1, yb + p.rib_h + 1, a[1], b[1]))
+    # wycięcie na kabel USB-C ładowania panelu (dół pokrywy)
+    uw = p.usb_plug_w / 2 + p.usb_c_tol
+    cuts.append(box(p.usb_c_x - uw, p.usb_c_x + uw, yi - 1, yb + 1, z0 - 1, p.bar_z0))
+    for c in cuts:
+        body = body - c
+    return _single(body)
+
+
+def conn_windows(p: Params) -> list[tuple[tuple[float, float], tuple[float, float]]]:
+    """Prostokąty (x0, z0), (x1, z1) okien złączy w pokrywie."""
+    x0 = p.glass_w / 2 - p.pcb_x0 + p.conn_win_margin
+    x1 = p.pocket_w / 2 - p.cover_fit - 3.0
+    z0 = p.glass_z1 - p.pcb_y1 - 2.0
+    z1 = p.glass_z1 - p.pcb_y0 - 0.5
+    keep = []
+    for sx, sz in p.standoffs():
+        if x0 - 5 < sx < x1 + 5 and z0 < sz < z1:
+            r = p.standoff_hole / 2 + p.standoff_slot + 2.5
+            keep.append((sz - r, sz + r))
+    out, zc = [], z0
+    for k0, k1 in sorted(keep):
+        if k0 - zc > 5:
+            out.append(((x0, zc), (x1, k0)))
+        zc = k1
+    if z1 - zc > 5:
+        out.append(((x0, zc), (x1, z1)))
+    return out
+
+
+# ----------------------------------------------------------------------
+# Część 1 — wkładka DIN
+# ----------------------------------------------------------------------
+def wedge_inner_x(p: Params, y: float) -> float:
+    """x wewnętrznej (skośnej) ściany prawego klina w pozycji cofniętej."""
+    x_out = p.sleeve_w / 2 - p.fit
+    return x_out - p.wedge_front_t - p.wedge_slope * (y - p.wedge_y0)
+
+
+def build_insert(p: Params = DEFAULT) -> Part:
+    W2, Hs, t = p.sleeve_w / 2, p.sleeve_h, p.sleeve_wall
+    yn, yd = p.nose_y, p.sleeve_depth
+    body = box(-W2, W2, yn, yd, 0, Hs)
+    body = chamfer(body.faces().sort_by(Axis.Y)[0].edges(), p.first_layer_chamfer)
+
+    adds = []
+    # rampy klinów (stałe, łączą dno z sufitem tulei)
+    ry0 = p.wedge_y0 - p.wedge_travel
+    ry1 = p.wedge_y0 + p.wedge_len + 2.0
+    x_in = W2 - t
+    for s in (-1, 1):
+        pts = []
+        n = 8
+        for i in range(n + 1):
+            y = ry0 + (ry1 - ry0) * i / n
+            pts.append((min(wedge_inner_x(p, y) - p.fit, x_in), y))
+        poly = [(p.ramp_x0, ry1), (p.ramp_x0, ry0)] + pts
+        poly = [(s * x, y) for x, y in poly]
+        if s < 0:
+            poly = list(reversed(poly))
+        adds.append(prism_z(poly, t - 0.01, Hs - t + 0.01))
+    # żeberka zgniatane: góra (wcisk w sufit kieszeni) i boki
+    for rx in (-60.0, 0.0, 60.0):
+        adds.append(prism_y([(rx - 1.5, Hs - 0.3), (rx + 1.5, Hs - 0.3), (rx, Hs + p.crush_rib_h)],
+                            2.0, yd - 3.0))
+    for s in (-1, 1):
+        for rz in (8.0, Hs - 8.0):
+            adds.append(prism_y([(s * (W2 - 0.3), rz - 1.5), (s * (W2 + p.side_rib_h), rz),
+                                 (s * (W2 - 0.3), rz + 1.5)], p.wedge_window_y1 + 4.0, yd - 3.0))
+
+    # wnętrze tulei i przelot kabli przez czoło — PRZED dodaniem ramp
+    body = body - box(-W2 + t, W2 - t, p.front_block, yd + 1, t, Hs - t)
+    body = body - rrect_y(0, (p.passage_z0 + p.passage_z1) / 2, p.passage_w,
+                          p.passage_z1 - p.passage_z0, 6.0, yn - 1, p.front_block + 1)
+    cuts = []
+    if p.top_notch:
+        # przelot otwarty od góry w części wystającej przed ramkę dekoracyjną:
+        # kable z wtyków kątowych (zza pokrywy) wchodzą tu z góry
+        nw = p.passage_w / 2 - 6.0
+        cuts.append(box(-nw, nw, yn - 1, -p.decor_offset - 1.0, p.passage_z1 - 1.0, Hs + 1))
+    for s in (-1, 1):
+        # gniazdo szyny (otwarte od góry, dno = oparcie szyny)
+        cuts.append(prism_z(rail_poly(p, s * p.rail_x, grow=p.fit), p.rail_z0, Hs + 1))
+        # śruba blokująca M4 od dołu (łeb schowany)
+        ly = p.cover_back_y + p.rail_gap + p.rail_stem_in + 4.0
+        cuts.append(cyl_z(s * p.rail_x, ly, p.screw_m4_clear, -1, p.rail_z0 + 0.01))
+        cuts.append(cyl_z(s * p.rail_x, ly, p.screw_m4_head_d, -1, 4.0))
+        # rowki na nakrętki uchwytu panelu (wystają z pokrywy) — otwarte od góry
+        bx = s * p.bracket_hole_spacing / 2
+        cuts.append(box(bx - 7, bx + 7, yn - 1, yn + 6.0, p.knob_cz - 8, Hs + 1))
+        # śruby klinów: łeb od frontu, przelot przez blok i rampę
+        sx = s * p.wedge_screw_x
+        cuts.append(cyl_y(sx, p.wedge_screw_z, p.screw_m4_head_d, yn - 1, yn + p.screw_m4_head_h))
+        cuts.append(cyl_y(sx, p.wedge_screw_z, p.screw_m4_clear, yn - 1, ry1 + 1))
+        # okno klina w ścianie bocznej
+        cuts.append(box(s * (W2 - t - 0.5), s * (W2 + 1), p.wedge_window_y0, p.wedge_window_y1,
+                        p.wedge_z0, p.wedge_z1))
+        # opcjonalne otwory na wkręty w blachę kieszeni
+        for hy in p.side_holes_y:
+            cuts.append(cyl_x(hy, Hs / 2, 4.5, s * (W2 - t - 1), s * (W2 + 3)))
+
+    for a in adds:
+        body = body + a
+    for c in cuts:
+        body = body - c
+    return _single(body)
+
+
+def build_wedge(p: Params = DEFAULT, side: int = 1, extended: bool = False) -> Part:
+    """Klin rozporowy. side=+1 prawy, -1 lewy. extended=True: pozycja rozparta."""
+    x_out = p.sleeve_w / 2 - p.fit
+    y0, y1 = p.wedge_y0, p.wedge_y0 + p.wedge_len
+    pts = [(x_out, y0), (x_out, y1), (wedge_inner_x(p, y1), y1), (wedge_inner_x(p, y0), y0)]
+    z0, z1 = p.wedge_z0 + p.fit, p.wedge_z1 - p.fit
+    w = prism_z(pts, z0, z1)
+    sx, sz = p.wedge_screw_x, p.wedge_screw_z
+    dx = p.wedge_slope * p.wedge_travel + 0.5
+    d = p.screw_m4_clear + 0.3
+    # kanał śruby wydłużony w X (klin przesuwa się na zewnątrz względem śruby)
+    w = w - box(sx - dx, sx, y0 - 1, y1 + 1, sz - d / 2, sz + d / 2)
+    w = w - cyl_y(sx - dx, sz, d, y0 - 1, y1 + 1) - cyl_y(sx, sz, d, y0 - 1, y1 + 1)
+    # gniazdo nakrętki M4, wsuwane od zewnętrznej strony
+    nut_r = p.nut_m4_af / 2 / math.cos(math.radians(30))
+    w = w - box(sx - nut_r - dx - 0.3, x_out + 1, p.wedge_nut_y, p.wedge_nut_y + p.nut_m4_t + 0.4,
+                sz - p.nut_m4_af / 2 - 0.2, sz + p.nut_m4_af / 2 + 0.2)
+    w = _single(w)
+    if extended:
+        w = Pos(p.wedge_slope * p.wedge_travel, -p.wedge_travel, 0) * w
+    if side < 0:
+        w = mirror(w, Plane.YZ)
+    return w
+
+
+# ----------------------------------------------------------------------
+# Część 2c — tulejka dystansowa
+# ----------------------------------------------------------------------
+def build_spacer(p: Params = DEFAULT, x: float = 0.0, z: float = 0.0) -> Part:
+    y1 = p.cover_in_y
+    y0 = y1 - p.spacer_len
+    return cyl_y(x, z, p.spacer_od, y0, y1) - cyl_y(x, z, 2.9, y0 - 1, y1 + 1)
+
+
+# ----------------------------------------------------------------------
+# Złożenie i orientacja do druku
+# ----------------------------------------------------------------------
+def check_tilt(p: Params) -> None:
+    if abs(p.tilt_deg) > 1e-9:
+        raise NotImplementedError(
+            "tilt_deg != 0: pochylenie ramy nie jest jeszcze zaimplementowane "
+            "(szyny i gniazda muszą zostać przeliczone). Zostaw 0 albo pochyl w Fusion.")
+
+
+def build_all(p: Params = DEFAULT) -> dict[str, Part]:
+    """Wszystkie części w pozycji złożenia (klucz = nazwa pliku)."""
+    check_tilt(p)
+    parts: dict[str, Part] = {}
+    parts["czesc1_wkladka_din"] = build_insert(p)
+    parts["czesc1a_klin_prawy"] = build_wedge(p, +1)
+    parts["czesc1a_klin_lewy"] = build_wedge(p, -1)
+    frames = build_frame(p)
+    if len(frames) == 1:
+        parts["czesc2_rama"] = frames[0]
+    else:
+        parts["czesc2_rama_lewa"], parts["czesc2_rama_prawa"] = frames
+    parts["czesc2b_pokrywa"] = build_cover(p)
+    parts["czesc2c_tulejka"] = build_spacer(p, *p.standoffs()[0])
+    return parts
+
+
+def print_pose(name: str, part: Part) -> Part:
+    """Ustawienie do druku: płaska powierzchnia na stole (z=0), środek w (0,0).
+
+    - rama, pokrywa, wkładka, tulejka: licem/powierzchnią wewnętrzną (-Y) w dół,
+    - kliny: profilem w dół (oś Z bez zmian).
+    """
+    if "klin" in name:
+        posed = part
+    else:
+        posed = Rot(90, 0, 0) * part   # -Y -> -Z
+    bb = posed.bounding_box()
+    return Location((-(bb.min.X + bb.max.X) / 2, -(bb.min.Y + bb.max.Y) / 2, -bb.min.Z)) * posed
