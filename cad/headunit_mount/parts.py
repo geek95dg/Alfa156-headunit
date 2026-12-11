@@ -5,8 +5,9 @@ X w prawo, Y w głąb deski (0 = lico kieszeni DIN), Z w górę (0 = dno kieszen
 Orientację do druku daje :func:`print_pose`.
 
 Części (numer = kolejność montażu, pliki w out/ zaczynają się od numeru — patrz PARTS):
-  01   ``build_insert``   — wkładka DIN (tuleja + czoło z gniazdami szyn)
-  02   ``build_wedge``    — klin rozporowy (x2: 02L lewy = lustro 02P prawego)
+  01   ``build_insert``   — wkładka DIN (tuleja + czoło z gniazdami szyn, kołnierz z uszami
+                            na wkręty ramki, obudowy łapaczy, tuleja rozpórki tylnej)
+  02   ``build_claw``     — łapacz „dog-ear” (x2: 02L lewy = 02P obrócony o 180 st. wokół osi Y)
   03   ``build_frame``    — rama: rant nad szybą, kieszeń szyby, pasek panelu
                             (opcja dzielona: 03A lewa + 03B prawa, patrząc z przodu)
   04   ``build_spacer``   — tulejka dystansowa ekranu M2.5 (x4) słupek ekranu <-> pokrywa
@@ -36,7 +37,6 @@ from build123d import (
     chamfer,
     extrude,
     fillet,
-    mirror,
 )
 
 try:  # działa i jako pakiet (testy), i jako skrypt (python build.py)
@@ -50,8 +50,8 @@ except ImportError:  # pragma: no cover
 # build.py, preview.py i testy biorą je stąd.
 # ----------------------------------------------------------------------
 WKLADKA = "01_wkladka_din"
-KLIN_L = "02L_klin_lewy"
-KLIN_P = "02P_klin_prawy"
+LAPACZ_L = "02L_lapacz_lewy"
+LAPACZ_P = "02P_lapacz_prawy"
 RAMA = "03_rama"
 RAMA_L = "03A_rama_lewa"      # rama dzielona: połówka LEWA patrząc z przodu (x < split_x, dłuższa)
 RAMA_P = "03B_rama_prawa"     # rama dzielona: połówka PRAWA patrząc z przodu (x > split_x)
@@ -64,7 +64,7 @@ SPLIT_DIR = "opcja_rama_dzielona"
 # numer -> nazwa części (do tabel, podpisów na podglądach i LISTA_CZESCI.txt)
 PART_NUMBERS: dict[str, str] = {
     "01": "Wkładka DIN",
-    "02": "Klin rozporowy",
+    "02": "Łapacz",
     "03": "Rama",
     "04": "Tulejka dystansowa ekranu",
     "05": "Pokrywa tylna z szynami",
@@ -74,8 +74,8 @@ PART_NUMBERS: dict[str, str] = {
 # plik (bez rozszerzenia) -> (szt. do druku, ułożenie na stole)
 PARTS: dict[str, tuple[int, str]] = {
     WKLADKA: (1, "czołem w dół (tuleja pionowo)"),
-    KLIN_L: (1, "profilem w dół"),
-    KLIN_P: (1, "profilem w dół"),
+    LAPACZ_L: (1, "przodem ramienia w dół (płasko)"),
+    LAPACZ_P: (1, "przodem ramienia w dół (płasko)"),
     RAMA: (1, "licem w dół"),
     RAMA_L: (1, "licem w dół (opcja: rama dzielona)"),
     RAMA_P: (1, "licem w dół (opcja: rama dzielona)"),
@@ -86,7 +86,7 @@ PARTS: dict[str, tuple[int, str]] = {
 
 
 def part_number(name: str) -> str:
-    """Numer części z nazwy pliku: '02L_klin_lewy' -> '02' (pierwsze dwie cyfry)."""
+    """Numer części z nazwy pliku: '02L_lapacz_lewy' -> '02' (pierwsze dwie cyfry)."""
     nr = name[:2]
     if nr not in PART_NUMBERS and nr != ZLOZENIE[:2]:
         raise KeyError(f"nazwa bez numeru części: {name!r}")
@@ -94,7 +94,7 @@ def part_number(name: str) -> str:
 
 
 def part_tag(name: str) -> str:
-    """Pełne oznaczenie z nazwy pliku: '02L_klin_lewy' -> '02L', '03_rama' -> '03'."""
+    """Pełne oznaczenie z nazwy pliku: '02L_lapacz_lewy' -> '02L', '03_rama' -> '03'."""
     return name.split("_", 1)[0]
 
 
@@ -103,7 +103,7 @@ _SUFFIX = {"L": " lewy", "P": " prawy",
 
 
 def part_title(name: str) -> str:
-    """Nazwa do opisu: '02L_klin_lewy' -> 'Klin rozporowy lewy'."""
+    """Nazwa do opisu: '02L_lapacz_lewy' -> 'Łapacz lewy'."""
     tag = part_tag(name)
     return PART_NUMBERS[part_number(name)] + _SUFFIX.get(tag[2:], "")
 
@@ -539,55 +539,120 @@ def conn_windows(p: Params) -> list[tuple[tuple[float, float], tuple[float, floa
 # ----------------------------------------------------------------------
 # 01 — wkładka DIN
 # ----------------------------------------------------------------------
-def wedge_inner_x(p: Params, y: float) -> float:
-    """x wewnętrznej (skośnej) ściany prawego klina w pozycji cofniętej."""
-    x_out = p.sleeve_w / 2 - p.fit
-    return x_out - p.wedge_front_t - p.wedge_slope * (y - p.wedge_y0)
+def rot_side(shape, p: Params, side: int):
+    """Geometria prawego łapacza -> lewy: obrót o 180 st. wokół osi Y przez (0, H/2).
+
+    Przy dokręcaniu (śruba w prawo, patrząc od czoła) ramię obraca się zgodnie z ruchem
+    wskazówek zegara: prawe z GÓRY na prawo, lewe z DOŁU na lewo — stąd obrót, nie lustro."""
+    if side > 0:
+        return shape
+    h = p.sleeve_h / 2
+    return Pos(0, 0, h) * Rot(0, 180, 0) * Pos(0, 0, -h) * shape
+
+
+def claw_arm_box(p: Params, deg: float, y0: float, y1: float, c: float = 0.0) -> Part:
+    """Prostopadłościan ramienia prawego łapacza obróconego o ``deg`` (0 = na prawo,
+    90 = do góry), powiększony o luz ``c``, w zakresie Y y0..y1."""
+    xs, zs = p.claw_axis(+1)
+    hw = p.claw_arm_w / 2 + c
+    local = box(-c, p.claw_arm_l + c, y0, y1, -hw, hw)
+    return Pos(xs, 0, zs) * Rot(0, -deg, 0) * local
+
+
+def claw_sweep(p: Params, y0: float, y1: float, c: float | None = None) -> Part:
+    """Kanał obrotu prawego ramienia łapacza: od pozycji schowanej (claw_retract_deg, do góry
+    i lekko do środka) do poziomej na zewnątrz (0 st.), w zakresie Y y0..y1, z luzem.
+    Krawędzie kanału są ogranicznikami obrotu (0 st. i claw_retract_deg)."""
+    c = p.claw_clr if c is None else c
+    xs, zs = p.claw_axis(+1)
+    r = p.claw_arm_l + c
+    hw = p.claw_arm_w / 2 + c
+    quarter = cyl_y(xs, zs, 2 * r, y0, y1) & box(xs, xs + r + 1, y0 - 1, y1 + 1, zs, zs + r + 1)
+    out = quarter + box(xs - 0.01, xs + r + 3.0, y0, y1, zs - hw, zs + 0.01)   # poziomo, dolna połowa
+    deg = 90.0
+    while True:
+        out = out + claw_arm_box(p, deg, y0, y1, c)
+        if deg >= p.claw_retract_deg:
+            break
+        deg = min(deg + 5.0, p.claw_retract_deg)
+    return out
+
+
+def claw_housing_box(p: Params) -> tuple[float, float, float, float]:
+    """Obudowa prawego łapacza: (x0, y0, y1, yf) — od x0 do ściany bocznej, Y y0..y1;
+    yf = przód kanału ramienia (= tył przedniej ścianki z otworem na śrubę)."""
+    xs, _ = p.claw_axis(+1)
+    x0 = xs - p.claw_hub_d / 2 - p.claw_clr - p.claw_housing_wall
+    yf = p.claw_y_min - p.claw_clr
+    y0 = yf - p.claw_housing_wall
+    y1 = p.claw_y_swing + p.claw_hub_l + p.claw_clr + 1.0
+    return x0, y0, y1, yf
 
 
 def build_insert(p: Params = DEFAULT) -> Part:
     W2, Hs, t = p.sleeve_w / 2, p.sleeve_h, p.sleeve_wall
     yn, yd = p.nose_y, p.sleeve_depth
+    if Hs > p.din_h - 0.3:
+        raise ValueError("czoło wkładki musi zmieścić się pod daszkiem (sleeve_h < din_h)")
     body = box(-W2, W2, yn, yd, 0, Hs)
     body = chamfer(body.faces().sort_by(Axis.Y)[0].edges(), p.first_layer_chamfer)
 
+    # uszy dolne (pod otworem, na półce ramki): płyta y -flange_t..0 + skos 45 st. do spodu
+    # czoła (drukuje się bez podpór: czoło wkładki leży na stole)
+    ft, drop = p.flange_t, p.ear_low_drop
+    for ex, _ez in p.ears_low():
+        if abs(ex) + p.ear_low_w / 2 > W2:
+            raise ValueError(f"ucho dolne x={ex} wychodzi poza tuleję")
+        prof = [(0.0, 0.01), (0.0, -drop), (-ft, -drop), (-ft - drop, 0.01)]
+        body = body + prism_x(prof, ex - p.ear_low_w / 2, ex + p.ear_low_w / 2)
+
     adds = []
-    # rampy klinów (stałe, łączą dno z sufitem tulei)
-    ry0 = p.front_block - 0.01      # rampa zrośnięta z blokiem czołowym (bez mostka w powietrzu)
-    ry1 = p.wedge_y0 + p.wedge_len + 2.0
-    x_in = W2 - t
-    for s in (-1, 1):
-        pts = []
-        n = 8
-        for i in range(n + 1):
-            y = ry0 + (ry1 - ry0) * i / n
-            pts.append((min(wedge_inner_x(p, y) - p.fit, x_in + 0.5), y))  # 0.5 w ścianę
-        poly = [(p.ramp_x0, ry1), (p.ramp_x0, ry0)] + pts
-        poly = [(s * x, y) for x, y in poly]
-        if s < 0:
-            poly = list(reversed(poly))
-        adds.append(prism_z(poly, t - 0.01, Hs - t + 0.01))
-    # żeberka zgniatane: góra (wcisk w sufit kieszeni) i boki
+    # żeberka zgniatane: góra (wcisk w sufit kieszeni) i boki (tylko na długości ścianek)
     for rx in (-60.0, 0.0, 60.0):
         adds.append(prism_y([(rx - 1.5, Hs - 0.3), (rx + 1.5, Hs - 0.3), (rx, Hs + p.crush_rib_h)],
                             2.0, yd - 3.0))
+    rib_y1 = p.claw_y_min - 2.0
     for s in (-1, 1):
-        for rz in (8.0, Hs - 8.0):
+        for rz in (8.0, 32.0):
             adds.append(prism_y([(s * (W2 - 0.3), rz - 1.5), (s * (W2 + p.side_rib_h), rz),
-                                 (s * (W2 - 0.3), rz + 1.5)], p.wedge_window_y1 + 4.0, yd - 3.0))
+                                 (s * (W2 - 0.3), rz + 1.5)], 2.0, rib_y1))
 
-    # wnętrze tulei i przelot kabli przez czoło — PRZED dodaniem ramp
+    # wnętrze tulei i przelot kabli przez czoło
     body = body - box(-W2 + t, W2 - t, p.front_block, yd + 1, t, Hs - t)
     body = body - rrect_y(0, (p.passage_z0 + p.passage_z1) / 2, p.passage_w,
                           p.passage_z1 - p.passage_z0, 6.0, yn - 1, p.front_block + 1)
+
+    # obudowy łapaczy (pełna wysokość wnętrza) + tuleja rozpórki tylnej na dnie
+    hx0, hy0, hy1, yf = claw_housing_box(p)
+    xw = W2 - t + 0.01
+    # przód obudowy skośny 45 st. od ściany bocznej (przy druku czołem w dół bez podpór)
+    hpoly = [(hx0, hy0), (hx0, hy1), (xw, hy1), (xw, hy0 - (xw - hx0))]
+    for s in (-1, 1):
+        adds.append(rot_side(prism_z(hpoly, t - 0.01, Hs - t + 0.01), p, s))
+    # tuleja rozpórki: blok na dnie z przodem skośnym 45 st. (druk bez podpór)
+    bz1 = p.brace_z + p.brace_boss_d / 2
+    by1 = p.brace_y1
+    bprof = [(by1, t - 0.01), (by1, bz1), (p.brace_y0, bz1), (p.brace_y0 - (bz1 - t), t - 0.01)]
+    adds.append(prism_x(bprof, p.brace_x - p.brace_boss_d / 2, p.brace_x + p.brace_boss_d / 2))
+    for a in adds:
+        body = body + a
+
     cuts = []
     if p.top_notch:
-        # przelot otwarty od góry w części wystającej przed ramkę dekoracyjną:
-        # kable z wtyków kątowych (zza pokrywy) wchodzą tu z góry
-        # dwa okna z słupkiem pośrodku -> mostki przy druku ~30 mm zamiast 68
+        # przelot otwarty od góry w części przed daszkiem: kable z wtyków kątowych
+        # (zza pokrywy) wchodzą tu z góry; dwa okna ze słupkiem pośrodku (krótsze mostki)
         nw, pw = p.passage_w / 2 - 6.0, p.top_notch_pillar / 2
         for s in (-1, 1):
-            cuts.append(box(s * pw, s * nw, yn - 1, -p.decor_offset - 1.0, p.passage_z1 - 1.0, Hs + 1))
+            cuts.append(box(s * pw, s * nw, yn - 1, p.brow_face_y - 1.0, p.passage_z1 - 1.0, Hs + 1))
+    xs, zs = p.claw_axis(+1)
+    ya = p.claw_y_swing + p.claw_arm_t + p.claw_clr
+    claw_cuts = [
+        claw_sweep(p, yf, ya),                                            # obrót ramienia + okno
+        claw_arm_box(p, p.claw_retract_deg, yf, hy1 + 1, p.claw_clr),    # wkładanie od tyłu
+        cyl_y(xs, zs, p.claw_hub_d + 2 * p.claw_clr, yf, yd + 1),        # piasta (otwarte do tyłu)
+        cyl_y(xs, zs, p.screw_m4_clear, p.claw_seat_y - 0.01, yf + 0.01),  # przelot śruby
+        cyl_y(xs, zs, p.screw_m4_head_d + 1.0, yn - 1, p.claw_seat_y),   # kanał na łeb od czoła
+    ]
     for s in (-1, 1):
         # gniazdo szyny (otwarte od góry, dno = oparcie szyny)
         cuts.append(prism_z(rail_poly(p, s * p.rail_x, grow=p.fit), p.rail_z0, Hs + 1))
@@ -598,59 +663,56 @@ def build_insert(p: Params = DEFAULT) -> Part:
         # rowki na końcówki śrub M4 uchwytu panelu (z tulei nośnika) — otwarte od góry
         bx = s * p.bracket_hole_spacing / 2
         cuts.append(box(bx - 7, bx + 7, yn - 1, yn + 6.0, p.knob_cz - 8, Hs + 1))
-        # śruby klinów: łeb od frontu, przelot przez blok i rampę
-        sx = s * p.wedge_screw_x
-        cuts.append(cyl_y(sx, p.wedge_screw_z, p.screw_m4_head_d, yn - 1, yn + p.screw_m4_head_h))
-        cuts.append(cyl_y(sx, p.wedge_screw_z, p.screw_m4_clear, yn - 1, ry1 + 1))
-        # okno klina w ścianie bocznej
-        cuts.append(box(s * (W2 - t - 0.5), s * (W2 + 1), p.wedge_window_y0, p.wedge_window_y1,
-                        p.wedge_z0, p.wedge_z1))
-        # opcjonalne otwory na wkręty w blachę kieszeni
-        for hy in p.side_holes_y:
-            cuts.append(cyl_x(hy, Hs / 2, 4.5, s * (W2 - t - 1), s * (W2 + 3)))
-
-    for a in adds:
-        body = body + a
+        # kanały w górnych narożnikach tulei na języczki ramki z wkrętami — na całej długości
+        # (języczki przejeżdżają nimi przy wsuwaniu wkładki)
+        cx0 = p.din_w / 2 - p.corner_tab_w - p.corner_tab_clr
+        cz0 = p.din_h - p.corner_tab_h - p.corner_tab_clr
+        cuts.append(box(s * cx0, s * (W2 + 1), 0.0, yd + 1, cz0, Hs + 1))
+        cuts += [rot_side(c, p, s) for c in claw_cuts]
+    # uszy kołnierza: kanał na łeb + wkrętak od czoła do y = -flange_t, dalej otwór pilotowy
+    for (ex, ez), cb in [(e, p.ear_top_cb_d) for e in p.ears_top()] + \
+                        [(e, p.ear_low_cb_d) for e in p.ears_low()]:
+        cuts.append(cyl_y(ex, ez, cb, yn - 1, -p.flange_t))
+        cuts.append(cyl_y(ex, ez, p.ear_pilot_d, -p.flange_t - 0.01, 1.0))
+    # rozpórka: wtopka M4 od tyłu, przelot śruby do przodu (klucz imbusowy przez przelot kabli)
+    cuts.append(cyl_y(p.brace_x, p.brace_z, p.lock_insert_d, p.brace_y1 - p.lock_insert_l, p.brace_y1 + 1))
+    cuts.append(cyl_y(p.brace_x, p.brace_z, p.screw_m4_clear, p.brace_y0 - p.brace_boss_d - 1, p.brace_y1))
     for c in cuts:
         body = body - c
-    # zderzaki głębokości (opierają się o czoło ramki dekoracyjnej), spód skos 45 st.
-    e, yc = p.stop_tab_ext, -p.decor_offset
-    ya = yc - p.stop_tab_flat - e - 0.3
-    for s in (-1, 1):
-        side = [(W2 - 0.3, ya), (W2 + e, ya + e + 0.3), (W2 + e, yc), (W2 - 0.3, yc)]
-        side = [(s * x, y) for x, y in side]
-        if s < 0:
-            side = list(reversed(side))
-        body = body + prism_z(side, 10.0, Hs - 10.0)
-        top = [(ya, Hs - 0.3), (ya + e + 0.3, Hs + e), (yc, Hs + e), (yc, Hs - 0.3)]
-        x0, x1 = sorted((s * 78.0, s * 88.0))
-        body = body + prism_x(top, x0, x1)
     return _single(body)
 
 
-def build_wedge(p: Params = DEFAULT, side: int = 1, extended: bool = False) -> Part:
-    """Klin rozporowy. side=+1 prawy, -1 lewy. extended=True: pozycja rozparta."""
-    x_out = p.sleeve_w / 2 - p.fit
-    y0, y1 = p.wedge_y0, p.wedge_y0 + p.wedge_len
-    pts = [(x_out, y0), (x_out, y1), (wedge_inner_x(p, y1), y1), (wedge_inner_x(p, y0), y0)]
-    z0, z1 = p.wedge_z0 + p.fit, p.wedge_z1 - p.fit
-    w = prism_z(pts, z0, z1)
-    sx, sz = p.wedge_screw_x, p.wedge_screw_z
-    dx = p.wedge_slope * p.wedge_travel + 0.5
-    d = p.screw_m4_clear + 0.3
-    # kanał śruby wydłużony w X (klin przesuwa się na zewnątrz względem śruby)
-    w = w - box(sx - dx, sx, y0 - 1, y1 + 1, sz - d / 2, sz + d / 2)
-    w = w - cyl_y(sx - dx, sz, d, y0 - 1, y1 + 1) - cyl_y(sx, sz, d, y0 - 1, y1 + 1)
-    # gniazdo nakrętki M4, wsuwane od zewnętrznej strony
-    nut_r = p.nut_m4_af / 2 / math.cos(math.radians(30))
-    w = w - box(sx - nut_r - dx - 0.3, x_out + 1, p.wedge_nut_y, p.wedge_nut_y + p.nut_m4_t + 0.4,
-                sz - p.nut_m4_af / 2 - 0.2, sz + p.nut_m4_af / 2 + 0.2)
-    w = _single(w)
-    if extended:
-        w = Pos(p.wedge_slope * p.wedge_travel, -p.wedge_travel, 0) * w
-    if side < 0:
-        w = mirror(w, Plane.YZ)
-    return w
+def build_claw(p: Params = DEFAULT, side: int = 1, state: str = "clamped",
+               edge_y: float | None = None, deg: float | None = None) -> Part:
+    """Łapacz 02 (ramię + piasta z gniazdem nakrętki M4 od tyłu). side=+1 prawy (02P), -1 lewy.
+
+    state:
+      ``"retracted"`` — ramię schowane w kanale tulei (prawe do góry, lewe w dół), cofnięte
+                        (``deg`` = inny kąt obrotu, 0 = na zewnątrz),
+      ``"swung"``     — ramię obrócone na zewnątrz (poziomo), jeszcze cofnięte,
+      ``"clamped"``   — obrócone i dociągnięte do krawędzi ``edge_y`` (domyślnie side_edge_y).
+    """
+    xs, zs = p.claw_axis(+1)
+    L, hw, ta = p.claw_arm_l, p.claw_arm_w / 2, p.claw_arm_t
+    if state == "clamped":
+        yf = p.side_edge_y if edge_y is None else edge_y
+        if not p.claw_y_min - 1e-9 <= yf <= p.claw_y_swing - p.claw_swing_clr + 1e-9:
+            raise ValueError(f"krawędź y={yf} poza zakresem docisku łapacza")
+    elif state in ("swung", "retracted"):
+        yf = p.claw_y_swing if edge_y is None else edge_y
+    else:
+        raise ValueError(state)
+    # ramię poziomo (na prawo) + piasta; koniec ramienia zaokrąglony (łatwiej wchodzi w okno)
+    arm = box(xs, xs + L - hw, yf, yf + ta, zs - hw, zs + hw) + cyl_y(xs + L - hw, zs, 2 * hw, yf, yf + ta)
+    claw = arm + cyl_y(xs, zs, p.claw_hub_d, yf, yf + p.claw_hub_l)
+    claw = claw - cyl_y(xs, zs, p.screw_m4_clear, yf - 1, yf + p.claw_hub_l + 1)
+    nut_d = p.nut_m4_t + 0.4
+    claw = claw - hex_y(xs, zs, p.nut_m4_af + 0.3, yf + p.claw_hub_l - nut_d, yf + p.claw_hub_l + 1)
+    claw = _single(claw)
+    if state == "retracted":
+        a = p.claw_retract_deg if deg is None else deg
+        claw = Pos(xs, 0, zs) * Rot(0, -a, 0) * Pos(-xs, 0, -zs) * claw
+    return rot_side(claw, p, side)
 
 
 # ----------------------------------------------------------------------
@@ -731,8 +793,8 @@ def build_all(p: Params = DEFAULT) -> dict[str, Part]:
     check_tilt(p)
     parts: dict[str, Part] = {}
     parts[WKLADKA] = build_insert(p)
-    parts[KLIN_L] = build_wedge(p, -1)
-    parts[KLIN_P] = build_wedge(p, +1)
+    parts[LAPACZ_L] = build_claw(p, -1)
+    parts[LAPACZ_P] = build_claw(p, +1)
     frames = build_frame(p)
     if len(frames) == 1:
         parts[RAMA] = frames[0]
@@ -748,11 +810,11 @@ def print_pose(name: str, part: Part) -> Part:
     """Ustawienie do druku: płaska powierzchnia na stole (z=0), środek w (0,0).
 
     ``name`` to nazwa pliku z numerem (np. ``P.RAMA``) — po numerze wybierane jest ułożenie:
-    - 01 wkładka, 03 rama, 04 tulejka, 05 pokrywa: licem/powierzchnią wewnętrzną (-Y) w dół,
-    - 02 kliny: profilem w dół (oś Z bez zmian),
+    - 01 wkładka, 02 łapacze, 03 rama, 04 tulejka, 05 pokrywa: licem/powierzchnią wewnętrzną
+      (-Y) w dół (łapacz leży płasko przodem ramienia na stole),
     - 06 nośnik paska: stojąco, spodem (stopki z otworami pod wkręty) na stole — jak w złożeniu.
     """
-    if part_number(name) in ("02", "06"):
+    if part_number(name) == "06":
         posed = part
     else:
         posed = Rot(90, 0, 0) * part   # -Y -> -Z

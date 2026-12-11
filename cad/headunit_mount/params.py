@@ -28,19 +28,40 @@ class Params:
     bed_y: float = 205.0            # stół Y
     bed_z: float = 205.0            # wysokość robocza
     brim_margin: float = 2.0        # min. zapas z każdej strony: brim (max 1.2 przy pełnej ramie) + odstęp omijania Cury (~0.6)
-    fit: float = 0.3                # luz pasowań ruchomych (szyny, kliny)
+    fit: float = 0.3                # luz pasowań ruchomych (szyny)
     wall: float = 2.4               # minimalna ścianka (6 obrysów dyszą 0.4)
     first_layer_chamfer: float = 0.6  # fazka krawędzi leżących na stole
 
     # ------------------------------------------------------------------
-    # Kieszeń 1DIN (ISO 7736) — radio wyjęte, kieszeń pusta
+    # Kieszeń radia w Alfie 156 (ZMIERZONE przez właściciela, zdjęcia w README)
     # ------------------------------------------------------------------
-    din_w: float = 182.0            # ZMIERZ szerokość otworu kieszeni
-    din_h: float = 53.0             # ZMIERZ wysokość otworu kieszeni
-    din_depth: float = 160.0        # ZMIERZ głębokość kieszeni
-    decor_offset: float = 7.0       # ZMIERZ o ile ramka dekoracyjna wystaje przed lico kieszeni (5-7)
-    sleeve_clr_side: float = 0.5    # luz tulei na bok (z każdej strony)
-    sleeve_clr_top: float = 1.0     # luz tulei od góry (dół leży na dnie kieszeni)
+    din_w: float = 181.5            # szerokość otworu kieszeni (zmierzone)
+    din_h: float = 55.0             # wysokość otworu kieszeni (zmierzone)
+    din_depth: float = 80.0         # ZMIERZ głębokość do panelu na dole kieszeni (80-85; patrz panel_y)
+    # Ramka dekoracyjna: GÓRNY daszek nad kieszenią (z > din_h) wystaje do przodu przed
+    # lico otworu. Wszystko z Części 2 (rama, pokrywa, szyny, odbojniki) nad z = din_h
+    # musi stać przed nim z zapasem brow_clr — Część 2 zjeżdża po szynach W DÓŁ przed daszkiem.
+    brow_protrusion: float = 20.0   # o ile daszek wystaje przed lico otworu (zmierzone)
+    brow_clr: float = 2.0           # zapas od daszka (Część 2 przy wsuwaniu z góry)
+    # Ścianki boczne kieszeni są tylko na pierwszych side_edge_y mm głębokości, potem KRAWĘDŹ
+    # i za nią wolne miejsce, coraz szersze. Za tę krawędź łapią łapacze 02L/02P.
+    side_edge_y: float = 35.0       # ZMIERZ głębokość krawędzi ścianki bocznej (od lica otworu)
+    side_edge_t: float = 3.0        # ZMIERZ grubość ścianki bocznej przy krawędzi (w bok)
+    panel_y: float = 82.0           # ZMIERZ panel na dole kieszeni, o który opiera się rozpórka (80-85)
+    panel_h: float = 20.0           # wysokość panelu nad dnem (tylko makieta)
+    sleeve_clr_side: float = 0.25   # luz tulei na bok (z każdej strony) -> tuleja 181.0
+    sleeve_clr_top: float = 1.0     # luz tulei od góry (dół leży na dnie kieszeni) -> 54.0
+    # Wkręty ramki dekoracyjnej (istniejące punkty, zdjęcia). Pozycje SZACOWANE: w kołnierzu
+    # są pełne „uszy” z małym otworem pilotowym — rozwierć na miejscu (README).
+    ear_top_dx: float = 1.75        # ZMIERZ górne narożniki: oś wkrętu od krawędzi bocznej otworu do środka (1.5-2)
+    ear_top_dz: float = 6.75        # ZMIERZ górne narożniki: oś wkrętu pod górną krawędzią otworu (6.5-7)
+    ear_low_xs: tuple = (-41.75, 49.25)  # ZMIERZ pod otworem: wkręt Torx (lewy) i pusty otwór (prawy), x od środka
+    ear_low_dz: float = 5.0         # ZMIERZ pod otworem: oś wkrętów pod dolną krawędzią otworu
+    # języczki ramki z wkrętami w górnych narożnikach (wchodzą w otwór) -> kanały w tulei
+    corner_tab_w: float = 8.0       # ZMIERZ szerokość języczka od krawędzi bocznej do środka
+    corner_tab_h: float = 12.0      # ZMIERZ wysokość języczka od górnej krawędzi w dół
+    corner_tab_t: float = 3.0       # ZMIERZ grubość języczka (w głąb) — tylko makieta
+    corner_tab_clr: float = 1.0     # luz kanału na języczek + łeb/koniec wkrętu
 
     # ------------------------------------------------------------------
     # Ekran MPI1010 10.1" 1540x720 (wartości z rysunku producenta)
@@ -179,6 +200,7 @@ class Params:
     bumper_z: float = 150.0         # wysokość odbojników
     bumper_boss_d: float = 12.0
     bumper_boss_l: float = 10.0
+    bumper_reach: float = 12.0      # o ile nóżka M4 da się wykręcić z tulei (do ramki nad zegarami)
     cable_w: float = 64.0           # otwór kablowy w pokrywie
     cable_z0: float = 32.0
     cable_z1: float = 50.0
@@ -198,37 +220,59 @@ class Params:
     spacer_od: float = 6.0          # tulejki dystansowe M2.5 (drukowane lub kupne)
 
     # ------------------------------------------------------------------
-    # Wkładka DIN (01)
+    # Wkładka DIN (01): tuleja + czoło z gniazdami szyn + kołnierz z uszami
     # ------------------------------------------------------------------
-    nose_len: float = 14.0          # ile wkładka wystaje przed ramkę dekoracyjną (gniazda szyn)
-    sleeve_depth: float = 100.0     # długość tulei w kieszeni (od lica)
+    sleeve_depth: float = 78.0      # długość tulei w kieszeni (od lica; panel na 80-85)
     sleeve_wall: float = 3.0
     front_block: float = 8.0        # pełny blok tulei za licem (y 0..8)
     passage_w: float = 80.0         # przelot kabli przez wkładkę
     passage_z0: float = 4.0
     passage_z1: float = 48.0
-    top_notch: bool = True          # przelot otwarty od góry przed ramką dekor. (kable zza pokrywy)
+    top_notch: bool = True          # przelot otwarty od góry przed daszkiem (kable zza pokrywy)
     top_notch_pillar: float = 8.0   # słupek dzielący wycięcie na 2 (krótsze mostki przy druku)
-    # zderzaki głębokości: opierają się o czoło ramki dekoracyjnej (wkładka nie wjedzie za głęboko)
-    stop_tab_ext: float = 4.0       # ZMIERZ ile zderzak wystaje poza obrys tulei (ramka musi zachodzić na kieszeń)
-    stop_tab_flat: float = 1.5      # prosty odcinek zderzaka (reszta to skos 45 st. — druk bez podpór)
-    crush_rib_h: float = 1.3        # żeberka zgniatane na górze (wcisk ~0.3)
-    side_rib_h: float = 0.9         # żeberka na bokach (wcisk ~0.4)
-    side_holes_y: tuple = (72.0, 92.0)  # opcjonalne otwory na wkręty w bokach (po nawierceniu kieszeni)
-    # kliny rozporowe
-    wedge_window_y0: float = 13.5   # okno w ścianie bocznej
-    wedge_window_y1: float = 50.5
-    wedge_z0: float = 12.0          # okno w pionie
-    wedge_z1: float = 40.0
-    wedge_y0: float = 24.0          # klin w pozycji cofniętej (y)
-    wedge_len: float = 26.0
-    wedge_front_t: float = 5.0      # grubość klina z przodu
-    wedge_slope: float = 0.3        # nachylenie rampy (dx/dy) -> 3 mm na 10 mm skoku
-    wedge_travel: float = 10.0      # skok klina do przodu
-    wedge_screw_x: float = 84.0     # oś śruby M4 klina (+/-)
-    wedge_screw_z: float = 26.0
-    wedge_nut_y: float = 44.0       # nakrętka M4 w klinie (pozycja cofnięta)
-    ramp_x0: float = 70.0           # rampa (stała, w tulei) od x
+    crush_rib_h: float = 1.2        # żeberka zgniatane na górze (wcisk ~0.2 przy 55.0)
+    side_rib_h: float = 0.5         # żeberka na bokach, tylko na długości ścianek (wcisk ~0.25)
+    # kołnierz: płyta czoła tuż przed licem otworu (y = -flange_t..0) opiera się o języczki
+    # w górnych narożnikach i o półkę pod otworem; uszy z otworami na wkręty ramki
+    flange_t: float = 5.0           # grubość kołnierza pod łbem wkrętu
+    ear_pilot_d: float = 2.5        # otwór pilotowy w środku ucha (do rozwiercenia na miejscu)
+    ear_top_cb_d: float = 9.0       # kanał na łeb + wkrętak od czoła (górne narożniki)
+    ear_low_cb_d: float = 12.0      # kanał na łeb pod otworem (łeb Ø7 można przesunąć ±2.5)
+    ear_low_w: float = 20.0         # szerokość dolnego ucha (zapas na przesunięcie otworu)
+    ear_low_drop: float = 12.0      # dolne ucho sięga tyle pod dno kieszeni (z = -12)
+    # ------------------------------------------------------------------
+    # Łapacze 02L/02P (typ „dog-ear”): ramię na śrubie M4 od czoła. Dokręcanie: ramię
+    # obraca się (tarcie gwintu) z kanału w tulei NA ZEWNĄTRZ do ogranicznika, potem
+    # śruba ciągnie je do przodu i dociska krawędź ścianki kieszeni (side_edge_y) do kołnierza.
+    # ------------------------------------------------------------------
+    claw_x: float = 81.0            # oś śruby łapacza (+/-)
+    claw_z: float = 23.5            # oś śruby prawego łapacza; lewy = obrót o 180 st. (z = H - claw_z)
+    claw_arm_l: float = 17.0        # ramię: od osi do końca
+    claw_retract_deg: float = 100.0  # ramię schowane: 100 st. (prawe do góry i 10 st. do środka — grawitacja trzyma je przy ograniczniku)
+    claw_arm_w: float = 10.0        # szerokość ramienia
+    claw_arm_t: float = 8.0         # grubość ramienia (w głąb, Y)
+    claw_hub_d: float = 12.6        # piasta (gniazdo nakrętki M4 od tyłu)
+    claw_hub_l: float = 14.0        # długość piasty (Y)
+    claw_reach: float = 5.0         # min. wysięg poza obrys tulei przy najgłębszej krawędzi
+    claw_clamp_tol: float = 3.0     # ZMIERZ krawędź może być side_edge_y +/- tyle (skok docisku)
+    claw_swing_clr: float = 1.0     # ramię obraca się tyle za najgłębszą krawędzią
+    claw_clr: float = 0.5           # luz ramienia/piasty w kanale
+    claw_seat_y: float = 0.0        # gniazdo łba śruby łapacza (kanał od czoła do lica)
+    claw_housing_wall: float = 3.0  # ścianka obudowy łapacza
+    jam_nut_h: float = 5.0          # nakrętka samokontrująca M4 (DIN 985) na końcu śruby
+    claw_screw_l: float = 60.0      # śruba M4x60 (DIN 912) łapacza
+    # ------------------------------------------------------------------
+    # Rozpórka tylna: śruba M4 (pręt / wkręt dociskowy) we wtopce w tyle dna tulei,
+    # z gumowym kapturkiem, wykręcana do tyłu do panelu na dole kieszeni.
+    # ------------------------------------------------------------------
+    brace_x: float = 0.0
+    brace_z: float = 8.0            # oś (klucz imbusowy od czoła przez przelot kabli)
+    brace_boss_d: float = 14.0
+    brace_boss_l: float = 14.0
+    brace_recess: float = 5.0       # tuleja kończy się tyle przed tyłem tulei (miejsce na kapturek)
+    brace_range: float = 12.0       # max wysuw końca (z kapturkiem) za tył tulei -> do y = 90
+    brace_cap_l: float = 4.0        # gumowa nakładka/odbojnik na końcu śruby (grubość)
+    brace_screw_l: float = 30.0     # M4x30 wkręt dociskowy (DIN 916) albo pręt M4
     screw_m4_clear: float = 4.5
     screw_m4_head_d: float = 8.5
     screw_m4_head_h: float = 4.5
@@ -281,12 +325,22 @@ class Params:
 
     # --- głębokości (Y) ---
     @property
-    def nose_y(self) -> float:        # czoło wkładki (01)
-        return -(self.decor_offset + self.nose_len)
+    def brow_face_y(self) -> float:   # czoło daszka nad kieszenią
+        return -self.brow_protrusion
+
+    @property
+    def brow_y(self) -> float:        # granica dla Części 2 nad z = din_h (daszek + zapas)
+        return -(self.brow_protrusion + self.brow_clr)
 
     @property
     def cover_back_y(self) -> float:  # tył pokrywy = tył ramy
-        return self.nose_y - self.rail_gap
+        # szyny (schodzą z góry przed daszkiem), odbojniki, żebra i półka ramy: przed brow_y
+        rear = max(self.rail_depth, self.bumper_boss_l, self.top_tab_d, self.rib_h)
+        return self.brow_y - rear
+
+    @property
+    def nose_y(self) -> float:        # czoło wkładki (01)
+        return self.cover_back_y + self.rail_gap
 
     @property
     def cover_in_y(self) -> float:    # wewn. powierzchnia pokrywy
@@ -344,6 +398,32 @@ class Params:
     def sleeve_h(self) -> float:
         return self.din_h - self.sleeve_clr_top
 
+    # --- uszy kołnierza (X, Z) ---
+    def ears_top(self) -> list[tuple[float, float]]:
+        x = self.din_w / 2 - self.ear_top_dx
+        z = self.din_h - self.ear_top_dz
+        return [(-x, z), (x, z)]
+
+    def ears_low(self) -> list[tuple[float, float]]:
+        return [(x, -self.ear_low_dz) for x in self.ear_low_xs]
+
+    # --- łapacze ---
+    @property
+    def claw_y_swing(self) -> float:  # przód ramienia przy obrocie (cofnięty)
+        return self.side_edge_y + self.claw_clamp_tol + self.claw_swing_clr
+
+    @property
+    def claw_y_min(self) -> float:    # przód ramienia przy najpłytszej krawędzi
+        return self.side_edge_y - self.claw_clamp_tol
+
+    @property
+    def claw_screw_len(self) -> float:  # minimalna długość śruby M4 łapacza
+        return self.claw_y_swing + self.claw_hub_l + self.jam_nut_h + 1.5 - self.claw_seat_y
+
+    def claw_axis(self, side: int) -> tuple[float, float]:
+        """Oś śruby łapacza (x, z): prawy (+1) w claw_z, lewy obrócony o 180 st. wokół osi Y."""
+        return (side * self.claw_x, self.claw_z if side > 0 else self.sleeve_h - self.claw_z)
+
     # --- szyna: profil (półszerokość, y względem tyłu pokrywy) ---
     def rail_profile(self, grow: float = 0.0) -> list[tuple[float, float]]:
         """Punkty (x, y) prawej połowy profilu szyny; y liczone od tyłu pokrywy.
@@ -385,6 +465,18 @@ class Params:
     @property
     def top_screw_y(self) -> float:   # oś wkrętów M3 w górnym pasie pokrywy
         return self.cover_back_y + (self.top_tab_d - self.cover_fit) / 2
+
+    @property
+    def brace_y1(self) -> float:      # tył tulei rozpórki (wtopka od tyłu)
+        return self.sleeve_depth - self.brace_recess
+
+    @property
+    def brace_y0(self) -> float:      # przód tulei rozpórki
+        return self.brace_y1 - self.brace_boss_l
+
+    @property
+    def brace_tip_range(self) -> tuple[float, float]:  # zakres Y końca kapturka
+        return (self.brace_y1 + self.brace_cap_l, self.sleeve_depth + self.brace_range)
 
     def with_(self, **kw) -> "Params":
         return replace(self, **kw)

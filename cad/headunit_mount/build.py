@@ -4,13 +4,13 @@ Użycie (z katalogu cad/headunit_mount, w venv z requirements.txt):
     python build.py                 # wszystko -> out/ i out/preview/
     python build.py --split         # rama w dwóch połówkach (split_frame=True)
     python build.py --no-preview    # bez renderowania PNG (szybciej)
-    python build.py --set decor_offset=5 --set usb_c_x=-40   # nadpisanie parametrów
-    python build.py --set side_holes_y=72,92                  # krotki: wartości po przecinku
+    python build.py --set side_edge_y=33 --set usb_c_x=-40   # nadpisanie parametrów
+    python build.py --set ear_low_xs=-42,49                  # krotki: wartości po przecinku
 
 Pliki (nazwa zaczyna się od numeru części = kolejność montażu, patrz parts.PARTS):
   out/NN_<część>.step   — w UKŁADZIE ZŁOŻENIA (tak otwieraj w Fusion: części do siebie pasują)
   out/NN_<część>.stl    — w ORIENTACJI DO DRUKU (prosto do Cury)
-  out/00_zlozenie.step  — wszystkie części + makiety ekranu, panelu i kieszeni (do sprawdzania)
+  out/00_zlozenie.step  — wszystkie części + makiety ekranu, panelu, kieszeni, śrub (do sprawdzania)
   out/LISTA_CZESCI.txt  — numer, nazwa, ilość, plik, ułożenie i obrys na stole
   out/opcja_rama_dzielona/03A_rama_lewa.*, 03B_rama_prawa.* — rama w dwóch połówkach
 """
@@ -109,14 +109,55 @@ def mock_bar_only(p: Params, plug: bool = False) -> Part:
     return mock_bar(p, bracket=False, plug=plug)
 
 
-def mock_dash(p: Params) -> Part:
-    """Fragment deski z kieszenią DIN i ramką dekoracyjną."""
-    W, H = 300.0, 230.0
-    dash = P.box(-W / 2, W / 2, 0, 40, -30, H - 30)
-    dash = dash - P.box(-p.din_w / 2, p.din_w / 2, -1, 41, 0, p.din_h)
-    trim = P.box(-p.din_w / 2 - 10, p.din_w / 2 + 10, -p.decor_offset, 0, -10, p.din_h + 10)
-    trim = trim - P.box(-p.din_w / 2, p.din_w / 2, -p.decor_offset - 1, 1, 0, p.din_h)
-    return dash + trim
+def mock_dash(p: Params, edge_y: float | None = None, brow: bool = True) -> Part:
+    """Makieta kieszeni w Alfie 156 wg pomiarów właściciela (nie drukujemy):
+
+    - otwór din_w x din_h w licu (y = 0), dno z = 0, sufit zamknięty,
+    - GÓRNY daszek ramki dekoracyjnej nad otworem (z > din_h) wystaje do y = -brow_protrusion
+      i ciągnie się w górę (ramka zegarów — pierścienie zegarów są wgłębione, pomijamy),
+    - ścianki boczne tylko do głębokości ``edge_y`` (domyślnie side_edge_y), potem krawędź
+      i wolne miejsce na boki,
+    - półka pod otworem (uszy dolne 01 + wkręty) i języczki w górnych narożnikach,
+    - panel na dole kieszeni w y = panel_y (rozpórka tylna 01)."""
+    ey = p.side_edge_y if edge_y is None else edge_y
+    W, top, w2 = 300.0, 230.0, p.din_w / 2
+    back = p.panel_y + 10.0
+    dash = P.box(-W / 2, W / 2, 0, 12.0, -60.0, 0)                        # pod otworem (półka)
+    dash = dash + P.box(-W / 2, W / 2, 0, back, -6.0, 0)                  # dno kieszeni
+    dash = dash + P.box(-w2 - 40, w2 + 40, 0, back, p.din_h, p.din_h + 4)  # sufit (zamknięty)
+    if brow:
+        dash = dash + P.box(-W / 2, W / 2, -p.brow_protrusion, 12.0, p.din_h, top)  # daszek + ramka zegarów
+    for s in (-1, 1):
+        x0, x1 = sorted((s * w2, s * (w2 + p.side_edge_t)))
+        dash = dash + P.box(x0, x1, 0, ey, 0, p.din_h)                     # ścianka boczna do krawędzi
+        x0, x1 = sorted((s * (w2 + p.side_edge_t), s * W / 2))
+        dash = dash + P.box(x0, x1, 0, 4.0, 0, p.din_h)                    # lico obok otworu
+        x0, x1 = sorted((s * (w2 - p.corner_tab_w), s * w2))
+        dash = dash + P.box(x0, x1, 0, p.corner_tab_t, p.din_h - p.corner_tab_h, p.din_h)  # języczek
+    dash = dash + P.box(-60, 60, p.panel_y, p.panel_y + 4.0, 0, p.panel_h)  # panel na dole
+    for x, z in p.ears_top() + p.ears_low():                              # istniejące otwory
+        dash = dash - P.cyl_y(x, z, 3.0, -1, 13.0)
+    return dash
+
+
+def mock_claw_screws(p: Params) -> list[Part]:
+    """Śruby M4 łapaczy (łeb w gnieździe, nakrętka samokontrująca na końcu) — makieta."""
+    out = []
+    for s in (-1, 1):
+        x, z = p.claw_axis(s)
+        y0 = p.claw_seat_y
+        out.append(P.cyl_y(x, z, 7.0, y0 - 4.0, y0) + P.cyl_y(x, z, 3.9, y0, y0 + p.claw_screw_l)
+                   + P.cyl_y(x, z, 7.6, y0 + p.claw_screw_l - p.jam_nut_h, y0 + p.claw_screw_l))
+    return out
+
+
+def mock_brace(p: Params, tip: float | None = None) -> Part:
+    """Rozpórka tylna: wkręt dociskowy M4 (DIN 916) + gumowa nakładka na końcu; ``tip`` = Y
+    końca nakładki (domyślnie oparta o panel w panel_y)."""
+    tip = p.panel_y if tip is None else tip
+    y1 = tip - p.brace_cap_l
+    return (P.cyl_y(p.brace_x, p.brace_z, 3.9, y1 - p.brace_screw_l, y1)
+            + P.cyl_y(p.brace_x, p.brace_z, 9.0, y1, tip))
 
 
 # ----------------------------------------------------------------------
@@ -139,7 +180,10 @@ def export_all(p: Params, parts: dict[str, Part], out: Path = OUT) -> list[Path]
         s = P.build_spacer(p, x, z)
         s.label = f"{P.TULEJKA}_{i}"
         children.append(s)
-    for label, m in (("MAKIETA_ekran", mock_screen(p)), ("MAKIETA_panel", mock_bar(p))):
+    mocks = [("MAKIETA_ekran", mock_screen(p)), ("MAKIETA_panel", mock_bar(p)),
+             ("MAKIETA_kieszen", mock_dash(p)), ("MAKIETA_rozporka", mock_brace(p))]
+    mocks += [(f"MAKIETA_sruba_lapacza_{i}", m) for i, m in enumerate(mock_claw_screws(p), start=1)]
+    for label, m in mocks:
         m.label = label
         children.append(m)
     asm = Compound(children=children, label="obudowa_headunit_alfa156")

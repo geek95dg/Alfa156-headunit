@@ -16,7 +16,7 @@ from params import Params
 # kolory części po NUMERZE (patrz parts.PART_NUMBERS) i makiet po nazwie
 COLORS = {
     "01": (0.85, 0.55, 0.20),   # wkładka DIN — pomarańczowa
-    "02": (0.80, 0.20, 0.20),   # kliny — czerwone
+    "02": (0.80, 0.20, 0.20),   # łapacze — czerwone
     "03": (0.30, 0.32, 0.36),   # rama — grafit
     "04": (0.9, 0.85, 0.3),     # tulejki — żółte
     "05": (0.35, 0.50, 0.70),   # pokrywa — niebieska
@@ -26,6 +26,7 @@ COLORS = {
     "MAKIETA_ekran": (0.08, 0.10, 0.14),
     "MAKIETA_panel": (0.55, 0.55, 0.58),
     "MAKIETA_deska": (0.80, 0.78, 0.74),
+    "MAKIETA_rozporka": (0.45, 0.45, 0.48),
 }
 
 
@@ -225,13 +226,19 @@ def render_all(p: Params, parts: dict, outdir: Path) -> list[Path]:
                     "Widok z przodu z makietą ekranu i panelu przycisków (03 rama)", "X [mm]", "Z [mm]",
                     view_dir=(0, 1, 0), px_per_mm=4))
 
-    # 2) przekroje boczne: przez środek (pokrętło, przelot kabli) i przez szynę
-    for idx, (cx, opis) in enumerate(((0.0, "x=0 (pokrętło, przelot kabli)"),
-                                      (p.rail_x, f"x={p.rail_x:g} (szyna T 05 w gnieździe 01, śruba blokująca)"),
-                                      (p.wedge_screw_x, f"x={p.wedge_screw_x:g} (śruba klina 02P)")), start=3):
+    # 2) przekroje boczne: przez środek (pokrętło, przelot kabli, rozpórka), przez szynę i przez
+    #    łapacz 02P; z makietą kieszeni (daszek, półka pod otworem, panel na dole)
+    dash_full = B.mock_dash(p)
+    extras = [("MAKIETA_ekran", B.mock_screen(p)), ("MAKIETA_panel", B.mock_bar(p)),
+              ("MAKIETA_deska", dash_full), ("MAKIETA_rozporka", B.mock_brace(p))]
+    extras += [("MAKIETA_sruba", m) for m in B.mock_claw_screws(p)]
+    for idx, (cx, opis) in enumerate(((0.0, "x=0 (pokrętło, przelot kabli, rozpórka tylna do panelu)"),
+                                      (p.rail_x, f"x={p.rail_x:g} (szyna T 05 w gnieździe 01 przed daszkiem)"),
+                                      (p.claw_x, f"x={p.claw_x:g} (śruba i łapacz 02P za krawędzią ścianki)")),
+                                     start=3):
         keep = P.box(cx, 1000, -1000, 1000, -1000, 1000)
         ms = []
-        for n, s in list(real) + [("MAKIETA_ekran", B.mock_screen(p)), ("MAKIETA_panel", B.mock_bar(p))]:
+        for n, s in list(real) + extras:
             c = s & keep
             if c.volume > 1e-3:
                 ms.append(pm(c, n))
@@ -252,32 +259,43 @@ def render_all(p: Params, parts: dict, outdir: Path) -> list[Path]:
         expl.append(pm(s, n))
     out.append(shot(expl, outdir / "07_izometria_tyl_rozstrzelona.png",
                     "Izometria od tyłu, rozstrzelona: zespół 03 rama + 05 pokrywa + 06 nośnik nad "
-                    "01 wkładką z klinami 02 — wsuwanie w dół", view_dir=(-0.9, -1.4, -0.8), px_per_mm=3))
+                    "01 wkładką z łapaczami 02 — wsuwanie w dół (przed daszkiem)", view_dir=(-0.9, -1.4, -0.8), px_per_mm=3))
     out.append(shot(meshes_parts + [scr, bar], outdir / "08_izometria_przod.png",
                     "Izometria od przodu (01 wkładka, 03 rama, 06 nośnik paska)",
                     view_dir=(0.9, 1.6, -0.7), px_per_mm=3))
 
-    # 5) złożenie w kieszeni (deska przecięta w połowie, żeby było widać tuleję)
-    dash = B.mock_dash(p) & P.box(-1000, -20, -1000, 1000, -1000, 1000)
-    ms = meshes_parts + [scr, bar, (*mesh_of(dash), COLORS["MAKIETA_deska"])]
-    out.append(shot(ms, outdir / "09_zlozenie_w_kieszeni.png",
-                    "Złożenie w kieszeni 1DIN (deska przecięta przy x=-20 mm)",
-                    view_dir=(1.3, 1.2, -0.6), px_per_mm=3))
-
-    # 6) wkładka z klinami (z przodu-góry) + kliny rozparte
-    ins = [pm(s, n) for n, s in real if P.part_number(n) in ("01", "02")]
-    out.append(shot(ins, outdir / "10_wkladka_din.png",
-                    "01 wkładka DIN — gniazda szyn T, przelot kabli, 02L/02P kliny rozporowe w oknach",
-                    view_dir=(0.7, 1.0, -0.9), px_per_mm=4))
-    keep = P.box(-1000, 1000, -1000, 1000, -1000, p.wedge_screw_z)
+    # 5) złożenie w kieszeni: przekrój izometryczny — wszystko przecięte w x=0 (lewa połowa),
+    #    widać daszek, ściankę boczną do krawędzi, łapacz 02L za krawędzią, ucho i panel z rozpórką
+    half = P.box(-1000, 0, -1000, 1000, -1000, 1000)
     ms = []
-    for n, s in ((P.WKLADKA, parts[P.WKLADKA]), (P.KLIN_P, P.build_wedge(p, 1, extended=True)),
-                 (P.KLIN_L, P.build_wedge(p, -1))):
-        ms.append(pm(s & keep, n))
-    out.append(shot(ms, outdir / "11_kliny_przekroj.png",
-                    f"Przekrój poziomy z={p.wedge_screw_z:g}: klin 02P ROZPARTY (+{p.wedge_slope * p.wedge_travel:g} mm),"
-                    " 02L cofnięty; śruby M4 od czoła 01", "X [mm]", "Y [mm] (góra obrazka = głąb deski)",
-                    view_dir=(0, 0, -1), up=(0, 1, 0), px_per_mm=4, cut=(2, p.wedge_screw_z)))
+    for n, s in list(real) + [("MAKIETA_ekran", B.mock_screen(p)), ("MAKIETA_panel", B.mock_bar(p)),
+                              ("MAKIETA_deska", dash_full), ("MAKIETA_rozporka", B.mock_brace(p))] + \
+            [("MAKIETA_sruba", m) for m in B.mock_claw_screws(p)]:
+        c = s & half
+        if c.volume > 1e-3:
+            ms.append(pm(c, n))
+    out.append(shot(ms, outdir / "09_zlozenie_w_kieszeni.png",
+                    "Złożenie w kieszeni, przekrój x=0 (makieta wg pomiarów: daszek 20 mm, ścianki boczne do "
+                    f"{p.side_edge_y:g} mm, panel na {p.panel_y:g} mm)", view_dir=(-1.0, 1.1, -0.55),
+                    px_per_mm=3, cut=(0, 0.0)))
+
+    # 6) wkładka z łapaczami + przekroje łapaczy
+    ins = [pm(s, n) for n, s in real if P.part_number(n) in ("01", "02")]
+    ins += [(*mesh_of(m), COLORS["MAKIETA_sruba"]) for m in B.mock_claw_screws(p)]
+    ins.append((*mesh_of(B.mock_brace(p)), COLORS["MAKIETA_rozporka"]))
+    out.append(shot(ins, outdir / "10_wkladka_din.png",
+                    "01 wkładka DIN — gniazda szyn T, przelot kabli, kanały na języczki w narożnikach, "
+                    "02L/02P łapacze (dociągnięte), rozpórka tylna", view_dir=(0.7, 1.0, -0.9), px_per_mm=4))
+    yc = p.claw_y_swing + p.claw_arm_t / 2
+    keep = P.box(-1000, 1000, yc, 1000, -1000, 1000)
+    ms = [pm(parts[P.WKLADKA] & keep, P.WKLADKA),
+          pm(P.build_claw(p, 1, "swung") & keep, P.LAPACZ_P),
+          pm(P.build_claw(p, -1, "retracted") & keep, P.LAPACZ_L)]
+    ms += [(*mesh_of(m & keep), COLORS["MAKIETA_sruba"]) for m in B.mock_claw_screws(p)]
+    out.append(shot(ms, outdir / "11_lapacze_przekroj.png",
+                    f"Przekrój y={yc:g} (widok od czoła): 02L SCHOWANY (do wsuwania), 02P OBRÓCONY na zewnątrz "
+                    f"(wysięg {p.claw_x + p.claw_arm_l - p.sleeve_w / 2:g} mm poza tuleję); śruba w prawo = obrót "
+                    "zgodnie z zegarem", "X [mm]", "Z [mm]", view_dir=(0, 1, 0), px_per_mm=5, cut=(1, yc)))
 
     # 7) przekrój przez gniazdo USB-C (wtyk kątowy wpięty w panel, kanał do pokrywy)
     cx = p.usb_c_x
@@ -342,4 +360,39 @@ def render_all(p: Params, parts: dict, outdir: Path) -> list[Path]:
         out.append(shot(ms, outdir / f"{idx}_przekroj_nosnik_{idx - 14}.png",
                         f"Przekrój {opis}; lewo = przód auta", sec_x, sec_z,
                         view_dir=(1, 0, 0), px_per_mm=5, cut=(0, cx)))
+
+    # 11) wkładka od dołu: uszy kołnierza (dolne), rozpórka, śruby łapaczy
+    ms = [pm(s, n) for n, s in real if P.part_number(n) in ("01", "02")]
+    ms += [(*mesh_of(m), COLORS["MAKIETA_sruba"]) for m in B.mock_claw_screws(p)]
+    ms.append((*mesh_of(B.mock_brace(p)), COLORS["MAKIETA_rozporka"]))
+    out.append(shot(ms, outdir / "17_wkladka_kolnierz_rozporka.png",
+                    "01 od przodu-dołu: kołnierz z uszami (2 pod otworem, 2 w górnych narożnikach — otwory "
+                    "Ø2.5 do rozwiercenia), kanały na łby, 02L/02P, rozpórka tylna M4",
+                    view_dir=(0.8, 1.0, 0.75), px_per_mm=4))
+    xs, zs = p.claw_axis(+1)
+    keep = P.box(-1000, 1000, -1000, 1000, -1000, zs)
+    ms = [pm(parts[P.WKLADKA] & keep, P.WKLADKA), pm(parts[P.LAPACZ_P] & keep, P.LAPACZ_P),
+          (*mesh_of(dash_full & keep & P.box(-1000, 1000, -30, 100, 0.01, 1000)), COLORS["MAKIETA_deska"])]
+    ms += [(*mesh_of(m & keep), COLORS["MAKIETA_sruba"]) for m in B.mock_claw_screws(p)[1:]]
+    out.append(shot(ms, outdir / "18_przekroj_lapacz_z_gory.png",
+                    f"Przekrój poziomy z={zs:g} (oś 02P): łapacz za krawędzią ścianki (y={p.side_edge_y:g}), "
+                    "dociąga kołnierz 01 do ramki; śruba M4×60 od czoła", "X [mm]",
+                    "Y [mm] (góra obrazka = głąb deski)", view_dir=(0, 0, -1), up=(0, 1, 0), px_per_mm=4,
+                    cut=(2, zs)))
+    # 12) wsuwanie Części 2 z góry PRZED daszkiem (przekrój przez szynę)
+    cx = p.rail_x
+    keep = P.box(cx, 1000, -1000, 1000, -1000, 1000)
+    lift = 70.0
+    ms = []
+    for n, s in list(real) + [("MAKIETA_ekran", B.mock_screen(p)), ("MAKIETA_panel", B.mock_bar(p)),
+                              ("MAKIETA_deska", dash_full)]:
+        if n in ("MAKIETA_ekran", "MAKIETA_panel") or (n[:2].isdigit() and P.part_number(n) in upper):
+            s = P.Pos(0, 0, lift) * s
+        c = s & keep
+        if c.volume > 1e-3:
+            ms.append(pm(c, n))
+    out.append(shot(ms, outdir / "19_wsuwanie_przed_daszkiem.png",
+                    f"Część 2 (03+05+06) {lift:g} mm nad pozycją: szyny 05 zjeżdżają w gniazda 01 PRZED "
+                    f"daszkiem (y ≤ {p.brow_y:g}, daszek w y = {p.brow_face_y:g}); przekrój x={cx:g}",
+                    sec_x, sec_z, view_dir=(1, 0, 0), px_per_mm=4, cut=(0, cx)))
     return out
