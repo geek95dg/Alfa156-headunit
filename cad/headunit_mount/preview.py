@@ -19,6 +19,9 @@ COLORS = {
     "czesc2_": (0.30, 0.32, 0.36),  # rama — grafit
     "czesc2b": (0.35, 0.50, 0.70),  # pokrywa — niebieska
     "czesc2c": (0.9, 0.85, 0.3),
+    "czesc2d": (0.25, 0.62, 0.35),  # nośnik panelu — zielony
+    "MAKIETA_uchwyt": (0.75, 0.75, 0.80),
+    "MAKIETA_sruba": (0.15, 0.15, 0.15),
     "MAKIETA_ekran": (0.08, 0.10, 0.14),
     "MAKIETA_panel": (0.55, 0.55, 0.58),
     "MAKIETA_deska": (0.80, 0.78, 0.74),
@@ -26,7 +29,7 @@ COLORS = {
 
 
 def _color(name: str):
-    for k in ("klin", "czesc2b", "czesc2c", "czesc2_", "czesc1"):
+    for k in ("klin", "czesc2b", "czesc2c", "czesc2d", "czesc2_", "czesc1"):
         if k in name:
             return COLORS[k]
     return COLORS.get(name, (0.6, 0.6, 0.6))
@@ -232,4 +235,57 @@ def render_all(p: Params, parts: dict, outdir: Path) -> list[Path]:
     out.append(_save(img, ext, outdir / "12_przekroj_usb_c.png",
                      f"Przekrój przez gniazdo USB-C x={cx:g}{lustro}: wtyk kątowy pod panelem; "
                      "lewo = przód auta", "-Y [mm] (0 = lico kieszeni DIN)", "Z [mm] (0 = dno kieszeni)"))
+
+    # 8) nośnik panelu (Część 2d): montaż poza ramą, rozstrzelony
+    car = parts["czesc2d_nosnik_panelu"]
+    br = B.mock_bracket(p)
+    bar_only = B.mock_bar_only(p, plug=True)
+    screws = []
+    for bx in (-p.bracket_hole_spacing / 2, p.bracket_hole_spacing / 2):   # M4x12 uchwytu
+        screws.append(P.cyl_y(bx, p.bracket_cz, 7.0, p.bar_back_y - 2.8, p.bar_back_y)
+                      + P.cyl_y(bx, p.bracket_cz, 4.0, p.bar_back_y, p.bar_back_y + 12.0))
+    m3 = []
+    for cx in P.usb_layouts(p)["carrier"]:                                 # M3x16 od spodu
+        m3.append(P.cyl_z(cx, p.carrier_screw_y, 5.5, p.carrier_cbore_h - 3.0, p.carrier_cbore_h)
+                  + P.cyl_z(cx, p.carrier_screw_y, 3.0, p.carrier_cbore_h, p.carrier_cbore_h + 16.0))
+    ex = -28.0
+    ms = [(*mesh_of(car), _color("czesc2d")),
+          (*mesh_of(P.Pos(0, ex, 0) * br), COLORS["MAKIETA_uchwyt"]),
+          (*mesh_of(P.Pos(0, 2 * ex, p.bracket_engage + 40.0) * bar_only), COLORS["MAKIETA_panel"])]
+    ms += [(*mesh_of(P.Pos(0, 1.6 * ex, 0) * s), COLORS["MAKIETA_sruba"]) for s in screws]
+    ms += [(*mesh_of(P.Pos(0, 0, -25.0) * s), COLORS["MAKIETA_sruba"]) for s in m3]
+    img, ext = render(ms, (0.25, 1.0, -0.35), px_per_mm=4)
+    out.append(_save(img, ext, outdir / "13_nosnik_rozstrzelony.png",
+                     "Nośnik panelu (zielony) poza ramą: 1) uchwyt 175 → 2x M4×12, 2) panel Z GÓRY, "
+                     "3) całość od przodu w ramę, 4) 2x M3 od spodu",
+                     "", ""))
+
+    # 9) wsuwanie nośnika z panelem od przodu (rama + pokrywa złożone), widok z przodu-z boku
+    unit = [car, B.mock_bar(p, bracket=True, plug=True)]
+    ms = [(*mesh_of(s), _color(n)) for n, s in real if n.startswith("czesc2") and "nosnik" not in n]
+    ms += [(*mesh_of(P.Pos(0, -45.0, 0) * unit[0]), _color("czesc2d")),
+           (*mesh_of(P.Pos(0, -45.0, 0) * unit[1]), COLORS["MAKIETA_panel"])]
+    img, ext = render(ms, (0.8, 1.4, -0.9), px_per_mm=3)
+    out.append(_save(img, ext, outdir / "14_nosnik_wsuwanie_od_przodu.png",
+                     "Nośnik + uchwyt + panel z wpiętym USB-C wsuwane OD PRZODU przez otwór w ramie "
+                     "(wysunięte 45 mm)", "", ""))
+
+    # 10) przekroje: przez tuleję M4 uchwytu i przez wkręt M3 od spodu
+    seated = list(real) + [("MAKIETA_panel", B.mock_bar(p, bracket=False, plug=True)),
+                           ("MAKIETA_uchwyt", br)] + [("MAKIETA_sruba", s) for s in screws + m3]
+    for idx, (cx, opis) in enumerate(((p.bracket_hole_spacing / 2,
+                                       f"x={p.bracket_hole_spacing / 2:g} (śruba M4 uchwytu, nakrętka w tulei nośnika)"),
+                                      (P.usb_layouts(p)["carrier"][1],
+                                       f"x={P.usb_layouts(p)['carrier'][1]:g} (wkręt M3 od spodu ramy we wtopkę nośnika)")),
+                                     start=15):
+        keep = P.box(cx, 1000, -1000, 1000, -1000, 1000)
+        ms = []
+        for n, s in seated:
+            c = s & keep
+            if c.volume > 1e-3:
+                ms.append((*mesh_of(c), _color(n)))
+        img, ext = render(ms, (1, 0, 0), px_per_mm=5, cut=(0, cx))
+        out.append(_save(img, ext, outdir / f"{idx}_przekroj_nosnik_{idx - 14}.png",
+                         f"Przekrój {opis}; lewo = przód auta", "-Y [mm] (0 = lico kieszeni DIN)",
+                         "Z [mm] (0 = dno kieszeni)"))
     return out

@@ -42,6 +42,11 @@ def insert(parts):
 
 
 @pytest.fixture(scope="module")
+def carrier(parts):
+    return parts["czesc2d_nosnik_panelu"]
+
+
+@pytest.fixture(scope="module")
 def split_frames():
     return P.build_frame(DEFAULT.with_(split_frame=True))
 
@@ -218,6 +223,33 @@ def _usb_check(q, frame, cover, insert):
                          q.cover_back_y - 0.1) - P.cyl_y(sx, q.cover_screw_z, q.screw_m3_clear + 0.1,
                                                          q.cover_in_y - 1, q.cover_back_y + 1)
         assert inter(cover, ring_c) > 0.9 * vol(ring_c), sx
+    _carrier_screw_check(q, frame, P.build_carrier(q))
+
+
+def _carrier_screw_check(q, frame, carrier):
+    """Wkręty M3 nośnika od spodu ramy: przelot przez pełną półkę (nie przez wycięcie USB-C),
+    łeb w pogłębieniu, wtopka w stopce nośnika z pełną ścianką."""
+    cs = P.usb_layouts(q)["carrier"]
+    assert len(cs) == 2 and cs[0] < 0 < cs[1]
+    y = q.carrier_screw_y
+    for cx in cs:
+        assert q.bracket_w / 2 < abs(cx) < q.bar_w / 2
+        # trzpień M3 (od łba w pogłębieniu do końca wtopki) — bez kolizji
+        bolt = P.cyl_z(cx, y, 2.9, -1, q.bar_z0 + q.insert_m3_l)
+        assert inter(frame, bolt) < EPS and inter(carrier, bolt) < EPS, cx
+        head = P.cyl_z(cx, y, 5.6, -1, q.carrier_cbore_h - 0.05)
+        assert inter(frame, head) < EPS, cx
+        # pełny materiał półki wokół przelotu (wkręt dociska nośnik do półki)
+        ring_f = P.cyl_z(cx, y, q.screw_m3_clear + 2.0, q.carrier_cbore_h + 0.1, q.bar_z0 - 0.1) - \
+            P.cyl_z(cx, y, q.screw_m3_clear + 0.1, -5, 50)
+        assert inter(frame, ring_f) > 0.95 * vol(ring_f), cx
+        # ścianka wokół wtopki M3 w stopce nośnika (>= 1.2 mm)
+        ring_c = P.cyl_z(cx, y, q.insert_m3_d + 2.4, q.bar_z0 + 0.1, q.bar_z0 + q.carrier_insert_depth) - \
+            P.cyl_z(cx, y, q.insert_m3_d + 0.1, -5, 80)
+        assert inter(carrier, ring_c) > 0.98 * vol(ring_c), cx
+        # wtopka nośnika i wtopki M3 pokrywy w półce się nie przecinają
+        for sx in P.usb_layouts(q)["screws"]:
+            assert abs(sx - cx) >= q.insert_m3_d / 2 + q.screw_m3_clear / 2 + 1.2, (sx, cx)
 
 
 def test_usb_c_default_measured_position(p):
@@ -336,8 +368,8 @@ def test_heat_set_holes_deep_enough(p):
 
 def test_mockups_fit_screen_and_bar(parts, p):
     from cad.headunit_mount import build as B
-    scr, bar = B.mock_screen(p), B.mock_bar(p)
-    for n in ("czesc2_rama", "czesc2b_pokrywa"):
+    scr, bar = B.mock_screen(p), B.mock_bar(p, plug=True)
+    for n in ("czesc2_rama", "czesc2b_pokrywa", "czesc2d_nosnik_panelu"):
         assert inter(parts[n], scr) < EPS, n
         assert inter(parts[n], bar) < EPS, n
     assert p.cavity_depth >= p.cavity_min
@@ -369,3 +401,131 @@ def test_rear_cable_route_from_connector_windows(parts, p):
     for i, rod in enumerate(rods):
         for s in solids:
             assert inter(s, rod) < EPS, i
+
+
+# ----------------------------------------------------------------------
+# Część 2d — nośnik panelu (uchwyt 175 przykręcany poza ramą, panel z góry, całość od przodu)
+# ----------------------------------------------------------------------
+def test_carrier_single_solid_fits_bed(carrier, p):
+    assert len(carrier.solids()) == 1 and carrier.is_valid
+    posed = P.print_pose("czesc2d_nosnik_panelu", carrier)
+    bb = posed.bounding_box()
+    assert abs(bb.min.Z) < 1e-6
+    # stojąco: spód (wtopki M3) na stole, długi bok wzdłuż X; brim 5 mm się mieści
+    assert bb.size.Z == pytest.approx(p.bar_h)
+    assert _fits((bb.size.X, bb.size.Y, bb.size.Z), p, 5.0)
+    # spód jest płaski (leży na stole i na półce ramy)
+    foot = carrier & P.box(-500, 500, -500, 500, p.bar_z0 - 1, p.bar_z0 + 0.2)
+    assert vol(foot) > 0.2 * 0.9 * (2 * (p.bar_w / 2 - p.carrier_end_gap) * p.carrier_t)
+
+
+def test_carrier_bracket_holes(carrier, p):
+    """Otwory M4 uchwytu 175: osie w +/-40 mm (rozstaw 80), Z = oś uchwytu, gniazdo nakrętki od tyłu."""
+    from cad.headunit_mount import build as B
+    assert p.bracket_hole_spacing == pytest.approx(80.0)
+    y0, y1 = p.carrier_y0, p.carrier_boss_y1
+    for bx in (-40.0, 40.0):
+        axis = P.cyl_y(bx, p.bracket_cz, p.screw_m4_clear - 0.2, y0 - 0.5, y1 + 0.5)
+        assert inter(carrier, axis) < EPS, bx
+        ring = P.cyl_y(bx, p.bracket_cz, p.screw_m4_clear + 3.0, y0 + 0.1, y1 - p.nut_m4_t - 0.6) - \
+            P.cyl_y(bx, p.bracket_cz, p.screw_m4_clear + 0.1, y0 - 1, y1 + 1)
+        assert inter(carrier, ring) > 0.98 * vol(ring), bx
+        nut = P.hex_y(bx, p.bracket_cz, p.nut_m4_af, y1 - p.nut_m4_t, y1 + 0.5)
+        assert inter(carrier, nut) < EPS, bx
+        # otwór uchwytu pokrywa się z otworem nośnika
+        hole = P.cyl_y(bx, p.bracket_cz, p.bracket_hole_d - 0.2, p.bar_back_y - 0.5, p.carrier_y0 + 0.5)
+        assert inter(B.mock_bracket(p), hole) < EPS, bx
+    # śruba M4x12 od czoła uchwytu: łapie całą nakrętkę, nie dobija do wkładki
+    tip = p.bar_back_y + 12.0
+    assert tip >= y1 and tip < p.nose_y
+
+
+def test_bracket_on_carrier_and_bar_slides_down_from_above(carrier, p):
+    """Poza ramą: uchwyt przykręcony do przodu nośnika (styk, bez kolizji), panel nasuwany
+    z góry — nośnik nie przeszkadza na całej drodze."""
+    from cad.headunit_mount import build as B
+    br = B.mock_bracket(p)
+    assert inter(carrier, br) < EPS
+    assert inter(P.Pos(0, 0.1, 0) * br, carrier) > EPS  # uchwyt leży na płycie nośnika
+    bar = B.mock_bar_only(p, plug=False)
+    assert inter(bar, br) < EPS
+    for dz in (0.0, 2.0, 5.0, 10.0, p.bracket_engage, p.bracket_engage + 10.0):
+        assert inter(P.Pos(0, 0, dz) * bar, carrier) < EPS, dz
+
+
+@pytest.mark.parametrize("ux", (27.5, -27.5))
+def test_carrier_with_bar_slides_in_from_front(parts, p, ux):
+    """Nośnik + uchwyt + panel z pokrętłem + WPIĘTE wtyki USB-C (oba możliwe gniazda)
+    wsuwane od przodu przez otwór w ramie (rama + pokrywa już złożone)."""
+    from cad.headunit_mount import build as B
+    q = p.with_(usb_c_x=ux)
+    frame, cover = P.build_frame_whole(q), P.build_cover(q)
+    unit = [P.build_carrier(q), B.mock_bar(q, bracket=True, plug=True)]
+    for dy in (0.0, -0.5, -1.0, -3.0, -5.0, -8.0, -10.0, -15.0, -20.0, -25.0, -30.0, -35.0, -40.0):
+        for u in unit:
+            moved = P.Pos(0, dy, 0) * u
+            assert inter(frame, moved) < EPS, ("rama", dy)
+            assert inter(cover, moved) < EPS, ("pokrywa", dy)
+    # cały nośnik mieści się w obrysie otworu panelu (X, Z)
+    bb = unit[0].bounding_box()
+    assert bb.max.X <= p.bar_w / 2 + p.bar_clr and bb.min.Z >= p.bar_z0 - 1e-6
+    assert bb.max.Z <= p.bar_open_z1
+
+
+def test_carrier_seated_and_located(parts, carrier, p):
+    """Złożone: nośnik leży na półce ramy, tyłem oparty o pokrywę (stop), tuleje w oknach
+    pokrywy, bez kolizji z ramą, pokrywą, wkładką, wtykami USB-C i panelem."""
+    from cad.headunit_mount import build as B
+    for n, s in parts.items():
+        if n != "czesc2d_nosnik_panelu" and "tulejka" not in n:
+            assert inter(carrier, s) < EPS, n
+    assert inter(carrier, B.mock_bar(p, bracket=True, plug=True)) < EPS
+    for x in P.usb_socket_xs(p):
+        assert inter(carrier, B.mock_plug(p, x)) < EPS, x
+    # stopy: w dół (półka ramy) i do tyłu (pokrywa)
+    assert inter(P.Pos(0, 0, -0.1) * carrier, parts["czesc2_rama"]) > EPS
+    assert inter(P.Pos(0, 0.1, 0) * carrier, parts["czesc2b_pokrywa"]) > EPS
+    # tuleje M4 siedzą w oknach pokrywy (luz na boki, nie wystają za pokrywę)
+    for dx in (-p.carrier_boss_clr - 0.1, p.carrier_boss_clr + 0.1):
+        assert inter(P.Pos(dx, 0, 0) * carrier, parts["czesc2b_pokrywa"]) > EPS, dx
+    assert carrier.bounding_box().max.Y < p.cover_back_y
+
+
+def test_bar_position_unchanged(p):
+    """Panel stoi tak jak wcześniej względem ramy: front cofnięty 1.5 mm, dół na półce."""
+    from cad.headunit_mount import build as B
+    assert p.bar_front_y == pytest.approx(p.frame_y0 + 1.5)
+    assert p.bar_recess == pytest.approx(1.5)
+    # korpus panelu (bez pokrętła i klawiszy przed frontem)
+    body = B.mock_bar(p, bracket=False) & P.box(-500, 500, p.bar_front_y + 0.1, 500, -500, 500)
+    bb = body.bounding_box()
+    assert bb.min.Z == pytest.approx(p.bar_z0) and bb.max.Z == pytest.approx(p.bar_z0 + p.bar_h)
+    assert bb.max.Y == pytest.approx(p.bar_back_y)
+    # łańcuch w Y: panel | uchwyt | nośnik | pokrywa — bez luzów i bez wcisku
+    assert p.bar_back_y + p.bracket_t + p.carrier_t == pytest.approx(p.cover_in_y)
+
+
+def test_carrier_screws_from_below(frame, carrier, p):
+    _carrier_screw_check(p, frame, carrier)
+    # wkręt M3x16 z łbem w pogłębieniu: koniec w otworze wtopki, nie przebija nośnika
+    tip = p.carrier_cbore_h + 16.0
+    assert p.bar_z0 + p.insert_m3_l <= tip <= p.bar_z0 + p.carrier_insert_depth - 0.5
+    assert p.bar_z0 + p.carrier_insert_depth < p.bar_z0 + p.bar_h - 2.0
+
+
+def test_receiver_cable_path(parts, p):
+    """Kabel odbiornika panelu: nad uchwytem, przez wycięcie nośnika, otwór kablowy pokrywy
+    do przelotu wkładki."""
+    zc = p.bar_z0 + p.bar_h - p.carrier_notch_h / 2 + 0.5
+    rod = P.box(-2, 2, p.bar_back_y + 0.2, p.front_block + 5, zc - 1.0, zc + 1.0)
+    assert zc - 1.0 > p.bracket_cz + p.bracket_h / 2
+    for n, s in parts.items():
+        if "tulejka" not in n:
+            assert inter(s, rod) < EPS, n
+
+
+def test_split_frame_with_carrier_screws(split_frames, p):
+    xs = P.usb_layouts(p)["carrier"]
+    for half in split_frames:
+        for cx in xs:
+            assert inter(half, P.cyl_z(cx, p.carrier_screw_y, 2.9, -1, p.bar_z0 + 1)) < EPS

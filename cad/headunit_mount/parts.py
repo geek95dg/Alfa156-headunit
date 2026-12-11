@@ -10,6 +10,8 @@ Części:
   Część 2   ``build_frame``    — rama: rant nad szybą, kieszeń szyby, pasek panelu
   Część 2b  ``build_cover``    — pokrywa tylna ramy z szynami „T”, żebrami, odbojnikami
   Część 2c  ``build_spacer``   — tulejka dystansowa M2.5 (x4) słupek ekranu <-> pokrywa
+  Część 2d  ``build_carrier``  — nośnik panelu: uchwyt 175 przykręcany POZA ramą, panel nasuwany
+                                 z góry, całość wsuwana od przodu i przykręcana od spodu ramy
 """
 
 from __future__ import annotations
@@ -180,9 +182,11 @@ def usb_layouts(p: Params) -> dict:
         socks.append({"x": ux, "slot": (max(ux - uw, -lim), min(ux + uw, lim)),
                       "target": max(-tmax, min(tmax, ux)), "y0": y0, "z0": z0})
 
-    # strefy zakazane dla wtopek M3 (wycięcia na wtyki, scalone gdy się nakładają)
+    carrier = carrier_screw_xs(p, socks)
+    # strefy zakazane dla wtopek M3 (wycięcia na wtyki + wkręty nośnika, scalone gdy się nakładają)
     zones = []
-    for a0, a1 in sorted(s["slot"] for s in socks):
+    spans = [s["slot"] for s in socks] + [(c - 1.0, c + 1.0) for c in carrier]
+    for a0, a1 in sorted(spans):
         if zones and a0 - m <= zones[-1][1] + m:
             zones[-1] = (zones[-1][0], max(zones[-1][1], a1))
         else:
@@ -216,16 +220,45 @@ def usb_layouts(p: Params) -> dict:
         s["lane"], s["cross"] = lane, cross
 
     for x in screws:
-        if abs(x) > screw_lim or any(clash(x, s["cross"]) or clash(x, s["slot"]) for s in socks):
+        if abs(x) > screw_lim or any(clash(x, s["cross"]) or clash(x, s["slot"]) for s in socks) \
+                or any(clash(x, (c - 1.0, c + 1.0)) for c in carrier):
             raise ValueError(f"USB-C: wkręt pokrywy x={x:.1f} koliduje z wycięciem — "
                              "zmniejsz usb_c_tol, wyłącz usb_c_mirror albo zmień cover_screw_x")
     if p.split_frame:
         spans = []
         for s in socks:
             spans += [s["slot"], s["cross"]] + ([s["lane"][:2]] if s["lane"] else [])
+        spans += [(c - p.carrier_cbore_d / 2, c + p.carrier_cbore_d / 2) for c in carrier]
         if any(sp[0] - 3 < p.split_x + 10 and sp[1] + 3 > p.split_x - 2 for sp in spans):
             raise ValueError("USB-C: wycięcie trafia w złącze ramy dzielonej — zmień split_x")
-    return {"sockets": socks, "screws": screws}
+    return {"sockets": socks, "screws": screws, "carrier": carrier}
+
+
+def carrier_screw_xs(p: Params, socks: list[dict]) -> list[float]:
+    """Osie wkrętów M3 nośnika panelu (od spodu ramy) — w stopkach poza uchwytem 175.
+
+    Najbliżej ``carrier_screw_x``, ale z dala od wycięć USB-C w półce (wkręt musi iść
+    przez pełny materiał półki). Gdy się nie da — ValueError z opisem."""
+    lo = p.bracket_w / 2 + p.carrier_foot_gap + p.insert_m3_d / 2 + 2.0
+    hi = p.bar_w / 2 - p.carrier_end_gap - p.insert_m3_d / 2 - 2.0
+    if lo > hi:
+        raise ValueError("nośnik: brak miejsca na stopki poza uchwytem — sprawdź bracket_w i bar_w")
+    mc = p.carrier_cbore_d / 2 + 1.5
+    spans = []
+    cw = p.usb_cable_w
+    for k in socks:
+        (a0, a1), t = k["slot"], k["target"]
+        # wycięcie na wtyk + kanał boczny/przejście kabla do przelotu (wszystko przez półkę)
+        spans += [k["slot"], (min(a0, t - cw / 2) - 1.0, max(a1, t + cw / 2) + 1.0)]
+    out = []
+    for sgn in (-1, 1):
+        cands = [lo + i * 0.25 for i in range(int((hi - lo) / 0.25) + 1)] + [hi]
+        ok = [x for x in cands if not any(a - mc < sgn * x < b + mc for a, b in spans)]
+        if not ok:
+            raise ValueError("USB-C: wycięcie trafia w stopkę nośnika panelu (wkręty M3 od spodu) — "
+                             "zmień usb_c_x/usb_c_tol albo carrier_screw_x")
+        out.append(sgn * min(ok, key=lambda x: abs(x - p.carrier_screw_x)))
+    return out
 
 
 def usb_layout(p: Params) -> dict:
@@ -297,6 +330,10 @@ def build_frame_whole(p: Params = DEFAULT) -> Part:
     for sx in u["screws"]:
         cuts.append(cyl_y(sx, p.cover_screw_z, p.insert_m3_d,
                           p.cover_in_y - p.insert_m3_l - 1.0, p.cover_in_y + 0.01))
+    # wkręty M3 nośnika panelu: od spodu przez półkę (łeb schowany w pogłębieniu)
+    for cx in u["carrier"]:
+        cuts.append(cyl_z(cx, p.carrier_screw_y, p.screw_m3_clear, -1, p.bar_z0 + 0.01))
+        cuts.append(cyl_z(cx, p.carrier_screw_y, p.carrier_cbore_d, -1, p.carrier_cbore_h))
 
     for c in cuts:
         body = body - c
@@ -384,10 +421,9 @@ def build_cover(p: Params = DEFAULT) -> Part:
         # wtopki odbojników
         cuts.append(cyl_y(s * p.bumper_x, p.bumper_z, 5.6, yb + p.bumper_boss_l - 9.0,
                           yb + p.bumper_boss_l + 1))
-        # śruby M4 uchwytu panelu: otwór + gniazdo nakrętki od tyłu
+        # okna na tuleje M4 nośnika panelu (nakrętki uchwytu 175 siedzą w tulejach nośnika)
         bx = s * p.bracket_hole_spacing / 2
-        cuts.append(cyl_y(bx, p.knob_cz, p.screw_m4_clear, yi - 1, yb + 1))
-        cuts.append(hex_y(bx, p.knob_cz, p.nut_m4_af + 0.3, yb - 2.0, yb + 1))
+        cuts.append(cyl_y(bx, p.bracket_cz, p.carrier_boss_d + 2 * p.carrier_boss_clr, yi - 1, yb + 1))
     u = usb_layouts(p)
     for sx in u["screws"]:
         # wkręty M3 dół pokrywy -> półka ramy
@@ -495,7 +531,7 @@ def build_insert(p: Params = DEFAULT) -> Part:
         ly = p.lock_y
         cuts.append(cyl_z(s * p.rail_x, ly, p.screw_m4_clear, -1, p.rail_z0 + 0.01))
         cuts.append(cyl_z(s * p.rail_x, ly, p.screw_m4_head_d, -1, 4.0))
-        # rowki na nakrętki uchwytu panelu (wystają z pokrywy) — otwarte od góry
+        # rowki na końcówki śrub M4 uchwytu panelu (z tulei nośnika) — otwarte od góry
         bx = s * p.bracket_hole_spacing / 2
         cuts.append(box(bx - 7, bx + 7, yn - 1, yn + 6.0, p.knob_cz - 8, Hs + 1))
         # śruby klinów: łeb od frontu, przelot przez blok i rampę
@@ -563,6 +599,48 @@ def build_spacer(p: Params = DEFAULT, x: float = 0.0, z: float = 0.0) -> Part:
 
 
 # ----------------------------------------------------------------------
+# Część 2d — nośnik panelu przycisków
+# ----------------------------------------------------------------------
+def build_carrier(p: Params = DEFAULT) -> Part:
+    """Nośnik panelu: płyta za uchwytem 175 (tuleje M4 z gniazdami nakrętek) + stopki
+    poza końcami uchwytu z wtopkami M3 od spodu.
+
+    Cały nośnik mieści się w obrysie panelu (x, z), więc wsuwa się z panelem przez otwór
+    w ramie od przodu. Siedzi na półce ramy (z = bar_z0), tyłem oparty o pokrywę (stop w Y),
+    tuleje M4 wchodzą w okna pokrywy.
+    """
+    u = usb_layouts(p)
+    yb = p.cover_in_y                  # tył płyty (oparcie o pokrywę)
+    yp = p.carrier_y0                  # przód płyty (oparcie uchwytu 175)
+    yf = p.bar_back_y + p.carrier_clr  # przód stopek
+    x1 = p.bar_w / 2 - p.carrier_end_gap
+    xf = p.bracket_w / 2 + p.carrier_foot_gap
+    z0, z1 = p.bar_z0, p.bar_z0 + p.bar_h
+    if abs(p.bracket_dz) > (p.bar_h - p.bracket_h) / 2 + 1e-9:
+        raise ValueError("bracket_dz: uchwyt wystaje poza wysokość panelu")
+    body = box(-x1, x1, yp, yb, z0, z1)
+    for s in (-1, 1):
+        body = body + box(s * xf, s * x1, yf, yp + 0.01, z0, z1)
+        body = body + cyl_y(s * p.bracket_hole_spacing / 2, p.bracket_cz, p.carrier_boss_d,
+                            yb - 0.5, p.carrier_boss_y1)
+    cuts = []
+    nut_d = p.nut_m4_t + 0.4
+    for s in (-1, 1):
+        bx = s * p.bracket_hole_spacing / 2
+        cuts.append(cyl_y(bx, p.bracket_cz, p.screw_m4_clear, yp - 1, p.carrier_boss_y1 + 1))
+        cuts.append(hex_y(bx, p.bracket_cz, p.nut_m4_af + 0.3, p.carrier_boss_y1 - nut_d,
+                          p.carrier_boss_y1 + 1))
+    for cx in u["carrier"]:
+        cuts.append(cyl_z(cx, p.carrier_screw_y, p.insert_m3_d, z0 - 1, z0 + p.carrier_insert_depth))
+    # wycięcie na kabel odbiornika panelu: nad uchwytem -> otwór kablowy pokrywy -> przelot
+    nw = p.carrier_notch_w / 2
+    cuts.append(box(-nw, nw, yp - 1, yb + 1, z1 - p.carrier_notch_h, z1 + 1))
+    for c in cuts:
+        body = body - c
+    return _single(body)
+
+
+# ----------------------------------------------------------------------
 # Złożenie i orientacja do druku
 # ----------------------------------------------------------------------
 def check_tilt(p: Params) -> None:
@@ -586,6 +664,7 @@ def build_all(p: Params = DEFAULT) -> dict[str, Part]:
         parts["czesc2_rama_lewa"], parts["czesc2_rama_prawa"] = frames
     parts["czesc2b_pokrywa"] = build_cover(p)
     parts["czesc2c_tulejka"] = build_spacer(p, *p.standoffs()[0])
+    parts["czesc2d_nosnik_panelu"] = build_carrier(p)
     return parts
 
 
@@ -593,9 +672,10 @@ def print_pose(name: str, part: Part) -> Part:
     """Ustawienie do druku: płaska powierzchnia na stole (z=0), środek w (0,0).
 
     - rama, pokrywa, wkładka, tulejka: licem/powierzchnią wewnętrzną (-Y) w dół,
-    - kliny: profilem w dół (oś Z bez zmian).
+    - kliny: profilem w dół (oś Z bez zmian),
+    - nośnik panelu: stojąco, spodem (stopki z wtopkami M3) na stole — jak w złożeniu.
     """
-    if "klin" in name:
+    if "klin" in name or "nosnik" in name:
         posed = part
     else:
         posed = Rot(90, 0, 0) * part   # -Y -> -Z

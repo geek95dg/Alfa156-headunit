@@ -76,9 +76,23 @@ def mock_bar(p: Params, bracket: bool = True, plug: bool = False) -> Part:
         for x in P.usb_socket_xs(p):
             bar = bar + mock_plug(p, x)
     if bracket:
-        bar = bar + P.box(-p.bracket_w / 2, p.bracket_w / 2, y0 + p.bar_d, p.cover_in_y,
-                          p.knob_cz - p.bracket_h / 2, p.knob_cz + p.bracket_h / 2)
+        bar = bar + mock_bracket(p)
     return bar
+
+
+def mock_bracket(p: Params) -> Part:
+    """Uchwyt 175 x 16 (z 2 otworami Ø5) przykręcony do przodu nośnika (Część 2d)."""
+    br = P.box(-p.bracket_w / 2, p.bracket_w / 2, p.bar_back_y, p.carrier_y0,
+               p.bracket_cz - p.bracket_h / 2, p.bracket_cz + p.bracket_h / 2)
+    for s in (-1, 1):
+        br = br - P.cyl_y(s * p.bracket_hole_spacing / 2, p.bracket_cz, p.bracket_hole_d,
+                          p.bar_back_y - 1, p.carrier_y0 + 1)
+    return br
+
+
+def mock_bar_only(p: Params, plug: bool = False) -> Part:
+    """Sam panel (bez uchwytu) — do pokazania nasuwania z góry."""
+    return mock_bar(p, bracket=False, plug=plug)
 
 
 def mock_dash(p: Params) -> Part:

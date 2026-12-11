@@ -106,6 +106,10 @@ class Params:
     bracket_t: float = 3.0          # ZMIERZ grubość uchwytu
     bracket_hole_spacing: float = 80.0  # zmierzone
     bracket_hole_d: float = 5.0     # zmierzone -> śruby M4
+    # Panel NASUWA SIĘ na przykręcony uchwyt OD GÓRY (gniazda „T” w tylnej ściance panelu są
+    # otwarte od dołu). Uchwyt przykręca się do nośnika (Część 2d) POZA ramą, potem panel z góry.
+    bracket_dz: float = 0.0         # ZMIERZ środek otworów uchwytu względem środka wysokości panelu (panel nasunięty do oporu, + w górę)
+    bracket_engage: float = 18.0    # ZMIERZ o ile trzeba podnieść panel, żeby zszedł z uchwytu (długość gniazd T + zapas)
     # gniazdo ładowania USB-C w spodzie panelu (kabel kątowy na stałe)
     usb_c_x: float = 27.5           # ZMIERZ 27,5 mm od środka paska (zmierzone); strona nieznana -> usb_c_mirror
     usb_c_y: float = 10.0           # ZMIERZ odległość osi gniazda od frontu panelu
@@ -119,6 +123,24 @@ class Params:
     usb_plug_run: float = 15.0      # długość korpusu wtyku zagiętego do tyłu
     usb_plug_h: float = 8.0         # wysokość korpusu pod panelem (kątowe overmoldy 7-8 mm + wystawanie)
     usb_cable_w: float = 6.0        # kanał na sam kabel (gdy gniazdo jest daleko od środka)
+
+    # ------------------------------------------------------------------
+    # Nośnik panelu (Część 2d): płyta za uchwytem 175, wsuwana razem z panelem OD PRZODU
+    # przez otwór panelu w ramie, przykręcana od SPODU ramy 2x M3 we wtopki
+    # ------------------------------------------------------------------
+    carrier_t: float = 5.0          # grubość płyty nośnika (rama robi się o tyle głębsza)
+    carrier_clr: float = 0.3        # luz stopek nośnika do tylnej ścianki panelu
+    carrier_end_gap: float = 2.0    # nośnik krótszy od panelu o tyle z każdej strony
+    carrier_foot_gap: float = 1.0   # luz między końcem uchwytu 175 a stopką nośnika
+    carrier_boss_d: float = 11.0    # tuleje M4 uchwytu (z gniazdem nakrętki od tyłu)
+    carrier_boss_clr: float = 0.4   # luz tulei w oknie pokrywy (na promień)
+    carrier_boss_gap: float = 0.3   # tuleja kończy się tyle przed tyłem pokrywy
+    carrier_screw_x: float = 112.0  # wkręty M3 od spodu ramy (+/-), poza uchwytem 175
+    carrier_insert_depth: float = 10.0  # otwór na wtopkę M3 w stopce (wtopka 5.7 + zapas na śrubę)
+    carrier_cbore_d: float = 6.5    # pogłębienie na łeb M3 w spodzie ramy
+    carrier_cbore_h: float = 4.0    # głębokość pogłębienia (łeb M3 3 mm schowany)
+    carrier_notch_w: float = 20.0   # wycięcie w górnej krawędzi na kabel odbiornika panelu
+    carrier_notch_h: float = 6.0    # wysokość wycięcia (od góry nośnika w dół)
 
     # ------------------------------------------------------------------
     # Pokrywa tylna (Część 2B) z szynami
@@ -259,7 +281,7 @@ class Params:
 
     @property
     def frame_y0(self) -> float:      # lico ramy
-        return self.cover_in_y - (self.bar_recess + self.bar_d + self.bracket_t)
+        return self.cover_in_y - (self.bar_recess + self.bar_d + self.bracket_t + self.carrier_t)
 
     @property
     def frame_d(self) -> float:
@@ -276,6 +298,26 @@ class Params:
     @property
     def bar_front_y(self) -> float:
         return self.frame_y0 + self.bar_recess
+
+    @property
+    def bar_back_y(self) -> float:    # tylna ścianka panelu (= przód uchwytu 175)
+        return self.bar_front_y + self.bar_d
+
+    @property
+    def carrier_y0(self) -> float:    # przód płyty nośnika (= tył uchwytu 175)
+        return self.cover_in_y - self.carrier_t
+
+    @property
+    def bracket_cz(self) -> float:    # oś otworów uchwytu (Z)
+        return self.knob_cz + self.bracket_dz
+
+    @property
+    def carrier_screw_y(self) -> float:  # oś wkrętów M3 nośnika (środek stopki)
+        return (self.bar_back_y + self.carrier_clr + self.cover_in_y) / 2
+
+    @property
+    def carrier_boss_y1(self) -> float:  # koniec tulei M4 (w oknie pokrywy)
+        return self.cover_back_y - self.carrier_boss_gap
 
     @property
     def spacer_len(self) -> float:    # tulejka między słupkiem a pokrywą
