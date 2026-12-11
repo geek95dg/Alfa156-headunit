@@ -2,7 +2,7 @@ Lista części obudowy (numer = kolejność montażu; szczegóły w README.md)
 
 Nr   Część                                        Szt.  Plik (STL do druku / STEP do Fusion)          Ułożenie na stole                             Obrys X × Y × wys. [mm]
 ---  -------------------------------------------  ----  --------------------------------------------  --------------------------------------------  -----------------------
-01   Wkładka DIN                                  1     01_wkladka_din.stl/.step                      czołem w dół (tuleja pionowo)                 182.0 × 67.2 × 112.0
+01   Wkładka DIN                                  1     01_wkladka_din.stl/.step                      czołem w dół (tuleja pionowo)                 191.5 × 67.2 × 112.0
 02L  Łapacz lewy                                  1     02L_lapacz_lewy.stl/.step                     przodem ramienia w dół (płasko)               23.3 × 12.6 × 14.0
 02P  Łapacz prawy                                 1     02P_lapacz_prawy.stl/.step                    przodem ramienia w dół (płasko)               23.3 × 12.6 × 14.0
 03   Rama                                         1     03_rama.stl/.step                             licem w dół                                   265.9 × 174.0 × 42.5

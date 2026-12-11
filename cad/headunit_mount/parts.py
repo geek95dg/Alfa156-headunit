@@ -559,16 +559,21 @@ def claw_arm_box(p: Params, deg: float, y0: float, y1: float, c: float = 0.0) ->
     return Pos(xs, 0, zs) * Rot(0, -deg, 0) * local
 
 
-def claw_sweep(p: Params, y0: float, y1: float, c: float | None = None) -> Part:
+def claw_sweep(p: Params, y0: float, y1: float, c: float | None = None,
+               y_slot: float | None = None) -> Part:
     """Kanał obrotu prawego ramienia łapacza: od pozycji schowanej (claw_retract_deg, do góry
     i lekko do środka) do poziomej na zewnątrz (0 st.), w zakresie Y y0..y1, z luzem.
-    Krawędzie kanału są ogranicznikami obrotu (0 st. i claw_retract_deg)."""
+    Krawędzie kanału są ogranicznikami obrotu (0 st. i claw_retract_deg).
+
+    ``y_slot`` (< y0): tylko szczelina POZIOMA (0 st.) sięga do przodu aż do y_slot — ramię,
+    które się nie obróciło, nie pojedzie do przodu (od razu staje, nie udaje docisku)."""
     c = p.claw_clr if c is None else c
     xs, zs = p.claw_axis(+1)
     r = p.claw_arm_l + c
     hw = p.claw_arm_w / 2 + c
     quarter = cyl_y(xs, zs, 2 * r, y0, y1) & box(xs, xs + r + 1, y0 - 1, y1 + 1, zs, zs + r + 1)
-    out = quarter + box(xs - 0.01, xs + r + 3.0, y0, y1, zs - hw, zs + 0.01)   # poziomo, dolna połowa
+    ys = y0 if y_slot is None else y_slot
+    out = quarter + box(xs - 0.01, xs + r + 3.0, ys, y1, zs - hw, zs + hw)   # poziomo (0 st.) + okno
     deg = 90.0
     while True:
         out = out + claw_arm_box(p, deg, y0, y1, c)
@@ -589,11 +594,78 @@ def claw_housing_box(p: Params) -> tuple[float, float, float, float]:
     return x0, y0, y1, yf
 
 
+def claw_channel_cuts(p: Params) -> list[Part]:
+    """Wycięcia w tulei dla prawego łapacza (lewy = rot_side): obrót, wkładanie, piasta, śruba."""
+    _hx0, _hy0, hy1, yf = claw_housing_box(p)
+    xs, zs = p.claw_axis(+1)
+    ya = p.claw_y_swing + p.claw_arm_t + p.claw_clr
+    yr = p.claw_y_rot
+    return [
+        claw_sweep(p, yr, ya, y_slot=yf),                                 # obrót ramienia + okno
+        claw_arm_box(p, p.claw_retract_deg, yr, hy1 + 1, p.claw_clr),    # wkładanie od tyłu
+        cyl_y(xs, zs, p.claw_hub_d + 2 * p.claw_clr, yf, p.sleeve_depth + 1),  # piasta (otwarte do tyłu)
+        cyl_y(xs, zs, p.screw_m4_clear, p.claw_seat_y - 0.01, yf + 0.01),  # przelot śruby
+        cyl_y(xs, zs, p.claw_head_cb_d, p.nose_y - 1, p.claw_seat_y),     # kanał na łeb od czoła
+    ]
+
+
+def corner_tab_channel(p: Params, s: int) -> Part:
+    """Kanał w górnym narożniku tulei na języczek ramki z wkrętem (na całej długości)."""
+    cx0 = p.din_w / 2 - p.corner_tab_w - p.corner_tab_clr
+    cz0 = p.din_h - p.corner_tab_h - p.corner_tab_clr
+    return box(*sorted((s * cx0, s * (p.sleeve_w / 2 + 1))), 0.0, p.sleeve_depth + 1, cz0, p.sleeve_h + 1)
+
+
+def check_claw_reach(p: Params) -> None:
+    """Ramię łapacza musi wyjść poza tuleję o claw_reach i zajść za całą ściankę kieszeni."""
+    need = max(p.sleeve_w / 2 + p.claw_reach, p.din_w / 2 + p.side_edge_t + 1.0)
+    if p.claw_tip_x < need - 1e-9:
+        raise ValueError(
+            f"łapacz za krótki: koniec ramienia x={p.claw_tip_x:g}, potrzeba >= {need:g} "
+            f"(tuleja {p.sleeve_w / 2:g} + claw_reach, ścianka {p.din_w / 2:g} + side_edge_t + 1) — "
+            f"zwiększ claw_arm_l do >= {need - p.claw_x:g}")
+    _x, zs = p.claw_axis(+1)
+    if zs - (p.claw_arm_w / 2 + p.claw_clr) - p.sleeve_wall < p.wall - 1e-9:
+        raise ValueError("kanał prawego łapacza za nisko (dno tulei)")
+
+
+def check_claw_walls(p: Params, claw_cuts: list[Part]) -> None:
+    """Ścianki >= wall między kanałami łapaczy a kanałami języczków w narożnikach i gniazdami szyn."""
+    for s in (-1, 1):
+        others = {"kanał języczka w narożniku": corner_tab_channel(p, s),
+                  "gniazdo szyny": prism_z(rail_poly(p, s * p.rail_x, grow=p.fit), p.rail_z0, p.sleeve_h + 1)}
+        for c in claw_cuts:
+            c = rot_side(c, p, s)
+            for what, o in others.items():
+                d = c.distance_to(o)
+                if d < p.wall - 1e-6:
+                    raise ValueError(
+                        f"łapacz {'P' if s > 0 else 'L'}: ścianka {d:.2f} mm do: {what} (< wall {p.wall:g}) — "
+                        "zmień claw_z (oba łapacze: prawy w claw_z, lewy w sleeve_h - claw_z), "
+                        "corner_tab_h/_clr albo claw_head_cb_d")
+
+
+def check_brace(p: Params) -> None:
+    """Rozpórka tylna: panel w zasięgu, gwint we wtopce przy każdym wysuwie."""
+    lo, hi = p.brace_tip_range
+    if not lo <= p.panel_y <= hi:
+        raise ValueError(f"panel_y={p.panel_y:g} poza zasięgiem rozpórki {lo:g}..{hi:g} "
+                         "(zmień brace_range / brace_screw_l / sleeve_depth)")
+    for tip in (lo, hi):
+        y1 = tip - p.brace_cap_l
+        engaged = min(y1, p.brace_y1) - max(y1 - p.brace_screw_l, p.brace_y1 - 8.1)
+        if engaged < 6.0:
+            raise ValueError(f"rozpórka: przy końcu {tip:g} tylko {engaged:.1f} mm gwintu we wtopce "
+                             "(dłuższa śruba brace_screw_l)")
+
+
 def build_insert(p: Params = DEFAULT) -> Part:
     W2, Hs, t = p.sleeve_w / 2, p.sleeve_h, p.sleeve_wall
     yn, yd = p.nose_y, p.sleeve_depth
     if Hs > p.din_h - 0.3:
         raise ValueError("czoło wkładki musi zmieścić się pod daszkiem (sleeve_h < din_h)")
+    check_claw_reach(p)
+    check_brace(p)
     body = box(-W2, W2, yn, yd, 0, Hs)
     body = chamfer(body.faces().sort_by(Axis.Y)[0].edges(), p.first_layer_chamfer)
 
@@ -605,6 +677,15 @@ def build_insert(p: Params = DEFAULT) -> Part:
             raise ValueError(f"ucho dolne x={ex} wychodzi poza tuleję")
         prof = [(0.0, 0.01), (0.0, -drop), (-ft, -drop), (-ft - drop, 0.01)]
         body = body + prism_x(prof, ex - p.ear_low_w / 2, ex + p.ear_low_w / 2)
+    # uszy w górnych narożnikach: blok poszerzający czoło na boki (tylko przed licem, y < 0,
+    # i pod daszkiem, z < sleeve_h) — wkręt jest 1.75 mm od krawędzi otworu, więc bez tego
+    # rozwiercony otwór wyszedłby bokiem. Pionowo w pozycji druku (czoło na stole) — bez podpór.
+    lx = p.din_w / 2 + p.ear_top_lug
+    if lx > W2:
+        for s in (-1, 1):
+            lug = box(*sorted((s * (W2 - 0.01), s * lx)), yn, 0.0, p.ear_top_lug_z0, Hs)
+            lug = chamfer(lug.faces().sort_by(Axis.Y)[0].edges(), p.first_layer_chamfer)
+            body = body + lug
 
     adds = []
     # żeberka zgniatane: góra (wcisk w sufit kieszeni) i boki (tylko na długości ścianek)
@@ -644,15 +725,8 @@ def build_insert(p: Params = DEFAULT) -> Part:
         nw, pw = p.passage_w / 2 - 6.0, p.top_notch_pillar / 2
         for s in (-1, 1):
             cuts.append(box(s * pw, s * nw, yn - 1, p.brow_face_y - 1.0, p.passage_z1 - 1.0, Hs + 1))
-    xs, zs = p.claw_axis(+1)
-    ya = p.claw_y_swing + p.claw_arm_t + p.claw_clr
-    claw_cuts = [
-        claw_sweep(p, yf, ya),                                            # obrót ramienia + okno
-        claw_arm_box(p, p.claw_retract_deg, yf, hy1 + 1, p.claw_clr),    # wkładanie od tyłu
-        cyl_y(xs, zs, p.claw_hub_d + 2 * p.claw_clr, yf, yd + 1),        # piasta (otwarte do tyłu)
-        cyl_y(xs, zs, p.screw_m4_clear, p.claw_seat_y - 0.01, yf + 0.01),  # przelot śruby
-        cyl_y(xs, zs, p.screw_m4_head_d + 1.0, yn - 1, p.claw_seat_y),   # kanał na łeb od czoła
-    ]
+    claw_cuts = claw_channel_cuts(p)
+    check_claw_walls(p, claw_cuts)
     for s in (-1, 1):
         # gniazdo szyny (otwarte od góry, dno = oparcie szyny)
         cuts.append(prism_z(rail_poly(p, s * p.rail_x, grow=p.fit), p.rail_z0, Hs + 1))
@@ -665,14 +739,15 @@ def build_insert(p: Params = DEFAULT) -> Part:
         cuts.append(box(bx - 7, bx + 7, yn - 1, yn + 6.0, p.knob_cz - 8, Hs + 1))
         # kanały w górnych narożnikach tulei na języczki ramki z wkrętami — na całej długości
         # (języczki przejeżdżają nimi przy wsuwaniu wkładki)
-        cx0 = p.din_w / 2 - p.corner_tab_w - p.corner_tab_clr
-        cz0 = p.din_h - p.corner_tab_h - p.corner_tab_clr
-        cuts.append(box(s * cx0, s * (W2 + 1), 0.0, yd + 1, cz0, Hs + 1))
+        cuts.append(corner_tab_channel(p, s))
         cuts += [rot_side(c, p, s) for c in claw_cuts]
-    # uszy kołnierza: kanał na łeb + wkrętak od czoła do y = -flange_t, dalej otwór pilotowy
+    # uszy kołnierza: kanał na łeb + wkrętak od czoła do y = -flange_t, dalej otwór pilotowy;
+    # w górnych narożnikach kanał otwarty do góry (bez cienkiego stropu pod daszkiem)
     for (ex, ez), cb in [(e, p.ear_top_cb_d) for e in p.ears_top()] + \
                         [(e, p.ear_low_cb_d) for e in p.ears_low()]:
         cuts.append(cyl_y(ex, ez, cb, yn - 1, -p.flange_t))
+        if ez > Hs / 2:
+            cuts.append(box(ex - cb / 2, ex + cb / 2, yn - 1, -p.flange_t, ez, Hs + 1))
         cuts.append(cyl_y(ex, ez, p.ear_pilot_d, -p.flange_t - 0.01, 1.0))
     # rozpórka: wtopka M4 od tyłu, przelot śruby do przodu (klucz imbusowy przez przelot kabli)
     cuts.append(cyl_y(p.brace_x, p.brace_z, p.lock_insert_d, p.brace_y1 - p.lock_insert_l, p.brace_y1 + 1))
@@ -706,7 +781,7 @@ def build_claw(p: Params = DEFAULT, side: int = 1, state: str = "clamped",
     arm = box(xs, xs + L - hw, yf, yf + ta, zs - hw, zs + hw) + cyl_y(xs + L - hw, zs, 2 * hw, yf, yf + ta)
     claw = arm + cyl_y(xs, zs, p.claw_hub_d, yf, yf + p.claw_hub_l)
     claw = claw - cyl_y(xs, zs, p.screw_m4_clear, yf - 1, yf + p.claw_hub_l + 1)
-    nut_d = p.nut_m4_t + 0.4
+    nut_d = p.jam_nut_h + 0.4      # DIN 985 (z pierścieniem nylonowym) — opór obraca ramię
     claw = claw - hex_y(xs, zs, p.nut_m4_af + 0.3, yf + p.claw_hub_l - nut_d, yf + p.claw_hub_l + 1)
     claw = _single(claw)
     if state == "retracted":

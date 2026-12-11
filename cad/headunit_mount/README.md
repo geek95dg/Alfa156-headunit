@@ -15,12 +15,12 @@ na podglądach (żółte etykiety) i w [`out/LISTA_CZESCI.txt`](out/LISTA_CZESCI
 
 | Nr | Część | Plik (`out/`) | Szt. | Co to jest |
 |---|---|---|---|---|
-| **01** | Wkładka DIN | `01_wkladka_din` | 1 | Tuleja 181 × 54 × 78 mm w kieszeni (żeberka zgniatane), z przodu **kołnierz z 4 uszami** na istniejące wkręty ramki (2 w górnych narożnikach, 2 pod otworem — otwory pilotowe Ø2.5 **do rozwiercenia na miejscu**), kanały w górnych narożnikach na języczki ramki, czoło wystające **przed daszek** z **gniazdami szyn T** (otwarte od góry) i **przelotem kabli**, 2 obudowy łapaczy 02, z tyłu na dnie **tuleja rozpórki** (wtopka M4) |
-| **02** | Łapacz (L + P) | `02L_lapacz_lewy`, `02P_lapacz_prawy` | 1 + 1 | Łapacze typu „dog-ear”: ramię z piastą na śrubie M4×60 od czoła 01. Śruba w prawo → ramię obraca się z tulei **na zewnątrz** za krawędź ścianki kieszeni (35 mm w głąb), potem dociąga kołnierz 01 do ramki. L/P = strona patrząc z przodu (to ta sama bryła, lewy obrócony o 180°) |
+| **01** | Wkładka DIN | `01_wkladka_din` | 1 | Tuleja 181 × 54 × 78 mm w kieszeni (żeberka zgniatane), z przodu **kołnierz z 4 uszami** na istniejące wkręty ramki (2 w górnych narożnikach — czoło poszerzone tam o 5 mm poza otwór, 2 pod otworem — otwory pilotowe Ø2.5 **do rozwiercenia na miejscu**), kanały w górnych narożnikach na języczki ramki, czoło wystające **przed daszek** z **gniazdami szyn T** (otwarte od góry) i **przelotem kabli**, 2 obudowy łapaczy 02, z tyłu na dnie **tuleja rozpórki** (wtopka M4) |
+| **02** | Łapacz (L + P) | `02L_lapacz_lewy`, `02P_lapacz_prawy` | 1 + 1 | Łapacze typu „dog-ear”: ramię z piastą (nakrętka samokontrująca DIN 985 — jej opór obraca ramię) na śrubie M4×65 od czoła 01. Śruba w prawo → ramię obraca się z tulei **na zewnątrz** za krawędź ścianki kieszeni (35 mm w głąb), potem dociąga kołnierz 01 do ramki. L/P = strona patrząc z przodu (to ta sama bryła, lewy obrócony o 180°) |
 | **03** | Rama | `03_rama` | 1 | Rama: rant nad czarną ramką szyby, kieszeń szyby, pasek z otworem na panel, wycięcie Ø42 na pokrętło, półka pod panelem z kanałem na wtyk USB-C (otwartym do przodu), górna ścianka wysunięta do tyłu nad pokrywę 05 (3 wkręty M3) |
 | 03A + 03B | Rama dzielona (opcja) | `opcja_rama_dzielona/03A_rama_lewa`, `03B_rama_prawa` | 1 + 1 | Rama 03 w dwóch połówkach (jaskółczy ogon): **03A = lewa** (199 mm), **03B = prawa** (73 mm) patrząc z przodu — gdy pełna rama nie zmieści się z brimem |
 | **04** | Tulejka dystansowa ekranu | `04_tulejka` | **4** | Tulejka M2.5 (słupek ekranu ↔ pokrywa 05), dł. `spacer_len` = **11.85 mm** |
-| **05** | Pokrywa tylna z szynami | `05_pokrywa` | 1 | Tył ramy (wkładany w ramę 03): **szyny T**, fasolki M2.5 na słupki ekranu, 2 okna na tuleje nośnika 06, otwór kablowy, okna na kable USB-C, żebra, tuleje odbojników, pogrubiony górny pas z 3 wtopkami M3 |
+| **05** | Pokrywa tylna z szynami | `05_pokrywa` | 1 | Tył ramy (wkładany w ramę 03): **szyny T**, fasolki M2.5 na słupki ekranu, 2 okna na tuleje nośnika 06, otwór kablowy, okna na kable USB-C, żebra, tuleje odbojników (gumowe nóżki na czoło daszka), pogrubiony górny pas z 3 wtopkami M3 |
 | **06** | Nośnik paska | `06_nosnik_paska` | 1 | **Nośnik paska (panelu przycisków)**: płyta 251 × 24 × 5 mm za uchwytem 175, 2 tuleje Ø13 z gniazdami nakrętek M4 (rozstaw 80), stopki z 2 otworami Ø2.5 pod wkręty 3.0×16 do tworzyw od spodu (bez wtopek), wycięcie na kabel odbiornika. Uchwyt przykręcasz do 06 **poza ramą**, panel nasuwasz **z góry**, całość wsuwasz w ramę 03 **od przodu** i przykręcasz **od spodu** |
 | 00 | Złożenie | `00_zlozenie.step` | — | Wszystko w pozycji złożenia + makiety ekranu, panelu i uchwytu 175 (do sprawdzania w Fusion, nie drukować) |
 
@@ -42,7 +42,8 @@ Główne wymiary (domyślne parametry):
   z = 0 są tylko 2 uszy kołnierza (do z = −12, za dołem ramy — widać je tylko z dołu),
 - widoczna ramka wokół okna 5.4 mm (ścianka 2.5 + luz 0.4 + rant 2.5), pochylenie 0°,
 - wnęka za szybą 26.2 mm (od lica szyby do pokrywy; płytka z HDMI ma 16.61–16.93),
-- tuleja **181.0 × 54.0 mm** (+ żeberka 55.2 / 182.0), **78 mm** w głąb; czoło wkładki
+- tuleja **181.0 × 54.0 mm** (+ żeberka 55.2 / 182.0), **78 mm** w głąb (czoło przed licem z uszami w
+  górnych narożnikach: 191.5 mm szerokości); czoło wkładki
   wystaje **34 mm** przed lico (gniazda szyn przed daszkiem, y ≤ −22).
 
 ### Pomiary kieszeni w aucie (właściciel, zdjęcia)
@@ -54,7 +55,7 @@ Główne wymiary (domyślne parametry):
 | Ścianki boczne kieszeni | tylko na pierwszych **35 mm** głębokości, dalej krawędź i coraz więcej miejsca na boki (za tę krawędź łapią łapacze 02) | `side_edge_y` (ZMIERZ), `side_edge_t` |
 | Góra kieszeni | zamknięta (zabudowana) — kable tylko tyłem/dołem tulei | — |
 | Dół kieszeni | panel na głębokości **80–85 mm** — opiera się o niego rozpórka tylna | `panel_y` (ZMIERZ) |
-| Wkręty w górnych narożnikach | na języczkach ramki, ~1.5–2 mm od krawędzi bocznej, 6.5–7 mm pod górną krawędzią → szacunek x = ±89.0, z = 48.25 | `ear_top_dx`, `ear_top_dz` (ZMIERZ) |
+| Wkręty w górnych narożnikach | na języczkach ramki, ~1.5–2 mm od krawędzi bocznej, 6.5–7 mm pod górną krawędzią → szacunek x = ±89.0, z = 48.25. Obok otworu (na boki) ramka ma płaską powierzchnię ~10 mm — tam wchodzi poszerzenie czoła 01 (5 mm) | `ear_top_dx`, `ear_top_dz`, `ear_top_lug` (ZMIERZ) |
 | Pod otworem (półka ramki) | wkręt Torx w x = −41.75 i pusty otwór w x = +49.25, ~5 mm pod dolną krawędzią | `ear_low_xs`, `ear_low_dz` (ZMIERZ) |
 
 ![złożenie w kieszeni](out/preview/09_zlozenie_w_kieszeni.png)
@@ -107,11 +108,13 @@ lepiej w `params.py` + `python build.py`, bo wtedy wszystkie części zmieniają
 |---|---|---|
 | `din_w`, `din_h` | 181.5, 55.0 | **Zmierzone.** Tuleja = otwór − luz: 181.0 × 54.0 (+ żeberka zgniatane 1.2 u góry, 0.5 z boków) |
 | `side_edge_y` | 35.0 | Głębokość, na której kończą się ścianki boczne kieszeni (krawędź), od lica otworu. Łapacze 02 łapią za tę krawędź w zakresie ±3 mm (`claw_clamp_tol`), więc 32–38 mm działa bez zmian |
-| `side_edge_t` | 3.0 | Grubość ścianki bocznej przy krawędzi (w bok). Ramię łapacza zachodzi 7 mm za lico ścianki |
-| `panel_y`, `din_depth` | 82.0, 80.0 | Głębokość panelu na dole kieszeni (80–85). Rozpórka sięga od 77 do 90 mm, tuleja ma 78 mm |
+| `side_edge_t` | 3.0 | Grubość ścianki bocznej przy krawędzi (w bok). Ramię łapacza zachodzi 4.25 mm za tył ścianki (koniec ramienia x = ±98). Do ~6 mm działa bez zmian; więcej → generator każe wydłużyć `claw_arm_l` |
+| `panel_y`, `din_depth` | 82.0, 80.0 | Głębokość panelu na dole kieszeni (80–85). Rozpórka sięga od 77 do 90 mm, tuleja ma 78 mm; poza tym zakresem generator się zatrzyma |
 | `ear_top_dx`, `ear_top_dz` | 1.75, 6.75 | Wkręty w górnych narożnikach: od krawędzi bocznej otworu do osi wkrętu i od górnej krawędzi w dół. Szacunek — otwór Ø2.5 w uchu i tak rozwiercasz na miejscu |
 | `ear_low_xs`, `ear_low_dz` | (−41.75, 49.25), 5.0 | Wkręt Torx i pusty otwór pod otworem: x od środka otworu (− = lewo patrząc z przodu) i ile pod dolną krawędzią |
-| `corner_tab_w`, `corner_tab_h` | 8, 12 | Języczki ramki w górnych narożnikach (z wkrętem): szerokość od krawędzi bocznej i wysokość od górnej krawędzi. Tuleja ma w narożnikach kanały o 1 mm większe na całej długości |
+| `corner_tab_w`, `corner_tab_h` | 8, 12 | Języczki ramki w górnych narożnikach (z wkrętem): szerokość od krawędzi bocznej i wysokość od górnej krawędzi. Tuleja ma w narożnikach kanały o 1 mm większe na całej długości. Przy `corner_tab_h` > 12 kanał zbliża się do kanałów łapaczy — generator zatrzyma się z komunikatem (wtedy zmień `claw_z`) |
+| `ear_top_lug` | 5.0 | Czy obok otworu w górnych narożnikach (na boki, przed licem, do ~14 mm pod górną krawędzią) ramka jest płaska na ≥ 5 mm. Tam leży poszerzenie czoła 01 z uchem; jeśli coś przeszkadza — zeszlifuj poszerzenie |
+| `bumper_z` | 65.0 | Wysokość środka czoła daszka nad dnem kieszeni (zdjęcie: pas ~58–72). Tam opierają się gumowe nóżki odbojników 05 |
 | `standoff_tip` | 14.35 | Od lica szyby do końca słupków M2.5 z tyłu ekranu (ekran szybą na stole, głębokościomierz) |
 | `standoff_up_x`, `standoff_up_y` | 22.07, 34.5 | Górne słupki: od **lewej krawędzi szyby patrząc od tyłu** do osi słupka i od górnej krawędzi szyby do osi. Rozstaw górnej pary powinien wyjść ~216 |
 | `standoff_lo_x`, `standoff_lo_y` | 32.07, 91.4 | Dolne słupki jak wyżej (rozstaw ~196). Fasolki w pokrywie mają ±1 mm w pionie i 3.6 mm szerokości, więc ±0.5 mm błędu nie szkodzi |
@@ -151,37 +154,52 @@ Uchwyt panelu: rozstaw otworów 80.0 i Ø5.0 — zmierzone.
   na całej długości, więc języczki przejeżdżają przy wsuwaniu), a pod otworem dwoma **uszami**
   o półkę ramki. W każdym uchu jest pełny materiał (kołnierz 5 mm) z **otworem pilotowym
   Ø2.5** w szacowanym miejscu istniejącego wkrętu i kanałem od czoła na łeb i wkrętak
-  (Ø9 w narożnikach, Ø12 pod otworem — łeb można przesunąć). Położenie wkrętów jest
+  (Ø11 w narożnikach, Ø12 pod otworem — łeb można przesunąć). Położenie wkrętów jest
   szacunkowe: **przyłóż wkładkę, zaznacz przez otwory ramki i rozwierć na miejscu** (patrz
   „Montaż”). Uszy dolne sięgają do z = −12, za dołem ramy (y −17…0) — z przodu ich nie widać,
-  tylko z dołu. Ucho w górnych narożnikach ma otwarty bok (wkręt jest 1.75 mm od krawędzi
-  otworu) — łeb opiera się na ~¾ obwodu, to wystarczy.
+  tylko z dołu. W górnych narożnikach wkręt jest tylko 1.75 mm od krawędzi otworu, więc czoło
+  01 jest tam **poszerzone o 5 mm na boki** (x do ±95.75, z 38–54, tylko przed licem i pod
+  daszkiem): otwór rozwiercony do Ø4.5 ma ≥ 2 mm ścianki dookoła, a łeb Ø8 opiera się pełnym
+  pierścieniem. Kanał na łeb jest tam Ø11 i otwarty do góry (bez cienkiego stropu).
 - **Łapacze 02 (typ „dog-ear”).** Ścianki boczne kieszeni są tylko na pierwszych 35 mm, dalej
   jest krawędź i wolne miejsce — nie ma o co rozpierać. Dlatego zamiast rozpierania wkładka
   jest **ściskana**: kołnierz z przodu ramki, łapacze za krawędzią ścianki. Łapacz to ramię
-  (17 × 10 × 8 mm) z piastą Ø12.6 i nakrętką M4 w gnieździe od tyłu, na śrubie M4×60 wkręcanej
-  **od czoła 01** (łeb w kanale Ø9.5 na wys. lica otworu, dostęp długim imbusem 3 mm,
+  (17 × 10 × 8 mm) z piastą Ø12.6 i **nakrętką samokontrującą M4 (DIN 985)** w gnieździe od tyłu
+  — jej pierścień nylonowy daje opór, który obraca ramię razem ze śrubą (zwykła nakrętka
+  kręciłaby się prawie bez oporu i ramię by się nie obróciło). Śruba M4×65 wkręcana
+  **od czoła 01** (łeb w kanale Ø8 na wys. lica otworu, dostęp długim imbusem 3 mm,
   **zanim** założysz Część 2). Kręcisz w prawo → tarcie gwintu obraca ramię zgodnie z ruchem
   wskazówek zegara (patrząc od czoła) z kanału w tulei **na zewnątrz** do ogranicznika
   (poziomo, 7.5 mm poza tuleję) → dalej śruba ciągnie ramię do przodu, aż dociśnie krawędź
-  ścianki (skok 32–39 mm, krawędź 35 ± 3). Prawe ramię jest schowane do góry (10° w stronę
-  środka — grawitacja trzyma je przy ograniczniku), lewe w dół; obraca się 100°. Kręcisz w lewo
+  ścianki (skok 32–39 mm, krawędź 35 ± 3). Do przodu prowadzi **tylko szczelina pozioma**
+  (ramię obrócone do oporu): ramię, które się nie obróciło, staje od razu po ~0.5 mm i nie
+  „udaje” docisku — dlatego przy montażu sprawdzasz przez okno w boku tulei, że ramię wyszło.
+  Prawe ramię jest schowane do góry (10° w stronę środka, leży na ograniczniku), lewe wisi
+  w dół (grawitacja trzyma je pionowo, ~10° od ogranicznika — może się trochę kiwać, przy
+  wsuwaniu to nie przeszkadza, zostaje w tulei); obraca się 100°. Kręcisz w lewo
   → ramię wraca do kanału i cofa się. **Nie wypadnie w deskę:** piasta siedzi w otworze
   obudowy (na boki nie ucieknie), z przodu blokuje ją ścianka obudowy, z tyłu **nakrętka
   samokontrująca M4 na końcu śruby**; śruby nie da się wykręcić z łapaczem. Przekroje:
   `11_lapacze_przekroj.png`, `18_przekroj_lapacz_z_gory.png`, `05_przekroj_3.png`.
-- **Rozpórka tylna.** Z tyłu dna tulei (x = 0, z = 8) jest tuleja z wtopką M4: wkręt dociskowy
-  M4×30 (DIN 916, albo kawałek pręta M4) z gumową nakładką 4 mm na końcu wykręcasz **do tyłu**,
-  aż oprze się o panel na dole kieszeni (80–85 mm). Zakres końca nakładki: **77–90 mm** od lica.
-  Kręcisz imbusem 2 mm **od czoła przez przelot kabli** (oś przelotu jest wolna), przed
-  założeniem Części 2. Rozpórka podpiera tył wkładki (rama z ekranem jest dźwignią).
+- **Rozpórka tylna.** Z tyłu dna tulei (x = 0, z = 8) jest tuleja z wtopką M4: śruba **M4×50
+  imbus (DIN 912) łbem do przodu**, z gumową nakładką 4 mm na końcu gwintu, wykręcana **do tyłu**,
+  aż nakładka oprze się o panel na dole kieszeni (80–85 mm). Zakres końca nakładki: **77–90 mm**
+  od lica. Łeb stoi wtedy 58–63 mm za czołem 01 (przy panelu 80–85), więc kręcisz
+  **wkrętakiem imbusowym 3 mm z trzonkiem ≥ 80 mm** (albo bitem z przedłużką) **od czoła przez
+  przelot kabli** po osi przy dnie — **zanim przeciągniesz kable** (albo odsuń wiązkę na bok).
+  Rozpórka podpiera tył wkładki (rama z ekranem jest dźwignią).
 - **Żeberka zgniatane** na górze (3 szt., wcisk ~0.2 mm przy 55.0) i na bokach (tylko na
   długości ścianek, wcisk ~0.25) kasują luz. Gdy wkładka wchodzi za ciasno — zeszlifuj żeberka
   albo zmniejsz `crush_rib_h` / `side_rib_h`.
 - **Wspornik w górze:** rama wystaje ~120 mm nad kieszeń. Na pokrywie są 2 tuleje z
-  wtopkami M4 na **regulowane gumowe nóżki**, które opierają się o ramkę nad zegarami
-  (w płaszczyźnie daszka, y = −20): koniec tulei jest w y = −24.5, więc nóżkę wykręcasz o
-  ~4.5 mm (zakres `bumper_reach` = 12), i kratownica żeber (tylko nad kieszenią).
+  wtopkami M4 (x = ±75, z = 65) na **gumowe nóżki M4**, które opierają się o **czoło daszka**
+  nad otworem (jedyna zmierzona powierzchnia w y = −20; pierścienie zegarów są wgłębione, a
+  ramka nad nimi niezmierzona). Po założeniu Części 2 do nóżek nie ma dostępu (od góry jest
+  tylko szczelina 5.5 mm), dlatego **ustawiasz je na stole przed wsunięciem**: czoło gumy
+  **15.0 mm za tylną powierzchnią pokrywy 05** (głębokościomierz suwmiarki) = 0.5 mm wcisku w
+  daszek. Przy zjeździe guma tylko ociera o daszek; sztywne części zostają 2 mm przed nim.
+  Kabel HDMI z okna złączy prowadź w bok **nad** tulejami odbojników (z > 72).
+  Do tego kratownica żeber (tylko nad kieszenią).
 - **Ekran:** szyba wpada od tyłu do kieszeni (luz 0.4 mm na stronę), od przodu trzyma ją
   rant 2.5 mm na czarnej ramce (do obszaru aktywnego zostaje 11 mm z boku, 8 mm u dołu)
   przez piankę 1 mm. Od tyłu ekran jest przykręcony 4 śrubami M2.5 przez fasolki w
@@ -333,28 +351,36 @@ po zamknięciu pokrywy 05 do wtyków ekranu nie ma dostępu.
    pokrywy 05, 2× M3 w półce ramy 03, 1× M4 w tulei rozpórki 01 (od tyłu tulei).
 2. **Łapacze 02L/02P** (na stole): nakrętka M4 w gniazdo w piaście łapacza (od tyłu). Łapacz
    wsuń **od tyłu tulei 01** w obudowę (ramię w kanale: prawe 02P do góry, lewe 02L w dół).
-   Śruba **M4×60** imbus od czoła 01 przez kanał Ø9.5 i otwór w obudowie w nakrętkę łapacza,
-   wkręć tak, żeby wystawała za piastą, i na koniec śruby nakręć **nakrętkę samokontrującą
-   M4** (DIN 985) równo z końcem — od tej chwili łapacz nie spadnie. Śrubę odkręć tak, by
-   ramię było schowane i cofnięte (do nakrętki). Rozpórka: wkręt M4×30 we wtopkę od tyłu,
-   wkręcony do oporu (koniec ~77 mm), gumowa nakładka na końcu.
+   Śruba **M4×65** imbus od czoła 01 przez kanał Ø8 i otwór w obudowie w nakrętkę łapacza,
+   wkręć tak, żeby wystawała za piastą, i na koniec śruby nakręć drugą **nakrętkę
+   samokontrującą M4** (DIN 985) tak, żeby za nią **wystawały ~2 mm gwintu** (nylon musi
+   złapać gwint) — od tej chwili łapacz nie spadnie. **Próba na stole:** kręć śrubę w prawo i
+   patrz w okna w bokach tulei — oba ramiona muszą wyjść na zewnątrz (poziomo), dopiero potem
+   ramię jedzie do przodu. Jeśli ramię się nie obraca, nakrętka w piaście ma za mały opór
+   (wymień na nową DIN 985). Potem śrubę odkręć tak, by ramię było schowane i cofnięte (do
+   nakrętki). Rozpórka: śruba M4×50 łbem do przodu, od tyłu przez wtopkę, wkręcona tyle, żeby
+   gwint wystawał 0–1 mm za tył tulei rozpórki (koniec z nakładką ~77 mm); gumowa nakładka na
+   końcu. **Odbojniki:** gumowe nóżki M4 we wtopki 05, czoło gumy 15.0 mm za tyłem pokrywy.
 3. **Dopasowanie uszu (raz, przed ostatecznym montażem):** wsuń 01 w kieszeń do oporu
    (kołnierz oprze się o języczki w górnych narożnikach i o półkę pod otworem). Przez otwory
    pilotowe Ø2.5 w 4 uszach sprawdź, czy trafiają w otwory ramki (2 wkręty w narożnikach,
    Torx i pusty otwór pod otworem). Jeśli nie — zaznacz (szpilka/wiertło 2.5 przez otwór
    ramki), wyjmij 01 i **rozwierć ucho na miejscu** (pilnik okrągły / wiertło stopniowo):
-   na wkręty **3.5 mm** do Ø4.0, na **3.9–4.2 mm** do Ø4.5. Kanał na łeb od czoła ma Ø9 / Ø12,
-   więc otwór możesz przesunąć o ~1–2.5 mm. Użyj wkrętów **dłuższych niż oryginalne o 5 mm**
+   na wkręty **3.5 mm** do Ø4.0, na **3.9–4.2 mm** do Ø4.5. Kanał na łeb od czoła ma Ø11 (górne
+   narożniki) / Ø12 (pod otworem), więc przy łbie Ø8 otwór możesz przesunąć o ±1.5 / ±2 mm. Użyj wkrętów **dłuższych niż oryginalne o 5 mm**
    (kołnierz ma 5 mm), z łbem walcowym/soczewkowym Ø ≤ 8.
-4. Przeciągnij kable (HDMI lub taśma FPC, USB dotyk, zasilanie ekranu, USB-C ładowania
-   panelu) przez przelot 01 — z tyłu/dołem tulei (góra kieszeni jest zabudowana). Wsuń 01 do
-   oporu i wkręć 4 wkręty uszu (długim wkrętakiem przez kanały od czoła).
-5. Dokręć **łapacze**: śruby M4×60 w prawo (imbus 3 mm przez kanały w czole 01) — ramię
-   najpierw obraca się na zewnątrz (czuć opór przy ograniczniku), potem dociąga. Dokręcaj na
-   zmianę lewy/prawy z wyczuciem (ASA — ramię ma 8 mm), aż 01 siedzi sztywno.
-6. **Rozpórka:** imbusem 2 mm od czoła przez przelot kabli (na osi, przy dnie) wykręcaj wkręt
-   rozpórki, aż nakładka oprze się o panel na dole kieszeni, + ćwierć obrotu. Kropla kleju do
-   gwintów (średni) albo wkręt z łatką nylonową, żeby się nie odkręcił.
+4. Wsuń 01 do oporu i wkręć 4 wkręty uszu (długim wkrętakiem przez kanały od czoła).
+5. Dokręć **łapacze**: śruby M4×65 w prawo (imbus 3 mm przez kanały w czole 01) — ramię
+   najpierw obraca się na zewnątrz do ogranicznika, potem jedzie do przodu i dociąga.
+   Opór **od razu** (po ćwierć obrotu) = ramię się nie obróciło (nie wyszło za krawędź) —
+   odkręć, zajrzyj w okno i popraw. Dokręcaj na zmianę lewy/prawy z wyczuciem (ASA — ramię
+   ma 8 mm), aż 01 siedzi sztywno.
+6. **Rozpórka** (przed kablami): wkrętakiem imbusowym 3 mm z trzonkiem ≥ 80 mm (albo bit z
+   przedłużką) od czoła przez przelot kabli (na osi, przy dnie) kręć łeb śruby rozpórki w
+   lewo — koniec z nakładką jedzie do tyłu — aż nakładka oprze się o panel na dole kieszeni,
+   + ćwierć obrotu. Kropla kleju do gwintów (średni) na gwint we wtopce, żeby się nie odkręcił.
+   Potem przeciągnij kable (HDMI lub taśma FPC, USB dotyk, zasilanie ekranu, USB-C ładowania
+   panelu) przez przelot 01 — z tyłu/dołem tulei (góra kieszeni jest zabudowana).
 7. Ekran: pianka 1 mm (pasek ~3 mm) na wewnętrzny rant ramy 03, szyba od tyłu do kieszeni 03.
    (Rama dzielona: najpierw sklej 03A + 03B i wkręć wkręt 3×10 od dołu, opcjonalnie 3×4 od góry.)
 8. Na płytce ekranu: adapter HDMI kątowy (w płaszczyźnie ekranu) albo taśma FPC, kable
@@ -367,7 +393,9 @@ po zamknięciu pokrywy 05 do wtyków ekranu nie ma dostępu.
    półkę 03 pod panelem.
 11. Ekran do pokrywy 05: 4× M2.5 przez fasolki 05 i tulejki 04 (11.85 mm) w słupki — **M2.5×20**
    (pokrywa 4 + tulejka 11.85 → ~4 mm gwintu w słupku; sprawdź głębokość gwintu słupka).
-12. Zespół 03+05 na szyny od góry w gniazda 01 (szyny schodzą przed daszkiem ramki), zjedź do oporu (kable luzem wchodzą w
+12. Sprawdź ustawienie gumowych nóżek odbojników (czoło gumy 15.0 mm za tyłem 05 — potem nie
+   będzie do nich dostępu). Zespół 03+05 na szyny od góry w gniazda 01 (szyny schodzą przed
+   daszkiem ramki, guma nóżek ociera o daszek na ostatnich mm), zjedź do oporu (kable luzem wchodzą w
    przelot), od dołu 01 2× M4×16 we wtopki szyn 05 (blokada).
 13. **Panel na nośniku 06 — na stole, poza ramą:**
     a) uchwyt 175 przyłóż do przodu 06 i przykręć 2× M4×12 z **niskim łbem**
@@ -382,15 +410,17 @@ po zamknięciu pokrywy 05 do wtyków ekranu nie ma dostępu.
     **2× wkręt 3.0×16 do tworzyw** w otwory stopek 06 (łby chowają się w
     pogłębieniach; dokręcaj z wyczuciem — gwint jest w ASA).
     Demontaż odwrotnie: 2× wkręty od spodu 03 → 06 z panelem do przodu → panel do góry.
-15. Wykręć gumowe nóżki (w tulejach 05, ~4.5 mm) tak, żeby oparły się o ramkę nad zegarami bez naprężania ramy.
+15. Sprawdź, czy rama nie kiwa się pod naciskiem u góry. Jeśli tak — zdejmij Część 2 (kroki 14,
+    12 odwrotnie), wykręć nóżki o pół obrotu i załóż ponownie.
 
 ## Lista zakupów (śruby i drobnica)
 
 | Co | Ilość | Do czego (numery części) |
 |---|---|---|
-| Śruba M4×60 imbus (DIN 912) + nakrętka M4 (DIN 934) + nakrętka samokontrująca M4 (DIN 985) | 2 + 2 + 2 | łapacze: **01 → 02L/02P** (od czoła wkładki, nakrętka w piaście, samokontrująca na końcu) |
+| Śruba M4×65 imbus (DIN 912) + nakrętka samokontrująca M4 (DIN 985) | 2 + 4 | łapacze: **01 → 02L/02P** (od czoła wkładki; DIN 985 w piaście — jej opór obraca ramię — i druga na końcu śruby, ~2 mm gwintu za nią) |
 | Wkręty do ramki (3.5 albo 3.9–4.2 mm, łeb walcowy/soczewkowy Ø ≤ 8), **o 5 mm dłuższe** niż oryginalne | 4 | uszy kołnierza **01 → ramka** (2 górne narożniki, Torx i pusty otwór pod otworem) |
-| Wkręt dociskowy M4×30 (DIN 916, imbus 2) albo pręt M4 30 mm + gumowa nakładka/odbojnik ~Ø9 × 4 | 1 + 1 | rozpórka tylna **01 → panel** na dole kieszeni |
+| Śruba M4×50 imbus (DIN 912) + gumowa nakładka/kapturek ~Ø9 × 4 na koniec gwintu | 1 + 1 | rozpórka tylna **01 → panel** na dole kieszeni (łbem do przodu) |
+| Wkrętak imbusowy 3 mm z trzonkiem ≥ 80 mm (albo bit 3 mm + przedłużka) | 1 | rozpórka tylna (łeb ~60 mm za czołem 01) i łapacze |
 | Śruba M4×16 imbus | 2 | blokada szyn: **01 → 05** (od dołu wkładki we wtopki szyn) |
 | Śruba M4×12 **łeb grzybkowy ISO 7380** (łeb ≤ 2.2 mm; albo śruby dołączone do uchwytu) + nakrętka M4 | 2 + 2 | **uchwyt panelu 175 → 06** (nakrętki w tulejach 06; łby w gnieździe T panelu) |
 | Wkręt do tworzyw 3.0×16 (PT/Delta, łeb walcowy/soczewkowy Ø ≤ 6) | 2 | **06 → 03 od spodu** (przez półkę 03 w stopki 06) |
@@ -400,7 +430,7 @@ po zamknięciu pokrywy 05 do wtyków ekranu nie ma dostępu.
 | Wtopki M4 × 8.1 | 5 | **05**: szyny (2), odbojniki (2); **01**: rozpórka (1) |
 | Wtopki M3 × 5.7 | 5 | **03**: półka ramy (2); **05**: górny pas pokrywy (3) |
 | Tulejka dystansowa M2.5, 11.85 mm (druk **04**) lub nylon 12 mm | 4 | słupki ekranu ↔ 05 |
-| Nóżki gumowe regulowane z gwintem M4 (albo śruba M4×30 + kapturek gumowy) | 2 | tuleje odbojników **05** → podparcie o zegary |
+| Nóżki gumowe z gwintem M4, stopka Ø ≤ 12 (albo śruba M4×20 + kapturek gumowy) | 2 | tuleje odbojników **05** → czoło daszka nad otworem (ustawiane na stole) |
 | Taśma piankowa 1 mm × 3–5 mm (EPDM/PE, jednostronna) | ~0.8 m | szyba ↔ rant **03** |
 | Adapter HDMI kątowy 90° **w płaszczyźnie ekranu** (w dół/w górę/w bok — NIE do tyłu) lub zestaw HDMI FPC (taśma) | 1 | ekran |
 | Kable USB-C kątowe 90° (cienkie) | 2–3 | dotyk/zasilanie ekranu, ładowanie panelu (wtyk wys. ≤ 8 mm) |

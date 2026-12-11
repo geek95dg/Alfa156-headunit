@@ -146,17 +146,33 @@ def mock_claw_screws(p: Params) -> list[Part]:
     for s in (-1, 1):
         x, z = p.claw_axis(s)
         y0 = p.claw_seat_y
+        y_end = y0 + p.claw_screw_l - p.nylock_proud          # nakrętka DIN 985 z gwintem wystającym
         out.append(P.cyl_y(x, z, 7.0, y0 - 4.0, y0) + P.cyl_y(x, z, 3.9, y0, y0 + p.claw_screw_l)
-                   + P.cyl_y(x, z, 7.6, y0 + p.claw_screw_l - p.jam_nut_h, y0 + p.claw_screw_l))
+                   + P.cyl_y(x, z, 7.6, y_end - p.jam_nut_h, y_end))
+    return out
+
+
+def mock_bumper_feet(p: Params) -> list[Part]:
+    """Gumowe nóżki M4 odbojników (ustawione na stole): trzpień M4 w tulei 05 + guma, czoło
+    w bumper_face_y (wcisk bumper_preload w czoło daszka)."""
+    out = []
+    y_boss = p.cover_back_y + p.bumper_boss_l
+    yf = p.bumper_face_y
+    for s in (-1, 1):
+        x = s * p.bumper_x
+        out.append(P.cyl_y(x, p.bumper_z, 3.9, y_boss - 8.0, yf - 3.0)
+                   + P.cyl_y(x, p.bumper_z, p.bumper_foot_d, yf - 3.0, yf))
     return out
 
 
 def mock_brace(p: Params, tip: float | None = None) -> Part:
-    """Rozpórka tylna: wkręt dociskowy M4 (DIN 916) + gumowa nakładka na końcu; ``tip`` = Y
+    """Rozpórka tylna: śruba M4 (DIN 912) łbem do przodu + gumowa nakładka na końcu; ``tip`` = Y
     końca nakładki (domyślnie oparta o panel w panel_y)."""
     tip = p.panel_y if tip is None else tip
     y1 = tip - p.brace_cap_l
-    return (P.cyl_y(p.brace_x, p.brace_z, 3.9, y1 - p.brace_screw_l, y1)
+    y0 = y1 - p.brace_screw_l
+    return (P.cyl_y(p.brace_x, p.brace_z, p.brace_head_d, y0 - p.brace_head_h, y0)
+            + P.cyl_y(p.brace_x, p.brace_z, 3.9, y0 - 0.01, y1)
             + P.cyl_y(p.brace_x, p.brace_z, 9.0, y1, tip))
 
 
@@ -183,6 +199,7 @@ def export_all(p: Params, parts: dict[str, Part], out: Path = OUT) -> list[Path]
     mocks = [("MAKIETA_ekran", mock_screen(p)), ("MAKIETA_panel", mock_bar(p)),
              ("MAKIETA_kieszen", mock_dash(p)), ("MAKIETA_rozporka", mock_brace(p))]
     mocks += [(f"MAKIETA_sruba_lapacza_{i}", m) for i, m in enumerate(mock_claw_screws(p), start=1)]
+    mocks += [(f"MAKIETA_nozka_odbojnika_{i}", m) for i, m in enumerate(mock_bumper_feet(p), start=1)]
     for label, m in mocks:
         m.label = label
         children.append(m)

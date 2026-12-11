@@ -196,11 +196,17 @@ class Params:
     lock_insert_off: float = 3.0    # oś wtopki za początkiem szyjki szyny (bliżej szyjki = grubsza ścianka)
     rib_h: float = 5.0              # żebra na pokrywie
     rib_t: float = 2.4
+    # Odbojniki: gumowe nóżki M4 opierają się o CZOŁO DASZKA (jedyna zmierzona powierzchnia w
+    # y = -brow_protrusion, pas z ~58-72 nad otworem). Po założeniu Części 2 nie ma do nich
+    # dostępu, więc nóżki USTAWIA SIĘ NA STOLE (przed wsunięciem): czoło gumy bumper_set_from_back
+    # za tyłem pokrywy -> wcisk bumper_preload w daszek, guma ociera tylko przy zjeździe.
     bumper_x: float = 75.0          # odbojniki (gumowe nóżki M4) +/- x
-    bumper_z: float = 150.0         # wysokość odbojników
+    bumper_z: float = 65.0          # ZMIERZ oś odbojników: środek czoła daszka nad otworem (z 58-72 ze zdjęcia)
     bumper_boss_d: float = 12.0
     bumper_boss_l: float = 10.0
-    bumper_reach: float = 12.0      # o ile nóżka M4 da się wykręcić z tulei (do ramki nad zegarami)
+    bumper_foot_d: float = 12.0     # gumowa nóżka (stopka) — średnica (makieta)
+    bumper_preload: float = 0.5     # wcisk gumy w czoło daszka (ugina się, rigid części zostają w y <= brow_y)
+    bumper_reach: float = 12.0      # o ile nóżka M4 da się wykręcić z tulei
     cable_w: float = 64.0           # otwór kablowy w pokrywie
     cable_z0: float = 32.0
     cable_z1: float = 50.0
@@ -236,7 +242,9 @@ class Params:
     # w górnych narożnikach i o półkę pod otworem; uszy z otworami na wkręty ramki
     flange_t: float = 5.0           # grubość kołnierza pod łbem wkrętu
     ear_pilot_d: float = 2.5        # otwór pilotowy w środku ucha (do rozwiercenia na miejscu)
-    ear_top_cb_d: float = 9.0       # kanał na łeb + wkrętak od czoła (górne narożniki)
+    ear_top_cb_d: float = 11.0      # kanał na łeb + wkrętak od czoła (górne narożniki, otwarty do góry)
+    ear_top_lug: float = 5.0        # ZMIERZ górne narożniki: ucho wystaje tyle poza bok otworu (płaska ramka obok)
+    ear_top_lug_z0: float = 38.0    # dół ucha w górnym narożniku (ucho tylko przed licem, y < 0, pod daszkiem)
     ear_low_cb_d: float = 12.0      # kanał na łeb pod otworem (łeb Ø7 można przesunąć ±2.5)
     ear_low_w: float = 20.0         # szerokość dolnego ucha (zapas na przesunięcie otworu)
     ear_low_drop: float = 12.0      # dolne ucho sięga tyle pod dno kieszeni (z = -12)
@@ -246,33 +254,37 @@ class Params:
     # śruba ciągnie je do przodu i dociska krawędź ścianki kieszeni (side_edge_y) do kołnierza.
     # ------------------------------------------------------------------
     claw_x: float = 81.0            # oś śruby łapacza (+/-)
-    claw_z: float = 23.5            # oś śruby prawego łapacza; lewy = obrót o 180 st. (z = H - claw_z)
+    claw_z: float = 21.3            # oś śruby prawego łapacza; lewy = obrót o 180 st. (z = H - claw_z); ścianki >= wall do kanałów języczków (sprawdzane)
     claw_arm_l: float = 17.0        # ramię: od osi do końca
-    claw_retract_deg: float = 100.0  # ramię schowane: 100 st. (prawe do góry i 10 st. do środka — grawitacja trzyma je przy ograniczniku)
+    claw_retract_deg: float = 100.0  # ramię schowane: 100 st. (prawe do góry i 10 st. do środka — leży na ograniczniku; lewe wisi pionowo w dół, 10 st. od ogranicznika)
     claw_arm_w: float = 10.0        # szerokość ramienia
     claw_arm_t: float = 8.0         # grubość ramienia (w głąb, Y)
-    claw_hub_d: float = 12.6        # piasta (gniazdo nakrętki M4 od tyłu)
+    claw_hub_d: float = 12.6        # piasta (gniazdo nakrętki samokontrującej M4 DIN 985 od tyłu — opór obraca ramię)
     claw_hub_l: float = 14.0        # długość piasty (Y)
     claw_reach: float = 5.0         # min. wysięg poza obrys tulei przy najgłębszej krawędzi
     claw_clamp_tol: float = 3.0     # ZMIERZ krawędź może być side_edge_y +/- tyle (skok docisku)
     claw_swing_clr: float = 1.0     # ramię obraca się tyle za najgłębszą krawędzią
     claw_clr: float = 0.5           # luz ramienia/piasty w kanale
     claw_seat_y: float = 0.0        # gniazdo łba śruby łapacza (kanał od czoła do lica)
+    claw_head_cb_d: float = 8.0     # kanał na łeb DIN 912 M4 (Ø7) od czoła (ścianka do gniazda szyny >= wall)
     claw_housing_wall: float = 3.0  # ścianka obudowy łapacza
-    jam_nut_h: float = 5.0          # nakrętka samokontrująca M4 (DIN 985) na końcu śruby
-    claw_screw_l: float = 60.0      # śruba M4x60 (DIN 912) łapacza
+    jam_nut_h: float = 5.0          # nakrętka samokontrująca M4 (DIN 985): w piaście i na końcu śruby
+    nylock_proud: float = 2.0       # gwint wystający za nakrętką samokontrującą (>= 2 zwoje, żeby trzymała)
+    claw_screw_l: float = 65.0      # śruba M4x65 (DIN 912) łapacza
     # ------------------------------------------------------------------
     # Rozpórka tylna: śruba M4 (pręt / wkręt dociskowy) we wtopce w tyle dna tulei,
     # z gumowym kapturkiem, wykręcana do tyłu do panelu na dole kieszeni.
     # ------------------------------------------------------------------
     brace_x: float = 0.0
-    brace_z: float = 8.0            # oś (klucz imbusowy od czoła przez przelot kabli)
+    brace_z: float = 8.0            # oś (wkrętak imbusowy 3 mm od czoła przez przelot kabli)
     brace_boss_d: float = 14.0
     brace_boss_l: float = 14.0
     brace_recess: float = 5.0       # tuleja kończy się tyle przed tyłem tulei (miejsce na kapturek)
     brace_range: float = 12.0       # max wysuw końca (z kapturkiem) za tył tulei -> do y = 90
     brace_cap_l: float = 4.0        # gumowa nakładka/odbojnik na końcu śruby (grubość)
-    brace_screw_l: float = 30.0     # M4x30 wkręt dociskowy (DIN 916) albo pręt M4
+    brace_screw_l: float = 50.0     # śruba M4x50 imbus (DIN 912) ŁBEM DO PRZODU (łeb bliżej czoła -> krótszy klucz)
+    brace_head_d: float = 7.0       # łeb DIN 912 M4
+    brace_head_h: float = 4.0
     screw_m4_clear: float = 4.5
     screw_m4_head_d: float = 8.5
     screw_m4_head_h: float = 4.5
@@ -417,8 +429,25 @@ class Params:
         return self.side_edge_y - self.claw_clamp_tol
 
     @property
+    def claw_y_rot(self) -> float:    # przód kanału obrotu: ramię nieobrócone nie pojedzie dalej
+        return self.claw_y_swing - self.claw_clr
+
+    @property
     def claw_screw_len(self) -> float:  # minimalna długość śruby M4 łapacza
-        return self.claw_y_swing + self.claw_hub_l + self.jam_nut_h + 1.5 - self.claw_seat_y
+        # łapacz cofnięty (y_swing) + piasta + 1.5 luzu + nakrętka DIN 985 + gwint wystający za nią
+        return self.claw_y_swing + self.claw_hub_l + 1.5 + self.jam_nut_h + self.nylock_proud - self.claw_seat_y
+
+    @property
+    def claw_tip_x(self) -> float:    # koniec ramienia (obrócone na zewnątrz)
+        return self.claw_x + self.claw_arm_l
+
+    @property
+    def bumper_face_y(self) -> float:  # czoło gumy odbojnika (ustawione na stole)
+        return self.brow_face_y + self.bumper_preload
+
+    @property
+    def bumper_set_from_back(self) -> float:  # ustawienie nóżki: od tyłu pokrywy 05 do czoła gumy
+        return self.bumper_face_y - self.cover_back_y
 
     def claw_axis(self, side: int) -> tuple[float, float]:
         """Oś śruby łapacza (x, z): prawy (+1) w claw_z, lewy obrócony o 180 st. wokół osi Y."""

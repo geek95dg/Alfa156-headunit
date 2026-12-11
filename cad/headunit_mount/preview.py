@@ -232,6 +232,7 @@ def render_all(p: Params, parts: dict, outdir: Path) -> list[Path]:
     extras = [("MAKIETA_ekran", B.mock_screen(p)), ("MAKIETA_panel", B.mock_bar(p)),
               ("MAKIETA_deska", dash_full), ("MAKIETA_rozporka", B.mock_brace(p))]
     extras += [("MAKIETA_sruba", m) for m in B.mock_claw_screws(p)]
+    extras += [("MAKIETA_rozporka", m) for m in B.mock_bumper_feet(p)]
     for idx, (cx, opis) in enumerate(((0.0, "x=0 (pokrętło, przelot kabli, rozpórka tylna do panelu)"),
                                       (p.rail_x, f"x={p.rail_x:g} (szyna T 05 w gnieździe 01 przed daszkiem)"),
                                       (p.claw_x, f"x={p.claw_x:g} (śruba i łapacz 02P za krawędzią ścianki)")),
@@ -270,13 +271,14 @@ def render_all(p: Params, parts: dict, outdir: Path) -> list[Path]:
     ms = []
     for n, s in list(real) + [("MAKIETA_ekran", B.mock_screen(p)), ("MAKIETA_panel", B.mock_bar(p)),
                               ("MAKIETA_deska", dash_full), ("MAKIETA_rozporka", B.mock_brace(p))] + \
-            [("MAKIETA_sruba", m) for m in B.mock_claw_screws(p)]:
+            [("MAKIETA_sruba", m) for m in B.mock_claw_screws(p)] + \
+            [("MAKIETA_rozporka", m) for m in B.mock_bumper_feet(p)]:
         c = s & half
         if c.volume > 1e-3:
             ms.append(pm(c, n))
     out.append(shot(ms, outdir / "09_zlozenie_w_kieszeni.png",
-                    "Złożenie w kieszeni, przekrój x=0 (makieta wg pomiarów: daszek 20 mm, ścianki boczne do "
-                    f"{p.side_edge_y:g} mm, panel na {p.panel_y:g} mm)", view_dir=(-1.0, 1.1, -0.55),
+                    "Złożenie w kieszeni, przekrój x=0 (makieta wg pomiarów: daszek 20 mm z gumowymi nóżkami 05, "
+                    f"ścianki boczne do {p.side_edge_y:g} mm, panel na {p.panel_y:g} mm)", view_dir=(-1.0, 1.1, -0.55),
                     px_per_mm=3, cut=(0, 0.0)))
 
     # 6) wkładka z łapaczami + przekroje łapaczy

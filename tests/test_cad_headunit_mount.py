@@ -397,11 +397,13 @@ def test_rear_cable_route_from_connector_windows(parts, p):
     yb = p.cover_back_y
     lane_y = (yb + p.rib_h + 0.5, p.brow_face_y - 1.0)  # nad żebrami, przed daszkiem
     assert lane_y[1] - lane_y[0] >= 7.0  # kabel HDMI ~7 mm
+    lz = p.bumper_z + p.bumper_foot_d / 2 + 1.0   # poziomo nad tulejami/nóżkami odbojników
+    assert lz + 6 < z0 + 8
     rods = [
         P.box(x0 + 2, x0 + 8, p.cover_in_y - 2, lane_y[1], z0 + 2, z0 + 8),       # przez okno
-        P.box(x0 + 2, x0 + 8, *lane_y, p.din_h + 4, z0 + 8),                       # w dół
-        P.box(8, x0 + 8, *lane_y, p.din_h + 4, p.din_h + 10),                      # w bok
-        P.box(8, 16, *lane_y, 30, p.din_h + 10),                                   # w dół do przelotu
+        P.box(x0 + 2, x0 + 8, *lane_y, lz, z0 + 8),                                # w dół
+        P.box(8, x0 + 8, *lane_y, lz, lz + 6),                                     # w bok (nad odbojnikiem)
+        P.box(8, 16, *lane_y, 30, lz + 6),                                         # w dół do przelotu
         P.box(8, 16, p.nose_y + 1, p.sleeve_depth + 1, 30, 36),                    # w głąb tulei
     ]
     solids = [s for n, s in parts.items() if n != P.TULEJKA]
@@ -634,16 +636,22 @@ def test_flange_ears_at_estimated_positions(insert, p):
     assert p.ears_top() == [(-89.0, 48.25), (89.0, 48.25)]
     assert p.ears_low() == [(-41.75, -5.0), (49.25, -5.0)]
     W2 = p.sleeve_w / 2
-    for (x, z), cb, ring_d in [(e, p.ear_top_cb_d, 6.0) for e in p.ears_top()] + \
+    for (x, z), cb, ring_d in [(e, p.ear_top_cb_d, 8.5) for e in p.ears_top()] + \
                               [(e, p.ear_low_cb_d, 12.0) for e in p.ears_low()]:
         pilot = P.cyl_y(x, z, p.ear_pilot_d - 0.1, -p.flange_t - 0.5, 0.5)
         assert inter(insert, pilot) < EPS, (x, z)
-        ring = (P.cyl_y(x, z, ring_d, -p.flange_t + 0.1, -0.1) - P.cyl_y(x, z, p.ear_pilot_d + 0.1, -9, 9)) \
-            & P.box(-W2, W2, -50, 50, -50, 100)
-        assert inter(insert, ring) > 0.95 * vol(ring), (x, z)  # do rozwiercenia na Ø4–4.5
+        ring = P.cyl_y(x, z, ring_d, -p.flange_t + 0.1, -0.1) - P.cyl_y(x, z, p.ear_pilot_d + 0.1, -9, 9)
+        assert inter(insert, ring) > 0.99 * vol(ring), (x, z)  # rozwiercone Ø4.5 + 2 mm ścianki dookoła
         head = P.cyl_y(x, z, cb - 0.1, p.nose_y - 0.5, -p.flange_t - 0.05)
         assert inter(insert, head) < EPS, (x, z)
     assert p.flange_t >= 4.0
+    # górne uszy: czoło poszerzone poza otwór (rozwiercony otwór nie wyjdzie bokiem), tylko przed
+    # licem i pod daszkiem; łeb Ø8 przesunięty o ±1.5 mm mieści się w kanale
+    assert abs(p.ears_top()[1][0]) + 4.5 / 2 + 2.0 <= p.din_w / 2 + p.ear_top_lug
+    assert p.ear_top_cb_d >= 8.0 + 2 * 1.5
+    lug = insert & P.box(W2 + p.side_rib_h + 0.01, 500, -500, 500, -500, 500)
+    bb = lug.bounding_box()
+    assert bb.max.Y <= 1e-6 and bb.max.Z <= p.din_h - 0.5 and bb.max.X == pytest.approx(p.din_w / 2 + p.ear_top_lug)
     # uszy dolne pod dnem kieszeni (z < 0), za dołem ramy (y > tył ramy)
     low = insert & P.box(-500, 500, -500, 500, -50, -0.01)
     bb = low.bounding_box()
@@ -698,6 +706,12 @@ def test_claw_reach_travel_and_clamp(insert, p, side):
     # ograniczniki obrotu: za poziomem i za pozycją schowaną ramię opiera się o tuleję
     assert inter(P.build_claw(p, side, "retracted", deg=-6.0), insert) > EPS
     assert inter(P.build_claw(p, side, "retracted", deg=p.claw_retract_deg + 8.0), insert) > EPS
+    # ramię NIEOBRÓCONE (opór nakrętki za mały) nie pojedzie do przodu: staje od razu za
+    # kanałem obrotu, więc nie udaje docisku; tylko poziome (0 st.) wchodzi w szczelinę do krawędzi
+    for deg in (5.0, 10.0, 45.0, 90.0, p.claw_retract_deg):
+        c = P.build_claw(p, side, "retracted", edge_y=p.claw_y_rot - 0.3, deg=deg)
+        assert inter(c, insert) > EPS, deg
+    assert p.claw_y_rot >= p.side_edge_y + p.claw_clamp_tol
 
 
 @pytest.mark.parametrize("side", (-1, 1))
@@ -713,7 +727,7 @@ def test_claw_captive_and_screw_path(insert, p, side):
     assert inter(P.Pos(0, dy, 0) * sw, insert) > EPS            # przednia ścianka obudowy
     # najdalej do tyłu: piasta oparta o nakrętkę samokontrującą — nadal w kanale tulei
     assert p.claw_screw_l >= p.claw_screw_len
-    y_back = p.claw_seat_y + p.claw_screw_l - p.jam_nut_h - p.claw_hub_l
+    y_back = p.claw_seat_y + p.claw_screw_l - p.nylock_proud - p.jam_nut_h - p.claw_hub_l
     back = P.build_claw(p, side, "retracted", edge_y=y_back)
     assert inter(back, insert) < EPS
     assert back.bounding_box().max.X <= p.sleeve_w / 2 and back.bounding_box().min.X >= -p.sleeve_w / 2
@@ -722,9 +736,57 @@ def test_claw_captive_and_screw_path(insert, p, side):
     screw = B.mock_claw_screws(p)[0 if side < 0 else 1]
     assert inter(screw, insert) < EPS
     assert inter(P.Pos(0, 0.3, 0) * screw, insert) > EPS        # łeb oparty o gniazdo
-    hub_nut = P.hex_y(x, z, p.nut_m4_af, p.claw_y_swing + p.claw_hub_l - p.nut_m4_t,
+    hub_nut = P.hex_y(x, z, p.nut_m4_af, p.claw_y_swing + p.claw_hub_l - p.jam_nut_h,
                       p.claw_y_swing + p.claw_hub_l)
-    assert inter(hub_nut, P.build_claw(p, side, "swung")) < EPS  # gniazdo nakrętki w piaście
+    assert inter(hub_nut, P.build_claw(p, side, "swung")) < EPS  # gniazdo DIN 985 w piaście
+    assert p.claw_hub_l - p.jam_nut_h - 0.4 >= 2 * p.wall                # piasta przed nakrętką
+
+
+def test_claw_channel_walls(insert, p):
+    """Kanały łapaczy: ścianka >= wall do kanałów języczków w narożnikach i do gniazd szyn
+    (kanał na łeb DIN 912 Ø7 -> claw_head_cb_d); za wysoki języczek -> błąd, nie cienka ścianka."""
+    cuts = P.claw_channel_cuts(p)
+    P.check_claw_walls(p, cuts)
+    for s in (-1, 1):
+        rail = P.prism_z(P.rail_poly(p, s * p.rail_x, grow=p.fit), p.rail_z0, p.sleeve_h + 1)
+        assert P.rot_side(cuts[-1], p, s).distance_to(rail) >= p.wall
+        for c in cuts:
+            assert P.rot_side(c, p, s).distance_to(P.corner_tab_channel(p, s)) >= p.wall
+    assert 7.0 + 0.5 <= p.claw_head_cb_d
+    with pytest.raises(ValueError):
+        P.build_insert(p.with_(corner_tab_h=13.0))
+
+
+@pytest.mark.parametrize("kw", [dict(side_edge_t=2.0), dict(side_edge_t=5.0), dict(din_w=181.0),
+                                dict(din_w=184.0, panel_y=80.0), dict(panel_y=88.0),
+                                dict(brow_protrusion=15.0), dict(brow_protrusion=25.0)])
+def test_pocket_variants_rebuild_and_check(p, kw):
+    """Po przemierzeniu (wartości ZMIERZ) części nadal pasują: wysięg łapaczy, zakres rozpórki,
+    daszek — albo generator zatrzymuje się z komunikatem."""
+    from cad.headunit_mount import build as B
+    q = p.with_(**kw)
+    ins = P.build_insert(q)
+    assert len(ins.solids()) == 1
+    W2 = q.sleeve_w / 2
+    for side in (-1, 1):
+        c = P.build_claw(q, side, "clamped")
+        bb = c.bounding_box()
+        out = bb.max.X if side > 0 else -bb.min.X
+        assert out - W2 >= q.claw_reach and out >= q.din_w / 2 + q.side_edge_t + 1.0
+        assert inter(c, ins) < EPS
+        assert inter(c, B.mock_dash(q)) < EPS
+    lo, hi = q.brace_tip_range
+    assert lo <= q.panel_y <= hi
+    assert inter(B.mock_brace(q), ins) < EPS
+    assert ins.bounding_box().min.Y == pytest.approx(q.nose_y) and q.nose_y < q.brow_y
+    assert q.cover_back_y + max(q.rail_depth, q.bumper_boss_l, q.top_tab_d, q.rib_h) <= q.brow_y + 1e-9
+
+
+@pytest.mark.parametrize("kw", [dict(side_edge_t=7.0), dict(din_w=187.0), dict(panel_y=95.0),
+                                dict(panel_y=75.0)])
+def test_pocket_variants_out_of_range_rejected(p, kw):
+    with pytest.raises(ValueError):
+        P.build_insert(p.with_(**kw))
 
 
 def test_claw_print_pose_flat(parts):
@@ -741,8 +803,13 @@ def test_rear_brace(insert, dash, p):
     from cad.headunit_mount import build as B
     lo, hi = p.brace_tip_range
     assert lo <= 78.0 and hi >= 90.0 and lo <= p.panel_y <= hi
-    key = P.cyl_y(p.brace_x, p.brace_z, 2.5, p.nose_y - 1, p.sleeve_depth + 1)
-    assert inter(insert, key) < EPS
+    # łeb DIN 912 do przodu: wolna droga Ø7.5 od czoła do łba (wkrętak imbusowy 3 mm),
+    # gniazdo łba przy panelu 80-85 najwyżej ~65 mm od czoła 01
+    for tip in (80.0, 85.0):
+        head_y = tip - p.brace_cap_l - p.brace_screw_l - p.brace_head_h
+        assert head_y - p.nose_y <= 65.0, tip
+        key = P.cyl_y(p.brace_x, p.brace_z, 7.5, p.nose_y - 1, head_y)
+        assert inter(insert, key) < EPS, tip
     ring = P.cyl_y(p.brace_x, p.brace_z, p.lock_insert_d + 4.0, p.brace_y1 - p.lock_insert_l, p.brace_y1 - 0.1) \
         - P.cyl_y(p.brace_x, p.brace_z, p.lock_insert_d + 0.1, 0, 200)
     assert inter(insert, ring) > 0.9 * vol(ring)
@@ -774,10 +841,27 @@ def test_part2_in_front_of_brow_and_slides_down(parts, dash, p):
     assert p.nose_y < p.brow_y and parts[P.WKLADKA].bounding_box().min.Y == pytest.approx(p.nose_y)
 
 
-def test_bumpers_reach_decor(p):
-    gap = p.brow_face_y - (p.cover_back_y + p.bumper_boss_l)
-    assert 0 < gap <= p.bumper_reach
-    assert p.bumper_z > p.din_h + 20
+def test_bumpers_on_brow_preset_and_slide(parts, dash, p):
+    """Odbojniki: gumowe nóżki ustawione NA STOLE (po założeniu Części 2 nie ma do nich dostępu)
+    opierają się o czoło daszka (zmierzone y = -20) z małym wciskiem; przy zjeździe Części 2
+    guma co najwyżej ociera o daszek (wcisk <= bumper_preload), części sztywne zostają przed brow_y."""
+    from cad.headunit_mount import build as B
+    feet = B.mock_bumper_feet(p)
+    y_boss = p.cover_back_y + p.bumper_boss_l
+    assert y_boss <= p.brow_y
+    assert 0 < p.bumper_face_y - y_boss <= p.bumper_reach - 3.0   # nóżka wykręcona, gwint w tulei
+    assert p.bumper_set_from_back == pytest.approx(p.bumper_face_y - p.cover_back_y)
+    assert 0 < p.bumper_preload <= 1.0
+    # na czole daszka: cała stopka nad otworem (z > din_h), w pasie zmierzonym na zdjęciu (58-72)
+    assert p.bumper_z - p.bumper_foot_d / 2 > p.din_h and 58.0 <= p.bumper_z <= 72.0
+    for f in feet:
+        assert inter(f, dash) > EPS                                  # oparta o daszek
+        for dz in (0.0, 5.0, 20.0, 45.0, 80.0, 150.0):
+            g = P.Pos(0, -p.bumper_preload - 0.02, dz) * f
+            assert inter(g, dash) < EPS, dz                          # tylko guma, max wcisk
+        for n in parts:
+            if P.part_number(n) in ("01", "02", "03", "06"):
+                assert inter(f, parts[n]) < EPS, n
 
 
 def test_frame_position(frame, p):
