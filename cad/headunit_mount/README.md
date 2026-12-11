@@ -94,6 +94,28 @@ python build.py --set side_edge_y=33 --set usb_c_x=-40   # nadpisanie parametru 
 - Testy geometrii (kolizje, luzy, mieszczenie na stole): `pip install pytest pytest-timeout`
   i z katalogu repozytorium `python -m pytest tests/test_cad_headunit_mount.py`.
 
+### Rysunki z wymiarami
+
+Wszystkie liczby na rysunkach są liczone z `params.py` i z brył (nic nie jest wpisane ręcznie),
+więc po zmianie parametru i `python build.py` wymiary same się aktualizują. Wymiary w mm.
+
+`out\preview\wymiary\` — jeden arkusz na część (rzuty prostokątne w jednej skali, tabliczka:
+numer, nazwa, ilość, materiał ASA, ułożenie do druku):
+
+| Plik | Co jest zwymiarowane |
+|---|---|
+| `01_wkladka_din.png` | obrys W×H×D, tuleja 181.0×54.0 i 78 od lica, czoło 34 przed licem, uszy (x od osi, z), osie łapaczy (rozstaw, z), przelot kabli, gniazda szyn ±65, oś rozpórki (z = 8, wtopka 73 od lica) — przekrój A–A |
+| `02_lapacz.png` | ramię 17 od osi, piasta Ø12.6 × 14, otwór Ø4.5, grubość ramienia 8, gniazdo nakrętki SW 7.3 × 5.4 |
+| `03_rama.png` | obrys 265.94×174.03×42.5, okno ekranu, otwór panelu, wycięcie pokrętła Ø42, gniazda USB-C ±27.5 (szer. 28), wkręty M3 z góry (rozstaw 80, Ø3.4) |
+| `04_tulejka.png` | Ø6 / Ø2.9, długość |
+| `05_pokrywa.png` | szyny ±65 (rozstaw 130, długość 36), fasolki słupków ekranu (rozstaw 216 / 196, wysokość od dołu), otwór kablowy 64×18, wycięcia USB-C, odbojniki |
+| `06_nosnik_paska.png` | długość 251, tuleje M4 ±40 (Ø13, SW 7.3), wkręty 3.0×16 od spodu ±112, wycięcie na kabel |
+
+Wymiary są też na podglądach złożenia: `01_przod` / `02_przod_z_ekranem` (rama, okno /
+obszar aktywny ekranu, panel przycisków, wkładka), `03_przekroj_1` (kieszeń 55, daszek 20 + zapas 2,
+lico ramy 68 przed licem kieszeni, tuleja 78, głębokość całkowita) i `09_zlozenie_w_kieszeni`
+(otwór kieszeni, wysokość 55, dół ramy na dnie kieszeni).
+
 ## Poprawki w Fusion 360
 
 Otwieraj **STEP, nie STL** (STL to siatka trójkątów — w Fusion nie da się jej sensownie
@@ -449,7 +471,8 @@ po zamknięciu pokrywy 05 do wtyków ekranu nie ma dostępu.
   złożenie w kieszeni z makietą wg pomiarów, wkładka z łapaczami, przekrój łapaczy,
   przekrój przez gniazdo USB-C, nośnik 06: rozstrzelony, wsuwanie od przodu, przekroje przez
   śrubę M4 uchwytu i wkręt 3.0 od spodu, `17` wkładka od dołu z uszami i rozpórką, `18`
-  przekrój poziomy przez łapacz, `19` wsuwanie Części 2 przed daszkiem).
+  przekrój poziomy przez łapacz, `19` wsuwanie Części 2 przed daszkiem); `out/preview/wymiary/` —
+  rysunki wymiarowe części 01–06 (patrz „Rysunki z wymiarami”).
 
 Pochylenie (`tilt_deg`) jest przygotowane jako parametr, ale na razie musi być 0 —
 inna wartość zatrzyma generator z komunikatem (szyny wymagałyby przeliczenia).

@@ -870,3 +870,44 @@ def test_frame_position(frame, p):
     assert bb.size.X == pytest.approx(p.frame_w) and 265 < p.frame_w < 267
     assert bb.min.Y == pytest.approx(p.frame_y0) and p.frame_y0 == pytest.approx(-68.0)
     assert bb.max.Y <= p.brow_y
+
+
+# ----------------------------------------------------------------------
+# Rysunki wymiarowe (out/preview/wymiary): plik dla każdej części, wymiary = geometria
+# ----------------------------------------------------------------------
+def test_dimensioned_drawings_match_geometry(parts, p):
+    from cad.headunit_mount import preview as PV
+
+    sheets = OUT / "preview" / "wymiary"
+    for nr in P.PART_NUMBERS:
+        assert list(sheets.glob(f"{nr}_*.png")), f"brak rysunku wymiarowego części {nr} — uruchom build.py"
+    shapes = {"01": parts[P.WKLADKA], "02": parts[P.LAPACZ_P], "03": parts[P.RAMA],
+              "04": parts[P.TULEJKA], "05": parts[P.POKRYWA], "06": parts[P.NOSNIK]}
+    drawn = {}
+    for nr, shape in shapes.items():
+        d = PV.part_sheet(p, parts, nr)          # bez ścieżki: te same wymiary, bez renderu
+        labels = [k for k, _ in d]
+        assert len(labels) == len(set(labels)), (nr, labels)
+        drawn[nr] = dict(d)
+        bb = shape.bounding_box()
+        for key, size in (("W", bb.size.X), ("H", bb.size.Z), ("D", bb.size.Y)):
+            assert drawn[nr][key] == pytest.approx(size, abs=0.05), (nr, key)
+    # wymiary funkcjonalne = parametry
+    want = {
+        "01": {"tuleja szer.": p.sleeve_w, "tuleja wys.": p.sleeve_h, "głębokość tulei": p.sleeve_depth,
+               "czoło -> lico": -p.nose_y, "rozstaw szyn": 2 * p.rail_x, "oś rozpórki z": p.brace_z,
+               "rozstaw osi łapaczy": 2 * p.claw_x, "rozstaw uszu górnych": 2 * p.ears_top()[1][0]},
+        "02": {"ramię oś -> koniec": p.claw_arm_l, "piasta": p.claw_hub_d},
+        "03": {"okno szer.": p.glass_w - 2 * p.lip_overlap, "okno wys.": p.glass_h - 2 * p.lip_overlap,
+               "wycięcie pokrętła": p.knob_cut_d, "otwór panelu szer.": p.bar_w + 2 * p.bar_clr,
+               "USB-C oś x=+27.5": p.usb_c_x, "USB-C wycięcie x=+27.5": p.usb_plug_w + 2 * p.usb_c_tol},
+        "04": {"D": p.spacer_len, "średnica zewn.": p.spacer_od},
+        "05": {"rozstaw szyn": 2 * p.rail_x, "szyna długość": p.rail_z1 - p.rail_z0,
+               "słupki górne rozstaw": p.glass_w - 2 * p.standoff_up_x,
+               "słupki dolne rozstaw": p.glass_w - 2 * p.standoff_lo_x, "otwór kablowy szer.": p.cable_w},
+        "06": {"W": p.bar_w - 2 * p.carrier_end_gap, "tuleja M4 P od osi": p.bracket_hole_spacing / 2,
+               "rozstaw wkrętów 3.0": 2 * p.carrier_screw_x},
+    }
+    for nr, kv in want.items():
+        for key, val in kv.items():
+            assert drawn[nr][key] == pytest.approx(val, abs=0.05), (nr, key)
