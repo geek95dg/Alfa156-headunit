@@ -437,6 +437,7 @@ def dims_front(D, v, p: Params, parts: dict, screen: bool) -> list:
     gz = (p.glass_z0 + p.glass_z1) / 2
     if screen:
         aw, ah = p.aa_w, p.aa_h
+        D.outline(v, [(sx * aw / 2, 0, gz + sz * ah / 2) for sx, sz in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
         D.hd(v, (-aw / 2, 0, gz + ah / 2), (aw / 2, 0, gz + ah / 2), "obszar aktywny szer.",
              at=(0, 0, gz + ah / 2 - 1.5 * D.step), text="obszar aktywny ekranu {}")
         D.vd(v, (aw / 2, 0, gz - ah / 2), (aw / 2, 0, gz + ah / 2), "obszar aktywny wys.",
@@ -444,7 +445,7 @@ def dims_front(D, v, p: Params, parts: dict, screen: bool) -> list:
         bw = p.bar_w / 2
         D.hd(v, (-bw, 0, p.bar_z0), (bw, 0, p.bar_z0), "panel przycisków szer.", "b", 2, "{} panel przycisków")
         D.vd(v, (X1, 0, Z0), (bw, 0, p.bar_z0), "panel od dna", "r", 1, out="a")
-        D.vd(v, (bw, 0, p.bar_z0), (bw, 0, p.bar_z0 + p.bar_h), "panel wys.", "r", 1, "{} panel")
+        D.vd(v, (bw, 0, p.bar_z0), (bw, 0, p.bar_z0 + p.bar_h), "panel wys.", "r", 1)
         D.vd(v, (X1, 0, Z0), (aw / 2, 0, gz - ah / 2), "obszar aktywny od dna", "r", 2)
     else:
         ww, wh = p.glass_w - 2 * p.lip_overlap, p.glass_h - 2 * p.lip_overlap
@@ -469,9 +470,10 @@ def dims_side(D, v, p: Params, parts: dict, dash) -> list:
     D.vd(v, (0, dY1, 0), (0, dY1, p.din_h), "kieszeń wys.", "l", 1, "{} kieszeń")
     top = (0, 0, dZ1 + 1.0 * D.step)
     D.hd(v, (0, 0, dZ1), (0, p.brow_face_y, dZ1), "daszek", at=top, text="{} daszek")
-    D.hd(v, (0, p.brow_face_y, dZ1), (0, p.brow_y, dZ1), "zapas od daszka", at=top, text="{} zapas")
+    D.hd(v, (0, p.brow_face_y, dZ1), (0, p.brow_y, dZ1), "zapas od daszka",
+         at=(0, 0, dZ1 + 2.0 * D.step), text="{} zapas")
     D.hd(v, (0, 0, dZ1), (0, p.frame_y0, _bb(parts[P.RAMA])[5]), "lico ramy przed licem kieszeni",
-         at=(0, 0, dZ1 + 2.0 * D.step), text="{} lico ramy 03 przed licem kieszeni")
+         at=(0, 0, dZ1 + 3.0 * D.step), text="{} lico ramy 03 przed licem kieszeni")
     D.hd(v, (0, 0, 0), (0, p.sleeve_depth, 0), "głębokość tulei", "b", 1, "{} tuleja 01 w kieszeni")
     D.hd(v, (0, y0, 0), (0, y1, 0), "głębokość całk.", "b", 2, "{} całk. (lico ramy → tył tulei)")
     return D.drawn
@@ -483,7 +485,8 @@ def dims_pocket(D, v, p: Params, parts: dict, dash) -> list:
     w2 = p.din_w / 2
     dY1 = _bb(dash)[3]
     D.ad(v, (0, dY1, 0), (0, dY1, p.din_h), (0, 1.5 * D.step, 0), "kieszeń wys.", "{} kieszeń")
-    D.ad(v, (-w2, 0, 0), (0, 0, 0), (0, 0, -(p.ear_low_drop + 2.5 * D.step)), "kieszeń pół szer.",
+    # ścianka kieszeni x = -w2 jest za ramą — wymiar wyniesiony pod makietę deski (wolne miejsce)
+    D.ad(v, (-w2, 0, 0), (0, 0, 0), (0, 0, _bb(dash)[4] - 3.5 * D.step), "kieszeń pół szer.",
          f"{{}} = ½ otworu kieszeni {fmt_mm(p.din_w)}")
     fz = _bb(parts[P.RAMA])[4]
     fx = -_bb(parts[P.RAMA])[1]
@@ -569,10 +572,11 @@ class Dims:
     def th(self, text: str = "x") -> float:
         return 1.35 * self.fs * (text.count("\n") + 1) * self.mm_pt
 
-    def _seg(self, a, b, lw=0.6, ls="-"):
+    def _seg(self, a, b, lw=0.6, ls="-", color=None):
         self._track(a, b)
         if self.ax is not None:
-            self.ax.plot([a[0], b[0]], [a[1], b[1]], color=self.color, lw=lw, ls=ls, solid_capstyle="butt")
+            self.ax.plot([a[0], b[0]], [a[1], b[1]], color=color or self.color, lw=lw, ls=ls,
+                         solid_capstyle="butt")
 
     def _arrow(self, tail, head, both=False):
         self._track(tail, head)
@@ -702,6 +706,14 @@ class Dims:
         a, b = v.uv(P1), v.uv(P2)
         e = (b - a) / max(np.linalg.norm(b - a), 1e-9)
         self._seg(a - e * ext * self.step, b + e * ext * self.step, lw=0.5, ls=(0, (8, 3, 1.5, 3)))
+
+    def outline(self, v, pts, color="#8fb4ff", lw=0.8, ls=(0, (5, 3))):
+        """Obrys (łamana zamknięta przez punkty 3D) — np. granica niewidocznej krawędzi,
+        do której odnoszą się linie pomocnicze."""
+        self.cur = v.key
+        q = [v.uv(P) for P in pts]
+        for a, b in zip(q, q[1:] + q[:1]):
+            self._seg(a, b, lw=lw, ls=ls, color=color)
 
     def mark(self, v, P, r=None):
         """Krzyż osi otworu."""
@@ -924,7 +936,8 @@ def _spec_01(p: Params, parts: dict) -> dict:
         D.hd(T, (-p.rail_x, ly, Z1), (p.rail_x, ly, Z1), "rozstaw szyn", "b", 2, "{} rozstaw gniazd szyn 05")
         for sx in (-p.rail_x, p.rail_x):
             D.mark(T, (sx, ly, Z1))
-        D.vd(T, (X1, Y0, Z1), (p.rail_x, ly, Z1), "oś śruby blokującej od czoła", "r", 1)
+        D.vd(T, (X1, Y0, Z1), (p.rail_x, ly, Z1), "oś śruby blokującej od czoła", "r", 1,
+             "{} oś śruby blokującej szyny")
 
     return {"nr": "01", "title": f"01 — {P.PART_NUMBERS['01']}: rysunek wymiarowy",
             "views": views, "place": [("S", "R", "F"), ("T", "T", "F")], "dims": dims,
@@ -993,7 +1006,7 @@ def _spec_03(p: Params, parts: dict) -> dict:
         bo = p.bar_w / 2 + p.bar_clr
         D.vd(F, (X1, 0, Z0), (bo, 0, p.bar_z0), "półka pod panelem", "r", 1, out="a")
         D.vd(F, (bo, 0, p.bar_z0), (bo, 0, p.bar_open_z1), "otwór panelu wys.", "r", 1)
-        D.dia(F, (0, 0, p.knob_cz), p.knob_cut_d, "wycięcie pokrętła", ang=60, lead=3.0, text="Ø{} pokrętło")
+        D.dia(F, (0, 0, p.knob_cz), p.knob_cut_d, "wycięcie pokrętła", ang=48, lead=3.0, text="Ø{} pokrętło")
         socks = sorted(P.usb_layouts(p)["sockets"], key=lambda k: k["x"])
         for k in socks:
             D.hd(F, (0, 0, k["z0"]), (k["x"], 0, k["z0"]), f"USB-C oś x={k['x']:+g}", "b", 1)
@@ -1037,7 +1050,7 @@ def _spec_04(p: Params, parts: dict) -> dict:
 
     def dims(D, V):
         F, S = V["F"], V["S"]
-        D.mark(F, (x, Y0, z), r=4.0)
+        D.mark(F, (x, Y0, z), r=radii[-1] + 0.25 * D.step)
         D.dia(F, (x, Y0, z), 2 * radii[-1], "średnica zewn.", ang=50, text="Ø{} zewn.")
         D.dia(F, (x, Y0, z), 2 * radii[0], "otwór", ang=-130, lead=3.0, text="Ø{} (M2.5)")
         D.hd(F, (X0, Y0, Z0), (X1, Y0, Z0), "W", "b", 1)
@@ -1094,7 +1107,7 @@ def _spec_05(p: Params, parts: dict) -> dict:
                dx=-1.5, dy=2.0, label="odbojnik z", value=p.bumper_z)
         # z boku: szyny
         D.vd(S, (0, Y1, p.rail_z0), (0, Y1, p.rail_z1), "szyna długość", "l", 1, "{} szyna")
-        D.hd(S, (0, Y0, Z0), (0, yb, Z0), "grubość pokrywy", "b", 1, out="a")
+        D.hd(S, (0, Y0, Z1), (0, yb, Z1), "grubość pokrywy", "t", 1, out="a")
         D.hd(S, (0, yb, p.rail_z0), (0, Y1, p.rail_z0), "wysięg szyny", "b", 1)
         D.hd(S, (0, Y0, Z0), (0, Y1, Z0), "D", "b", 2, "{} całk.")
 
@@ -1123,9 +1136,13 @@ def _spec_06(p: Params, parts: dict) -> dict:
         for sx in (-bx, bx):
             D.mark(B, (sx, Y1, bz))
         D.dia(B, (bx, Y1, bz), p.carrier_boss_d, "tuleja M4", ang=130, lead=1.0, text="2× Ø{} tuleja")
-        D.note(B, (-bx, Y1, bz + (p.nut_m4_af + 0.3) / 2), "2× gniazdo nakrętki M4: SW {}", dx=2.0, dy=1.6,
+        D.note(B, (-bx, Y1, bz + (p.nut_m4_af + 0.3) / 2),
+               f"2× gniazdo nakrętki M4: SW {{}}, gł. {fmt_mm(p.nut_m4_t + 0.4)}", dx=2.0, dy=1.6,
                label="SW gniazda nakrętki", value=p.nut_m4_af + 0.3)
+        D.drawn.append(("gniazdo nakrętki gł.", float(p.nut_m4_t + 0.4)))
         nw = p.carrier_notch_w / 2
+        D.vd(B, (nw, Y1, Z1 - p.carrier_notch_h), (nw, Y1, Z1), "wycięcie na kabel gł.", "r", 2,
+             "{} gł. wycięcia na kabel", out="a")
         D.hd(T, (-nw, p.carrier_y0, Z1), (nw, p.carrier_y0, Z1), "wycięcie na kabel", "t", 1, "{} kabel")
         D.vd(T, (X0, Y0, Z1), (X0, Y1, Z1), "D", "r", 1, "{} całk.")
         D.vd(T, (bx, p.cover_in_y, Z1), (bx, p.carrier_boss_y1, Z1), "wysięg tulei za płytę", "l", 1)
