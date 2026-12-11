@@ -64,6 +64,13 @@ def mock_plug(p: Params, x: float | None = None) -> Part:
 def mock_bar(p: Params, bracket: bool = True, plug: bool = False) -> Part:
     y0 = p.bar_front_y
     bar = P.box(-p.bar_w / 2, p.bar_w / 2, y0, y0 + p.bar_d, p.bar_z0, p.bar_z0 + p.bar_h)
+    # kanał gniazda T (otwarty od dołu) na łby śrub uchwytu
+    if p.bar_head_room > 0:
+        hw = p.bar_head_room_w / 2
+        for s in (-1, 1):
+            bx = s * p.bracket_hole_spacing / 2
+            bar = bar - P.box(bx - hw, bx + hw, p.bar_back_y - p.bar_head_room, p.bar_back_y + 1,
+                              p.bar_z0 - 1, p.bracket_cz + p.bracket_screw_head_d / 2 + 1.0)
     bar = bar + P.cyl_y(0, p.knob_cz, p.knob_d, y0 - p.knob_protrusion, y0 + 0.01)
     bw, bh = 32.0, 18.0
     for i in range(3):
@@ -80,13 +87,18 @@ def mock_bar(p: Params, bracket: bool = True, plug: bool = False) -> Part:
     return bar
 
 
-def mock_bracket(p: Params) -> Part:
-    """Uchwyt 175 x 16 (z 2 otworami Ø5) przykręcony do przodu nośnika (Część 2d)."""
+def mock_bracket(p: Params, heads: bool = True) -> Part:
+    """Uchwyt 175 x 16 (z 2 otworami Ø5) przykręcony do przodu nośnika (Część 2d),
+    razem z łbami śrub M4 (stoją przed uchwytem, chowają się w gnieździe T panelu)."""
     br = P.box(-p.bracket_w / 2, p.bracket_w / 2, p.bar_back_y, p.carrier_y0,
                p.bracket_cz - p.bracket_h / 2, p.bracket_cz + p.bracket_h / 2)
     for s in (-1, 1):
         br = br - P.cyl_y(s * p.bracket_hole_spacing / 2, p.bracket_cz, p.bracket_hole_d,
                           p.bar_back_y - 1, p.carrier_y0 + 1)
+    if heads and p.bracket_screw_head_h > 0:
+        for s in (-1, 1):
+            br = br + P.cyl_y(s * p.bracket_hole_spacing / 2, p.bracket_cz, p.bracket_screw_head_d,
+                              p.bar_back_y - p.bracket_screw_head_h, p.bar_back_y + 0.01)
     return br
 
 

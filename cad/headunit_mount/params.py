@@ -27,7 +27,7 @@ class Params:
     bed_x: float = 270.0            # stół X
     bed_y: float = 205.0            # stół Y
     bed_z: float = 205.0            # wysokość robocza
-    brim_margin: float = 2.0        # min. zapas na brim/skirt z każdej strony
+    brim_margin: float = 2.0        # min. zapas z każdej strony: brim (max 1.2 przy pełnej ramie) + odstęp omijania Cury (~0.6)
     fit: float = 0.3                # luz pasowań ruchomych (szyny, kliny)
     wall: float = 2.4               # minimalna ścianka (6 obrysów dyszą 0.4)
     first_layer_chamfer: float = 0.6  # fazka krawędzi leżących na stole
@@ -110,6 +110,13 @@ class Params:
     # otwarte od dołu). Uchwyt przykręca się do nośnika (Część 2d) POZA ramą, potem panel z góry.
     bracket_dz: float = 0.0         # ZMIERZ środek otworów uchwytu względem środka wysokości panelu (panel nasunięty do oporu, + w górę)
     bracket_engage: float = 18.0    # ZMIERZ o ile trzeba podnieść panel, żeby zszedł z uchwytu (długość gniazd T + zapas)
+    # Śruby M4 uchwytu wchodzą od PRZODU uchwytu: łby stoją między uchwytem a tylną ścianką panelu
+    # i muszą się schować w kanale gniazda T panelu (tak jak przy montażu fabrycznym).
+    # Domyślnie łeb grzybkowy ISO 7380 M4 (Ø7.6 x 2.2); przy łbie stożkowym w fazowanym otworze -> 0.
+    bracket_screw_head_d: float = 7.6   # średnica łba śruby M4 uchwytu
+    bracket_screw_head_h: float = 2.2   # ZMIERZ wysokość łba ponad przodem uchwytu (0 = stożkowy, równo)
+    bar_head_room: float = 2.5      # ZMIERZ głębokość kanału gniazda T w tylnej ściance panelu (miejsce na łby)
+    bar_head_room_w: float = 10.0   # szerokość tego kanału (tylko makieta/testy)
     # gniazdo ładowania USB-C w spodzie panelu (kabel kątowy na stałe)
     usb_c_x: float = 27.5           # ZMIERZ 27,5 mm od środka paska (zmierzone); strona nieznana -> usb_c_mirror
     usb_c_y: float = 10.0           # ZMIERZ odległość osi gniazda od frontu panelu
@@ -126,19 +133,25 @@ class Params:
 
     # ------------------------------------------------------------------
     # Nośnik panelu (Część 2d): płyta za uchwytem 175, wsuwana razem z panelem OD PRZODU
-    # przez otwór panelu w ramie, przykręcana od SPODU ramy 2x M3 we wtopki
+    # przez otwór panelu w ramie, przykręcana od SPODU ramy 2x wkręt 3.0x16 do tworzyw (bez wtopek)
     # ------------------------------------------------------------------
     carrier_t: float = 5.0          # grubość płyty nośnika (rama robi się o tyle głębsza)
     carrier_clr: float = 0.3        # luz stopek nośnika do tylnej ścianki panelu
     carrier_end_gap: float = 2.0    # nośnik krótszy od panelu o tyle z każdej strony
     carrier_foot_gap: float = 1.0   # luz między końcem uchwytu 175 a stopką nośnika
-    carrier_boss_d: float = 11.0    # tuleje M4 uchwytu (z gniazdem nakrętki od tyłu)
+    carrier_boss_d: float = 13.0    # tuleje M4 uchwytu (gniazdo nakrętki od tyłu; ścianka w narożach sześciokąta ~2.3)
     carrier_boss_clr: float = 0.4   # luz tulei w oknie pokrywy (na promień)
     carrier_boss_gap: float = 0.3   # tuleja kończy się tyle przed tyłem pokrywy
-    carrier_screw_x: float = 112.0  # wkręty M3 od spodu ramy (+/-), poza uchwytem 175
-    carrier_insert_depth: float = 10.0  # otwór na wtopkę M3 w stopce (wtopka 5.7 + zapas na śrubę)
-    carrier_cbore_d: float = 6.5    # pogłębienie na łeb M3 w spodzie ramy
-    carrier_cbore_h: float = 4.0    # głębokość pogłębienia (łeb M3 3 mm schowany)
+    carrier_screw_x: float = 112.0  # wkręty 3.0x16 do tworzyw od spodu ramy (+/-), poza uchwytem 175
+    # BEZ wtopek: stopka ma tylko 7.7 mm w głąb, wtopka M3 zostawiłaby ~1.4 mm ścianki (a obie
+    # ścianki to powierzchnie bazujące). Wkręt samogwintujący do tworzyw (PT/Delta) 3.0x16 w
+    # otwór Ø2.5 zostawia 2.6 mm ścianki z każdej strony.
+    carrier_pilot_d: float = 2.5    # otwór pod wkręt 3.0 do tworzyw w stopce (pionowo od spodu)
+    carrier_pilot_depth: float = 12.0  # głębokość otworu (wkręt wchodzi 8 mm + zapas)
+    carrier_pilot_cb_d: float = 3.8  # podcięcie wylotu otworu w spodzie (wypchnięty materiał / stopa słonia)
+    carrier_pilot_cb_h: float = 0.6
+    carrier_cbore_d: float = 6.5    # pogłębienie na łeb wkrętu w spodzie ramy
+    carrier_cbore_h: float = 4.0    # głębokość pogłębienia (łeb ~2.4 mm schowany)
     carrier_notch_w: float = 20.0   # wycięcie w górnej krawędzi na kabel odbiornika panelu
     carrier_notch_h: float = 6.0    # wysokość wycięcia (od góry nośnika w dół)
 

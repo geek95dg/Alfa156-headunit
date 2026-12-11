@@ -603,7 +603,7 @@ def build_spacer(p: Params = DEFAULT, x: float = 0.0, z: float = 0.0) -> Part:
 # ----------------------------------------------------------------------
 def build_carrier(p: Params = DEFAULT) -> Part:
     """Nośnik panelu: płyta za uchwytem 175 (tuleje M4 z gniazdami nakrętek) + stopki
-    poza końcami uchwytu z wtopkami M3 od spodu.
+    poza końcami uchwytu z otworami pod wkręty 3.0 do tworzyw od spodu (bez wtopek).
 
     Cały nośnik mieści się w obrysie panelu (x, z), więc wsuwa się z panelem przez otwór
     w ramie od przodu. Siedzi na półce ramy (z = bar_z0), tyłem oparty o pokrywę (stop w Y),
@@ -618,6 +618,7 @@ def build_carrier(p: Params = DEFAULT) -> Part:
     z0, z1 = p.bar_z0, p.bar_z0 + p.bar_h
     if abs(p.bracket_dz) > (p.bar_h - p.bracket_h) / 2 + 1e-9:
         raise ValueError("bracket_dz: uchwyt wystaje poza wysokość panelu")
+    check_bracket_heads(p)
     body = box(-x1, x1, yp, yb, z0, z1)
     for s in (-1, 1):
         body = body + box(s * xf, s * x1, yf, yp + 0.01, z0, z1)
@@ -631,7 +632,9 @@ def build_carrier(p: Params = DEFAULT) -> Part:
         cuts.append(hex_y(bx, p.bracket_cz, p.nut_m4_af + 0.3, p.carrier_boss_y1 - nut_d,
                           p.carrier_boss_y1 + 1))
     for cx in u["carrier"]:
-        cuts.append(cyl_z(cx, p.carrier_screw_y, p.insert_m3_d, z0 - 1, z0 + p.carrier_insert_depth))
+        cuts.append(cyl_z(cx, p.carrier_screw_y, p.carrier_pilot_d, z0 - 1, z0 + p.carrier_pilot_depth))
+        # podcięcie wylotu: materiał wypchnięty przez wkręt nie podnosi nośnika z półki
+        cuts.append(cyl_z(cx, p.carrier_screw_y, p.carrier_pilot_cb_d, z0 - 1, z0 + p.carrier_pilot_cb_h))
     # wycięcie na kabel odbiornika panelu: nad uchwytem -> otwór kablowy pokrywy -> przelot
     nw = p.carrier_notch_w / 2
     cuts.append(box(-nw, nw, yp - 1, yb + 1, z1 - p.carrier_notch_h, z1 + 1))
@@ -643,6 +646,15 @@ def build_carrier(p: Params = DEFAULT) -> Part:
 # ----------------------------------------------------------------------
 # Złożenie i orientacja do druku
 # ----------------------------------------------------------------------
+def check_bracket_heads(p: Params) -> None:
+    """Łby śrub M4 uchwytu (od przodu uchwytu) muszą się zmieścić w kanale gniazda T panelu."""
+    if p.bracket_screw_head_h > p.bar_head_room + 1e-9:
+        raise ValueError(
+            f"Łby śrub uchwytu ({p.bracket_screw_head_h:g} mm) nie mieszczą się w gnieździe T panelu "
+            f"({p.bar_head_room:g} mm): użyj niższego łba (ISO 7380 / stożkowy DIN 7991) albo "
+            "popraw bracket_screw_head_h / bar_head_room")
+
+
 def check_tilt(p: Params) -> None:
     if abs(p.tilt_deg) > 1e-9:
         raise NotImplementedError(
@@ -673,7 +685,7 @@ def print_pose(name: str, part: Part) -> Part:
 
     - rama, pokrywa, wkładka, tulejka: licem/powierzchnią wewnętrzną (-Y) w dół,
     - kliny: profilem w dół (oś Z bez zmian),
-    - nośnik panelu: stojąco, spodem (stopki z wtopkami M3) na stole — jak w złożeniu.
+    - nośnik panelu: stojąco, spodem (stopki z otworami pod wkręty) na stole — jak w złożeniu.
     """
     if "klin" in name or "nosnik" in name:
         posed = part

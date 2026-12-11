@@ -238,14 +238,15 @@ def render_all(p: Params, parts: dict, outdir: Path) -> list[Path]:
 
     # 8) nośnik panelu (Część 2d): montaż poza ramą, rozstrzelony
     car = parts["czesc2d_nosnik_panelu"]
-    br = B.mock_bracket(p)
+    br = B.mock_bracket(p, heads=False)
     bar_only = B.mock_bar_only(p, plug=True)
     screws = []
     for bx in (-p.bracket_hole_spacing / 2, p.bracket_hole_spacing / 2):   # M4x12 uchwytu
-        screws.append(P.cyl_y(bx, p.bracket_cz, 7.0, p.bar_back_y - 2.8, p.bar_back_y)
+        screws.append(P.cyl_y(bx, p.bracket_cz, p.bracket_screw_head_d,
+                              p.bar_back_y - max(p.bracket_screw_head_h, 0.5), p.bar_back_y)
                       + P.cyl_y(bx, p.bracket_cz, 4.0, p.bar_back_y, p.bar_back_y + 12.0))
     m3 = []
-    for cx in P.usb_layouts(p)["carrier"]:                                 # M3x16 od spodu
+    for cx in P.usb_layouts(p)["carrier"]:                                 # wkręt 3.0x16 od spodu
         m3.append(P.cyl_z(cx, p.carrier_screw_y, 5.5, p.carrier_cbore_h - 3.0, p.carrier_cbore_h)
                   + P.cyl_z(cx, p.carrier_screw_y, 3.0, p.carrier_cbore_h, p.carrier_cbore_h + 16.0))
     ex = -28.0
@@ -257,7 +258,7 @@ def render_all(p: Params, parts: dict, outdir: Path) -> list[Path]:
     img, ext = render(ms, (0.25, 1.0, -0.35), px_per_mm=4)
     out.append(_save(img, ext, outdir / "13_nosnik_rozstrzelony.png",
                      "Nośnik panelu (zielony) poza ramą: 1) uchwyt 175 → 2x M4×12, 2) panel Z GÓRY, "
-                     "3) całość od przodu w ramę, 4) 2x M3 od spodu",
+                     "3) całość od przodu w ramę, 4) 2x wkręt 3.0×16 od spodu",
                      "", ""))
 
     # 9) wsuwanie nośnika z panelem od przodu (rama + pokrywa złożone), widok z przodu-z boku
@@ -270,13 +271,13 @@ def render_all(p: Params, parts: dict, outdir: Path) -> list[Path]:
                      "Nośnik + uchwyt + panel z wpiętym USB-C wsuwane OD PRZODU przez otwór w ramie "
                      "(wysunięte 45 mm)", "", ""))
 
-    # 10) przekroje: przez tuleję M4 uchwytu i przez wkręt M3 od spodu
+    # 10) przekroje: przez tuleję M4 uchwytu i przez wkręt 3.0 od spodu
     seated = list(real) + [("MAKIETA_panel", B.mock_bar(p, bracket=False, plug=True)),
                            ("MAKIETA_uchwyt", br)] + [("MAKIETA_sruba", s) for s in screws + m3]
     for idx, (cx, opis) in enumerate(((p.bracket_hole_spacing / 2,
                                        f"x={p.bracket_hole_spacing / 2:g} (śruba M4 uchwytu, nakrętka w tulei nośnika)"),
                                       (P.usb_layouts(p)["carrier"][1],
-                                       f"x={P.usb_layouts(p)['carrier'][1]:g} (wkręt M3 od spodu ramy we wtopkę nośnika)")),
+                                       f"x={P.usb_layouts(p)['carrier'][1]:g} (wkręt 3.0 do tworzyw od spodu ramy w stopkę nośnika)")),
                                      start=15):
         keep = P.box(cx, 1000, -1000, 1000, -1000, 1000)
         ms = []

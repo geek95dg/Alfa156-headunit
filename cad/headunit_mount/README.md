@@ -16,7 +16,7 @@ Wszystkie wymiary są w jednym pliku: [`params.py`](params.py). Po zmianie wysta
 | `czesc2_rama` | **Część 2** | 1 | Rama: rant nad czarną ramką szyby, kieszeń szyby, pasek z otworem na panel, wycięcie Ø42 na pokrętło, półka pod panelem z kanałem na wtyk USB-C (otwartym do przodu), górna ścianka wysunięta do tyłu nad pokrywę (3 wkręty M3) |
 | `czesc2b_pokrywa` | Część 2b | 1 | Tył ramy (wkładany w ramę): **szyny T**, fasolki M2.5 na słupki ekranu, 2 okna na tuleje nośnika panelu, otwór kablowy, okna na kable USB-C, żebra, tuleje odbojników, pogrubiony górny pas z 3 wtopkami M3 |
 | `czesc2c_tulejka` | Część 2c | 4 | Tulejka dystansowa M2.5 (słupek ekranu ↔ pokrywa), dł. `spacer_len` = **11.85 mm** |
-| `czesc2d_nosnik_panelu` | **Część 2d** | 1 | **Nośnik panelu przycisków**: płyta 251 × 24 × 5 mm za uchwytem 175, 2 tuleje z gniazdami nakrętek M4 (rozstaw 80), stopki z 2 wtopkami M3 od spodu, wycięcie na kabel odbiornika. Uchwyt przykręcasz do nośnika **poza ramą**, panel nasuwasz **z góry**, całość wsuwasz w ramę **od przodu** i przykręcasz **od spodu** |
+| `czesc2d_nosnik_panelu` | **Część 2d** | 1 | **Nośnik panelu przycisków**: płyta 251 × 24 × 5 mm za uchwytem 175, 2 tuleje Ø13 z gniazdami nakrętek M4 (rozstaw 80), stopki z 2 otworami Ø2.5 pod wkręty 3.0×16 do tworzyw od spodu (bez wtopek), wycięcie na kabel odbiornika. Uchwyt przykręcasz do nośnika **poza ramą**, panel nasuwasz **z góry**, całość wsuwasz w ramę **od przodu** i przykręcasz **od spodu** |
 | `opcja_rama_dzielona/` | (opcja) | 1+1 | Rama w dwóch połówkach (jaskółczy ogon), gdy pełna rama nie zmieści się z brimem |
 | `zlozenie.step` | — | — | Wszystko w pozycji złożenia + makiety ekranu, panelu i uchwytu 175 (do sprawdzania w Fusion) |
 
@@ -98,6 +98,8 @@ lepiej w `params.py` + `python build.py`, bo wtedy wszystkie części zmieniają
 | `bracket_t` | 3.0 | Grubość uchwytu 175 × 16 (razem z taśmą/klejem, jeśli jest). Zmienia głębokość ramy |
 | `bracket_dz` | 0.0 | Gdzie są otwory uchwytu w pionie, gdy panel jest nasunięty na uchwyt **do oporu**: od środka wysokości panelu (24 mm) do osi otworów, + w górę. Złóż panel z uchwytem na stole i zmierz od spodu panelu do osi otworów, odejmij 12. Od tego zależy, czy spód panelu wypadnie równo ze spodem nośnika (na półce ramy) |
 | `bracket_engage` | 18.0 | O ile trzeba podnieść panel, żeby zszedł z uchwytu (długość gniazd T). Tylko do podglądu/testu — nad nośnikiem poza ramą miejsce jest nieograniczone |
+| `bracket_screw_head_h` | 2.2 | Wysokość łba śruby M4 uchwytu ponad przodem uchwytu (ISO 7380 M4 = 2.2; łeb stożkowy w fazowanym otworze = 0) |
+| `bar_head_room` | 2.5 | Głębokość kanału gniazda T w tylnej ściance panelu, w którym chowają się łby śrub uchwytu. Zmierz suwmiarką (głębokościomierzem) przy otworze; musi być ≥ `bracket_screw_head_h`, inaczej generator się zatrzyma |
 | `usb_c_x` | 27.5 | Położenie gniazda USB-C w spodzie panelu: od **środka panelu** (środek pokrętła) do osi gniazda; **+ w prawo** patrząc na front panelu. **Zmierzone: 27,5 mm**, ale nie wiadomo, po której stronie pokrętła — dlatego domyślnie `usb_c_mirror=True`. Gdy gniazdo jest daleko od środka, generator sam dodaje kanał boczny do przelotu i w razie potrzeby przesuwa wkręty M3 pokrywy (albo zatrzyma się z komunikatem) |
 | `usb_c_mirror` | True | Strona nieznana → wycinane są **dwa lustrzane gniazda** (x = +27,5 i −27,5). Gdy sprawdzisz stronę: ustaw `False` i znak `usb_c_x` (**+ = prawo patrząc z przodu**, − = lewo) |
 | `usb_c_tol` | 8.0 | Luz wycięcia na boki **±8 mm** (wycięcie 12 + 2×8 = 28 mm). Po ustaleniu strony i sprawdzeniu położenia zmniejsz do **~2** (wycięcie 16 mm) |
@@ -137,11 +139,13 @@ Uchwyt panelu: rozstaw otworów 80.0 i Ø5.0 — zmierzone.
   **z góry** (gniazda T w tylnej ściance otwarte od dołu). W ramie nad panelem nie ma na to
   miejsca (zaraz nad nim jest półka szyby), a od tyłu panel z pokrętłem Ø40 nie przejdzie —
   dlatego uchwyt nie jest już przykręcany do pokrywy, tylko do osobnego **nośnika**:
-  przykręcasz uchwyt do nośnika na stole (2× M4×12, nakrętki w tulejach od tyłu nośnika),
+  przykręcasz uchwyt do nośnika na stole (2× M4×12 od przodu uchwytu, nakrętki w tulejach od
+  tyłu nośnika — **łeb niski**, patrz niżej),
   nasuwasz panel z góry, wpinasz USB-C i wsuwasz całość **od przodu** przez otwór panelu.
   Nośnik leży na półce ramy (z = 12, tak jak panel), tyłem opiera się o pokrywę (to jest
-  stop w głąb), a jego tuleje M4 wchodzą w 2 okna Ø11.8 w pokrywie. Mocują go 2× M3×16
-  **od spodu ramy** (łby schowane w pogłębieniach Ø6.5 × 4) we wtopki w stopkach nośnika
+  stop w głąb), a jego tuleje M4 wchodzą w 2 okna Ø13.8 w pokrywie. Mocują go 2× wkręt do tworzyw
+  3.0×16 (PT/Delta, łeb walcowy/soczewkowy Ø ≤ 6) **od spodu ramy** (łby schowane w
+  pogłębieniach Ø6.5 × 4) w otwory Ø2.5 w stopkach nośnika
   przy x = ±112 (poza końcami uchwytu, z dala od kanałów USB-C — przy innym `usb_c_x`
   generator sam przesuwa te wkręty). Z przodu nic nie widać. Nośnik mieści się cały w
   obrysie panelu, więc przechodzi przez otwór w ramie. Panel stoi względem ramy tak samo jak
@@ -149,7 +153,16 @@ Uchwyt panelu: rozstaw otworów 80.0 i Ø5.0 — zmierzone.
   (`carrier_t` = 5 mm) głębsza. Kabel odbiornika panelu: nad uchwytem, przez wycięcie
   20 × 6 mm w górnej krawędzi nośnika, prosto w otwór kablowy pokrywy i przelot wkładki.
   Demontaż: 2 wkręty od spodu → wyciągasz nośnik z panelem do przodu → zdejmujesz panel do
-  góry z uchwytu. Podglądy: `13_nosnik_rozstrzelony.png`, `14_nosnik_wsuwanie_od_przodu.png`,
+  góry z uchwytu.
+  **Łby śrub M4 uchwytu** stoją przed uchwytem, między nim a tylną ścianką panelu — muszą
+  się schować w kanale gniazda T panelu (tak jak przy montażu fabrycznym; najlepiej użyj
+  śrub dołączonych do uchwytu). Model zakłada łeb grzybkowy **ISO 7380 M4×12** (Ø7.6 × 2.2)
+  i kanał ≥ 2.5 mm (`bracket_screw_head_h`, `bar_head_room` — ZMIERZ). Gdy łeb jest wyższy
+  niż kanał, generator zatrzyma się z komunikatem. Imbus DIN 912 (łeb 4 mm) się **nie** nada.
+  Stopki nośnika nie mają wtopek, bo mają tylko 7.7 mm w głąb (wtopka zostawiłaby ~1.4 mm
+  ścianki, a obie ścianki to powierzchnie bazujące) — wkręt 3.0 w otwór Ø2.5 zostawia
+  2.6 mm. Wylot otworu w spodzie ma podcięcie Ø3.8 × 0.6, więc wypchnięty materiał nie
+  podnosi nośnika z półki. Podglądy: `13_nosnik_rozstrzelony.png`, `14_nosnik_wsuwanie_od_przodu.png`,
   `15/16_przekroj_nosnik_*.png`.
 - **Pokrętło Ø40** jest większe niż pasek 24 mm: wycięcie Ø42 + stożkowe podcięcie na
   palce. Pokrętło wystaje 16 mm przed ramę, więc jest za co chwycić.
@@ -207,12 +220,12 @@ mostków” (Enable Bridge Settings).
 | Część | Ułożenie (STL już tak ustawiony) | Brim | Uwagi |
 |---|---|---|---|
 | **Rama z ASA — domyślnie: `opcja_rama_dzielona/`** (2 połówki 199 + 73 mm) | licem w dół | **8 mm** | ASA na pierścieniu 266 mm z brimem 2 mm prawie na pewno odklei się w rogach — dlatego przy ASA drukuj ramę dzieloną |
-| Rama w całości (`czesc2_rama`) — tylko ABS albo bardzo dobrze nagrzana komora | licem w dół (gładki front) | max **2 mm** (rama ma 265.94 mm na 270 mm stołu) | „mouse ears” się **nie zmieszczą** w osi X (wystają poza stół); Cura nie ma ich wbudowanych (wtyczka Tab+ z Marketplace) — jeśli już, to tylko na rogach od strony Y |
+| Rama w całości (`czesc2_rama`) — tylko ABS albo bardzo dobrze nagrzana komora | licem w dół (gładki front) | max **1.2 mm** (3 linie; rama ma 265.94 mm na 270 mm stołu, a Cura dolicza do brimu jeszcze odstęp omijania ~0.6 mm — przy brimie 2 mm część zrobi się szara; albo zmniejsz „Odległość omijania podczas ruchu”) | „mouse ears” się **nie zmieszczą** w osi X (wystają poza stół); Cura nie ma ich wbudowanych (wtyczka Tab+ z Marketplace) — jeśli już, to tylko na rogach od strony Y |
 | Pokrywa | stroną wewnętrzną w dół (szyny i żebra do góry) | **4 mm** (zapas 4.78 mm na stronę) | szyny mają fazy 45° — bez podpór |
 | Wkładka DIN | czołem w dół (tuleja pionowo, 121 mm) | 5 mm | okna klinów to mostki 28 mm, końce gniazd szyn mostki 15 mm, wycięcia kablowe na górze mostki 30 mm — OK; zderzaki mają skos 45° |
 | Kliny ×2 | profilem w dół | 3 mm | gniazdo nakrętki to mostek 3.6 mm |
 | Tulejki ×4 | pionowo | — | albo kupne dystanse nylonowe 12 mm |
-| Nośnik panelu | **stojąco**, spodem (wtopki M3) na stole — 251 × 11.4 mm, wys. 24 | 5 mm | tuleje M4 wystają poziomo 3.7 mm (krótki nawis łukowy, OK), gniazda nakrętek mają płaską górę (mostek 4 mm) |
+| Nośnik panelu | **stojąco**, spodem (otwory pod wkręty) na stole — 251 × 11.4 mm, wys. 24 | 5 mm | tuleje M4 Ø13 wystają poziomo 3.7 mm (krótki nawis łukowy, OK), gniazda nakrętek mają płaską górę (mostek ~4 mm) |
 
 **Rama dzielona** (`--split` albo gotowe pliki w `out/opcja_rama_dzielona/`): cięcie przy
 x = +60 mm (z dala od pokrętła i USB-C; jeśli zmierzone gniazdo USB-C wypadnie przy
@@ -230,7 +243,6 @@ we wnękę ekranu). Pokrywa jest w jednym kawałku i dodatkowo usztywnia złącz
 | Tuleje odbojników, 2 szt. | M4 × 8.1 | Ø5.6 × 9 |
 | Półka ramy (tył), 2 szt. | M3 × 5.7, Ø zewn. ~4.5 | Ø4.0 × 6.7 |
 | Górny pas pokrywy, 3 szt. | M3 × 5.7 | Ø4.0 × 6.7 |
-| Spód nośnika panelu, 2 szt. | M3 × 5.7 | Ø4.0 × 10 (pionowo od spodu) |
 
 Wtopki wtapiaj **przed** pierwszą przymiarką szyn w gniazda: jeśli wtopka wypchnie
 ściankę szyny, szyna zatnie się w gnieździe (luz 0.3 mm) — wtedy zeszlifuj/rozwierć.
@@ -248,14 +260,14 @@ brimem (sprawdzają to testy `test_parts_fit_printer_bed_in_print_pose`,
 |---|---|---|---|---|---|
 | `czesc1_wkladka_din` | 1 | czołem w dół | 189 × 56, wys. 121 | 5 mm | tak |
 | `czesc1a_klin_prawy` / `_lewy` | 1 + 1 | profilem w dół | 12.8 × 26, wys. 27.4 | 3 mm | tak |
-| `czesc2_rama` (w całości) | 1 | licem w dół | 265.9 × 174, wys. 42.5 | max 2 mm | tak, na styk (ABS) |
+| `czesc2_rama` (w całości) | 1 | licem w dół | 265.9 × 174, wys. 42.5 | max 1.2 mm | tak, na styk (ABS; brim + odstęp omijania w Curze ≤ 2 mm) |
 | **albo** `opcja_rama_dzielona/` lewa + prawa | 1 + 1 | licem w dół | 199 × 174 i 73 × 174, wys. 42.5 | 8 mm | tak (zalecane przy ASA) |
 | `czesc2b_pokrywa` | 1 | stroną wewnętrzną w dół | 260.4 × 168.6, wys. 16.5 | 4 mm | tak |
 | `czesc2c_tulejka` | 4 | pionowo | Ø6, wys. 11.85 | — | tak (lub kupne 12 mm) |
 | `czesc2d_nosnik_panelu` | 1 | stojąco, spodem na stole | 251 × 11.4, wys. 24 | 5 mm | tak |
 
 Rama i pokrywa muszą leżeć **dłuższym bokiem wzdłuż X** (270 mm). Pełna rama z brimem
-2 mm zostawia ~0 mm zapasu — dlatego przy ASA drukuj **ramę dzieloną** (dwie połówki na
+1.2 mm (+ ~0.6 mm odstępu omijania w Curze) zostawia ~0 mm zapasu — dlatego przy ASA drukuj **ramę dzieloną** (dwie połówki na
 jaskółczy ogon, klej + wkręt), opis wyżej w sekcji „Druk”. Pozostałe części mieszczą się z dużym zapasem
 (kliny, tulejki i nośnik można drukować razem na jednym stole).
 
@@ -265,7 +277,7 @@ Część 2 (rama + ekran + pokrywa) składasz **przy desce, z kablami już przec
 przez wkładkę i podłączonymi** — po zamknięciu pokrywy do wtyków ekranu nie ma dostępu.
 
 1. Wtopki: 2× M4 w dole szyn, 2× M4 w tulejach odbojników, 3× M3 w górnym pasie pokrywy,
-   2× M3 w półce ramy, 2× M3 w spodzie nośnika panelu.
+   2× M3 w półce ramy (nośnik panelu nie ma wtopek).
 2. Kliny: nakrętka M4 w gniazdo klina (od zewnętrznej strony), klin w okno, śruba M4×70
    od czoła wkładki przez rampę w nakrętkę — 2–3 obroty, klin ma być cofnięty.
 3. Wsuń wkładkę w kieszeń **do oporu** — zderzaki na czole oprą się o ramkę dekoracyjną
@@ -286,16 +298,18 @@ przez wkładkę i podłączonymi** — po zamknięciu pokrywy do wtyków ekranu 
 9. Część 2 na szyny od góry, zjedź do oporu (kable luzem wchodzą w przelot), od dołu
    2× M4×16 (blokada).
 10. **Panel na nośniku — na stole, poza ramą:**
-    a) uchwyt 175 przyłóż do przodu nośnika (Część 2d) i przykręć 2× M4×12 (nakrętki M4 w
-       sześciokątnych gniazdach z tyłu tulei nośnika),
+    a) uchwyt 175 przyłóż do przodu nośnika (Część 2d) i przykręć 2× M4×12 z **niskim łbem**
+       (ISO 7380 albo śruby od uchwytu; nakrętki M4 w sześciokątnych gniazdach z tyłu tulei
+       nośnika) — łby muszą wejść w kanał gniazda T panelu,
     b) panel nasuń na uchwyt **z góry** (gniazda T otwarte od dołu) do oporu,
     c) wepnij kątowy wtyk USB-C w gniazdo w spodzie panelu (korpus do tyłu), kabel odbiornika
        panelu poprowadź nad uchwytem do wycięcia w górnej krawędzi nośnika.
 11. **Wsuń nośnik z panelem od przodu** przez otwór panelu w ramie (pokrętło zostaje z
     przodu): wtyk USB-C przejeżdża wycięciem w półce, kable wpuść w przelot. Dopchnij, aż
     nośnik oprze się o pokrywę (tuleje wejdą w okna pokrywy). Od spodu ramy wkręć
-    **2× M3×16** we wtopki nośnika (łby chowają się w pogłębieniach).
-    Demontaż odwrotnie: 2× M3 od spodu → nośnik z panelem do przodu → panel do góry.
+    **2× wkręt 3.0×16 do tworzyw** w otwory stopek nośnika (łby chowają się w
+    pogłębieniach; dokręcaj z wyczuciem — gwint jest w ASA).
+    Demontaż odwrotnie: 2× wkręty od spodu → nośnik z panelem do przodu → panel do góry.
 12. Wykręć gumowe nóżki tak, żeby oparły się o osłonę zegarów bez naprężania ramy.
 
 ## Lista zakupów (śruby i drobnica)
@@ -304,13 +318,13 @@ przez wkładkę i podłączonymi** — po zamknięciu pokrywy do wtyków ekranu 
 |---|---|---|
 | Śruba M4×70 imbus (DIN 912) + nakrętka M4 | 2 + 2 | kliny |
 | Śruba M4×16 imbus | 2 | blokada szyn (od dołu) |
-| Śruba M4×12 + nakrętka M4 | 2 + 2 | uchwyt panelu 175 mm → nośnik (nakrętki w tulejach nośnika) |
-| Śruba M3×16 imbus (DIN 912) | 2 | nośnik panelu, od spodu ramy |
+| Śruba M4×12 **łeb grzybkowy ISO 7380** (łeb ≤ 2.2 mm; albo śruby dołączone do uchwytu) + nakrętka M4 | 2 + 2 | uchwyt panelu 175 mm → nośnik (nakrętki w tulejach nośnika; łby w gnieździe T panelu) |
+| Wkręt do tworzyw 3.0×16 (PT/Delta, łeb walcowy/soczewkowy Ø ≤ 6) | 2 | nośnik panelu, od spodu ramy |
 | Śruba M3×10 (łeb cylindryczny/grzybkowy) | 2 | pokrywa → półka ramy (dół) |
 | Śruba M3×8 (łeb grzybkowy, czarna) | 3 | półka górna ramy → pokrywa (z góry) |
 | Śruba M2.5×20 | 4 | ekran → pokrywa |
 | Wtopki M4 × 8.1 | 4 | szyny, odbojniki |
-| Wtopki M3 × 5.7 | 7 | półka ramy (2), górny pas pokrywy (3), spód nośnika panelu (2) |
+| Wtopki M3 × 5.7 | 5 | półka ramy (2), górny pas pokrywy (3) |
 | Tulejka dystansowa M2.5, 11.85 mm (druk) lub nylon 12 mm | 4 | słupki ekranu |
 | Nóżki gumowe regulowane z gwintem M4 (albo śruba M4×30 + kapturek gumowy) | 2 | podparcie o zegary |
 | Taśma piankowa 1 mm × 3–5 mm (EPDM/PE, jednostronna) | ~0.8 m | szyba ↔ rant |

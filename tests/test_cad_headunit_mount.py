@@ -4,6 +4,8 @@ Wymagają build123d (osobny venv, patrz cad/headunit_mount/README.md); w główn
 venv projektu cały plik jest pomijany (SKIP).
 """
 
+import math
+
 import pytest
 
 pytest.importorskip("build123d")
@@ -228,14 +230,17 @@ def _usb_check(q, frame, cover, insert):
 
 def _carrier_screw_check(q, frame, carrier):
     """Wkręty M3 nośnika od spodu ramy: przelot przez pełną półkę (nie przez wycięcie USB-C),
-    łeb w pogłębieniu, wtopka w stopce nośnika z pełną ścianką."""
+    łeb w pogłębieniu, otwór pod wkręt 3.0 w stopce nośnika ze ścianką >= p.wall."""
     cs = P.usb_layouts(q)["carrier"]
     assert len(cs) == 2 and cs[0] < 0 < cs[1]
     y = q.carrier_screw_y
     for cx in cs:
         assert q.bracket_w / 2 < abs(cx) < q.bar_w / 2
-        # trzpień M3 (od łba w pogłębieniu do końca wtopki) — bez kolizji
-        bolt = P.cyl_z(cx, y, 2.9, -1, q.bar_z0 + q.insert_m3_l)
+        # przelot w półce (od łba w pogłębieniu do spodu nośnika) — bez kolizji
+        bolt = P.cyl_z(cx, y, 2.9, -1, q.bar_z0 - 0.01)
+        assert inter(frame, bolt) < EPS, cx
+        # otwór pilotowy w stopce: wolny na całej głębokości
+        bolt = P.cyl_z(cx, y, q.carrier_pilot_d - 0.1, -1, q.bar_z0 + q.carrier_pilot_depth - 0.1)
         assert inter(frame, bolt) < EPS and inter(carrier, bolt) < EPS, cx
         head = P.cyl_z(cx, y, 5.6, -1, q.carrier_cbore_h - 0.05)
         assert inter(frame, head) < EPS, cx
@@ -243,9 +248,10 @@ def _carrier_screw_check(q, frame, carrier):
         ring_f = P.cyl_z(cx, y, q.screw_m3_clear + 2.0, q.carrier_cbore_h + 0.1, q.bar_z0 - 0.1) - \
             P.cyl_z(cx, y, q.screw_m3_clear + 0.1, -5, 50)
         assert inter(frame, ring_f) > 0.95 * vol(ring_f), cx
-        # ścianka wokół wtopki M3 w stopce nośnika (>= 1.2 mm)
-        ring_c = P.cyl_z(cx, y, q.insert_m3_d + 2.4, q.bar_z0 + 0.1, q.bar_z0 + q.carrier_insert_depth) - \
-            P.cyl_z(cx, y, q.insert_m3_d + 0.1, -5, 80)
+        # ścianka wokół otworu pod wkręt w stopce nośnika (>= p.wall z każdej strony)
+        ring_c = P.cyl_z(cx, y, q.carrier_pilot_d + 2 * q.wall,
+                         q.bar_z0 + q.carrier_pilot_cb_h + 0.1, q.bar_z0 + q.carrier_pilot_depth) - \
+            P.cyl_z(cx, y, q.carrier_pilot_d + 0.1, -5, 80)
         assert inter(carrier, ring_c) > 0.98 * vol(ring_c), cx
         # wtopka nośnika i wtopki M3 pokrywy w półce się nie przecinają
         for sx in P.usb_layouts(q)["screws"]:
@@ -432,9 +438,15 @@ def test_carrier_bracket_holes(carrier, p):
         assert inter(carrier, ring) > 0.98 * vol(ring), bx
         nut = P.hex_y(bx, p.bracket_cz, p.nut_m4_af, y1 - p.nut_m4_t, y1 + 0.5)
         assert inter(carrier, nut) < EPS, bx
+        # ścianka tulei w narożach gniazda nakrętki >= 2 mm (nakrętka nie rozsadzi tulei)
+        af = p.nut_m4_af + 0.3
+        corner = af / math.cos(math.radians(30))
+        hring = P.cyl_y(bx, p.bracket_cz, corner + 4.0, y1 - p.nut_m4_t, y1 - 0.1) - \
+            P.hex_y(bx, p.bracket_cz, af + 0.05, y1 - p.nut_m4_t - 1, y1 + 1)
+        assert inter(carrier, hring) > 0.98 * vol(hring), bx
         # otwór uchwytu pokrywa się z otworem nośnika
         hole = P.cyl_y(bx, p.bracket_cz, p.bracket_hole_d - 0.2, p.bar_back_y - 0.5, p.carrier_y0 + 0.5)
-        assert inter(B.mock_bracket(p), hole) < EPS, bx
+        assert inter(B.mock_bracket(p, heads=False), hole) < EPS, bx
     # śruba M4x12 od czoła uchwytu: łapie całą nakrętkę, nie dobija do wkładki
     tip = p.bar_back_y + 12.0
     assert tip >= y1 and tip < p.nose_y
@@ -444,13 +456,23 @@ def test_bracket_on_carrier_and_bar_slides_down_from_above(carrier, p):
     """Poza ramą: uchwyt przykręcony do przodu nośnika (styk, bez kolizji), panel nasuwany
     z góry — nośnik nie przeszkadza na całej drodze."""
     from cad.headunit_mount import build as B
-    br = B.mock_bracket(p)
+    br = B.mock_bracket(p)   # z łbami śrub M4 przed uchwytem
+    assert p.bracket_screw_head_h > 0
     assert inter(carrier, br) < EPS
     assert inter(P.Pos(0, 0.1, 0) * br, carrier) > EPS  # uchwyt leży na płycie nośnika
     bar = B.mock_bar_only(p, plug=False)
-    assert inter(bar, br) < EPS
     for dz in (0.0, 2.0, 5.0, 10.0, p.bracket_engage, p.bracket_engage + 10.0):
-        assert inter(P.Pos(0, 0, dz) * bar, carrier) < EPS, dz
+        moved = P.Pos(0, 0, dz) * bar
+        assert inter(moved, carrier) < EPS, dz
+        assert inter(moved, br) < EPS, ("łby M4", dz)
+    # bez kanału gniazda T łby by kolidowały — makieta łbów jest naprawdę sprawdzana
+    flat = B.mock_bar_only(p.with_(bar_head_room=0.0), plug=False)
+    assert inter(flat, br) > EPS
+
+
+def test_bracket_heads_too_tall_rejected(p):
+    with pytest.raises(ValueError, match="gnieździe T"):
+        P.build_carrier(p.with_(bracket_screw_head_h=p.bar_head_room + 1.0))
 
 
 @pytest.mark.parametrize("ux", (27.5, -27.5))
@@ -507,10 +529,15 @@ def test_bar_position_unchanged(p):
 
 def test_carrier_screws_from_below(frame, carrier, p):
     _carrier_screw_check(p, frame, carrier)
-    # wkręt M3x16 z łbem w pogłębieniu: koniec w otworze wtopki, nie przebija nośnika
+    # wkręt 3.0x16 z łbem w pogłębieniu: >= 6 mm gwintu w stopce, koniec w otworze pilotowym
     tip = p.carrier_cbore_h + 16.0
-    assert p.bar_z0 + p.insert_m3_l <= tip <= p.bar_z0 + p.carrier_insert_depth - 0.5
-    assert p.bar_z0 + p.carrier_insert_depth < p.bar_z0 + p.bar_h - 2.0
+    assert p.bar_z0 + 6.0 <= tip <= p.bar_z0 + p.carrier_pilot_depth - 0.5
+    assert p.bar_z0 + p.carrier_pilot_depth < p.bar_z0 + p.bar_h - 2.0
+    # podcięcie wylotu w spodzie stopki (wypchnięty materiał nie podnosi nośnika z półki)
+    for cx in P.usb_layouts(p)["carrier"]:
+        rel = P.cyl_z(cx, p.carrier_screw_y, p.carrier_pilot_cb_d - 0.1, p.bar_z0 + 0.05,
+                      p.bar_z0 + p.carrier_pilot_cb_h - 0.05)
+        assert inter(carrier, rel) < EPS, cx
 
 
 def test_receiver_cable_path(parts, p):
