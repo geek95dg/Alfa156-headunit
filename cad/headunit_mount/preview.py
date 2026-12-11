@@ -13,13 +13,14 @@ import numpy as np
 import parts as P
 from params import Params
 
+# kolory części po NUMERZE (patrz parts.PART_NUMBERS) i makiet po nazwie
 COLORS = {
-    "czesc1": (0.85, 0.55, 0.20),   # wkładka — pomarańczowa
-    "klin": (0.80, 0.20, 0.20),     # kliny — czerwone
-    "czesc2_": (0.30, 0.32, 0.36),  # rama — grafit
-    "czesc2b": (0.35, 0.50, 0.70),  # pokrywa — niebieska
-    "czesc2c": (0.9, 0.85, 0.3),
-    "czesc2d": (0.25, 0.62, 0.35),  # nośnik panelu — zielony
+    "01": (0.85, 0.55, 0.20),   # wkładka DIN — pomarańczowa
+    "02": (0.80, 0.20, 0.20),   # kliny — czerwone
+    "03": (0.30, 0.32, 0.36),   # rama — grafit
+    "04": (0.9, 0.85, 0.3),     # tulejki — żółte
+    "05": (0.35, 0.50, 0.70),   # pokrywa — niebieska
+    "06": (0.25, 0.62, 0.35),   # nośnik paska — zielony
     "MAKIETA_uchwyt": (0.75, 0.75, 0.80),
     "MAKIETA_sruba": (0.15, 0.15, 0.15),
     "MAKIETA_ekran": (0.08, 0.10, 0.14),
@@ -29,10 +30,26 @@ COLORS = {
 
 
 def _color(name: str):
-    for k in ("klin", "czesc2b", "czesc2c", "czesc2d", "czesc2_", "czesc1"):
-        if k in name:
-            return COLORS[k]
-    return COLORS.get(name, (0.6, 0.6, 0.6))
+    if name in COLORS:
+        return COLORS[name]
+    try:
+        return COLORS[P.part_number(name)]
+    except KeyError:
+        return (0.6, 0.6, 0.6)
+
+
+def _nr(name: str) -> str | None:
+    """Podpis części na podglądzie ('03', '02L'...) albo None dla makiet."""
+    try:
+        P.part_number(name)
+    except KeyError:
+        return None
+    return P.part_tag(name)
+
+
+def pm(shape, name: str, tol=0.25):
+    """Siatka części z kolorem i podpisem numeru: (v, f, rgb, podpis)."""
+    return (*mesh_of(shape, tol), _color(name), _nr(name))
 
 
 def mesh_of(shape, tol=0.25):
@@ -43,7 +60,7 @@ def mesh_of(shape, tol=0.25):
 
 
 def render(meshes, view_dir, up=(0, 0, 1), px_per_mm=4.0, margin=8.0, cut=None):
-    """meshes: lista (v, f, rgb). Zwraca (obraz RGB, extent w mm).
+    """meshes: lista (v, f, rgb[, podpis]). Zwraca (obraz RGB, extent w mm, bufor indeksów siatek).
 
     cut: (oś, wartość) — ściany leżące w płaszczyźnie przekroju są kreskowane kolorem."""
     d = np.asarray(view_dir, float)
@@ -62,7 +79,8 @@ def render(meshes, view_dir, up=(0, 0, 1), px_per_mm=4.0, margin=8.0, cut=None):
     ibuf = np.full((ny, nx), -1)
     light = -d + 0.6 * tup - 0.4 * right
     light /= np.linalg.norm(light)
-    for mi, (v, f, rgb) in enumerate(meshes):
+    for mi, m in enumerate(meshes):
+        v, f, rgb = m[:3]
         sx = (v @ right - u0) * px_per_mm
         sy = (w1 - v @ tup) * px_per_mm
         sz = v @ d
@@ -121,10 +139,40 @@ def render(meshes, view_dir, up=(0, 0, 1), px_per_mm=4.0, margin=8.0, cut=None):
         e = dn | dz | di
         edge[sl_a] |= e
     img[edge] *= 0.25
-    return img, (u0, u1, w0, w1)
+    return img, (u0, u1, w0, w1), ibuf
 
 
-def _save(img, extent, path, title, xlabel, ylabel, notes=None):
+def _label_points(meshes, ibuf, extent):
+    """Miejsca na podpisy numerów: dla każdego podpisu punkt WIDOCZNEJ części, możliwie
+    daleko od jej krawędzi (erozja maski pikseli). Zwraca [(u, w, podpis)]."""
+    u0, u1, w0, w1 = extent
+    ny, nx = ibuf.shape
+    groups: dict[str, list[int]] = {}
+    for mi, m in enumerate(meshes):
+        if len(m) > 3 and m[3]:
+            groups.setdefault(m[3], []).append(mi)
+    pts = []
+    for text, ids in groups.items():
+        mask = np.isin(ibuf, ids)
+        if mask.sum() < 20:
+            continue
+        # erozja do ostatniej niepustej warstwy = „najgłębsze” wnętrze widocznego obszaru
+        for _ in range(400):
+            e = mask.copy()
+            e[1:, :] &= mask[:-1, :]
+            e[:-1, :] &= mask[1:, :]
+            e[:, 1:] &= mask[:, :-1]
+            e[:, :-1] &= mask[:, 1:]
+            if not e.any():
+                break
+            mask = e
+        rows, cols = np.nonzero(mask)
+        k = np.argmin((rows - rows.mean()) ** 2 + (cols - cols.mean()) ** 2)
+        pts.append((u0 + (cols[k] + 0.5) * (u1 - u0) / nx, w1 - (rows[k] + 0.5) * (w1 - w0) / ny, text))
+    return pts
+
+
+def _save(img, extent, path, title, xlabel, ylabel, notes=None, labels=None):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -141,86 +189,95 @@ def _save(img, extent, path, title, xlabel, ylabel, notes=None):
         for x, y, s in notes:
             ax.annotate(s, (x, y), fontsize=8, color="crimson",
                         bbox=dict(boxstyle="round,pad=0.2", fc="white", ec="crimson", alpha=0.85))
+    for x, y, s in labels or ():
+        ax.text(x, y, s, fontsize=13, fontweight="bold", color="black", ha="center", va="center",
+                bbox=dict(boxstyle="round,pad=0.25", fc="#fff6c8", ec="black", lw=1.2, alpha=0.92))
     fig.tight_layout()
     fig.savefig(path)
     plt.close(fig)
     return path
 
 
+def shot(meshes, path, title, xlabel="", ylabel="", **kw):
+    """render + podpisy numerów części + zapis PNG."""
+    img, ext, ibuf = render(meshes, **kw)
+    return _save(img, ext, path, title, xlabel, ylabel, labels=_label_points(meshes, ibuf, ext))
+
+
 def render_all(p: Params, parts: dict, outdir: Path) -> list[Path]:
     import build as B
     outdir.mkdir(parents=True, exist_ok=True)
     out = []
-    real = [(n, s) for n, s in parts.items() if "tulejka" not in n]
-    meshes_parts = [(*mesh_of(s), _color(n)) for n, s in real]
-    spacers = [(*mesh_of(P.build_spacer(p, x, z)), _color("czesc2c")) for x, z in p.standoffs()]
+    real = [(n, s) for n, s in parts.items() if P.part_number(n) != "04"]
+    meshes_parts = [pm(s, n) for n, s in real]
+    spacers = [pm(P.build_spacer(p, x, z), P.TULEJKA) for x, z in p.standoffs()]
     scr = (*mesh_of(B.mock_screen(p)), COLORS["MAKIETA_ekran"])
     bar = (*mesh_of(B.mock_bar(p)), COLORS["MAKIETA_panel"])
+    upper = ("03", "04", "05", "06")   # zespół górny: rama + tulejki + pokrywa + nośnik
+    sec_x = "-Y [mm] (0 = lico kieszeni DIN)"
+    sec_z = "Z [mm] (0 = dno kieszeni)"
 
     # 1) przód — sama obudowa (bez makiet) i z makietami
-    img, ext = render(meshes_parts, (0, 1, 0), px_per_mm=4)
-    out.append(_save(img, ext, outdir / "01_przod.png",
-                     "Widok z przodu — rama (Część 2), za nią wkładka DIN", "X [mm]", "Z [mm]"))
-    img, ext = render(meshes_parts + [scr, bar], (0, 1, 0), px_per_mm=4)
-    out.append(_save(img, ext, outdir / "02_przod_z_ekranem.png",
-                     "Widok z przodu z makietą ekranu i panelu przycisków", "X [mm]", "Z [mm]"))
+    out.append(shot(meshes_parts, outdir / "01_przod.png",
+                    "Widok z przodu — 03 rama, 06 nośnik paska, za nimi 01 wkładka DIN", "X [mm]", "Z [mm]",
+                    view_dir=(0, 1, 0), px_per_mm=4))
+    out.append(shot(meshes_parts + [scr, bar], outdir / "02_przod_z_ekranem.png",
+                    "Widok z przodu z makietą ekranu i panelu przycisków (03 rama)", "X [mm]", "Z [mm]",
+                    view_dir=(0, 1, 0), px_per_mm=4))
 
     # 2) przekroje boczne: przez środek (pokrętło, przelot kabli) i przez szynę
     for idx, (cx, opis) in enumerate(((0.0, "x=0 (pokrętło, przelot kabli)"),
-                                      (p.rail_x, f"x={p.rail_x:g} (szyna T + gniazdo, śruba blokująca)"),
-                                      (p.wedge_screw_x, f"x={p.wedge_screw_x:g} (śruba klina)")), start=3):
+                                      (p.rail_x, f"x={p.rail_x:g} (szyna T 05 w gnieździe 01, śruba blokująca)"),
+                                      (p.wedge_screw_x, f"x={p.wedge_screw_x:g} (śruba klina 02P)")), start=3):
         keep = P.box(cx, 1000, -1000, 1000, -1000, 1000)
         ms = []
         for n, s in list(real) + [("MAKIETA_ekran", B.mock_screen(p)), ("MAKIETA_panel", B.mock_bar(p))]:
             c = s & keep
             if c.volume > 1e-3:
-                ms.append((*mesh_of(c), _color(n)))
-        img, ext = render(ms, (1, 0, 0), px_per_mm=5, cut=(0, cx))
-        out.append(_save(img, ext, outdir / f"0{idx}_przekroj_{idx - 2}.png",
-                         f"Przekrój boczny {opis}; lewo = przód auta (Y+), prawo = kierowca",
-                         "-Y [mm] (0 = lico kieszeni DIN)", "Z [mm] (0 = dno kieszeni)"))
+                ms.append(pm(c, n))
+        out.append(shot(ms, outdir / f"0{idx}_przekroj_{idx - 2}.png",
+                        f"Przekrój boczny {opis}; lewo = przód auta (Y+), prawo = kierowca", sec_x, sec_z,
+                        view_dir=(1, 0, 0), px_per_mm=5, cut=(0, cx)))
 
     # 3) tył
-    img, ext = render(meshes_parts + spacers, (0, -1, 0), px_per_mm=4)
-    out.append(_save(img, ext, outdir / "06_tyl.png",
-                     "Widok z tyłu (od strony deski): pokrywa z szynami, żebra, odbojniki, wkładka DIN",
-                     "-X [mm]", "Z [mm]"))
+    out.append(shot(meshes_parts + spacers, outdir / "06_tyl.png",
+                    "Widok z tyłu (od strony deski): 05 pokrywa z szynami, żebra, odbojniki, 01 wkładka DIN",
+                    "-X [mm]", "Z [mm]", view_dir=(0, -1, 0), px_per_mm=4))
 
-    # 4) izometria rozstrzelona (Część 2 odsunięta w górę i do przodu)
+    # 4) izometria rozstrzelona (zespół górny 03+05+06 odsunięty w górę i do przodu)
     expl = []
     for n, s in real:
-        if n.startswith("czesc2"):
+        if P.part_number(n) in upper:
             s = P.Pos(0, -30, 95) * s
-        expl.append((*mesh_of(s), _color(n)))
-    img, ext = render(expl, (-0.9, -1.4, -0.8), px_per_mm=3)
-    out.append(_save(img, ext, outdir / "07_izometria_tyl_rozstrzelona.png",
-                     "Izometria od tyłu, rozstrzelona: Część 2 (rama+pokrywa) nad wkładką — wsuwanie w dół",
-                     "", ""))
-    img, ext = render(meshes_parts + [scr, bar], (0.9, 1.6, -0.7), px_per_mm=3)
-    out.append(_save(img, ext, outdir / "08_izometria_przod.png", "Izometria od przodu", "", ""))
+        expl.append(pm(s, n))
+    out.append(shot(expl, outdir / "07_izometria_tyl_rozstrzelona.png",
+                    "Izometria od tyłu, rozstrzelona: zespół 03 rama + 05 pokrywa + 06 nośnik nad "
+                    "01 wkładką z klinami 02 — wsuwanie w dół", view_dir=(-0.9, -1.4, -0.8), px_per_mm=3))
+    out.append(shot(meshes_parts + [scr, bar], outdir / "08_izometria_przod.png",
+                    "Izometria od przodu (01 wkładka, 03 rama, 06 nośnik paska)",
+                    view_dir=(0.9, 1.6, -0.7), px_per_mm=3))
 
     # 5) złożenie w kieszeni (deska przecięta w połowie, żeby było widać tuleję)
     dash = B.mock_dash(p) & P.box(-1000, -20, -1000, 1000, -1000, 1000)
     ms = meshes_parts + [scr, bar, (*mesh_of(dash), COLORS["MAKIETA_deska"])]
-    img, ext = render(ms, (1.3, 1.2, -0.6), px_per_mm=3)
-    out.append(_save(img, ext, outdir / "09_zlozenie_w_kieszeni.png",
-                     "Złożenie w kieszeni 1DIN (deska przecięta przy x=-20 mm)", "", ""))
+    out.append(shot(ms, outdir / "09_zlozenie_w_kieszeni.png",
+                    "Złożenie w kieszeni 1DIN (deska przecięta przy x=-20 mm)",
+                    view_dir=(1.3, 1.2, -0.6), px_per_mm=3))
 
     # 6) wkładka z klinami (z przodu-góry) + kliny rozparte
-    ins = [(*mesh_of(s), _color(n)) for n, s in real if n.startswith("czesc1")]
-    img, ext = render(ins, (0.7, 1.0, -0.9), px_per_mm=4)
-    out.append(_save(img, ext, outdir / "10_wkladka_din.png",
-                     "Część 1: wkładka DIN — gniazda szyn T, przelot kabli, kliny rozporowe w oknach",
-                     "", ""))
+    ins = [pm(s, n) for n, s in real if P.part_number(n) in ("01", "02")]
+    out.append(shot(ins, outdir / "10_wkladka_din.png",
+                    "01 wkładka DIN — gniazda szyn T, przelot kabli, 02L/02P kliny rozporowe w oknach",
+                    view_dir=(0.7, 1.0, -0.9), px_per_mm=4))
     keep = P.box(-1000, 1000, -1000, 1000, -1000, p.wedge_screw_z)
     ms = []
-    for n, s in (("czesc1", parts["czesc1_wkladka_din"]), ("klin", P.build_wedge(p, 1, extended=True)),
-                 ("klin", P.build_wedge(p, -1))):
-        ms.append((*mesh_of(s & keep), _color(n)))
-    img, ext = render(ms, (0, 0, -1), up=(0, 1, 0), px_per_mm=4, cut=(2, p.wedge_screw_z))
-    out.append(_save(img, ext, outdir / "11_kliny_przekroj.png",
-                     f"Przekrój poziomy z={p.wedge_screw_z:g}: prawy klin ROZPARTY (+{p.wedge_slope * p.wedge_travel:g} mm),"
-                     " lewy cofnięty; śruby M4 od czoła wkładki", "X [mm]", "Y [mm] (góra obrazka = głąb deski)"))
+    for n, s in ((P.WKLADKA, parts[P.WKLADKA]), (P.KLIN_P, P.build_wedge(p, 1, extended=True)),
+                 (P.KLIN_L, P.build_wedge(p, -1))):
+        ms.append(pm(s & keep, n))
+    out.append(shot(ms, outdir / "11_kliny_przekroj.png",
+                    f"Przekrój poziomy z={p.wedge_screw_z:g}: klin 02P ROZPARTY (+{p.wedge_slope * p.wedge_travel:g} mm),"
+                    " 02L cofnięty; śruby M4 od czoła 01", "X [mm]", "Y [mm] (góra obrazka = głąb deski)",
+                    view_dir=(0, 0, -1), up=(0, 1, 0), px_per_mm=4, cut=(2, p.wedge_screw_z)))
 
     # 7) przekrój przez gniazdo USB-C (wtyk kątowy wpięty w panel, kanał do pokrywy)
     cx = p.usb_c_x
@@ -229,15 +286,14 @@ def render_all(p: Params, parts: dict, outdir: Path) -> list[Path]:
     for n, s in list(real) + [("MAKIETA_panel", B.mock_bar(p, plug=True))]:
         c = s & keep
         if c.volume > 1e-3:
-            ms.append((*mesh_of(c), _color(n)))
-    img, ext = render(ms, (1, 0, 0), px_per_mm=5, cut=(0, cx))
+            ms.append(pm(c, n))
     lustro = f" (+ lustrzane w x={-cx:g})" if len(P.usb_socket_xs(p)) > 1 else ""
-    out.append(_save(img, ext, outdir / "12_przekroj_usb_c.png",
-                     f"Przekrój przez gniazdo USB-C x={cx:g}{lustro}: wtyk kątowy pod panelem; "
-                     "lewo = przód auta", "-Y [mm] (0 = lico kieszeni DIN)", "Z [mm] (0 = dno kieszeni)"))
+    out.append(shot(ms, outdir / "12_przekroj_usb_c.png",
+                    f"Przekrój przez gniazdo USB-C x={cx:g}{lustro}: wtyk kątowy pod panelem, kanał w 03; "
+                    "lewo = przód auta", sec_x, sec_z, view_dir=(1, 0, 0), px_per_mm=5, cut=(0, cx)))
 
-    # 8) nośnik panelu (Część 2d): montaż poza ramą, rozstrzelony
-    car = parts["czesc2d_nosnik_panelu"]
+    # 8) nośnik paska (06): montaż poza ramą, rozstrzelony
+    car = parts[P.NOSNIK]
     br = B.mock_bracket(p, heads=False)
     bar_only = B.mock_bar_only(p, plug=True)
     screws = []
@@ -250,43 +306,40 @@ def render_all(p: Params, parts: dict, outdir: Path) -> list[Path]:
         m3.append(P.cyl_z(cx, p.carrier_screw_y, 5.5, p.carrier_cbore_h - 3.0, p.carrier_cbore_h)
                   + P.cyl_z(cx, p.carrier_screw_y, 3.0, p.carrier_cbore_h, p.carrier_cbore_h + 16.0))
     ex = -28.0
-    ms = [(*mesh_of(car), _color("czesc2d")),
+    ms = [pm(car, P.NOSNIK),
           (*mesh_of(P.Pos(0, ex, 0) * br), COLORS["MAKIETA_uchwyt"]),
           (*mesh_of(P.Pos(0, 2 * ex, p.bracket_engage + 40.0) * bar_only), COLORS["MAKIETA_panel"])]
     ms += [(*mesh_of(P.Pos(0, 1.6 * ex, 0) * s), COLORS["MAKIETA_sruba"]) for s in screws]
     ms += [(*mesh_of(P.Pos(0, 0, -25.0) * s), COLORS["MAKIETA_sruba"]) for s in m3]
-    img, ext = render(ms, (0.25, 1.0, -0.35), px_per_mm=4)
-    out.append(_save(img, ext, outdir / "13_nosnik_rozstrzelony.png",
-                     "Nośnik panelu (zielony) poza ramą: 1) uchwyt 175 → 2x M4×12, 2) panel Z GÓRY, "
-                     "3) całość od przodu w ramę, 4) 2x wkręt 3.0×16 od spodu",
-                     "", ""))
+    out.append(shot(ms, outdir / "13_nosnik_rozstrzelony.png",
+                    "06 nośnik paska (zielony) poza ramą: 1) uchwyt 175 → 2x M4×12, 2) panel Z GÓRY, "
+                    "3) całość od przodu w 03, 4) 2x wkręt 3.0×16 od spodu 03",
+                    view_dir=(0.25, 1.0, -0.35), px_per_mm=4))
 
     # 9) wsuwanie nośnika z panelem od przodu (rama + pokrywa złożone), widok z przodu-z boku
     unit = [car, B.mock_bar(p, bracket=True, plug=True)]
-    ms = [(*mesh_of(s), _color(n)) for n, s in real if n.startswith("czesc2") and "nosnik" not in n]
-    ms += [(*mesh_of(P.Pos(0, -45.0, 0) * unit[0]), _color("czesc2d")),
+    ms = [pm(s, n) for n, s in real if P.part_number(n) in ("03", "05")]
+    ms += [pm(P.Pos(0, -45.0, 0) * unit[0], P.NOSNIK),
            (*mesh_of(P.Pos(0, -45.0, 0) * unit[1]), COLORS["MAKIETA_panel"])]
-    img, ext = render(ms, (0.8, 1.4, -0.9), px_per_mm=3)
-    out.append(_save(img, ext, outdir / "14_nosnik_wsuwanie_od_przodu.png",
-                     "Nośnik + uchwyt + panel z wpiętym USB-C wsuwane OD PRZODU przez otwór w ramie "
-                     "(wysunięte 45 mm)", "", ""))
+    out.append(shot(ms, outdir / "14_nosnik_wsuwanie_od_przodu.png",
+                    "06 nośnik + uchwyt + panel z wpiętym USB-C wsuwane OD PRZODU przez otwór w 03 ramie "
+                    "(wysunięte 45 mm)", view_dir=(0.8, 1.4, -0.9), px_per_mm=3))
 
     # 10) przekroje: przez tuleję M4 uchwytu i przez wkręt 3.0 od spodu
     seated = list(real) + [("MAKIETA_panel", B.mock_bar(p, bracket=False, plug=True)),
                            ("MAKIETA_uchwyt", br)] + [("MAKIETA_sruba", s) for s in screws + m3]
     for idx, (cx, opis) in enumerate(((p.bracket_hole_spacing / 2,
-                                       f"x={p.bracket_hole_spacing / 2:g} (śruba M4 uchwytu, nakrętka w tulei nośnika)"),
+                                       f"x={p.bracket_hole_spacing / 2:g} (śruba M4 uchwytu, nakrętka w tulei 06)"),
                                       (P.usb_layouts(p)["carrier"][1],
-                                       f"x={P.usb_layouts(p)['carrier'][1]:g} (wkręt 3.0 do tworzyw od spodu ramy w stopkę nośnika)")),
+                                       f"x={P.usb_layouts(p)['carrier'][1]:g} (wkręt 3.0 do tworzyw od spodu 03 w stopkę 06)")),
                                      start=15):
         keep = P.box(cx, 1000, -1000, 1000, -1000, 1000)
         ms = []
         for n, s in seated:
             c = s & keep
             if c.volume > 1e-3:
-                ms.append((*mesh_of(c), _color(n)))
-        img, ext = render(ms, (1, 0, 0), px_per_mm=5, cut=(0, cx))
-        out.append(_save(img, ext, outdir / f"{idx}_przekroj_nosnik_{idx - 14}.png",
-                         f"Przekrój {opis}; lewo = przód auta", "-Y [mm] (0 = lico kieszeni DIN)",
-                         "Z [mm] (0 = dno kieszeni)"))
+                ms.append(pm(c, n))
+        out.append(shot(ms, outdir / f"{idx}_przekroj_nosnik_{idx - 14}.png",
+                        f"Przekrój {opis}; lewo = przód auta", sec_x, sec_z,
+                        view_dir=(1, 0, 0), px_per_mm=5, cut=(0, cx)))
     return out

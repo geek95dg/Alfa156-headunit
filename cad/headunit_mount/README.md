@@ -3,24 +3,28 @@
 Parametryczny model (Python + build123d) uchwytu ekranu **MPI1010 10.1" 1540×720**
 i **panelu 6 przycisków z pokrętłem Ø40**, wsuwanego w pustą kieszeń radia 1DIN.
 Wszystkie wymiary są w jednym pliku: [`params.py`](params.py). Po zmianie wystarczy
-`python build.py` i masz nowe STL/STEP/podglądy.
+`python build.py` i masz nowe STL/STEP/podglądy (pliki ponumerowane 01–06, patrz niżej).
 
 ![przód](out/preview/02_przod_z_ekranem.png)
 
 ## Z czego się składa
 
-| Plik (`out/`) | Część | Szt. | Co to jest |
-|---|---|---|---|
-| `czesc1_wkladka_din` | **Część 1** | 1 | Tuleja w kieszeni DIN (żeberka zgniatane, 2 kliny rozporowe, otwory na wkręty w bokach) + czoło wystające przed ramkę dekoracyjną z **gniazdami szyn T** (otwarte od góry), **przelotem kabli** i **zderzakami głębokości** opartymi o ramkę dekoracyjną |
-| `czesc1a_klin_prawy` / `_lewy` | Część 1a | 1+1 | Kliny rozporowe — wjeżdżają po rampie w oknie ściany bocznej, ściągane śrubą M4 od czoła wkładki |
-| `czesc2_rama` | **Część 2** | 1 | Rama: rant nad czarną ramką szyby, kieszeń szyby, pasek z otworem na panel, wycięcie Ø42 na pokrętło, półka pod panelem z kanałem na wtyk USB-C (otwartym do przodu), górna ścianka wysunięta do tyłu nad pokrywę (3 wkręty M3) |
-| `czesc2b_pokrywa` | Część 2b | 1 | Tył ramy (wkładany w ramę): **szyny T**, fasolki M2.5 na słupki ekranu, 2 okna na tuleje nośnika panelu, otwór kablowy, okna na kable USB-C, żebra, tuleje odbojników, pogrubiony górny pas z 3 wtopkami M3 |
-| `czesc2c_tulejka` | Część 2c | 4 | Tulejka dystansowa M2.5 (słupek ekranu ↔ pokrywa), dł. `spacer_len` = **11.85 mm** |
-| `czesc2d_nosnik_panelu` | **Część 2d** | 1 | **Nośnik panelu przycisków**: płyta 251 × 24 × 5 mm za uchwytem 175, 2 tuleje Ø13 z gniazdami nakrętek M4 (rozstaw 80), stopki z 2 otworami Ø2.5 pod wkręty 3.0×16 do tworzyw od spodu (bez wtopek), wycięcie na kabel odbiornika. Uchwyt przykręcasz do nośnika **poza ramą**, panel nasuwasz **z góry**, całość wsuwasz w ramę **od przodu** i przykręcasz **od spodu** |
-| `opcja_rama_dzielona/` | (opcja) | 1+1 | Rama w dwóch połówkach (jaskółczy ogon), gdy pełna rama nie zmieści się z brimem |
-| `zlozenie.step` | — | — | Wszystko w pozycji złożenia + makiety ekranu, panelu i uchwytu 175 (do sprawdzania w Fusion) |
+Części są **ponumerowane w kolejności montażu** — numer stoi na początku nazwy pliku,
+na podglądach (żółte etykiety) i w [`out/LISTA_CZESCI.txt`](out/LISTA_CZESCI.txt)
+(nr, ilość, plik, ułożenie i obrys na stole).
 
-**Dlaczego pokrywa jest osobno?** Szybę trzeba włożyć od tyłu, a szyny muszą być
+| Nr | Część | Plik (`out/`) | Szt. | Co to jest |
+|---|---|---|---|---|
+| **01** | Wkładka DIN | `01_wkladka_din` | 1 | Tuleja w kieszeni DIN (żeberka zgniatane, 2 kliny rozporowe 02, otwory na wkręty w bokach) + czoło wystające przed ramkę dekoracyjną z **gniazdami szyn T** (otwarte od góry), **przelotem kabli** i **zderzakami głębokości** opartymi o ramkę dekoracyjną |
+| **02** | Klin rozporowy (L + P) | `02L_klin_lewy`, `02P_klin_prawy` | 1 + 1 | Kliny rozporowe — wjeżdżają po rampie w oknie ściany bocznej 01, ściągane śrubą M4 od czoła wkładki. L/P = strona patrząc z przodu |
+| **03** | Rama | `03_rama` | 1 | Rama: rant nad czarną ramką szyby, kieszeń szyby, pasek z otworem na panel, wycięcie Ø42 na pokrętło, półka pod panelem z kanałem na wtyk USB-C (otwartym do przodu), górna ścianka wysunięta do tyłu nad pokrywę 05 (3 wkręty M3) |
+| 03A + 03B | Rama dzielona (opcja) | `opcja_rama_dzielona/03A_rama_lewa`, `03B_rama_prawa` | 1 + 1 | Rama 03 w dwóch połówkach (jaskółczy ogon): **03A = lewa** (199 mm), **03B = prawa** (73 mm) patrząc z przodu — gdy pełna rama nie zmieści się z brimem |
+| **04** | Tulejka dystansowa ekranu | `04_tulejka` | **4** | Tulejka M2.5 (słupek ekranu ↔ pokrywa 05), dł. `spacer_len` = **11.85 mm** |
+| **05** | Pokrywa tylna z szynami | `05_pokrywa` | 1 | Tył ramy (wkładany w ramę 03): **szyny T**, fasolki M2.5 na słupki ekranu, 2 okna na tuleje nośnika 06, otwór kablowy, okna na kable USB-C, żebra, tuleje odbojników, pogrubiony górny pas z 3 wtopkami M3 |
+| **06** | Nośnik paska | `06_nosnik_paska` | 1 | **Nośnik paska (panelu przycisków)**: płyta 251 × 24 × 5 mm za uchwytem 175, 2 tuleje Ø13 z gniazdami nakrętek M4 (rozstaw 80), stopki z 2 otworami Ø2.5 pod wkręty 3.0×16 do tworzyw od spodu (bez wtopek), wycięcie na kabel odbiornika. Uchwyt przykręcasz do 06 **poza ramą**, panel nasuwasz **z góry**, całość wsuwasz w ramę 03 **od przodu** i przykręcasz **od spodu** |
+| 00 | Złożenie | `00_zlozenie.step` | — | Wszystko w pozycji złożenia + makiety ekranu, panelu i uchwytu 175 (do sprawdzania w Fusion, nie drukować) |
+
+**Dlaczego pokrywa 05 jest osobno?** Szybę trzeba włożyć od tyłu, a szyny muszą być
 na tyle ramy. Rama to „wanienka” otwarta od tyłu; pokrywa zamyka ją, nosi szyny i
 trzyma ekran za jego 4 słupki. Pokrywę wsuwa się od tyłu: górna krawędź wchodzi w rowek
 w górnej ściance ramy, a pogrubiony górny pas pokrywy pod **półkę wysuniętą do tyłu** z
@@ -62,7 +66,7 @@ to prawa strona patrząc z przodu. `params.py` przelicza to sam (`standoffs()`).
 ## Generowanie plików
 
 ```powershell
-python build.py                        # STL + STEP + podglądy do out\ i out\preview\
+python build.py                        # STL + STEP + LISTA_CZESCI.txt + podglądy do out\ i out\preview\
 python build.py --no-preview           # szybciej, bez PNG
 python build.py --split                # rama od razu w dwóch połówkach
 python build.py --set decor_offset=5 --set usb_c_x=-40   # nadpisanie parametru bez edycji pliku
@@ -77,7 +81,7 @@ python build.py --set decor_offset=5 --set usb_c_x=-40   # nadpisanie parametru 
 
 Otwieraj **STEP, nie STL** (STL to siatka trójkątów — w Fusion nie da się jej sensownie
 edytować). `Plik → Otwórz → z mojego komputera → *.step`, albo `Wstaw → Wstaw do bieżącego
-projektu` dla kilku części naraz (`zlozenie.step` ma wszystko z makietami). Drobne zmiany
+projektu` dla kilku części naraz (`00_zlozenie.step` ma wszystko z makietami). Drobne zmiany
 (fazka, otwór) rób w Fusion; zmiany wymiarów (kieszeń, odstęp od ramki, położenie USB-C)
 lepiej w `params.py` + `python build.py`, bo wtedy wszystkie części zmieniają się razem.
 
@@ -113,7 +117,7 @@ Uchwyt panelu: rozstaw otworów 80.0 i Ø5.0 — zmierzone.
 
 ## Najważniejsze decyzje konstrukcyjne
 
-- **Wsuwanie z góry na szyny T.** Szyny są na pokrywie, gniazda w czole wkładki. Czoło
+- **Wsuwanie z góry na szyny T.** Szyny są na pokrywie 05, gniazda w czole wkładki 01. Czoło
   wkładki wystaje `nose_len` = 14 mm **przed ramkę dekoracyjną**, bo szyny schodzą z góry
   i nie mogą przejść przez listwę. Gniazda mają fazy 45° (drukują się bez podpór).
   Szyny opierają się na dnie gniazd → dół ramy ląduje dokładnie na z = 0.
@@ -126,7 +130,7 @@ Uchwyt panelu: rozstaw otworów 80.0 i Ø5.0 — zmierzone.
 - **Mocowanie w kieszeni bez wiercenia:** żeberka zgniatane na górze (wcisk ~0.3 mm) i
   bokach + 2 **kliny**: śruba M4×70 od czoła wkładki ciągnie klin do przodu po rampie
   1:3,3 → klin wychodzi z okna ściany bocznej do 3 mm i rozpiera się o ścianki kieszeni.
-  Śruby klinów dostępne od przodu, **zanim** założysz Część 2. Do tego gotowe otwory
+  Śruby klinów dostępne od przodu, **zanim** założysz zespół 03 + 05. Do tego gotowe otwory
   Ø4.5 w bokach tulei, gdybyś kiedyś chciał wkręcić wkręty w blachę kieszeni.
 - **Wspornik w górze:** rama wystaje ~120 mm nad kieszeń. Na pokrywie są 2 tuleje z
   wtopkami M4 na **regulowane gumowe nóżki**, które opierają się o osłonę zegarów, i
@@ -135,14 +139,14 @@ Uchwyt panelu: rozstaw otworów 80.0 i Ø5.0 — zmierzone.
   rant 2.5 mm na czarnej ramce (do obszaru aktywnego zostaje 11 mm z boku, 8 mm u dołu)
   przez piankę 1 mm. Od tyłu ekran jest przykręcony 4 śrubami M2.5 przez fasolki w
   pokrywie i tulejki 11.85 mm do swoich słupków — to dociska szybę do pianki.
-- **Panel przycisków na nośniku (Część 2d).** Panel nasuwa się na przykręcony uchwyt 175
+- **Panel przycisków na nośniku paska (06).** Panel nasuwa się na przykręcony uchwyt 175
   **z góry** (gniazda T w tylnej ściance otwarte od dołu). W ramie nad panelem nie ma na to
   miejsca (zaraz nad nim jest półka szyby), a od tyłu panel z pokrętłem Ø40 nie przejdzie —
   dlatego uchwyt nie jest już przykręcany do pokrywy, tylko do osobnego **nośnika**:
   przykręcasz uchwyt do nośnika na stole (2× M4×12 od przodu uchwytu, nakrętki w tulejach od
   tyłu nośnika — **łeb niski**, patrz niżej),
   nasuwasz panel z góry, wpinasz USB-C i wsuwasz całość **od przodu** przez otwór panelu.
-  Nośnik leży na półce ramy (z = 12, tak jak panel), tyłem opiera się o pokrywę (to jest
+  Nośnik 06 leży na półce ramy 03 (z = 12, tak jak panel), tyłem opiera się o pokrywę 05 (to jest
   stop w głąb), a jego tuleje M4 wchodzą w 2 okna Ø13.8 w pokrywie. Mocują go 2× wkręt do tworzyw
   3.0×16 (PT/Delta, łeb walcowy/soczewkowy Ø ≤ 6) **od spodu ramy** (łby schowane w
   pogłębieniach Ø6.5 × 4) w otwory Ø2.5 w stopkach nośnika
@@ -217,19 +221,19 @@ stół 105–110 °C przez ~10 min z zamkniętymi drzwiczkami. Podpory: **wyłą
 wszystkich części (nawisy ≤ 45° albo krótkie mostki); włącz w Curze „Włącz ustawienia
 mostków” (Enable Bridge Settings).
 
-| Część | Ułożenie (STL już tak ustawiony) | Brim | Uwagi |
-|---|---|---|---|
-| **Rama z ASA — domyślnie: `opcja_rama_dzielona/`** (2 połówki 199 + 73 mm) | licem w dół | **8 mm** | ASA na pierścieniu 266 mm z brimem 2 mm prawie na pewno odklei się w rogach — dlatego przy ASA drukuj ramę dzieloną |
-| Rama w całości (`czesc2_rama`) — tylko ABS albo bardzo dobrze nagrzana komora | licem w dół (gładki front) | max **1.2 mm** (3 linie; rama ma 265.94 mm na 270 mm stołu, a Cura dolicza do brimu jeszcze odstęp omijania ~0.6 mm — przy brimie 2 mm część zrobi się szara; albo zmniejsz „Odległość omijania podczas ruchu”) | „mouse ears” się **nie zmieszczą** w osi X (wystają poza stół); Cura nie ma ich wbudowanych (wtyczka Tab+ z Marketplace) — jeśli już, to tylko na rogach od strony Y |
-| Pokrywa | stroną wewnętrzną w dół (szyny i żebra do góry) | **4 mm** (zapas 4.78 mm na stronę) | szyny mają fazy 45° — bez podpór |
-| Wkładka DIN | czołem w dół (tuleja pionowo, 121 mm) | 5 mm | okna klinów to mostki 28 mm, końce gniazd szyn mostki 15 mm, wycięcia kablowe na górze mostki 30 mm — OK; zderzaki mają skos 45° |
-| Kliny ×2 | profilem w dół | 3 mm | gniazdo nakrętki to mostek 3.6 mm |
-| Tulejki ×4 | pionowo | — | albo kupne dystanse nylonowe 12 mm |
-| Nośnik panelu | **stojąco**, spodem (otwory pod wkręty) na stole — 251 × 11.4 mm, wys. 24 | 5 mm | tuleje M4 Ø13 wystają poziomo 3.7 mm (krótki nawis łukowy, OK), gniazda nakrętek mają płaską górę (mostek ~4 mm) |
+| Nr | Część | Ułożenie (STL już tak ustawiony) | Brim | Uwagi |
+|---|---|---|---|---|
+| **03A + 03B** | **Rama z ASA — domyślnie: `opcja_rama_dzielona/`** (2 połówki 199 + 73 mm) | licem w dół | **8 mm** | ASA na pierścieniu 266 mm z brimem 2 mm prawie na pewno odklei się w rogach — dlatego przy ASA drukuj ramę dzieloną |
+| 03 | Rama w całości (`03_rama`) — tylko ABS albo bardzo dobrze nagrzana komora | licem w dół (gładki front) | max **1.2 mm** (3 linie; rama ma 265.94 mm na 270 mm stołu, a Cura dolicza do brimu jeszcze odstęp omijania ~0.6 mm — przy brimie 2 mm część zrobi się szara; albo zmniejsz „Odległość omijania podczas ruchu”) | „mouse ears” się **nie zmieszczą** w osi X (wystają poza stół); Cura nie ma ich wbudowanych (wtyczka Tab+ z Marketplace) — jeśli już, to tylko na rogach od strony Y |
+| 05 | Pokrywa | stroną wewnętrzną w dół (szyny i żebra do góry) | **4 mm** (zapas 4.78 mm na stronę) | szyny mają fazy 45° — bez podpór |
+| 01 | Wkładka DIN | czołem w dół (tuleja pionowo, 121 mm) | 5 mm | okna klinów to mostki 28 mm, końce gniazd szyn mostki 15 mm, wycięcia kablowe na górze mostki 30 mm — OK; zderzaki mają skos 45° |
+| 02L, 02P | Kliny ×2 | profilem w dół | 3 mm | gniazdo nakrętki to mostek 3.6 mm |
+| 04 | Tulejki ×4 | pionowo | — | albo kupne dystanse nylonowe 12 mm |
+| 06 | Nośnik paska | **stojąco**, spodem (otwory pod wkręty) na stole — 251 × 11.4 mm, wys. 24 | 5 mm | tuleje M4 Ø13 wystają poziomo 3.7 mm (krótki nawis łukowy, OK), gniazda nakrętek mają płaską górę (mostek ~4 mm) |
 
 **Rama dzielona** (`--split` albo gotowe pliki w `out/opcja_rama_dzielona/`): cięcie przy
 x = +60 mm (z dala od pokrętła i USB-C; jeśli zmierzone gniazdo USB-C wypadnie przy
-cięciu, generator każe zmienić `split_x`). Połówki łączą się **jaskółczym ogonem wsuwanym
+cięciu, generator każe zmienić `split_x`). Połówki **03A (lewa)** i **03B (prawa)** łączą się **jaskółczym ogonem wsuwanym
 pionowo** w półce dolnej i w całej grubości górnej ścianki (4 mm); połącz je klejem do
 ASA/ABS (ASA rozpuszczony w acetonie albo cyjanoakryl) i wkręć wkręt **3×10 od dołu**
 (otwór Ø2.5 × 11 mm) oraz opcjonalnie **3×4 od góry** (otwór 3.5 mm — dłuższy wszedłby
@@ -239,10 +243,10 @@ we wnękę ekranu). Pokrywa jest w jednym kawałku i dodatkowo usztywnia złącz
 
 | Gdzie | Wtopka | Otwór w modelu |
 |---|---|---|
-| Szyny (dół), 2 szt. | M4 × 8.1, Ø zewn. ~5.6–6.0 | Ø5.6 × 10 |
-| Tuleje odbojników, 2 szt. | M4 × 8.1 | Ø5.6 × 9 |
-| Półka ramy (tył), 2 szt. | M3 × 5.7, Ø zewn. ~4.5 | Ø4.0 × 6.7 |
-| Górny pas pokrywy, 3 szt. | M3 × 5.7 | Ø4.0 × 6.7 |
+| 05: szyny (dół), 2 szt. | M4 × 8.1, Ø zewn. ~5.6–6.0 | Ø5.6 × 10 |
+| 05: tuleje odbojników, 2 szt. | M4 × 8.1 | Ø5.6 × 9 |
+| 03: półka ramy (tył), 2 szt. | M3 × 5.7, Ø zewn. ~4.5 | Ø4.0 × 6.7 |
+| 05: górny pas pokrywy, 3 szt. | M3 × 5.7 | Ø4.0 × 6.7 |
 
 Wtopki wtapiaj **przed** pierwszą przymiarką szyn w gniazda: jeśli wtopka wypchnie
 ściankę szyny, szyna zatnie się w gnieździe (luz 0.3 mm) — wtedy zeszlifuj/rozwierć.
@@ -256,92 +260,97 @@ ustawione na stół. Wszystko mieści się na **4Max Pro (270 × 205 × 205)** r
 brimem (sprawdzają to testy `test_parts_fit_printer_bed_in_print_pose`,
 `test_split_frame_halves_fit_with_real_brim`, `test_carrier_single_solid_fits_bed`):
 
-| Plik | Szt. | Ułożenie na stole | Obrys na stole X × Y, wysokość | Brim | Mieści się? |
-|---|---|---|---|---|---|
-| `czesc1_wkladka_din` | 1 | czołem w dół | 189 × 56, wys. 121 | 5 mm | tak |
-| `czesc1a_klin_prawy` / `_lewy` | 1 + 1 | profilem w dół | 12.8 × 26, wys. 27.4 | 3 mm | tak |
-| `czesc2_rama` (w całości) | 1 | licem w dół | 265.9 × 174, wys. 42.5 | max 1.2 mm | tak, na styk (ABS; brim + odstęp omijania w Curze ≤ 2 mm) |
-| **albo** `opcja_rama_dzielona/` lewa + prawa | 1 + 1 | licem w dół | 199 × 174 i 73 × 174, wys. 42.5 | 8 mm | tak (zalecane przy ASA) |
-| `czesc2b_pokrywa` | 1 | stroną wewnętrzną w dół | 260.4 × 168.6, wys. 16.5 | 4 mm | tak |
-| `czesc2c_tulejka` | 4 | pionowo | Ø6, wys. 11.85 | — | tak (lub kupne 12 mm) |
-| `czesc2d_nosnik_panelu` | 1 | stojąco, spodem na stole | 251 × 11.4, wys. 24 | 5 mm | tak |
+| Nr | Plik | Szt. | Ułożenie na stole | Obrys na stole X × Y, wysokość | Brim | Mieści się? |
+|---|---|---|---|---|---|---|
+| 01 | `01_wkladka_din` | 1 | czołem w dół | 189 × 56, wys. 121 | 5 mm | tak |
+| 02L, 02P | `02L_klin_lewy`, `02P_klin_prawy` | 1 + 1 | profilem w dół | 12.8 × 26, wys. 27.4 | 3 mm | tak |
+| 03 | `03_rama` (w całości) | 1 | licem w dół | 265.9 × 174, wys. 42.5 | max 1.2 mm | tak, na styk (ABS; brim + odstęp omijania w Curze ≤ 2 mm) |
+| 03A + 03B | **albo** `opcja_rama_dzielona/03A_rama_lewa` + `03B_rama_prawa` | 1 + 1 | licem w dół | 199 × 174 i 73 × 174, wys. 42.5 | 8 mm | tak (zalecane przy ASA) |
+| 04 | `04_tulejka` | 4 | pionowo | Ø6, wys. 11.85 | — | tak (lub kupne 12 mm) |
+| 05 | `05_pokrywa` | 1 | stroną wewnętrzną w dół | 260.4 × 168.6, wys. 16.5 | 4 mm | tak |
+| 06 | `06_nosnik_paska` | 1 | stojąco, spodem na stole | 251 × 11.4, wys. 24 | 5 mm | tak |
 
-Rama i pokrywa muszą leżeć **dłuższym bokiem wzdłuż X** (270 mm). Pełna rama z brimem
+Rama 03 i pokrywa 05 muszą leżeć **dłuższym bokiem wzdłuż X** (270 mm). Pełna rama z brimem
 1.2 mm (+ ~0.6 mm odstępu omijania w Curze) zostawia ~0 mm zapasu — dlatego przy ASA drukuj **ramę dzieloną** (dwie połówki na
 jaskółczy ogon, klej + wkręt), opis wyżej w sekcji „Druk”. Pozostałe części mieszczą się z dużym zapasem
-(kliny, tulejki i nośnik można drukować razem na jednym stole).
+(kliny 02, tulejki 04 i nośnik 06 można drukować razem na jednym stole).
 
 ## Montaż w aucie
 
-Część 2 (rama + ekran + pokrywa) składasz **przy desce, z kablami już przeciągniętymi
-przez wkładkę i podłączonymi** — po zamknięciu pokrywy do wtyków ekranu nie ma dostępu.
+Numery = części z tabeli wyżej. Zespół górny (03 rama + ekran + 04 tulejki + 05 pokrywa)
+składasz **przy desce, z kablami już przeciągniętymi przez wkładkę 01 i podłączonymi** —
+po zamknięciu pokrywy 05 do wtyków ekranu nie ma dostępu.
 
-1. Wtopki: 2× M4 w dole szyn, 2× M4 w tulejach odbojników, 3× M3 w górnym pasie pokrywy,
-   2× M3 w półce ramy (nośnik panelu nie ma wtopek).
-2. Kliny: nakrętka M4 w gniazdo klina (od zewnętrznej strony), klin w okno, śruba M4×70
-   od czoła wkładki przez rampę w nakrętkę — 2–3 obroty, klin ma być cofnięty.
-3. Wsuń wkładkę w kieszeń **do oporu** — zderzaki na czole oprą się o ramkę dekoracyjną
+1. Wtopki: 2× M4 w dole szyn 05, 2× M4 w tulejach odbojników 05, 3× M3 w górnym pasie
+   pokrywy 05, 2× M3 w półce ramy 03 (nośnik 06 nie ma wtopek).
+2. Kliny 02L/02P: nakrętka M4 w gniazdo klina (od zewnętrznej strony), klin w okno 01,
+   śruba M4×70 od czoła wkładki 01 przez rampę w nakrętkę — 2–3 obroty, klin ma być cofnięty.
+3. Wsuń wkładkę 01 w kieszeń **do oporu** — zderzaki na czole oprą się o ramkę dekoracyjną
    (dół na dnie kieszeni). Przeciągnij kable (HDMI lub taśma FPC, USB dotyk, zasilanie
-   ekranu, USB-C ładowania panelu) przez przelot wkładki na zewnątrz. Dokręcaj śruby klinów
-   na zmianę, aż wkładka siedzi sztywno — nie przesadzaj (ASA pęknie szybciej niż blacha).
-4. Ekran: pianka 1 mm (pasek ~3 mm) na wewnętrzny rant ramy, szyba od tyłu do kieszeni.
+   ekranu, USB-C ładowania panelu) przez przelot 01 na zewnątrz. Dokręcaj śruby klinów 02
+   na zmianę, aż 01 siedzi sztywno — nie przesadzaj (ASA pęknie szybciej niż blacha).
+4. Ekran: pianka 1 mm (pasek ~3 mm) na wewnętrzny rant ramy 03, szyba od tyłu do kieszeni 03.
+   (Rama dzielona: najpierw sklej 03A + 03B i wkręć wkręt 3×10 od dołu, opcjonalnie 3×4 od góry.)
 5. Na płytce ekranu: adapter HDMI kątowy (w płaszczyźnie ekranu) albo taśma FPC, kable
-   USB-C kątowe. Podłącz kable wychodzące z wkładki.
-6. Przełóż kable ekranu przez **otwór kablowy w środku pokrywy**, a kabel USB-C panelu
-   przez **wycięcie w dole pokrywy po stronie gniazda** i dalej kanałem pod panelem tak,
+   USB-C kątowe. Podłącz kable wychodzące z 01.
+6. Przełóż kable ekranu przez **otwór kablowy w środku pokrywy 05**, a kabel USB-C panelu
+   przez **wycięcie w dole 05 po stronie gniazda** i dalej kanałem pod panelem w 03 tak,
    żeby wtyk wystawał z przodu przez wycięcie pod otworem panelu.
-7. Pokrywa: wsuń od tyłu — górna krawędź w rowek ramy, pogrubiony pas pod półkę ramy.
-   Przykręć 3× M3×8 **z góry** przez półkę ramy we wtopki pokrywy i 2× M3×10 od tyłu w
-   półkę pod panelem.
-8. Ekran do pokrywy: 4× M2.5 przez fasolki i tulejki 11.85 mm w słupki — **M2.5×20**
+7. Pokrywa 05 do ramy 03: wsuń od tyłu — górna krawędź w rowek 03, pogrubiony pas pod półkę 03.
+   Przykręć 3× M3×8 **z góry** przez półkę 03 we wtopki 05 i 2× M3×10 od tyłu przez 05 w
+   półkę 03 pod panelem.
+8. Ekran do pokrywy 05: 4× M2.5 przez fasolki 05 i tulejki 04 (11.85 mm) w słupki — **M2.5×20**
    (pokrywa 4 + tulejka 11.85 → ~4 mm gwintu w słupku; sprawdź głębokość gwintu słupka).
-9. Część 2 na szyny od góry, zjedź do oporu (kable luzem wchodzą w przelot), od dołu
-   2× M4×16 (blokada).
-10. **Panel na nośniku — na stole, poza ramą:**
-    a) uchwyt 175 przyłóż do przodu nośnika (Część 2d) i przykręć 2× M4×12 z **niskim łbem**
+9. Zespół 03+05 na szyny od góry w gniazda 01, zjedź do oporu (kable luzem wchodzą w
+   przelot), od dołu 01 2× M4×16 we wtopki szyn 05 (blokada).
+10. **Panel na nośniku 06 — na stole, poza ramą:**
+    a) uchwyt 175 przyłóż do przodu 06 i przykręć 2× M4×12 z **niskim łbem**
        (ISO 7380 albo śruby od uchwytu; nakrętki M4 w sześciokątnych gniazdach z tyłu tulei
-       nośnika) — łby muszą wejść w kanał gniazda T panelu,
+       06) — łby muszą wejść w kanał gniazda T panelu,
     b) panel nasuń na uchwyt **z góry** (gniazda T otwarte od dołu) do oporu,
     c) wepnij kątowy wtyk USB-C w gniazdo w spodzie panelu (korpus do tyłu), kabel odbiornika
-       panelu poprowadź nad uchwytem do wycięcia w górnej krawędzi nośnika.
-11. **Wsuń nośnik z panelem od przodu** przez otwór panelu w ramie (pokrętło zostaje z
-    przodu): wtyk USB-C przejeżdża wycięciem w półce, kable wpuść w przelot. Dopchnij, aż
-    nośnik oprze się o pokrywę (tuleje wejdą w okna pokrywy). Od spodu ramy wkręć
-    **2× wkręt 3.0×16 do tworzyw** w otwory stopek nośnika (łby chowają się w
+       panelu poprowadź nad uchwytem do wycięcia w górnej krawędzi 06.
+11. **Wsuń 06 z panelem od przodu** przez otwór panelu w ramie 03 (pokrętło zostaje z
+    przodu): wtyk USB-C przejeżdża wycięciem w półce 03, kable wpuść w przelot. Dopchnij, aż
+    06 oprze się o pokrywę 05 (tuleje 06 wejdą w okna 05). Przykręć 06 do 03: od spodu ramy 03
+    **2× wkręt 3.0×16 do tworzyw** w otwory stopek 06 (łby chowają się w
     pogłębieniach; dokręcaj z wyczuciem — gwint jest w ASA).
-    Demontaż odwrotnie: 2× wkręty od spodu → nośnik z panelem do przodu → panel do góry.
-12. Wykręć gumowe nóżki tak, żeby oparły się o osłonę zegarów bez naprężania ramy.
+    Demontaż odwrotnie: 2× wkręty od spodu 03 → 06 z panelem do przodu → panel do góry.
+12. Wykręć gumowe nóżki (w tulejach 05) tak, żeby oparły się o osłonę zegarów bez naprężania ramy.
 
 ## Lista zakupów (śruby i drobnica)
 
-| Co | Ilość | Do czego |
+| Co | Ilość | Do czego (numery części) |
 |---|---|---|
-| Śruba M4×70 imbus (DIN 912) + nakrętka M4 | 2 + 2 | kliny |
-| Śruba M4×16 imbus | 2 | blokada szyn (od dołu) |
-| Śruba M4×12 **łeb grzybkowy ISO 7380** (łeb ≤ 2.2 mm; albo śruby dołączone do uchwytu) + nakrętka M4 | 2 + 2 | uchwyt panelu 175 mm → nośnik (nakrętki w tulejach nośnika; łby w gnieździe T panelu) |
-| Wkręt do tworzyw 3.0×16 (PT/Delta, łeb walcowy/soczewkowy Ø ≤ 6) | 2 | nośnik panelu, od spodu ramy |
-| Śruba M3×10 (łeb cylindryczny/grzybkowy) | 2 | pokrywa → półka ramy (dół) |
-| Śruba M3×8 (łeb grzybkowy, czarna) | 3 | półka górna ramy → pokrywa (z góry) |
-| Śruba M2.5×20 | 4 | ekran → pokrywa |
-| Wtopki M4 × 8.1 | 4 | szyny, odbojniki |
-| Wtopki M3 × 5.7 | 5 | półka ramy (2), górny pas pokrywy (3) |
-| Tulejka dystansowa M2.5, 11.85 mm (druk) lub nylon 12 mm | 4 | słupki ekranu |
-| Nóżki gumowe regulowane z gwintem M4 (albo śruba M4×30 + kapturek gumowy) | 2 | podparcie o zegary |
-| Taśma piankowa 1 mm × 3–5 mm (EPDM/PE, jednostronna) | ~0.8 m | szyba ↔ rant |
+| Śruba M4×70 imbus (DIN 912) + nakrętka M4 | 2 + 2 | kliny: **02L/02P → 01** (od czoła wkładki, nakrętka w klinie) |
+| Śruba M4×16 imbus | 2 | blokada szyn: **01 → 05** (od dołu wkładki we wtopki szyn) |
+| Śruba M4×12 **łeb grzybkowy ISO 7380** (łeb ≤ 2.2 mm; albo śruby dołączone do uchwytu) + nakrętka M4 | 2 + 2 | **uchwyt panelu 175 → 06** (nakrętki w tulejach 06; łby w gnieździe T panelu) |
+| Wkręt do tworzyw 3.0×16 (PT/Delta, łeb walcowy/soczewkowy Ø ≤ 6) | 2 | **06 → 03 od spodu** (przez półkę 03 w stopki 06) |
+| Śruba M3×10 (łeb cylindryczny/grzybkowy) | 2 | **05 → 03** dół (od tyłu, we wtopki półki 03) |
+| Śruba M3×8 (łeb grzybkowy, czarna) | 3 | **03 → 05** góra (z góry przez półkę 03 we wtopki 05) |
+| Śruba M2.5×20 | 4 | **ekran → 05** przez tulejki **04** |
+| Wtopki M4 × 8.1 | 4 | **05**: szyny (2), odbojniki (2) |
+| Wtopki M3 × 5.7 | 5 | **03**: półka ramy (2); **05**: górny pas pokrywy (3) |
+| Tulejka dystansowa M2.5, 11.85 mm (druk **04**) lub nylon 12 mm | 4 | słupki ekranu ↔ 05 |
+| Nóżki gumowe regulowane z gwintem M4 (albo śruba M4×30 + kapturek gumowy) | 2 | tuleje odbojników **05** → podparcie o zegary |
+| Taśma piankowa 1 mm × 3–5 mm (EPDM/PE, jednostronna) | ~0.8 m | szyba ↔ rant **03** |
 | Adapter HDMI kątowy 90° **w płaszczyźnie ekranu** (w dół/w górę/w bok — NIE do tyłu) lub zestaw HDMI FPC (taśma) | 1 | ekran |
 | Kable USB-C kątowe 90° (cienkie) | 2–3 | dotyk/zasilanie ekranu, ładowanie panelu (wtyk wys. ≤ 8 mm) |
-| Wkręty do blachy 4.2×13 (opcja, po nawierceniu kieszeni) | 4 | boki tulei |
-| Wkręt 3×10 + wkręt 3×4 (tylko rama dzielona) + klej do ASA | 1 + 1 | złącze połówek |
+| Wkręty do blachy 4.2×13 (opcja, po nawierceniu kieszeni) | 4 | **01** → blacha kieszeni (boki tulei) |
+| Wkręt 3×10 + wkręt 3×4 (tylko rama dzielona) + klej do ASA | 1 + 1 | **03A ↔ 03B** (złącze połówek) |
 
 ## Pliki
 
 - `params.py` — wszystkie wymiary (komentarze PL, `# ZMIERZ` = do sprawdzenia),
-- `parts.py` — funkcje budujące części (`build_insert`, `build_wedge`, `build_frame`,
+- `parts.py` — numeracja części (`PART_NUMBERS`, `PARTS`, stałe nazw plików `WKLADKA` … `NOSNIK`)
+  i funkcje budujące części (`build_insert`, `build_wedge`, `build_frame`,
   `build_cover`, `build_spacer`, `build_carrier`, `build_all`, `print_pose`),
-- `build.py` — eksport STL/STEP + złożenie, `preview.py` — podglądy PNG,
-- `out/` — gotowe pliki, `out/preview/` — podglądy (przód, przekroje, tył, izometrie,
-  złożenie w kieszeni, kliny, przekrój przez gniazdo USB-C, nośnik panelu: rozstrzelony,
-  wsuwanie od przodu, przekroje przez śrubę M4 uchwytu i wkręt M3 od spodu).
+- `build.py` — eksport STL/STEP + złożenie + `LISTA_CZESCI.txt`, `preview.py` — podglądy PNG
+  (z etykietami numerów części),
+- `out/` — gotowe pliki `NN_*.stl/.step` (NN = numer części), `out/LISTA_CZESCI.txt`,
+  `out/preview/` — podglądy (przód, przekroje, tył, izometrie,
+  złożenie w kieszeni, kliny, przekrój przez gniazdo USB-C, nośnik 06: rozstrzelony,
+  wsuwanie od przodu, przekroje przez śrubę M4 uchwytu i wkręt 3.0 od spodu).
 
 Pochylenie (`tilt_deg`) jest przygotowane jako parametr, ale na razie musi być 0 —
 inna wartość zatrzyma generator z komunikatem (szyny wymagałyby przeliczenia).

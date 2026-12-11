@@ -4,14 +4,15 @@ Każda funkcja ``build_*`` zwraca bryłę w UKŁADZIE ZŁOŻENIA (patrz params.p
 X w prawo, Y w głąb deski (0 = lico kieszeni DIN), Z w górę (0 = dno kieszeni).
 Orientację do druku daje :func:`print_pose`.
 
-Części:
-  Część 1   ``build_insert``   — wkładka DIN (tuleja + czoło z gniazdami szyn)
-  Część 1a  ``build_wedge``    — klin rozporowy (x2, lewy = lustro prawego)
-  Część 2   ``build_frame``    — rama: rant nad szybą, kieszeń szyby, pasek panelu
-  Część 2b  ``build_cover``    — pokrywa tylna ramy z szynami „T”, żebrami, odbojnikami
-  Część 2c  ``build_spacer``   — tulejka dystansowa M2.5 (x4) słupek ekranu <-> pokrywa
-  Część 2d  ``build_carrier``  — nośnik panelu: uchwyt 175 przykręcany POZA ramą, panel nasuwany
-                                 z góry, całość wsuwana od przodu i przykręcana od spodu ramy
+Części (numer = kolejność montażu, pliki w out/ zaczynają się od numeru — patrz PARTS):
+  01   ``build_insert``   — wkładka DIN (tuleja + czoło z gniazdami szyn)
+  02   ``build_wedge``    — klin rozporowy (x2: 02L lewy = lustro 02P prawego)
+  03   ``build_frame``    — rama: rant nad szybą, kieszeń szyby, pasek panelu
+                            (opcja dzielona: 03A lewa + 03B prawa, patrząc z przodu)
+  04   ``build_spacer``   — tulejka dystansowa ekranu M2.5 (x4) słupek ekranu <-> pokrywa
+  05   ``build_cover``    — pokrywa tylna ramy z szynami „T”, żebrami, odbojnikami
+  06   ``build_carrier``  — nośnik paska (panelu przycisków): uchwyt 175 przykręcany POZA ramą,
+                            panel nasuwany z góry, całość wsuwana od przodu i przykręcana od spodu ramy
 """
 
 from __future__ import annotations
@@ -42,6 +43,69 @@ try:  # działa i jako pakiet (testy), i jako skrypt (python build.py)
     from .params import DEFAULT, Params
 except ImportError:  # pragma: no cover
     from params import DEFAULT, Params
+
+
+# ----------------------------------------------------------------------
+# Numeracja części (kolejność montażu). JEDYNE miejsce z nazwami plików —
+# build.py, preview.py i testy biorą je stąd.
+# ----------------------------------------------------------------------
+WKLADKA = "01_wkladka_din"
+KLIN_L = "02L_klin_lewy"
+KLIN_P = "02P_klin_prawy"
+RAMA = "03_rama"
+RAMA_L = "03A_rama_lewa"      # rama dzielona: połówka LEWA patrząc z przodu (x < split_x, dłuższa)
+RAMA_P = "03B_rama_prawa"     # rama dzielona: połówka PRAWA patrząc z przodu (x > split_x)
+TULEJKA = "04_tulejka"
+POKRYWA = "05_pokrywa"
+NOSNIK = "06_nosnik_paska"
+ZLOZENIE = "00_zlozenie"
+SPLIT_DIR = "opcja_rama_dzielona"
+
+# numer -> nazwa części (do tabel, podpisów na podglądach i LISTA_CZESCI.txt)
+PART_NUMBERS: dict[str, str] = {
+    "01": "Wkładka DIN",
+    "02": "Klin rozporowy",
+    "03": "Rama",
+    "04": "Tulejka dystansowa ekranu",
+    "05": "Pokrywa tylna z szynami",
+    "06": "Nośnik paska",
+}
+
+# plik (bez rozszerzenia) -> (szt. do druku, ułożenie na stole)
+PARTS: dict[str, tuple[int, str]] = {
+    WKLADKA: (1, "czołem w dół (tuleja pionowo)"),
+    KLIN_L: (1, "profilem w dół"),
+    KLIN_P: (1, "profilem w dół"),
+    RAMA: (1, "licem w dół"),
+    RAMA_L: (1, "licem w dół (opcja: rama dzielona)"),
+    RAMA_P: (1, "licem w dół (opcja: rama dzielona)"),
+    TULEJKA: (4, "pionowo"),
+    POKRYWA: (1, "stroną wewnętrzną w dół (szyny do góry)"),
+    NOSNIK: (1, "stojąco, spodem (otwory pod wkręty) na stole"),
+}
+
+
+def part_number(name: str) -> str:
+    """Numer części z nazwy pliku: '02L_klin_lewy' -> '02' (pierwsze dwie cyfry)."""
+    nr = name[:2]
+    if nr not in PART_NUMBERS and nr != ZLOZENIE[:2]:
+        raise KeyError(f"nazwa bez numeru części: {name!r}")
+    return nr
+
+
+def part_tag(name: str) -> str:
+    """Pełne oznaczenie z nazwy pliku: '02L_klin_lewy' -> '02L', '03_rama' -> '03'."""
+    return name.split("_", 1)[0]
+
+
+_SUFFIX = {"L": " lewy", "P": " prawy",
+           "A": " — połówka lewa (patrząc z przodu)", "B": " — połówka prawa (patrząc z przodu)"}
+
+
+def part_title(name: str) -> str:
+    """Nazwa do opisu: '02L_klin_lewy' -> 'Klin rozporowy lewy'."""
+    tag = part_tag(name)
+    return PART_NUMBERS[part_number(name)] + _SUFFIX.get(tag[2:], "")
 
 
 # ----------------------------------------------------------------------
@@ -268,7 +332,7 @@ def usb_layout(p: Params) -> dict:
 
 
 # ----------------------------------------------------------------------
-# Część 2 — rama
+# 03 — rama
 # ----------------------------------------------------------------------
 def build_frame_whole(p: Params = DEFAULT) -> Part:
     W, H = p.frame_w, p.frame_h
@@ -381,7 +445,7 @@ def build_frame(p: Params = DEFAULT) -> list[Part]:
 
 
 # ----------------------------------------------------------------------
-# Część 2b — pokrywa tylna z szynami
+# 05 — pokrywa tylna z szynami
 # ----------------------------------------------------------------------
 def build_cover(p: Params = DEFAULT) -> Part:
     cw2 = p.pocket_w / 2 - p.cover_fit
@@ -473,7 +537,7 @@ def conn_windows(p: Params) -> list[tuple[tuple[float, float], tuple[float, floa
 
 
 # ----------------------------------------------------------------------
-# Część 1 — wkładka DIN
+# 01 — wkładka DIN
 # ----------------------------------------------------------------------
 def wedge_inner_x(p: Params, y: float) -> float:
     """x wewnętrznej (skośnej) ściany prawego klina w pozycji cofniętej."""
@@ -590,7 +654,7 @@ def build_wedge(p: Params = DEFAULT, side: int = 1, extended: bool = False) -> P
 
 
 # ----------------------------------------------------------------------
-# Część 2c — tulejka dystansowa
+# 04 — tulejka dystansowa
 # ----------------------------------------------------------------------
 def build_spacer(p: Params = DEFAULT, x: float = 0.0, z: float = 0.0) -> Part:
     y1 = p.cover_in_y
@@ -599,7 +663,7 @@ def build_spacer(p: Params = DEFAULT, x: float = 0.0, z: float = 0.0) -> Part:
 
 
 # ----------------------------------------------------------------------
-# Część 2d — nośnik panelu przycisków
+# 06 — nośnik paska (panelu przycisków)
 # ----------------------------------------------------------------------
 def build_carrier(p: Params = DEFAULT) -> Part:
     """Nośnik panelu: płyta za uchwytem 175 (tuleje M4 z gniazdami nakrętek) + stopki
@@ -663,31 +727,32 @@ def check_tilt(p: Params) -> None:
 
 
 def build_all(p: Params = DEFAULT) -> dict[str, Part]:
-    """Wszystkie części w pozycji złożenia (klucz = nazwa pliku)."""
+    """Wszystkie części w pozycji złożenia (klucz = nazwa pliku z numerem, kolejność montażu)."""
     check_tilt(p)
     parts: dict[str, Part] = {}
-    parts["czesc1_wkladka_din"] = build_insert(p)
-    parts["czesc1a_klin_prawy"] = build_wedge(p, +1)
-    parts["czesc1a_klin_lewy"] = build_wedge(p, -1)
+    parts[WKLADKA] = build_insert(p)
+    parts[KLIN_L] = build_wedge(p, -1)
+    parts[KLIN_P] = build_wedge(p, +1)
     frames = build_frame(p)
     if len(frames) == 1:
-        parts["czesc2_rama"] = frames[0]
+        parts[RAMA] = frames[0]
     else:
-        parts["czesc2_rama_lewa"], parts["czesc2_rama_prawa"] = frames
-    parts["czesc2b_pokrywa"] = build_cover(p)
-    parts["czesc2c_tulejka"] = build_spacer(p, *p.standoffs()[0])
-    parts["czesc2d_nosnik_panelu"] = build_carrier(p)
+        parts[RAMA_L], parts[RAMA_P] = frames
+    parts[TULEJKA] = build_spacer(p, *p.standoffs()[0])
+    parts[POKRYWA] = build_cover(p)
+    parts[NOSNIK] = build_carrier(p)
     return parts
 
 
 def print_pose(name: str, part: Part) -> Part:
     """Ustawienie do druku: płaska powierzchnia na stole (z=0), środek w (0,0).
 
-    - rama, pokrywa, wkładka, tulejka: licem/powierzchnią wewnętrzną (-Y) w dół,
-    - kliny: profilem w dół (oś Z bez zmian),
-    - nośnik panelu: stojąco, spodem (stopki z otworami pod wkręty) na stole — jak w złożeniu.
+    ``name`` to nazwa pliku z numerem (np. ``P.RAMA``) — po numerze wybierane jest ułożenie:
+    - 01 wkładka, 03 rama, 04 tulejka, 05 pokrywa: licem/powierzchnią wewnętrzną (-Y) w dół,
+    - 02 kliny: profilem w dół (oś Z bez zmian),
+    - 06 nośnik paska: stojąco, spodem (stopki z otworami pod wkręty) na stole — jak w złożeniu.
     """
-    if "klin" in name or "nosnik" in name:
+    if part_number(name) in ("02", "06"):
         posed = part
     else:
         posed = Rot(90, 0, 0) * part   # -Y -> -Z

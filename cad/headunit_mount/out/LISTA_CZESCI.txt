@@ -1,0 +1,16 @@
+Lista części obudowy (numer = kolejność montażu; szczegóły w README.md)
+
+Nr   Część                                        Szt.  Plik (STL do druku / STEP do Fusion)          Ułożenie na stole                             Obrys X × Y × wys. [mm]
+---  -------------------------------------------  ----  --------------------------------------------  --------------------------------------------  -----------------------
+01   Wkładka DIN                                  1     01_wkladka_din.stl/.step                      czołem w dół (tuleja pionowo)                 189.0 × 56.0 × 121.0
+02L  Klin rozporowy lewy                          1     02L_klin_lewy.stl/.step                       profilem w dół                                12.8 × 26.0 × 27.4
+02P  Klin rozporowy prawy                         1     02P_klin_prawy.stl/.step                      profilem w dół                                12.8 × 26.0 × 27.4
+03   Rama                                         1     03_rama.stl/.step                             licem w dół                                   265.9 × 174.0 × 42.5
+04   Tulejka dystansowa ekranu                    4     04_tulejka.stl/.step                          pionowo                                       6.0 × 6.0 × 11.9
+05   Pokrywa tylna z szynami                      1     05_pokrywa.stl/.step                          stroną wewnętrzną w dół (szyny do góry)       260.4 × 168.6 × 16.5
+06   Nośnik paska                                 1     06_nosnik_paska.stl/.step                     stojąco, spodem (otwory pod wkręty) na stole  251.0 × 11.4 × 24.0
+03A  Rama — połówka lewa (patrząc z przodu)       1     opcja_rama_dzielona/03A_rama_lewa.stl/.step   licem w dół (opcja: rama dzielona)            199.0 × 174.0 × 42.5
+03B  Rama — połówka prawa (patrząc z przodu)      1     opcja_rama_dzielona/03B_rama_prawa.stl/.step  licem w dół (opcja: rama dzielona)            73.0 × 174.0 × 42.5
+00   Złożenie (wszystko + makiety, nie drukować)  —     00_zlozenie.step                              —                                             —
+
+03 drukuj ALBO w całości (03_rama), ALBO jako 03A + 03B z opcja_rama_dzielona/ (zalecane przy ASA).

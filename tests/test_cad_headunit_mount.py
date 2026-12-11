@@ -5,6 +5,8 @@ venv projektu cały plik jest pomijany (SKIP).
 """
 
 import math
+import re
+from pathlib import Path
 
 import pytest
 
@@ -30,22 +32,22 @@ def parts(p):
 
 @pytest.fixture(scope="module")
 def frame(parts):
-    return parts["czesc2_rama"]
+    return parts[P.RAMA]
 
 
 @pytest.fixture(scope="module")
 def cover(parts):
-    return parts["czesc2b_pokrywa"]
+    return parts[P.POKRYWA]
 
 
 @pytest.fixture(scope="module")
 def insert(parts):
-    return parts["czesc1_wkladka_din"]
+    return parts[P.WKLADKA]
 
 
 @pytest.fixture(scope="module")
 def carrier(parts):
-    return parts["czesc2d_nosnik_panelu"]
+    return parts[P.NOSNIK]
 
 
 @pytest.fixture(scope="module")
@@ -86,9 +88,19 @@ def test_parts_fit_printer_bed_in_print_pose(parts, p):
 
 
 def test_split_frame_halves_fit_with_real_brim(split_frames, p):
-    for half in split_frames:
-        bb = P.print_pose("rama", half).bounding_box()
+    for name, half in zip((P.RAMA_L, P.RAMA_P), split_frames):
+        bb = P.print_pose(name, half).bounding_box()
         assert _fits((bb.size.X, bb.size.Y, bb.size.Z), p, 8.0)
+
+
+def test_split_halves_named_left_right_from_front(p):
+    """03A = lewa, 03B = prawa patrząc z przodu (X+ w prawo); ten sam podział w build_all."""
+    sp = p.with_(split_frame=True)
+    parts_split = P.build_all(sp)
+    assert P.RAMA not in parts_split
+    left, right = parts_split[P.RAMA_L], parts_split[P.RAMA_P]
+    assert left.bounding_box().center().X < sp.split_x < right.bounding_box().center().X
+    assert left.bounding_box().min.X < 0 < sp.split_x < right.bounding_box().max.X
 
 
 def test_split_halves_rebuild_whole_frame(split_frames, frame):
@@ -148,12 +160,12 @@ def test_sleeve_fits_din_pocket(insert, p):
 def test_assembly_bottom_at_pocket_floor(parts):
     zmins = {n: s.bounding_box().min.Z for n, s in parts.items()}
     assert min(zmins.values()) == pytest.approx(0.0, abs=1e-6)
-    assert zmins["czesc1_wkladka_din"] == pytest.approx(0.0, abs=1e-6)
-    assert zmins["czesc2_rama"] == pytest.approx(0.0, abs=1e-6)
+    assert zmins[P.WKLADKA] == pytest.approx(0.0, abs=1e-6)
+    assert zmins[P.RAMA] == pytest.approx(0.0, abs=1e-6)
 
 
 def test_no_interference_between_parts(parts):
-    names = [n for n in parts if "tulejka" not in n]
+    names = [n for n in parts if n != P.TULEJKA]
     for i, a in enumerate(names):
         for b in names[i + 1:]:
             assert inter(parts[a], parts[b]) < EPS, (a, b)
@@ -183,7 +195,7 @@ def test_wedges_expand_outward(insert, p):
 
 
 def test_cable_passage_continuous(parts, p):
-    solids = [s for n, s in parts.items() if "tulejka" not in n]
+    solids = [s for n, s in parts.items() if n != P.TULEJKA]
     main = P.box(-4, 4, p.cover_in_y - 3, p.sleeve_depth + 1, 36, 44)
     for s in solids:
         assert inter(s, main) < EPS
@@ -322,7 +334,7 @@ def test_bar_with_plug_slides_in_from_front(parts, p, ux):
         assert inter(bar, plug) > 0.9 * vol(plug)
     for dy in (0.0, -1.0, -3.0, -6.0, -10.0, -15.0, -20.0, -30.0):
         moved = P.Pos(0, dy, 0) * bar
-        for n in ("czesc2_rama", "czesc2b_pokrywa"):
+        for n in (P.RAMA, P.POKRYWA):
             assert inter(parts[n], moved) < EPS, (n, dy)
 
 
@@ -375,7 +387,7 @@ def test_heat_set_holes_deep_enough(p):
 def test_mockups_fit_screen_and_bar(parts, p):
     from cad.headunit_mount import build as B
     scr, bar = B.mock_screen(p), B.mock_bar(p, plug=True)
-    for n in ("czesc2_rama", "czesc2b_pokrywa", "czesc2d_nosnik_panelu"):
+    for n in (P.RAMA, P.POKRYWA, P.NOSNIK):
         assert inter(parts[n], scr) < EPS, n
         assert inter(parts[n], bar) < EPS, n
     assert p.cavity_depth >= p.cavity_min
@@ -403,7 +415,7 @@ def test_rear_cable_route_from_connector_windows(parts, p):
         P.box(8, 16, *lane_y, 30, p.din_h + 10),                                   # w dół do przelotu
         P.box(8, 16, p.nose_y + 1, p.sleeve_depth + 1, 30, 36),                    # w głąb tulei
     ]
-    solids = [s for n, s in parts.items() if "tulejka" not in n]
+    solids = [s for n, s in parts.items() if n != P.TULEJKA]
     for i, rod in enumerate(rods):
         for s in solids:
             assert inter(s, rod) < EPS, i
@@ -414,7 +426,7 @@ def test_rear_cable_route_from_connector_windows(parts, p):
 # ----------------------------------------------------------------------
 def test_carrier_single_solid_fits_bed(carrier, p):
     assert len(carrier.solids()) == 1 and carrier.is_valid
-    posed = P.print_pose("czesc2d_nosnik_panelu", carrier)
+    posed = P.print_pose(P.NOSNIK, carrier)
     bb = posed.bounding_box()
     assert abs(bb.min.Z) < 1e-6
     # stojąco: spód (wtopki M3) na stole, długi bok wzdłuż X; brim 5 mm się mieści
@@ -499,17 +511,17 @@ def test_carrier_seated_and_located(parts, carrier, p):
     pokrywy, bez kolizji z ramą, pokrywą, wkładką, wtykami USB-C i panelem."""
     from cad.headunit_mount import build as B
     for n, s in parts.items():
-        if n != "czesc2d_nosnik_panelu" and "tulejka" not in n:
+        if n != P.NOSNIK and n != P.TULEJKA:
             assert inter(carrier, s) < EPS, n
     assert inter(carrier, B.mock_bar(p, bracket=True, plug=True)) < EPS
     for x in P.usb_socket_xs(p):
         assert inter(carrier, B.mock_plug(p, x)) < EPS, x
     # stopy: w dół (półka ramy) i do tyłu (pokrywa)
-    assert inter(P.Pos(0, 0, -0.1) * carrier, parts["czesc2_rama"]) > EPS
-    assert inter(P.Pos(0, 0.1, 0) * carrier, parts["czesc2b_pokrywa"]) > EPS
+    assert inter(P.Pos(0, 0, -0.1) * carrier, parts[P.RAMA]) > EPS
+    assert inter(P.Pos(0, 0.1, 0) * carrier, parts[P.POKRYWA]) > EPS
     # tuleje M4 siedzą w oknach pokrywy (luz na boki, nie wystają za pokrywę)
     for dx in (-p.carrier_boss_clr - 0.1, p.carrier_boss_clr + 0.1):
-        assert inter(P.Pos(dx, 0, 0) * carrier, parts["czesc2b_pokrywa"]) > EPS, dx
+        assert inter(P.Pos(dx, 0, 0) * carrier, parts[P.POKRYWA]) > EPS, dx
     assert carrier.bounding_box().max.Y < p.cover_back_y
 
 
@@ -547,7 +559,7 @@ def test_receiver_cable_path(parts, p):
     rod = P.box(-2, 2, p.bar_back_y + 0.2, p.front_block + 5, zc - 1.0, zc + 1.0)
     assert zc - 1.0 > p.bracket_cz + p.bracket_h / 2
     for n, s in parts.items():
-        if "tulejka" not in n:
+        if n != P.TULEJKA:
             assert inter(s, rod) < EPS, n
 
 
@@ -556,3 +568,56 @@ def test_split_frame_with_carrier_screws(split_frames, p):
     for half in split_frames:
         for cx in xs:
             assert inter(half, P.cyl_z(cx, p.carrier_screw_y, 2.9, -1, p.bar_z0 + 1)) < EPS
+
+
+# ----------------------------------------------------------------------
+# Numeracja części (01..06) — pliki w out/, LISTA_CZESCI.txt, README
+# ----------------------------------------------------------------------
+OUT = Path(__file__).resolve().parents[1] / "cad" / "headunit_mount" / "out"
+README = OUT.parent / "README.md"
+NAME_RE = re.compile(r"^(\d\d)([A-Z]?)_[a-z0-9_]+$")
+
+
+def test_part_names_carry_numbers(parts):
+    assert sorted(P.PART_NUMBERS) == ["01", "02", "03", "04", "05", "06"]
+    for name in list(parts) + [P.RAMA_L, P.RAMA_P]:
+        m = NAME_RE.match(name)
+        assert m and m.group(1) in P.PART_NUMBERS, name
+        assert name in P.PARTS, name
+    # kolejność w build_all = kolejność montażu
+    nrs = [P.part_number(n) for n in parts]
+    assert nrs == sorted(nrs) and set(nrs) == set(P.PART_NUMBERS)
+    assert P.ZLOZENIE.startswith("00_")
+
+
+def test_exported_files_start_with_part_number(parts):
+    files = [f for f in OUT.rglob("*") if f.suffix in (".step", ".stl")]
+    assert files, "brak plików w out/ — uruchom build.py"
+    for f in files:
+        if f.stem == P.ZLOZENIE:
+            continue
+        m = NAME_RE.match(f.stem)
+        assert m and m.group(1) in P.PART_NUMBERS, f.name
+        assert f.stem in P.PARTS, f.name
+    stems = {f.relative_to(OUT).with_suffix("").as_posix() for f in files}
+    want = set(parts) | {P.ZLOZENIE} | {f"{P.SPLIT_DIR}/{n}" for n in (P.RAMA_L, P.RAMA_P)}
+    for n in want:
+        assert n in stems, n
+    for n in parts:
+        assert (OUT / f"{n}.stl").exists() and (OUT / f"{n}.step").exists(), n
+    lista = (OUT / "LISTA_CZESCI.txt").read_text(encoding="utf-8")
+    for n in list(parts) + [P.RAMA_L, P.RAMA_P]:
+        assert n in lista, n
+
+
+def test_readme_parts_table_numbered():
+    text = README.read_text(encoding="utf-8")
+    sec = text.split("## Z czego się składa", 1)[1].split("\n## ", 1)[0]
+    rows = [r for r in sec.splitlines() if r.startswith("|")]
+    assert rows[0].split("|")[1].strip() == "Nr"
+    nrs = [r.split("|")[1].strip().strip("*") for r in rows[2:]]
+    for nr in P.PART_NUMBERS:
+        assert any(x.startswith(nr) for x in nrs), nr
+    for name in (P.WKLADKA, P.KLIN_L, P.KLIN_P, P.RAMA, P.TULEJKA, P.POKRYWA, P.NOSNIK, P.ZLOZENIE):
+        assert name in text, name
+    assert "czesc" not in text

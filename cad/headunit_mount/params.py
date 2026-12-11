@@ -69,7 +69,7 @@ class Params:
     pcb_y1: float = 81.4
 
     # ------------------------------------------------------------------
-    # Rama (Część 2) — wymiary zewnętrzne wynikają z szyby
+    # Rama (03) — wymiary zewnętrzne wynikają z szyby
     # ------------------------------------------------------------------
     glass_clr: float = 0.4          # luz kieszeni szyby na stronę
     border_side: float = 2.5        # ścianka boczna wokół szyby (rama wyjdzie ~266 mm)
@@ -86,7 +86,7 @@ class Params:
     split_x: float = 60.0           # gdzie ciąć (z dala od gniazda USB-C i pokrętła)
 
     # ------------------------------------------------------------------
-    # Panel przycisków (Część 2, pasek pod ekranem)
+    # Panel przycisków (pasek pod ekranem, w ramie 03)
     # ------------------------------------------------------------------
     bar_w: float = 255.0            # front panelu
     bar_h: float = 24.0
@@ -107,7 +107,7 @@ class Params:
     bracket_hole_spacing: float = 80.0  # zmierzone
     bracket_hole_d: float = 5.0     # zmierzone -> śruby M4
     # Panel NASUWA SIĘ na przykręcony uchwyt OD GÓRY (gniazda „T” w tylnej ściance panelu są
-    # otwarte od dołu). Uchwyt przykręca się do nośnika (Część 2d) POZA ramą, potem panel z góry.
+    # otwarte od dołu). Uchwyt przykręca się do nośnika (06) POZA ramą, potem panel z góry.
     bracket_dz: float = 0.0         # ZMIERZ środek otworów uchwytu względem środka wysokości panelu (panel nasunięty do oporu, + w górę)
     bracket_engage: float = 18.0    # ZMIERZ o ile trzeba podnieść panel, żeby zszedł z uchwytu (długość gniazd T + zapas)
     # Śruby M4 uchwytu wchodzą od PRZODU uchwytu: łby stoją między uchwytem a tylną ścianką panelu
@@ -132,7 +132,7 @@ class Params:
     usb_cable_w: float = 6.0        # kanał na sam kabel (gdy gniazdo jest daleko od środka)
 
     # ------------------------------------------------------------------
-    # Nośnik panelu (Część 2d): płyta za uchwytem 175, wsuwana razem z panelem OD PRZODU
+    # Nośnik paska (06): płyta za uchwytem 175, wsuwana razem z panelem OD PRZODU
     # przez otwór panelu w ramie, przykręcana od SPODU ramy 2x wkręt 3.0x16 do tworzyw (bez wtopek)
     # ------------------------------------------------------------------
     carrier_t: float = 5.0          # grubość płyty nośnika (rama robi się o tyle głębsza)
@@ -156,7 +156,7 @@ class Params:
     carrier_notch_h: float = 6.0    # wysokość wycięcia (od góry nośnika w dół)
 
     # ------------------------------------------------------------------
-    # Pokrywa tylna (Część 2B) z szynami
+    # Pokrywa tylna (05) z szynami
     # ------------------------------------------------------------------
     cover_t: float = 4.0            # grubość pokrywy
     cover_fit: float = 0.25         # luz pokrywy w ramie
@@ -198,7 +198,7 @@ class Params:
     spacer_od: float = 6.0          # tulejki dystansowe M2.5 (drukowane lub kupne)
 
     # ------------------------------------------------------------------
-    # Wkładka DIN (Część 1)
+    # Wkładka DIN (01)
     # ------------------------------------------------------------------
     nose_len: float = 14.0          # ile wkładka wystaje przed ramkę dekoracyjną (gniazda szyn)
     sleeve_depth: float = 100.0     # długość tulei w kieszeni (od lica)
@@ -281,7 +281,7 @@ class Params:
 
     # --- głębokości (Y) ---
     @property
-    def nose_y(self) -> float:        # czoło wkładki (Część 1)
+    def nose_y(self) -> float:        # czoło wkładki (01)
         return -(self.decor_offset + self.nose_len)
 
     @property

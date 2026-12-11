@@ -7,10 +7,12 @@ Użycie (z katalogu cad/headunit_mount, w venv z requirements.txt):
     python build.py --set decor_offset=5 --set usb_c_x=-40   # nadpisanie parametrów
     python build.py --set side_holes_y=72,92                  # krotki: wartości po przecinku
 
-Pliki:
-  out/<część>.step  — w UKŁADZIE ZŁOŻENIA (tak otwieraj w Fusion: części do siebie pasują)
-  out/<część>.stl   — w ORIENTACJI DO DRUKU (prosto do Cury)
-  out/zlozenie.step — wszystkie części + makiety ekranu, panelu i kieszeni (do sprawdzania)
+Pliki (nazwa zaczyna się od numeru części = kolejność montażu, patrz parts.PARTS):
+  out/NN_<część>.step   — w UKŁADZIE ZŁOŻENIA (tak otwieraj w Fusion: części do siebie pasują)
+  out/NN_<część>.stl    — w ORIENTACJI DO DRUKU (prosto do Cury)
+  out/00_zlozenie.step  — wszystkie części + makiety ekranu, panelu i kieszeni (do sprawdzania)
+  out/LISTA_CZESCI.txt  — numer, nazwa, ilość, plik, ułożenie i obrys na stole
+  out/opcja_rama_dzielona/03A_rama_lewa.*, 03B_rama_prawa.* — rama w dwóch połówkach
 """
 
 from __future__ import annotations
@@ -88,7 +90,7 @@ def mock_bar(p: Params, bracket: bool = True, plug: bool = False) -> Part:
 
 
 def mock_bracket(p: Params, heads: bool = True) -> Part:
-    """Uchwyt 175 x 16 (z 2 otworami Ø5) przykręcony do przodu nośnika (Część 2d),
+    """Uchwyt 175 x 16 (z 2 otworami Ø5) przykręcony do przodu nośnika (06),
     razem z łbami śrub M4 (stoją przed uchwytem, chowają się w gnieździe T panelu)."""
     br = P.box(-p.bracket_w / 2, p.bracket_w / 2, p.bar_back_y, p.carrier_y0,
                p.bracket_cz - p.bracket_h / 2, p.bracket_cz + p.bracket_h / 2)
@@ -135,16 +137,47 @@ def export_all(p: Params, parts: dict[str, Part], out: Path = OUT) -> list[Path]
         children.append(part)
     for i, (x, z) in enumerate(p.standoffs()[1:], start=2):
         s = P.build_spacer(p, x, z)
-        s.label = f"czesc2c_tulejka_{i}"
+        s.label = f"{P.TULEJKA}_{i}"
         children.append(s)
     for label, m in (("MAKIETA_ekran", mock_screen(p)), ("MAKIETA_panel", mock_bar(p))):
         m.label = label
         children.append(m)
     asm = Compound(children=children, label="obudowa_headunit_alfa156")
-    path = out / "zlozenie.step"
+    path = out / f"{P.ZLOZENIE}.step"
     export_step(asm, path)
     written.append(path)
     return written
+
+
+def write_parts_list(parts: dict[str, Part], out: Path, split: dict[str, Part] | None = None) -> Path:
+    """out/LISTA_CZESCI.txt: nr, nazwa, szt., plik, ułożenie do druku i obrys na stole."""
+    rows = [("Nr", "Część", "Szt.", "Plik (STL do druku / STEP do Fusion)", "Ułożenie na stole",
+             "Obrys X × Y × wys. [mm]")]
+
+    def row(name: str, part: Part, path: str) -> None:
+        qty, pose = P.PARTS[name]
+        bb = P.print_pose(name, part).bounding_box()
+        rows.append((P.part_tag(name), P.part_title(name), str(qty), path, pose,
+                     f"{bb.size.X:.1f} × {bb.size.Y:.1f} × {bb.size.Z:.1f}"))
+
+    for name, part in parts.items():
+        row(name, part, f"{name}.stl/.step")
+    for name, part in (split or {}).items():
+        row(name, part, f"{P.SPLIT_DIR}/{name}.stl/.step")
+    rows.append((P.part_tag(P.ZLOZENIE), "Złożenie (wszystko + makiety, nie drukować)", "—",
+                 f"{P.ZLOZENIE}.step", "—", "—"))
+    widths = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]
+    lines = ["Lista części obudowy (numer = kolejność montażu; szczegóły w README.md)", ""]
+    for k, r in enumerate(rows):
+        lines.append("  ".join(c.ljust(w) for c, w in zip(r, widths)).rstrip())
+        if k == 0:
+            lines.append("  ".join("-" * w for w in widths))
+    if split:
+        lines += ["", f"03 drukuj ALBO w całości ({P.RAMA}), ALBO jako 03A + 03B z {P.SPLIT_DIR}/ "
+                      "(zalecane przy ASA)."]
+    path = out / "LISTA_CZESCI.txt"
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
 
 
 def parse_set(items: list[str]) -> dict:
@@ -197,16 +230,19 @@ def main(argv=None) -> int:
     parts = P.build_all(p)
     for f in export_all(p, parts, out):
         print("  zapisano", f.relative_to(out.parent) if out.parent in f.parents else f)
+    split = None
     if not p.split_frame:
-        # wariant awaryjny: rama dzielona (gdy brim się nie mieści) — zawsze gotowy w podkatalogu
+        # wariant awaryjny: rama dzielona 03A + 03B (gdy brim się nie mieści) — zawsze gotowy w podkatalogu
         ps = p.with_(split_frame=True)
-        sub = out / "opcja_rama_dzielona"
+        sub = out / P.SPLIT_DIR
         sub.mkdir(parents=True, exist_ok=True)
-        for name, part in zip(("czesc2_rama_lewa", "czesc2_rama_prawa"), P.build_frame(ps)):
+        split = dict(zip((P.RAMA_L, P.RAMA_P), P.build_frame(ps)))
+        for name, part in split.items():
             part.label = name
             export_step(part, sub / f"{name}.step")
             export_stl(P.print_pose(name, part), sub / f"{name}.stl", tolerance=0.05, angular_tolerance=0.2)
             print("  zapisano", sub.name + "/" + name + ".step/.stl")
+    print("  zapisano", write_parts_list(parts, out, split).name)
     if not a.no_preview:
         import preview
         for f in preview.render_all(p, parts, out / "preview"):
