@@ -169,6 +169,8 @@ from typing import Any, Callable, Optional
 from src.core.event_bus import EventBus
 from src.core.logger import get_logger
 from src.network._proc import RC_MISSING, RC_TIMEOUT, _cfg_get, _number, _run, clean_error
+from src.power import osd_brightness as _osd
+from src.power.osd_brightness import OsdDriver, OsdSettings
 
 log = get_logger("power.brightness")
 
@@ -191,6 +193,12 @@ TOPIC_STATE = "display.brightness_state"
 TOPIC_DIM = "display.dim"
 TOPIC_LUX = "phone.light_lux"
 TOPIC_ADC = "arduino.light_level"
+#: Pro Micro light sensor (BH1750 / VEML7700, LUX: lines → promicro_serial).
+TOPIC_SENSOR_LUX = "promicro.lux"
+TOPIC_SENSOR_NAME = "promicro.lux_sensor"
+TOPIC_OSD = "promicro.osd"
+TOPIC_PM_LINK = "promicro.connected"
+TOPIC_PM_BUSY = "promicro.busy"
 
 #: Range of display.auto_brightness.boost_pct (percentage points).
 BOOST_MIN, BOOST_MAX = -30, 50
@@ -214,16 +222,33 @@ TICK_S = 0.5
 #: every new value anyway).
 HW_IDLE_S = 30.0
 
-BACKENDS = ("auto", "css", "ddc", "xrandr")
-ACTIVE_BACKENDS = ("css", "ddc", "xrandr")
+BACKENDS = ("auto", "css", "ddc", "xrandr", "osd")
+ACTIVE_BACKENDS = ("css", "ddc", "xrandr", "osd")
 #: What the Settings switch can choose (POST /api/config brightness_backend).
-UI_BACKENDS = ("css", "ddc")
+UI_BACKENDS = ("css", "ddc", "osd")
 MODES = ("auto", "manual")
 EFFECTIVE = ("auto", "hold", "manual", "no_source", "stale")
-SOURCES = ("", "phone", "arduino")
+#: Light sources: ``sensor`` = the Pro Micro's I2C lux sensor, ``phone`` =
+#: the car phone's light sensor, ``arduino`` = an LDR (ADC).
+LIGHT_SOURCES = ("sensor", "phone", "arduino")
+SOURCES = ("",) + LIGHT_SOURCES
+#: Default ``source_priority``: the dedicated sensor is calibrated, always
+#: powered and survives frost (the phone's battery does not).
+DEFAULT_PRIORITY = ("sensor", "phone", "arduino")
 PROBE_STATES = ("idle", "probing", "ok", "failed")
 REASONS = ("", "no_ddcutil", "no_i2c", "no_display", "no_vcp", "timeout",
-           "write_failed", "no_xrandr", "xrandr_config", "xrandr_failed")
+           "write_failed", "no_xrandr", "xrandr_config", "xrandr_failed",
+           "osd_uncalibrated", "osd_offline", "osd_busy", "osd_error", "osd_no_osd")
+#: OSD driver state → the row's reason while the osd backend is chosen.
+_OSD_REASON = {"uncalibrated": "osd_uncalibrated", "offline": "osd_offline",
+               "busy": "osd_busy", "error": "osd_error", "no_osd": "osd_no_osd"}
+#: ``osd_steps`` 0 = not counted yet; otherwise 2..62.
+OSD_STEPS_MAX = _osd.STEPS_MAX
+OSD_STEPS_MIN = _osd.STEPS_MIN
+OSD_KEYS = _osd.KEYS
+#: Sensor name shown in Settings: "BH1750@0x23" style (validated again in
+#: web_viewer).
+_SENSOR_NAME_RE = re.compile(r"^(?:BH1750@0x(?:23|5C)|VEML7700@0x10)$")
 
 DDC_MIN_STEP_PP = 5
 DDC_MIN_INTERVAL_S = 5.0
@@ -353,6 +378,8 @@ class AutoSettings:
     # in daylight the screen came out too dim). Settings "−5 / +5".
     boost_pp: int = 0
     ddc_display: Optional[int] = None
+    source_priority: tuple = DEFAULT_PRIORITY
+    osd: OsdSettings = OsdSettings()
     xrandr_output: str = ""
     xrandr_display: str = ":0"
     xrandr_xauthority: str = ""
@@ -396,6 +423,16 @@ def load_settings(config: Any) -> AutoSettings:
         v = _cfg_get(config, f"{CFG}.xrandr.{key}")
         return v if isinstance(v, str) else default
 
+    prio_raw = get("source_priority")
+    priority = DEFAULT_PRIORITY
+    if prio_raw is not None:
+        parsed_prio = parse_priority(prio_raw)
+        if parsed_prio is None:
+            log.warning("%s.source_priority=%r is not a list of %s without repeats — using %s",
+                        CFG, prio_raw, list(LIGHT_SOURCES), list(DEFAULT_PRIORITY))
+        else:
+            priority = parsed_prio
+
     return AutoSettings(
         curve=curve, min_pct=min_pct, max_pct=max_pct,
         smoothing_s=num("smoothing_s", 3.0, 0.0, 60.0),
@@ -408,9 +445,92 @@ def load_settings(config: Any) -> AutoSettings:
         mode=choice("mode", MODES, "auto"),
         css_max_dim=num("css_max_dim", CSS_MAX_DIM_DEFAULT, 0.3, CSS_MAX_DIM_LIMIT),
         ddc_display=ddc_display,
+        source_priority=priority,
+        osd=load_osd_settings(config, min_pct),
         xrandr_output=text("output", ""),
         xrandr_display=text("display", ":0"),
         xrandr_xauthority=text("xauthority", ""),
+    )
+
+
+def parse_priority(value: Any) -> Optional[tuple]:
+    """``[sensor, phone, arduino]`` (any order, a subset is fine) → tuple,
+    None when invalid (not a list, unknown name, repeat, empty)."""
+    if not isinstance(value, (list, tuple)) or not 1 <= len(value) <= len(LIGHT_SOURCES):
+        return None
+    out: list[str] = []
+    for v in value:
+        if not isinstance(v, str) or v not in LIGHT_SOURCES or v in out:
+            return None
+        out.append(v)
+    return tuple(out)
+
+
+def parse_osd_steps(value: Any) -> Optional[int]:
+    """``osd_steps`` from config / Settings: 0 (not counted) or 2..62;
+    None when invalid (bool, float with a fraction, out of range)."""
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    if value == 0 or OSD_STEPS_MIN <= value <= OSD_STEPS_MAX:
+        return value
+    return None
+
+
+def load_osd_settings(config: Any, min_pct: int) -> OsdSettings:
+    """``display.auto_brightness.osd_*`` → :class:`OsdSettings` (bad values
+    → default with one warning)."""
+    def get(key: str) -> Any:
+        return _cfg_get(config, f"{CFG}.{key}")
+
+    def num(key: str, default: float, lo: float, hi: float) -> float:
+        return _number(CFG, get(key), default, lo, hi, key, log)
+
+    raw_steps = get("osd_steps")
+    steps = 0
+    if raw_steps is not None:
+        parsed = parse_osd_steps(raw_steps)
+        if parsed is None:
+            log.warning("%s.osd_steps=%r is not 0 or %d..%d — OSD backend stays off",
+                        CFG, raw_steps, OSD_STEPS_MIN, OSD_STEPS_MAX)
+        else:
+            steps = parsed
+
+    def choice(key: str, allowed: tuple, default: str) -> str:
+        v = get(key)
+        if v is None:
+            return default
+        if isinstance(v, str) and v in allowed:
+            return v
+        log.warning("%s.%s=%r is not one of %s — using %s", CFG, key, v, list(allowed), default)
+        return default
+
+    def timing(key: str, rng: tuple) -> int:
+        v = get(key)
+        if v is None or v == 0:
+            return 0
+        if isinstance(v, bool) or not isinstance(v, int) or not rng[0] <= v <= rng[1]:
+            log.warning("%s.%s=%r is not 0 or %d..%d — firmware default", CFG, key, v, *rng)
+            return 0
+        return v
+
+    min_step = int(round(num("osd_min_step", 1, 1, OSD_STEPS_MAX - 1)))
+    if steps and min_step >= steps:
+        log.warning("%s.osd_min_step=%d is not below osd_steps=%d — using 1", CFG, min_step, steps)
+        min_step = 1
+    return OsdSettings(
+        steps=steps,
+        min_step=min_step,
+        brighter_key=choice("osd_brighter_key", OSD_KEYS, "right"),
+        home=choice("osd_home", _osd.HOME_MODES, "up"),
+        press_ms=timing("osd_press_ms", _osd.PRESS_MS_RANGE),
+        gap_ms=timing("osd_gap_ms", _osd.GAP_MS_RANGE),
+        min_interval_s=num("osd_min_interval_s", 15.0, 2.0, 600.0),
+        hysteresis_pp=int(round(num("osd_hysteresis_pp", 10, 1, 50))),
+        rehome_s=num("osd_rehome_min", 60.0, 0.0, 1440.0) * 60.0,
+        css_below_pct=int(round(num("osd_css_below_pct", 0, 0, 60))),
+        floor_pct=min_pct,
     )
 
 
@@ -460,7 +580,8 @@ class BrightnessController:
                  clock: Callable[[], float] = time.monotonic,
                  runner: Callable[..., Any] = subprocess.run,
                  which: Callable[[str], Optional[str]] = shutil.which,
-                 i2c_glob: Callable[[str], list] = glob.glob) -> None:
+                 i2c_glob: Callable[[str], list] = glob.glob,
+                 osd_send: Optional[Callable[[str], bool]] = None) -> None:
         self._config = config
         self._bus = event_bus
         self._clock = clock
@@ -487,7 +608,9 @@ class BrightnessController:
         self._last_light_adc = 500  # Mid-range default
 
         # Automatic path
-        self._samples: dict[str, Optional[tuple[float, float]]] = {"phone": None, "arduino": None}
+        self._samples: dict[str, Optional[tuple[float, float]]] = {
+            name: None for name in LIGHT_SOURCES}
+        self._sensor_name = ""
         self._ever_sample = False
         #: The DDC monitor's own level was adopted at boot (no sample yet).
         self._ddc_adopted = False
@@ -526,6 +649,18 @@ class BrightnessController:
         self._missing_logged: set[str] = set()
         self._published_dim: Optional[dict] = None
         self._published_state: Optional[dict] = None
+        # OSD backend (src/power/osd_brightness.py): commands go to the Pro
+        # Micro through its whitelisted writer, from the hw worker only.
+        self._osd = OsdDriver(s.osd, osd_send if osd_send is not None else _promicro_send,
+                              clock)
+        last = _bus_last(event_bus, TOPIC_PM_LINK)
+        if last is True:
+            self._osd.on_link(True)
+        if _bus_last(event_bus, TOPIC_PM_BUSY) is True:
+            self._osd.on_busy(True)
+        name = _bus_last(event_bus, TOPIC_SENSOR_NAME)
+        if isinstance(name, str) and _SENSOR_NAME_RE.match(name):
+            self._sensor_name = name
 
         with self._lock:
             self._select_backend_locked(s.backend, initial=True)
@@ -541,6 +676,13 @@ class BrightnessController:
         return (("input.brightness_cycle", self._on_stalk_press),
                 (TOPIC_ADC, self._on_light_level),
                 (TOPIC_LUX, self._on_lux),
+                (TOPIC_SENSOR_LUX, self._on_sensor_lux),
+                (TOPIC_SENSOR_NAME, self._on_sensor_name),
+                (TOPIC_OSD, self._on_osd_status),
+                (TOPIC_PM_LINK, self._on_pm_link),
+                (TOPIC_PM_BUSY, self._on_pm_busy),
+                ("obd.speed", self._on_speed),
+                ("gps.speed", self._on_speed),
                 ("config.changed", self._on_config_changed),
                 ("power.ignition_off", self._on_ignition_off),
                 ("power.shutting_down", self._on_shutdown))
@@ -671,14 +813,17 @@ class BrightnessController:
             self._emit(out)
         return applied
 
-    def update_from_lux(self, lux: Any) -> Optional[int]:
-        """Phone light sensor reading (lux). Same return as
+    def update_from_lux(self, lux: Any, source: str = "phone") -> Optional[int]:
+        """Lux reading from the phone (default) or the Pro Micro's light
+        sensor (``source="sensor"``). Same return as
         :meth:`update_from_sensor`."""
+        if source not in ("phone", "sensor"):
+            return None
         if not _finite(lux) or not 0 <= lux <= LUX_MAX:
             return None
         with self._lock:
             now = self._clock()
-            self._samples["phone"] = (float(lux), now)
+            self._samples[source] = (float(lux), now)
             self._ever_sample = True
             out, applied = self._evaluate_locked(now)
             self._emit(out)
@@ -708,8 +853,21 @@ class BrightnessController:
             out, _ = self._evaluate_locked(now)
             self._emit(out)
 
+    def request_osd_home(self) -> bool:
+        """Settings "Kalibruj (zeruj)": forget the counted panel level and
+        re-home. False when the osd backend is not the chosen one."""
+        with self._lock:
+            if self._backend_req != "osd":
+                return False
+            self._osd.request_home()
+            self._hw_cond.notify_all()
+            out, _ = self._evaluate_locked(self._clock())
+            self._emit(out)
+        log.info("Brightness: OSD level reset — homing the panel")
+        return True
+
     def set_backend(self, name: Any) -> None:
-        """Live switch of the backend (Settings: css / ddc)."""
+        """Live switch of the backend (Settings: css / ddc / osd)."""
         if name not in BACKENDS:
             return
         with self._lock:
@@ -732,7 +890,8 @@ class BrightnessController:
     # ── evaluation (under _lock) ──────────────────────────────────────────
 
     def _fresh_source(self, now: float) -> str:
-        for name in ("phone", "arduino"):      # the phone wins when both are fresh
+        # source_priority (default: Pro Micro sensor > phone > LDR)
+        for name in self.settings.source_priority:
             sample = self._samples[name]
             if sample is not None and 0 <= now - sample[1] <= self.settings.stale_s:
                 return name
@@ -745,11 +904,11 @@ class BrightnessController:
             return
         value = sample[0]
         a = self._anchor
-        if source == "phone":
-            moved = a is None or a[0] != "phone" or \
+        if source in ("phone", "sensor"):
+            moved = a is None or a[0] != source or \
                 abs(value - a[1]) > max(a[1] * s.hysteresis_ratio, HYST_LUX_MIN)
             if moved:
-                self._anchor = ("phone", value)
+                self._anchor = (source, value)
                 self._target = min(s.max_pct, max(s.min_pct,
                                                   curve_pct(s.curve, value) + s.boost_pp))
         else:
@@ -771,8 +930,9 @@ class BrightnessController:
         source = self._fresh_source(now)
         if source != self._source:
             if source:
-                log.info("Brightness: light from %s", "the car phone" if source == "phone"
-                         else "the Arduino LDR")
+                log.info("Brightness: light from %s", {
+                    "sensor": "the Pro Micro light sensor", "phone": "the car phone",
+                    "arduino": "the Arduino LDR"}[source])
             elif self._source:
                 log.info("Brightness: no fresh light reading — holding %d%%",
                          self._current_brightness)
@@ -849,6 +1009,9 @@ class BrightnessController:
             prev = self._hw_desired
             self._hw_desired = (value, force or bool(prev and prev[1]))
             self._hw_cond.notify_all()
+        elif self._active == "osd":
+            if self._osd.set_target(value, force):
+                self._hw_cond.notify_all()
 
     def _resume_auto_locked(self) -> None:
         self._manual_override = False
@@ -885,8 +1048,7 @@ class BrightnessController:
 
     def _outputs_locked(self, now: float, out: list) -> None:
         pct = self._current_brightness
-        dim = {"level": css_level(pct, self.settings.css_max_dim) if self._active == "css" else 0.0,
-               "brightness_pct": pct}
+        dim = {"level": self._dim_level_locked(pct), "brightness_pct": pct}
         if dim != self._published_dim:
             self._published_dim = dim
             out.append((TOPIC_DIM, dict(dim)))
@@ -895,12 +1057,42 @@ class BrightnessController:
             self._published_state = state
             out.append((TOPIC_STATE, dict(state)))
 
+    def _dim_level_locked(self, pct: int) -> float:
+        """Overlay opacity. css: the whole range. osd: none while the panel
+        is known to be at (or below) the target — except below
+        ``osd_css_below_pct``, where the panel already sits at
+        ``osd_min_step`` and the overlay takes over (0 → css_max_dim
+        across 0..css_below %). While the panel level is NOT known to be
+        dimmed (board offline / not flashed with FEATURE_OSD / error /
+        ladder calibration / not homed yet / home sweep and the move after
+        it) the full css level dims instead — like ddc while probing — so a
+        night drive never gets a full-brightness panel."""
+        s = self.settings
+        if self._active == "css":
+            return css_level(pct, s.css_max_dim)
+        if self._active == "osd" and self._osd.overlay_needed():
+            return css_level(pct, s.css_max_dim)
+        below = s.osd.css_below_pct
+        if self._active == "osd" and below > 0 and pct < below:
+            return css_level(int(round(100.0 * pct / below)), s.css_max_dim)
+        return 0.0
+
     def _state_locked(self, now: float) -> dict:
         s = self.settings
         phone, ard = self._samples["phone"], self._samples["arduino"]
+        sensor = self._samples["sensor"]
 
         def fresh(smp: Optional[tuple[float, float]]) -> bool:
             return smp is not None and 0 <= now - smp[1] <= s.stale_s
+
+        # "lux": the reading in use (the active lux source), else the
+        # freshest lux source by priority.
+        lux_smp = None
+        for name in ((self._source,) if self._source in ("sensor", "phone") else ()) \
+                + tuple(n for n in s.source_priority if n in ("sensor", "phone")):
+            if fresh(self._samples[name]):
+                lux_smp = self._samples[name]
+                break
 
         hold_left = None
         if self._manual_override and self._hold_until is not None and self._mode == "auto":
@@ -909,7 +1101,11 @@ class BrightnessController:
             "mode": self._mode,
             "effective": self._effective,
             "source": self._source,
-            "lux": _round_lux(phone[0]) if fresh(phone) else None,
+            "lux": _round_lux(lux_smp[0]) if lux_smp is not None else None,
+            "phone_lux": _round_lux(phone[0]) if fresh(phone) else None,
+            "sensor_lux": _round_lux(sensor[0]) if fresh(sensor) else None,
+            "sensor_name": self._sensor_name,
+            "source_priority": list(s.source_priority),
             "adc": int(ard[0]) if fresh(ard) else None,
             "pct": self._current_brightness,
             "target_pct": int(round(self._target)) if self._source and self._target is not None
@@ -923,7 +1119,14 @@ class BrightnessController:
             "active": self._active,
             "probe": self._probe,
             "reason": self._reason,
+            "osd": self._osd_state_locked(),
         }
+
+    def _osd_state_locked(self) -> dict:
+        snap = self._osd.snapshot()
+        o = self.settings.osd
+        snap.update({"brighter_key": o.brighter_key, "min_step": o.min_step})
+        return snap
 
     def _emit(self, out: list) -> None:
         """Publish what one evaluation produced. Called WITH ``_lock``
@@ -958,6 +1161,16 @@ class BrightnessController:
             # (Released: the module is switched off for the next start —
             # the choice is remembered, the hardware is not touched.)
             self._active, self._probe, self._reason = "css", "idle", ""
+        elif name == "osd":
+            if self.settings.osd.steps <= 0:
+                # Not counted yet: the overlay keeps dimming, the row says why.
+                self._active, self._probe, self._reason = "css", "failed", "osd_uncalibrated"
+                log.info("Brightness: OSD backend chosen, but osd_steps is not set — "
+                         "software dimming until the steps are counted")
+            else:
+                self._active, self._probe, self._reason = "osd", "probing", ""
+                log.info("Brightness: panel OSD keys (%d steps) — homing",
+                         self.settings.osd.steps)
         elif name == "ddc":
             # The overlay stays until the monitor has answered.
             self._active, self._probe, self._reason = "css", "probing", ""
@@ -974,7 +1187,18 @@ class BrightnessController:
                 self._hw_desired = (self._current_brightness, True)
         if prev_active in ("ddc", "xrandr") and self._active != prev_active:
             self._schedule_restore_locked(prev_active)
+        self._osd_activate_locked()
         self._hw_cond.notify_all()
+
+    def _osd_activate_locked(self) -> None:
+        """Tell the OSD driver whether it is the active backend. Leaving it
+        schedules its full-backlight restore; entering it aims at the
+        current level at once (homing first)."""
+        active = self._active == "osd"
+        self._osd.set_active(active)
+        if active:
+            self._osd.set_target(self._current_brightness, force=True)
+        self._osd_sync_locked()
 
     def _schedule_restore_locked(self, backend: str) -> None:
         """One best-effort 100 % write to the backend just left, delayed by
@@ -1015,6 +1239,7 @@ class BrightnessController:
         self._active, self._probe, self._reason = "css", "idle", ""
         if prev in ("ddc", "xrandr"):
             self._schedule_restore_locked(prev)
+        self._osd_activate_locked()
         log.info("Brightness: module switched off for the next start — hardware dimming "
                  "released (%s)", prev)
         self._hw_cond.notify_all()
@@ -1091,6 +1316,8 @@ class BrightnessController:
                     return wait
                 self._hw_desired = None
                 job, arg = "xrandr", pct
+            elif self._osd.has_work():
+                job, arg = "osd", None
             elif self._probe_retry_at is not None and self._backend_req == "ddc" \
                     and self._active == "css" and not self._hw_released:
                 # Automatic re-probe after a transient failure (bounded).
@@ -1107,6 +1334,13 @@ class BrightnessController:
             else:
                 return None
             ddc_max = self._ddc_max
+        if job == "osd":
+            wait = self._osd.step()
+            with self._lock:
+                self._osd_sync_locked()
+                out, _ = self._evaluate_locked(self._clock())
+                self._emit(out)
+            return wait
         if job == "probe":
             reason, mx, cur, detail = self._ddc_probe()
             with self._lock:
@@ -1169,6 +1403,15 @@ class BrightnessController:
             out, _ = self._evaluate_locked(self._clock())
             self._emit(out)
         return 0.0
+
+    def _osd_sync_locked(self) -> None:
+        """Mirror the OSD driver's state into probe / reason (the row)."""
+        if self._backend_req != "osd" or self._active != "osd":
+            return
+        st = self._osd.snapshot()["state"]
+        self._reason = _OSD_REASON.get(st, "")
+        self._probe = "ok" if st == "ready" else (
+            "failed" if st in ("error", "no_osd") else "probing")
 
     def _on_missing(self, prog: str) -> None:
         if prog not in self._missing_logged:
@@ -1271,6 +1514,45 @@ class BrightnessController:
         if isinstance(value, dict):
             self.update_from_lux(value.get("lux"))
 
+    def _on_sensor_lux(self, topic: str, value: Any, timestamp: float) -> None:
+        self.update_from_lux(value, source="sensor")
+
+    def _on_sensor_name(self, topic: str, value: Any, timestamp: float) -> None:
+        name = value if isinstance(value, str) and _SENSOR_NAME_RE.match(value) else ""
+        with self._lock:
+            if name == self._sensor_name:
+                return
+            self._sensor_name = name
+            if not name:
+                # LUXSENS:NONE — the sensor is gone: stop trusting its last
+                # reading at once instead of after stale_s.
+                self._samples["sensor"] = None
+            out, _ = self._evaluate_locked(self._clock())
+            self._emit(out)
+
+    def _osd_event(self, fn: Callable[[], None]) -> None:
+        with self._lock:
+            fn()
+            self._osd_sync_locked()
+            self._hw_cond.notify_all()
+            out, _ = self._evaluate_locked(self._clock())
+            self._emit(out)
+
+    def _on_osd_status(self, topic: str, value: Any, timestamp: float) -> None:
+        self._osd_event(lambda: self._osd.on_status(value))
+
+    def _on_pm_link(self, topic: str, value: Any, timestamp: float) -> None:
+        if isinstance(value, bool):
+            self._osd_event(lambda: self._osd.on_link(value))
+
+    def _on_speed(self, topic: str, value: Any, timestamp: float) -> None:
+        # Only the OSD driver's periodic re-home uses it (standing still).
+        self._osd.on_speed(value)
+
+    def _on_pm_busy(self, topic: str, value: Any, timestamp: float) -> None:
+        if isinstance(value, bool):
+            self._osd_event(lambda: self._osd.on_busy(value))
+
     def _on_config_changed(self, topic: str, value: Any, timestamp: float) -> None:
         """``POST /api/config`` (validated there; checked again here). One
         evaluation for the whole change: backend, then the value, then the
@@ -1287,10 +1569,29 @@ class BrightnessController:
         boost = value.get("brightness_boost")
         boost_ok = isinstance(boost, int) and not isinstance(boost, bool) \
             and BOOST_MIN <= boost <= BOOST_MAX
-        if backend not in UI_BACKENDS and pct is None and mode not in MODES and not boost_ok:
+        steps = parse_osd_steps(value.get("brightness_osd_steps")) \
+            if "brightness_osd_steps" in value else None
+        key = value.get("brightness_osd_key")
+        key_ok = isinstance(key, str) and key in OSD_KEYS
+        if backend not in UI_BACKENDS and pct is None and mode not in MODES and not boost_ok \
+                and steps is None and not key_ok:
             return
         with self._lock:
             now = self._clock()
+            osd = self.settings.osd
+            if steps is not None and steps != osd.steps:
+                osd = replace(osd, steps=steps,
+                              min_step=osd.min_step if steps == 0 or osd.min_step < steps else 1)
+            if key_ok and key != osd.brighter_key:
+                osd = replace(osd, brighter_key=key)
+            if osd != self.settings.osd:
+                self.settings = replace(self.settings, osd=osd)
+                self._osd.update_settings(osd)
+                log.info("Brightness: OSD %d steps, brighter key %s (from Settings)",
+                         osd.steps, osd.brighter_key)
+                if backend not in UI_BACKENDS and self._backend_req == "osd":
+                    # Re-evaluate the choice: steps 0 ↔ counted.
+                    self._select_backend_locked("osd", initial=True)
             if boost_ok and boost != self.settings.boost_pp:
                 self.settings = replace(self.settings, boost_pp=boost)
                 self._anchor = None          # re-aim at once with the new offset
@@ -1348,6 +1649,28 @@ class BrightnessController:
     def _on_shutdown(self, topic: str, value: Any, timestamp: float) -> None:
         if value:
             self.stop()
+
+
+def _promicro_send(line: str) -> bool:
+    """Default OSD sender: the running Pro Micro listener's whitelisted
+    writer (src/input/promicro_serial.py); False without one."""
+    try:
+        from src.input.promicro_serial import get_promicro
+    except Exception:
+        return False
+    pm = get_promicro()
+    return bool(pm is not None and pm.send_command(line))
+
+
+def _bus_last(bus: Any, topic: str) -> Any:
+    getter = getattr(bus, "get_last", None)
+    if not callable(getter):
+        return None
+    try:
+        last = getter(topic)
+    except Exception:
+        return None
+    return last[0] if isinstance(last, tuple) and len(last) == 2 else None
 
 
 # ── the running instance ──────────────────────────────────────────────────

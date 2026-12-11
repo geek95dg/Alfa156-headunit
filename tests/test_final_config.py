@@ -53,6 +53,8 @@ ON = {
     "voice_announce", "location", "tracking", "trip_gps", "fuel_log", "car_phone",
     "car_phone_hotspot", "phone_sensors", "car_phone_agent", "traccar", "auto_brightness",
     "blinker_monitor", "performance", "last_park",
+    # Pro Micro gauge tap (firmware v8.7): fuel points + coolant calibration.
+    "fuel_sender", "coolant_gauge",
 }
 
 
@@ -166,12 +168,51 @@ class TestFinalContent:
         assert cfg.get("multimedia.aa_auto_restart") is True
         assert cfg.get("swc.mapping.mute") == ["SWC_VOICE", "SWC2_MUTE"]
 
-    def test_screen_is_7_inch_with_the_10_inch_values_in_comments(self):
+    def test_screen_is_1540x720_with_the_other_panels_in_comments(self):
         cfg = _load()
         for key in ("dashboard", "multimedia"):
-            assert (cfg.get(f"display.{key}.width"), cfg.get(f"display.{key}.height")) == (1024, 600)
+            assert (cfg.get(f"display.{key}.width"), cfg.get(f"display.{key}.height")) == (1540, 720)
         text = FINAL.read_text(encoding="utf-8")
-        assert text.count('# 10,1": 1280') == 2 and text.count('# 10,1": 800') == 2
+        # 7" and 10,1" values stay next to all four keys.
+        assert text.count('# 7": 1024    10,1" 1280x800: 1280') == 2
+        assert text.count('# 7": 600     10,1" 1280x800: 800') == 2
+
+    def test_car_ui_scale_and_android_auto_fit(self):
+        from src.dashboard.ui_scale import UI_SCALE_MAX, UI_SCALE_MIN, ui_scale_from_config
+        from src.multimedia.openauto import aa_geometry
+        cfg = _load()
+        assert cfg.get("display.dashboard.ui_scale") == 1.1
+        assert UI_SCALE_MIN <= ui_scale_from_config(cfg) == 1.1 <= UI_SCALE_MAX
+        assert cfg.get("multimedia.aa_fit") == "widescreen"
+        assert cfg.get("multimedia.aa_dpi") == 160
+        assert cfg.get("multimedia.aa_resolution") == "720p"     # known good
+        geo = aa_geometry(cfg)
+        assert geo["fit"] == "widescreen"
+        assert geo["canvas"] == (1280, 720) and geo["margin"] == (0, 122)
+        assert geo["dpi"] == 160
+        text = FINAL.read_text(encoding="utf-8")
+        # What the mode does, that it must be verified on the car, and the
+        # way back are documented next to the key.
+        assert "telefon SAM układa szeroki interfejs" in text
+        assert "Do sprawdzenia w aucie" in text
+        assert "aa_fit: stretch" in text
+        # The 720p reference of aa_dpi and per-resolution manual margins.
+        assert "podzieli je" in text and "osobne dla każdej rozdzielczości" in text
+
+    def test_deploy_doc_android_auto_section_is_single(self):
+        """WDROZENIE: the AA section says everything once — no leftover of
+        the pre-widescreen text (old table rows, 'crop' wording, a detached
+        table separator)."""
+        text = (REPO / "docs" / "WDROZENIE_M910Q.md").read_text(encoding="utf-8")
+        assert "`crop` (auto)" not in text
+        assert "**`crop` trzeba sprawdzić w aucie" not in text
+        start = text.index("`multimedia.aa_fit`")
+        section = text[start:text.index("## 14. Audio", start)]
+        assert not any(line.startswith("----------|") for line in section.splitlines())
+        assert section.count("Do sprawdzenia w aucie") == 1
+        # The honest cost figures and the 720p DPI reference are there.
+        assert "8–14 MB/s przy 1080p" in section and "17 % pikseli" in section
+        assert "podzielić przez 1,5" in section
 
     def test_bench_config_says_what_it_is(self):
         head = BENCH.read_text(encoding="utf-8").split("system:", 1)[0]

@@ -865,3 +865,197 @@ class TestCallWorker:
         bus.publish("bt.cmd.hangup", True)
         _join_calls(mgr)
         assert [c[0] for c in fake.calls].count("HangupAll") == 2
+
+
+# ── Caller ID: names from the PBAP phonebook (contact_lookup) ────────────
+
+CONTACTS = [{"name": "Jan", "number": "+48 600 123 456", "type": "cell"}]
+
+
+class TestCallerId:
+    def setup_method(self):
+        self.bus = EventBus()
+        self.events = _recorder(self.bus)
+        self.lookups = []
+
+        def resolver(number):
+            self.lookups.append(number)
+            return bt.ContactResolver(self.bus).lookup(number)
+
+        self.tracker = OfonoCallTracker(self.bus, name_resolver=resolver)
+
+    def _info(self):
+        return [v for t, v in self.events if t == "bt.call_info"]
+
+    def test_incoming_call_gets_the_contact_name(self):
+        self.bus.publish("bt.contacts", CONTACTS)
+        self.tracker.call_added(CALL1, {"State": "incoming", "LineIdentification": "600123456"})
+        assert self._info() == [{"number": "600123456", "name": "Jan"}]
+        assert self.tracker.info == {"number": "600123456", "name": "Jan"}
+
+    def test_ofono_name_wins(self):
+        self.bus.publish("bt.contacts", CONTACTS)
+        self.tracker.call_added(CALL1, {"State": "incoming", "LineIdentification": "+48600123456",
+                                        "Name": "Network"})
+        assert self._info() == [{"number": "+48600123456", "name": "Network"}]
+        assert self.lookups == []
+
+    def test_unknown_number_keeps_empty_name(self):
+        self.bus.publish("bt.contacts", CONTACTS)
+        self.tracker.call_added(CALL1, {"State": "incoming", "LineIdentification": "600999888"})
+        assert self._info() == [{"number": "600999888", "name": ""}]
+
+    def test_resolver_that_raises_still_publishes(self):
+        def boom(number):
+            raise RuntimeError("index broken")
+        tracker = OfonoCallTracker(self.bus, name_resolver=boom)
+        tracker.call_added(CALL1, {"State": "incoming", "LineIdentification": "600123456"})
+        assert self._info() == [{"number": "600123456", "name": ""}]
+        assert ("bt.call_state", "incoming") in self.events
+
+    def test_resolver_output_is_sanitised(self):
+        tracker = OfonoCallTracker(self.bus, name_resolver=lambda n: "‮Jan\x00\n" + "x" * 200)
+        tracker.call_added(CALL1, {"State": "incoming", "LineIdentification": "600123456"})
+        name = self._info()[-1]["name"]
+        assert len(name) <= 64 and "‮" not in name and "\x00" not in name
+        assert name.startswith("Jan")
+
+    def test_refresh_fills_the_name_when_contacts_arrive_mid_call(self):
+        self.tracker.call_added(CALL1, {"State": "active", "LineIdentification": "600123456"})
+        assert self._info() == [{"number": "600123456", "name": ""}]
+        self.events.clear()
+        self.bus.publish("bt.contacts", CONTACTS)
+        self.tracker.refresh()
+        assert self.events == [("bt.call_info", {"number": "600123456", "name": "Jan"})]
+        self.events.clear()
+        self.tracker.refresh()                       # nothing new: nothing published
+        assert self.events == []
+
+    def test_refresh_while_idle_publishes_nothing(self):
+        self.bus.publish("bt.contacts", CONTACTS)
+        self.tracker.refresh()
+        assert self.events == []
+        assert self.lookups == []
+
+    def test_withheld_number(self):
+        self.bus.publish("bt.contacts", CONTACTS)
+        self.tracker.call_added(CALL1, {"State": "incoming", "LineIdentification": "withheld"})
+        assert self._info() == [{"number": "", "name": "", "withheld": True}]
+        assert self.lookups == []
+
+    def test_log_has_no_name_and_no_full_number(self, caplog):
+        self.bus.publish("bt.contacts", CONTACTS)
+        with caplog.at_level(logging.DEBUG, logger="bcm.multimedia.bluetooth"):
+            self.tracker.call_added(CALL1, {"State": "incoming",
+                                            "LineIdentification": "+48600123456"})
+        assert "Jan" not in caplog.text
+        assert "600123456" not in caplog.text
+        assert "+48...456" in caplog.text
+
+    def test_refresh_racing_a_hang_up_leaves_no_stale_caller(self):
+        # refresh() runs on the event-bus thread, call_removed on the GLib
+        # thread: the hang-up must be the last thing published.
+        self.tracker.call_added(CALL1, {"State": "active", "LineIdentification": "600123456"})
+        self.bus.publish("bt.contacts", CONTACTS)
+        entered, release = threading.Event(), threading.Event()
+        resolver = bt.ContactResolver(self.bus)
+
+        def slow(number):
+            entered.set()
+            release.wait(5)
+            return resolver.lookup(number)
+
+        self.tracker._resolver = slow
+        refresher = threading.Thread(target=self.tracker.refresh)
+        refresher.start()
+        assert entered.wait(5)
+        remover = threading.Thread(target=self.tracker.call_removed, args=(CALL1,))
+        remover.start()
+        remover.join(0.2)                            # blocked behind the refresh
+        release.set()
+        refresher.join(5)
+        remover.join(5)
+        assert self._info()[-1] == {}
+        assert self.bus.get_last("bt.call_info")[0] == {}
+        assert self.bus.get_last("bt.call_state")[0] == "idle"
+
+    def test_default_tracker_has_no_resolver(self):
+        tracker = OfonoCallTracker(self.bus)
+        self.bus.publish("bt.contacts", CONTACTS)
+        tracker.call_added(CALL1, {"State": "incoming", "LineIdentification": "600123456"})
+        assert self._info()[-1] == {"number": "600123456", "name": ""}
+
+
+class TestAggregateWithheld:
+    def test_withheld_is_case_insensitive(self):
+        state, info = aggregate_calls({CALL1: {"State": "incoming", "LineIdentification": "Withheld"}})
+        assert (state, info) == ("incoming", {"number": "", "name": "", "withheld": True})
+
+    def test_normal_number_has_no_flag(self):
+        _, info = aggregate_calls({CALL1: {"State": "incoming", "LineIdentification": "600"}})
+        assert "withheld" not in info
+
+
+class TestManagerCallerId:
+    def test_contacts_during_a_call_refresh_the_tracker(self):
+        bus = EventBus()
+        mgr = BluetoothManager(_Cfg(), bus)
+        mgr._call_tracker = OfonoCallTracker(bus, name_resolver=mgr._contact_resolver.lookup)
+        mgr._call_tracker.call_added(CALL1, {"State": "active", "LineIdentification": "600123456"})
+        events = _recorder(bus)
+        bus.publish("bt.contacts", CONTACTS)
+        assert events == [("bt.call_info", {"number": "600123456", "name": "Jan"})]
+
+    def test_contacts_while_idle_or_without_tracker(self):
+        bus = EventBus()
+        mgr = BluetoothManager(_Cfg(), bus)
+        events = _recorder(bus)
+        bus.publish("bt.contacts", CONTACTS)            # no tracker: nothing, no error
+        mgr._call_tracker = OfonoCallTracker(bus, name_resolver=mgr._contact_resolver.lookup)
+        bus.publish("bt.contacts", CONTACTS)            # idle: nothing
+        assert events == []
+
+    def test_outgoing_dial_publishes_the_contact_name(self, monkeypatch):
+        bus, mgr, results, notes = _dial_env(monkeypatch, has_dbus=False)
+        monkeypatch.setattr(mgr, "_submit_call", lambda kind, args: True)
+        bus.publish("bt.contacts", CONTACTS)
+        events = _recorder(bus)
+        bus.publish("bt.cmd.dial", "600 123 456")
+        assert ("bt.call_info", {"number": "600123456", "name": "Jan"}) in events
+
+    def test_outgoing_dial_unknown_number(self, monkeypatch):
+        bus, mgr, results, notes = _dial_env(monkeypatch, has_dbus=False)
+        monkeypatch.setattr(mgr, "_submit_call", lambda kind, args: True)
+        events = _recorder(bus)
+        bus.publish("bt.cmd.dial", "600 999 888")
+        assert ("bt.call_info", {"number": "600999888", "name": ""}) in events
+
+    def test_dial_log_masks_the_number(self, monkeypatch, caplog):
+        bus, mgr, results, notes = _dial_env(monkeypatch, has_dbus=False)
+        monkeypatch.setattr(mgr, "_submit_call", lambda kind, args: True)
+        with caplog.at_level(logging.INFO, logger="bcm.multimedia.bluetooth"):
+            bus.publish("bt.cmd.dial", "+48600123456")
+        assert "600123456" not in caplog.text and "+48...456" in caplog.text
+
+    def test_refused_dial_log_has_no_number(self, monkeypatch, caplog):
+        bus, mgr, results, notes = _dial_env(monkeypatch, has_dbus=False)
+        monkeypatch.setattr(mgr, "_submit_call", lambda kind, args: True)
+        with caplog.at_level(logging.DEBUG, logger="bcm.multimedia.bluetooth"):
+            bus.publish("bt.cmd.dial", "600123456 wewn. 12")
+        assert "not a phone number" in caplog.text
+        assert "600123456" not in caplog.text and "wewn" not in caplog.text
+
+
+@pytest.mark.parametrize("number, origin, logged", [
+    ("112", "", "112"), ("112", bt.CALL112_ORIGIN, "112"), ("*100#", "", "*100#"),
+    ("+48600123456", "", "+48...456"), ("+48600123456", bt.CALL112_ORIGIN, "+48...456"),
+    ("600123456", "", "600...456"),
+])
+def test_log_number(number, origin, logged):
+    assert bt._log_number(number, origin) == logged
+
+
+def test_mask_call_number():
+    assert bt.mask_call_number("") == "?"
+    assert bt.mask_call_number(None) == "?"
+    assert bt.mask_call_number("123456") == "..."

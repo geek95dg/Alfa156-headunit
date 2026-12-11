@@ -77,8 +77,9 @@ const AppBar = (() => {
                 <span class="text-xs font-bold text-zinc-600 uppercase" data-bind="date">${date}</span>
                 ${_phoneCluster(pv)}
             </div>
-            <div class="flex-1 flex justify-center">
+            <div class="flex-1 flex justify-center items-center">
                 ${_logoImg(theme)}
+                ${_knobChip()}
             </div>
             <div class="flex items-center gap-4 w-[220px] justify-end" data-bind="bar_right"${sideStyle}>
                 ${_alertIcon(av)}
@@ -89,6 +90,31 @@ const AppBar = (() => {
                 <span class="material-symbols-outlined text-zinc-600 cursor-pointer hover:text-red-400 p-1" style="font-size:26px;" title="Restart kiosku" onclick="App.restartKioskModal()">restart_alt</span>
             </div>
         </header>`;
+    }
+
+    // "pokrętło: Bas" while the panel knob drives an Audio slider
+    // (components/knob_focus.js). Rendered empty; the text goes in through
+    // textContent in update() / KnobFocus — never into the markup.
+    function _knobChipText() {
+        try {
+            return (typeof KnobFocus !== "undefined" && KnobFocus && KnobFocus.indicator)
+                ? String(KnobFocus.indicator() || "") : "";
+        } catch (e) { return ""; }
+    }
+
+    function _knobChip() {
+        const on = _knobChipText() !== "";
+        return `<span class="knob-chip" data-bind="knob_chip" style="display:${on ? "inline-flex" : "none"}">`
+            + `<span class="material-symbols-outlined" style="font-size:18px;">rotate_right</span>`
+            + `<span data-bind="knob_chip_text"></span></span>`;
+    }
+
+    function _updateKnobChip(container) {
+        const chip = container.querySelector('[data-bind="knob_chip"]');
+        if (!chip) return;
+        const text = _knobChipText();
+        _setStyle(chip, "display", text ? "inline-flex" : "none");
+        _setText(chip.querySelector ? chip.querySelector('[data-bind="knob_chip_text"]') : null, text);
     }
 
     function _formatTime() {
@@ -143,7 +169,11 @@ const AppBar = (() => {
     // Glyph names checked against the bundled font's ligature table
     // (assets/fonts/material-symbols-latin.ttf): signal_cellular_{0..4}_bar,
     // signal_cellular_off, battery_{0..6}_bar and battery_full all exist.
-    const PHONE_WIDE_PX = 340;          // side blocks while the cluster shows
+    // Side block widths in rem, so they grow with the root font (window size
+    // x interface scale) like the rest of the bar; 1rem = 17 px on the 7"
+    // panel at 100 %, so 20rem = the old 340 px there. rem values read back
+    // verbatim from el.style, which the change-only _setStyle relies on.
+    const PHONE_WIDE = "20rem";         // side blocks while the cluster shows
     const OPERATOR_MAX = 24;            // backend cuts to 24 already
     const BATTERY_LOW_PCT = 15;
     const BATTERY_LOW_COLOR = "#dc2626";
@@ -194,7 +224,7 @@ const AppBar = (() => {
         return `<span data-bind="phone" style="${disp(pv.visible, "inline-flex")}align-items:center;gap:4px;margin-left:4px;white-space:nowrap;">`
             + `<span class="material-symbols-outlined text-zinc-600" data-bind="phone_signal" style="font-size:18px;${disp(!!pv.signal, "inline-block")}">${pv.signal || ""}</span>`
             + `<span class="text-xs font-bold text-zinc-600" data-bind="phone_roaming" style="${disp(pv.roaming, "inline")}">R</span>`
-            + `<span class="text-xs font-bold text-zinc-600" data-bind="phone_operator" style="max-width:110px;overflow:hidden;text-overflow:ellipsis;${disp(!!pv.operator, "inline-block")}"></span>`
+            + `<span class="text-xs font-bold text-zinc-600" data-bind="phone_operator" style="max-width:6.5rem;overflow:hidden;text-overflow:ellipsis;${disp(!!pv.operator, "inline-block")}"></span>`
             + `<span class="material-symbols-outlined text-zinc-600" data-bind="phone_battery" data-low="${pv.low ? "1" : ""}" style="font-size:18px;${disp(!!pv.battery, "inline-block")}${pv.low ? "color:" + BATTERY_LOW_COLOR + ";" : ""}">${pv.battery || ""}</span>`
             + `<span class="text-xs font-bold text-zinc-600" data-bind="phone_battery_pct" style="${disp(!!pv.battery, "inline")}">${pv.batteryText}</span>`
             + `</span>`;
@@ -202,7 +232,7 @@ const AppBar = (() => {
 
     // --- Weather warning icon ---------------------------------------------
     // Glyphs checked against the bundled font (tests/test_frontend_gestures.py).
-    const ALERT_WIDE_PX = 260;          // side blocks while only the icon shows
+    const ALERT_WIDE = "15.3rem";       // side blocks while only the icon shows (260 px @17)
     const ALERT_GLYPHS = Object.freeze({ icing: "ac_unit", snow: "weather_snowy", rain: "rainy",
                                          storm: "thunderstorm", wind: "air", fog: "foggy" });
     const ALERT_COLORS = Object.freeze({ info: "#38bdf8", warning: "#f59e0b", danger: "#dc2626" });
@@ -223,8 +253,8 @@ const AppBar = (() => {
     }
 
     function _sideWidth(pv, av) {
-        if (pv.visible) return PHONE_WIDE_PX + "px";
-        return av.visible ? ALERT_WIDE_PX + "px" : "";
+        if (pv.visible) return PHONE_WIDE;
+        return av.visible ? ALERT_WIDE : "";
     }
 
     function _alertIcon(av) {
@@ -286,6 +316,7 @@ const AppBar = (() => {
         _setText(container.querySelector('[data-bind="date"]'), _formatDate());
         _setText(container.querySelector('[data-bind="ext_temp"]'), _formatTemp(data || {}));
         _updatePhone(container, data || {});
+        _updateKnobChip(container);
     }
 
     return { render, update, phoneView, signalIcon, batteryIcon, alertView, ALERT_GLYPHS };

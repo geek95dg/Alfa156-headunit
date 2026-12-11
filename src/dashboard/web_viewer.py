@@ -52,10 +52,13 @@ from src.safety import crash_sms as _crash_sms
 from src.safety import parking_guard as _parking_guard
 from src.sensors import phone_sensors as _phone_sensors
 from src.trip import fuel_log as _fuel_log
+from src.vehicle import coolant_gauge as _coolant_gauge
+from src.vehicle import fuel_sender as _fuel_sender
 from src.network._proc import clean_error
 from src.audio import voice_announce as _voice
 from src.audio import tts as _tts
 from src.weather.weather import valid_coords
+from src.dashboard import ui_scale as _ui_scale
 
 log = get_logger("web_viewer")
 
@@ -165,6 +168,9 @@ _AA_STREAM_STALL_S = 10.0
 _AA_STREAM_MAX_CLIENTS = 2
 #: A partial frame bigger than this is garbage — drop it instead of growing.
 _AA_STREAM_MAX_BUFFER = 8 * 1024 * 1024
+#: AA canvas if src.multimedia.openauto cannot even be imported — the same
+#: panel default openauto itself uses without a config.
+_AA_FALLBACK_CANVAS = (1024, 600)
 
 
 # ── /api/config POST validation ──────────────────────────────────────────
@@ -183,6 +189,9 @@ _CONFIG_FIELDS = (
     ("speed_unit", "units.speed"),
     ("temp_unit", "units.temperature"),
     ("brightness", "display.dashboard.brightness"),
+    # Settings → Motyw → "Skala interfejsu": the factor on top of the
+    # window-derived root font (src/dashboard/ui_scale.py, index.html).
+    ("ui_scale", _ui_scale.CONFIG_KEY),
     ("aa_auto_restart", "multimedia.aa_auto_restart"),
     # Settings → "Jasność ekranu" (modules.auto_brightness): the dimming
     # backend — only the two the switch offers (xrandr / auto stay
@@ -192,6 +201,11 @@ _CONFIG_FIELDS = (
     ("brightness_mode", "display.auto_brightness.mode"),
     # Calibration offset of the automatic curve (percentage points).
     ("brightness_boost", "display.auto_brightness.boost_pct"),
+    # Backend "osd" (the panel's own keys through the Pro Micro): how many
+    # presses the full range takes (0 = not counted yet → the backend stays
+    # off) and which key brightens.
+    ("brightness_osd_steps", "display.auto_brightness.osd_steps"),
+    ("brightness_osd_key", "display.auto_brightness.osd_brighter_key"),
     # Settings → "Komunikaty głosowe" (modules.voice_announce): the runtime
     # on/off, the voice volume and the three category switches. The module
     # re-reads them on config.changed. Never the text of a message.
@@ -202,12 +216,57 @@ _CONFIG_FIELDS = (
     ("voice_cat_system", "voice_announce.categories.system"),
     # The Azure voice picked in Settings (one of tts.AZURE_VOICES).
     ("voice_azure_voice", "voice_announce.azure.voice"),
+    # Settings → "Obraz Android Auto": fit mode, resolution and the DPI
+    # (src/multimedia/openauto.py aa_geometry). Used by the next AA start
+    # only — the running autoapp keeps its snapshot (multimedia.aa_geometry).
+    ("aa_fit", "multimedia.aa_fit"),
+    ("aa_resolution", "multimedia.aa_resolution"),
+    ("aa_dpi", "multimedia.aa_dpi"),
 )
+
+#: aa_fit values POST /api/config accepts → what is stored ('crop' is the
+#: old name of 'widescreen' and is saved under the new one).
+_CONFIG_AA_FITS = {"widescreen": "widescreen", "crop": "widescreen", "stretch": "stretch"}
+#: aa_resolution values Settings offers (openauto.AA_UI_RESOLUTIONS); 480p
+#: stays a config-only fallback.
+_CONFIG_AA_RESOLUTIONS = ("720p", "1080p")
+#: aa_dpi range accepted from Settings (openauto.AA_DPI_MIN..AA_DPI_MAX).
+_CONFIG_AA_DPI_RANGE = (80, 400)
+
+
+_AA_VIEW_FULL = {"fit": "stretch", "crop": [0.0, 0.0, 1.0, 1.0]}
+
+
+def _aa_view(cfg: Any, running: Any = None) -> dict:
+    """``{"fit", "crop"}`` for the A2 screen (see openauto.aa_view): from
+    ``running`` (the geometry the running autoapp was started with, the
+    ``multimedia.aa_geometry`` event) when there is one, else from the
+    config; the full canvas, stretched, if the multimedia module cannot be
+    imported."""
+    try:
+        from src.multimedia.openauto import aa_view, aa_view_from_geometry
+        if isinstance(running, dict):
+            return aa_view_from_geometry(running)
+        return aa_view(cfg)
+    except Exception:
+        log.debug("aa_view unavailable", exc_info=True)
+        return dict(_AA_VIEW_FULL)
 
 
 def _available_languages() -> tuple:
     from src.dashboard.i18n import STRINGS
     return tuple(STRINGS)
+
+
+def _books_revision(bus: Any) -> float:
+    """Newest publish time of ``bt.contacts`` / ``bt.call_history`` (0.0 if
+    neither was published). A cheap revision for the A8 lists."""
+    newest = 0.0
+    for topic in ("bt.contacts", "bt.call_history"):
+        last = bus.get_last(topic) if bus is not None else None
+        if last is not None and isinstance(last[1], (int, float)):
+            newest = max(newest, float(last[1]))
+    return round(newest, 3)
 
 
 def _validate_config_update(data: Any) -> tuple[list[tuple[str, str, Any]], Optional[tuple[str, str]]]:
@@ -245,6 +304,11 @@ def _validate_config_update(data: Any) -> tuple[list[tuple[str, str, Any]], Opti
                 value = int(value)
             if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 100:
                 return [], (key, "brightness must be an integer 0-100")
+        elif key == "ui_scale":
+            value = _ui_scale.parse_ui_scale(value)
+            if value is None:
+                return [], (key, f"ui_scale must be a number "
+                                 f"{_ui_scale.UI_SCALE_MIN}-{_ui_scale.UI_SCALE_MAX}")
         elif key == "aa_auto_restart":
             if not isinstance(value, bool):
                 return [], (key, "aa_auto_restart must be true or false")
@@ -259,6 +323,14 @@ def _validate_config_update(data: Any) -> tuple[list[tuple[str, str, Any]], Opti
                     or not _brightness.BOOST_MIN <= value <= _brightness.BOOST_MAX:
                 return [], (key, f"brightness_boost must be an integer "
                                  f"{_brightness.BOOST_MIN}..{_brightness.BOOST_MAX}")
+        elif key == "brightness_osd_steps":
+            value = _brightness.parse_osd_steps(value)
+            if value is None:
+                return [], (key, f"brightness_osd_steps must be 0 or an integer "
+                                 f"{_brightness.OSD_STEPS_MIN}..{_brightness.OSD_STEPS_MAX}")
+        elif key == "brightness_osd_key":
+            if not isinstance(value, str) or value not in _brightness.OSD_KEYS:
+                return [], (key, f"brightness_osd_key must be one of {list(_brightness.OSD_KEYS)}")
         elif key in ("voice_enabled", "voice_cat_weather", "voice_cat_traffic",
                      "voice_cat_system"):
             if not isinstance(value, bool):
@@ -273,6 +345,20 @@ def _validate_config_update(data: Any) -> tuple[list[tuple[str, str, Any]], Opti
                     or not _voice.VOLUME_MIN <= value <= _voice.VOLUME_MAX:
                 return [], (key, f"voice_volume must be an integer "
                                  f"{_voice.VOLUME_MIN}-{_voice.VOLUME_MAX}")
+        elif key == "aa_fit":
+            if not isinstance(value, str) or value not in _CONFIG_AA_FITS:
+                return [], (key, "aa_fit must be one of ['widescreen', 'stretch']")
+            value = _CONFIG_AA_FITS[value]
+        elif key == "aa_resolution":
+            if not isinstance(value, str) or value not in _CONFIG_AA_RESOLUTIONS:
+                return [], (key, f"aa_resolution must be one of {list(_CONFIG_AA_RESOLUTIONS)}")
+        elif key == "aa_dpi":
+            if isinstance(value, float) and value.is_integer():
+                value = int(value)
+            low, high = _CONFIG_AA_DPI_RANGE
+            if isinstance(value, bool) or not isinstance(value, int) \
+                    or not low <= value <= high:
+                return [], (key, f"aa_dpi must be an integer {low}-{high}")
         updates.append((key, config_key, value))
     return updates, None
 
@@ -521,9 +607,18 @@ _NET_TEST_MIN_INTERVAL_S = 10.0
 #: tap on "Zapisz" must not store the refuel twice).
 _FUEL_MIN_INTERVAL_S = 3.0
 _FUEL_MAX_BODY = 2048
-_FUEL_STATUSES = ("empty", "need_first_full", "need_second_full", "no_distance",
+#: POST /api/brightness/osd_home: each one sweeps the panel's backlight.
+_OSD_HOME_MIN_INTERVAL_S = 10.0
+#: Error codes of the gauge calibration routes the screen translates.
+_GAUGE_ERRORS = ("bad_point", "bad_action", "no_reading", "no_ambient", "not_monotonic",
+                 "implausible", "low_ratio", "not_cold")
+_FUEL_STATUSES = ("empty", "need_first_full", "need_second_full", "manual", "no_distance",
                   "intervals_skipped", "ok")
 _FUEL_SOURCES = ("odometer", "gps", "none")
+#: Where "od pełna" comes from (fuel_log.KM_SINCE_SOURCES) and the
+#: consumption the estimate uses — fixed codes the screen maps to labels.
+_FUEL_KM_SOURCES = ("odometer", "odometer+gps", "gps", "none")
+_FUEL_CONS_SOURCES = ("measured", "manual")
 
 
 def _fuel_num(value: Any, lo: float, hi: float, places: int = 2) -> Optional[float]:
@@ -562,6 +657,17 @@ def _fuel_refuel_json(r: Any) -> Optional[dict]:
     return out
 
 
+def _fuel_last_reading(r: Any) -> Optional[dict]:
+    """fuel.stats ``last_reading`` → {id, km, ts} (numbers only) or None."""
+    if not isinstance(r, dict):
+        return None
+    rid = r.get("id")
+    km = _fuel_num(r.get("km"), 0, 1e7, 1)
+    if isinstance(rid, bool) or not isinstance(rid, int) or rid < 1 or km is None:
+        return None
+    return {"id": rid, "km": km, "ts": _fuel_num(r.get("ts"), 0, 1e11, 0)}
+
+
 def _fuel_log_summary(config: Any, stats: Any) -> dict:
     """``fuel.stats`` → what A3 shows (``data.fuel_log``).
 
@@ -571,14 +677,24 @@ def _fuel_log_summary(config: Any, stats: Any) -> dict:
     """
     enabled = bool(config is not None and config.get("modules.fuel_log", False) is True)
     if not isinstance(stats, dict):
-        return {"enabled": enabled, "running": False}
+        # The stored manual value even without the module: Settings must
+        # show it, or "Zapisz" on the empty field would clear it.
+        manual = None
+        if config is not None:
+            manual = _fuel_num(_fuel_log.parse_manual_l100(
+                config.get("fuel_log.manual_l100", None))[0], 2, 30)
+        return {"enabled": enabled, "running": False, "manual_l100": manual}
     cal = stats.get("calibration") if isinstance(stats.get("calibration"), dict) else {}
+    lo = stats.get("last_odometer") if isinstance(stats.get("last_odometer"), dict) else {}
     raw_recent = stats.get("recent") if isinstance(stats.get("recent"), list) else []
     recent = [x for x in (_fuel_refuel_json(r) for r in raw_recent[:5]) if x is not None]
     status = stats.get("status")
+    hint = stats.get("status_hint")
+    stale_reason = stats.get("km_since_stale_reason")
     return {
         "enabled": enabled, "running": True,
         "status": status if status in _FUEL_STATUSES else "empty",
+        "status_hint": hint if hint in ("no_distance", "intervals_skipped") else None,
         "count": int(stats["count"]) if isinstance(stats.get("count"), int)
         and not isinstance(stats.get("count"), bool) else 0,
         "avg_l100_last": _fuel_num(stats.get("avg_l100_last"), 0, 100),
@@ -592,6 +708,22 @@ def _fuel_log_summary(config: Any, stats: Any) -> dict:
         "reserve_l": _fuel_num(stats.get("reserve_l"), 0, 500, 1),
         "in_reserve": stats.get("in_reserve") is True,
         "range_to_reserve_km": _fuel_num(stats.get("range_to_reserve_km"), 0, 1e5, 0),
+        "avg_l100_effective": _fuel_num(stats.get("avg_l100_effective"), 0, 100),
+        "consumption_source": stats.get("consumption_source")
+        if stats.get("consumption_source") in _FUEL_CONS_SOURCES else None,
+        "consumption_blend": stats.get("consumption_blend") is True,
+        "manual_l100": _fuel_num(stats.get("manual_l100"), 0, 100),
+        "km_since_source": stats.get("km_since_source")
+        if stats.get("km_since_source") in _FUEL_KM_SOURCES else "none",
+        "km_since_as_of": _fuel_num(stats.get("km_since_as_of"), 0, 1e11, 0),
+        "km_since_stale": stats.get("km_since_stale") is True,
+        "km_since_stale_reason": stale_reason
+        if stale_reason in _fuel_log.STALE_REASONS else None,
+        "last_odometer": ({"km": _fuel_num(lo.get("km"), 0, 1e7, 1),
+                           "ts": _fuel_num(lo.get("ts"), 0, 1e11, 0)}
+                          if _fuel_num(lo.get("km"), 0, 1e7, 1) is not None else None),
+        "odometer_now_est": _fuel_num(stats.get("odometer_now_est"), 0, 1e7, 0),
+        "last_reading": _fuel_last_reading(stats.get("last_reading")),
         "calibration": {"factor": _fuel_num(cal.get("factor"), 0, 10, 4),
                         "samples": cal.get("samples") if isinstance(cal.get("samples"), int)
                         and not isinstance(cal.get("samples"), bool) else 0},
@@ -607,10 +739,13 @@ def _fuel_log_summary(config: Any, stats: Any) -> dict:
 # the level from before the sensor dropped out lies to the driver.
 A1_FUEL_FRESH_S = 120.0
 A1_COOLANT_FRESH_S = 60.0
+#: The gauge tap reports every 2 s: a value older than this is a lost link.
+A1_GAUGE_FRESH_S = 15.0
 
 
 def _a1_gauges(fuel_last: Any, coolant_last: Any, simulation: bool,
-               fuel_log: Any, now: float, reserve_pct: Optional[float] = None) -> dict:
+               fuel_log: Any, now: float, reserve_pct: Optional[float] = None,
+               coolant_gauge_last: Any = None, coolant_gauge_state: Any = None) -> dict:
     """The A1 side bars → ``data.a1_gauges``.
 
     ``fuel_last``/``coolant_last`` are ``EventBus.get_last()`` results
@@ -622,12 +757,19 @@ def _a1_gauges(fuel_last: Any, coolant_last: Any, simulation: bool,
       DemoDataGenerator publishes it, so the bar says so;
     - ``estimate`` (fuel only): litres left after the last full tank from
       the refuel log (``fuel.stats``), as a % of the tank;
+    - ``stale`` (fuel only): the log cannot tell the km since the last full
+      fill (GPS 0 km for hours, no odometer reading) — the bar shows "?";
     - ``none``: no source. Never the payload's old defaults (fuel 50 %,
       coolant 0 °C), which looked like real readings.
 
     ``reserve_pct``: the reserve (fuel_sender.reserve_litres of the tank,
     Alfa 156: 8 of 63 l ≈ 13 %) — the bar's red zone and tick. None = the
     screen's own 15 %.
+
+    Coolant: ``obd.coolant_temp`` (K-Line) when fresh, else
+    ``coolant_gauge_last`` (``vehicle.coolant_temp`` from the gauge tap,
+    src/vehicle/coolant_gauge.py) → source ``gauge``, with ``approx`` True
+    while only one calibration point exists.
     """
     def _fresh(last: Any, max_age: float, lo: float, hi: float) -> Optional[float]:
         if not isinstance(last, tuple) or len(last) != 2:
@@ -646,6 +788,15 @@ def _a1_gauges(fuel_last: Any, coolant_last: Any, simulation: bool,
     pct = _fresh(fuel_last, A1_FUEL_FRESH_S, 0, 100)
     if pct is not None:
         fuel = {"source": live, "pct": round(pct), "litres": None}
+    elif isinstance(fuel_log, dict) and fuel_log.get("running") is True \
+            and fuel_log.get("km_since_stale") is True:
+        # GPS gave nothing for hours and no odometer reading: the bar says
+        # "?" instead of a full tank it cannot know.
+        # ``reason`` (fixed code): "no_fill_odometer" cannot be fixed by
+        # a "Licznik" reading, so the bar must not ask for one.
+        reason = fuel_log.get("km_since_stale_reason")
+        fuel = {"source": "stale", "pct": None, "litres": None,
+                "reason": reason if reason in _fuel_log.STALE_REASONS else "no_gps"}
     elif isinstance(fuel_log, dict) and fuel_log.get("running") is True:
         left = fuel_log.get("fuel_left_est_l")
         tank = fuel_log.get("tank_capacity_l")
@@ -663,6 +814,12 @@ def _a1_gauges(fuel_last: Any, coolant_last: Any, simulation: bool,
     temp = _fresh(coolant_last, A1_COOLANT_FRESH_S, -40, 150)
     if temp is not None:
         coolant = {"source": live, "c": round(temp)}
+    else:
+        gtemp = _fresh(coolant_gauge_last, A1_GAUGE_FRESH_S, -40, 150)
+        if gtemp is not None:
+            cal = coolant_gauge_state.get("calibration") \
+                if isinstance(coolant_gauge_state, dict) else None
+            coolant = {"source": "gauge", "c": round(gtemp), "approx": cal != "full"}
     return {"fuel": fuel, "coolant": coolant}
 
 
@@ -672,7 +829,8 @@ def _a1_gauges(fuel_last: Any, coolant_last: Any, simulation: bool,
 # the screen says "brak danych" — never the payload's old placeholders
 # (12.6 V, 2.4 bar tyres, 4500 km to service, "All OK").
 _LIVE_SPECS: dict[str, tuple[tuple[tuple[str, str], ...], float, float, float]] = {
-    "coolant": ((("obd.coolant_temp", "obd"),), 60.0, -40, 150),
+    # OBD first; the gauge tap (src/vehicle/coolant_gauge.py) until then.
+    "coolant": ((("obd.coolant_temp", "obd"), ("vehicle.coolant_temp", "gauge")), 60.0, -40, 150),
     "battery_v": ((("battery.voltage", "batt"), ("arduino.battery_voltage", "batt"),
                    ("obd.battery_voltage", "obd")), 60.0, 5, 20),
     "oil_pressure": ((("obd.oil_pressure", "obd"),), 60.0, 0, 15),
@@ -1496,11 +1654,39 @@ def _auto_brightness_summary(value: Any) -> Optional[dict]:
     hold = value.get("hold_left_min")
     if isinstance(hold, bool) or not isinstance(hold, int) or not 0 < hold <= 1440:
         hold = None
+
+    def lux_of(v: Any) -> Optional[float]:
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) \
+                or not 0 <= v <= _brightness.LUX_MAX:
+            return None
+        return v
+
+    def small_int(v: Any, hi: int) -> Optional[int]:
+        return v if isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= hi else None
+
+    osd_in = value.get("osd") if isinstance(value.get("osd"), dict) else {}
+    from src.power import osd_brightness as _osd_mod
+    osd = {
+        "state": word(osd_in.get("state"), _osd_mod.STATES, "off"),
+        "level": small_int(osd_in.get("level"), _osd_mod.STEPS_MAX),
+        "steps": small_int(osd_in.get("steps"), _osd_mod.STEPS_MAX) or 0,
+        "target": small_int(osd_in.get("target"), _osd_mod.STEPS_MAX),
+        "brighter_key": word(osd_in.get("brighter_key"), _osd_mod.KEYS, "right"),
+    }
+    name = value.get("sensor_name")
+    prio = value.get("source_priority")
     return {
         "mode": word(value.get("mode"), _brightness.MODES, "auto"),
         "effective": word(value.get("effective"), _brightness.EFFECTIVE, "no_source"),
         "source": word(value.get("source"), _brightness.SOURCES, ""),
         "lux": lux,
+        "sensor_lux": lux_of(value.get("sensor_lux")),
+        "phone_lux": lux_of(value.get("phone_lux")),
+        "sensor_name": name if isinstance(name, str)
+        and _brightness._SENSOR_NAME_RE.match(name) else "",
+        "source_priority": [p for p in prio if p in _brightness.LIGHT_SOURCES][:3]
+        if isinstance(prio, list) else list(_brightness.DEFAULT_PRIORITY),
+        "osd": osd,
         "adc": adc,
         "pct": pct(value.get("pct")),
         "target_pct": pct(value.get("target_pct")),
@@ -1516,6 +1702,105 @@ def _auto_brightness_summary(value: Any) -> Optional[dict]:
                       and not isinstance(value.get("boost_pct"), bool)
                       and _brightness.BOOST_MIN <= value.get("boost_pct") <= _brightness.BOOST_MAX
                       else 0),
+    }
+
+
+def _gauges_summary(fuel: Any, coolant: Any, raw_last: Any, connected: Any,
+                    now: float) -> Optional[dict]:
+    """Settings row "Wskaźniki" (Pro Micro gauge tap). ``fuel`` =
+    ``vehicle.fuel_gauge`` (src/vehicle/fuel_sender.py), ``coolant`` =
+    ``vehicle.coolant_gauge`` (src/vehicle/coolant_gauge.py). Numbers by
+    type and range, words from whitelists. None when neither module has
+    published anything (the row is not shown)."""
+    if not isinstance(fuel, dict) and not isinstance(coolant, dict):
+        return None
+
+    def num(v: Any, lo: float, hi: float, nd: int) -> Optional[float]:
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) \
+                or not lo <= v <= hi:
+            return None
+        return round(float(v), nd)
+
+    def point(p: Any) -> Optional[dict]:
+        if not isinstance(p, dict):
+            return None
+        t = num(p.get("temp_c"), -40, 130, 1)
+        if t is None:
+            return None
+        return {"temp_c": t, "ts": _ts(p.get("ts")), "auto": p.get("auto") is True}
+
+    out: dict = {"connected": connected is True, "fuel": None, "coolant": None,
+                 "supply_v": None}
+    if isinstance(raw_last, tuple) and len(raw_last) == 2 and isinstance(raw_last[0], dict) \
+            and isinstance(raw_last[1], (int, float)) and 0 <= now - raw_last[1] <= 15:
+        from src.input.promicro_serial import gauge_ratios
+        r = raw_last[0]
+        vals = [r.get(k) for k in ("f", "t", "v")]
+        if all(isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 1023 for v in vals):
+            g = gauge_ratios(*vals)
+            out["supply_v"] = g["supply_v"] if g else None
+    if isinstance(fuel, dict):
+        pts = fuel.get("points") if isinstance(fuel.get("points"), dict) else {}
+        out["fuel"] = {
+            "calibrated": fuel.get("calibrated") is True,
+            "ratio": num(fuel.get("ratio"), 0, 1.05, 4),
+            "pct": num(fuel.get("pct"), 0, 100, 1),
+            "points": {k: num(pts.get(k), 0, 1.05, 4) for k in _fuel_sender.GAUGE_POINTS
+                       if num(pts.get(k), 0, 1.05, 4) is not None},
+        }
+    if isinstance(coolant, dict):
+        cal = coolant.get("calibration")
+        pending = coolant.get("pending")
+        out["coolant"] = {
+            "calibration": cal if cal in ("none", "cold", "warm", "full") else "none",
+            "temp_c": num(coolant.get("temp_c"), -40, 150, 1),
+            "ratio": num(coolant.get("ratio"), 0, 1, 4),
+            "cold": point(coolant.get("cold")),
+            "warm": point(coolant.get("warm")),
+            "warm_c": num(coolant.get("warm_c"), 70, 105, 1),
+            "auto_warm": coolant.get("auto_warm") is True,
+            "pending": pending if pending in ("", "cold_window", "wait_ambient") else "",
+            "obd": coolant.get("obd") is True,
+        }
+    return out
+
+
+#: rear_reason words the Audio screen knows (pipewire_ctrl.channels_info).
+_AUDIO_REAR_REASONS = ("", "pending", "matrix_failed", "pipewire_old", "pipewire_unknown")
+
+
+def _audio_rear_summary(value: Any) -> Optional[dict]:
+    """``audio.rear`` (PipeWireController.set_rear) → payload ``audio_rear``
+    ``{mode, width, delay_ms}``, re-validated; None = never changed this run
+    (the Audio screen keeps what GET /api/audio/eq gave it)."""
+    if not isinstance(value, dict):
+        return None
+    from src.audio import audio_state as _as
+    return {
+        "mode": _as.valid_rear_mode(value.get("mode")),
+        "width": _as.clamp_int(value.get("width"), _as.REAR_WIDTH_MIN,
+                               _as.REAR_WIDTH_MAX, _as.DEFAULT_REAR_WIDTH),
+        "delay_ms": _as.clamp_int(value.get("delay_ms"), _as.REAR_DELAY_MIN_MS,
+                                  _as.REAR_DELAY_MAX_MS, _as.DEFAULT_REAR_DELAY_MS),
+    }
+
+
+def _audio_channels_summary(value: Any) -> Optional[dict]:
+    """``audio.channels`` (PipeWireController.channels_info, published when
+    the EQ graph starts or stops) → payload ``audio_channels``: only what the
+    Audio screen reads in place — ``active`` (2/4), ``quad_failed``, ``rear_matrix``
+    (True / False / None = not known yet) and a whitelisted ``rear_reason``.
+    None = never published (no PipeWire controller)."""
+    if not isinstance(value, dict):
+        return None
+    matrix = value.get("rear_matrix")
+    reason = value.get("rear_reason")
+    return {
+        "active": 4 if value.get("active") == 4 else 2,
+        "quad_failed": value.get("quad_failed") is True,
+        "rear_matrix": matrix if isinstance(matrix, bool) else None,
+        "rear_reason": reason if isinstance(reason, str) and reason in _AUDIO_REAR_REASONS
+        else "",
     }
 
 
@@ -1816,7 +2101,8 @@ _TRACKING_ENDPOINTS = frozenset({"trips_page", "api_tracking_trips", "api_tracki
 _READONLY_ENDPOINTS = frozenset({
     "index", "static", "css", "js", "assets", "splash_asset", "api_i18n",
     "api_data", "api_config_get", "api_modules_get", "api_swc_get",
-    "api_swc_learn_status", "api_audio_eq_get", "api_ready_get", "api_boot_mode",
+    "api_swc_learn_status", "api_audio_eq_get", "api_audio_dsp_get",
+    "api_ready_get", "api_boot_mode",
     "api_dvr_list", "api_dvr_play", "api_dvr_usb_status", "api_dvr_usb_browse",
     "aa_status", "aa_config_get", "bt_status", "bt_devices", "bt_connected",
     "bt_pairing_status", "api_radio_status", "api_phone_contacts",
@@ -2202,6 +2488,14 @@ def _render_trips_html(trips: Optional[list], gps_line: str,
         "</body></html>\n")
 
 
+def _knob_ttl_ms(ttl_s: Any) -> int:
+    """The knob lease TTL in ms for the payload, bounded to 1..30 s
+    (src/input/knob_focus.py TTL_RANGE_S); 5000 for anything else."""
+    if isinstance(ttl_s, bool) or not isinstance(ttl_s, (int, float)) or ttl_s != ttl_s:
+        return 5000
+    return int(min(30000, max(1000, round(float(ttl_s) * 1000))))
+
+
 class WebViewer:
     """HTML5/Tailwind dashboard served via Flask + WebSocket.
 
@@ -2476,7 +2770,14 @@ class WebViewer:
             # A1 side bars: fuel (sensor → refuel-log estimate) and coolant.
             "a1_gauges": _a1_gauges(
                 bus.get_last("obd.fuel_level"), bus.get_last("obd.coolant_temp"),
-                _simulation, _fuel_summary, _now, self._reserve_pct()),
+                _simulation, _fuel_summary, _now, self._reserve_pct(),
+                bus.get_last(_coolant_gauge.TOPIC_TEMP), _val(_coolant_gauge.TOPIC_STATE)),
+            # Settings → "Wskaźniki" (Pro Micro gauge tap): fuel points and
+            # the coolant calibration; None while neither module runs.
+            "gauges": _gauges_summary(_val("vehicle.fuel_gauge"),
+                                      _val(_coolant_gauge.TOPIC_STATE),
+                                      bus.get_last("promicro.gauge"),
+                                      _val("promicro.connected"), _now),
             # A5 / A7: real, fresh readings only (None = "brak danych").
             "live": _live_metrics(bus.get_last, _simulation, _now),
             # BT Media
@@ -2491,6 +2792,9 @@ class WebViewer:
             "bt_available": self._bt_manager.available if self._bt_manager else False,
             "bt_call_state": _val("bt.call_state", "idle"),
             "bt_call_info": _val("bt.call_info", {}),
+            # Revision of the PBAP phonebook / call history (newest publish
+            # time, 0 = none yet): A8 reloads its lists when it changes.
+            "bt_contacts_ts": _books_revision(bus),
             # Outcome of the last dial (src/multimedia/bluetooth.py): A8 drops
             # its instant "ringing" overlay when it failed. None = no dial yet.
             "bt_dial_result": _dial_result_summary(_val("bt.dial_result")),
@@ -2502,6 +2806,14 @@ class WebViewer:
             # Bumped by OpenAutoController each time Xvfb (re)starts; A2
             # reconnects its MJPEG <img> when it changes.
             "aa_stream_epoch": _val("multimedia.aa_stream_epoch", 0),
+            # The A2 crop of the RUNNING autoapp (None before AA first
+            # started — A2 then uses aa_view from /api/config). Changes
+            # only when AA restarts with other picture settings.
+            "aa_view": self._aa_view_live(),
+            # Settings → "Obraz Android Auto": saved picture settings differ
+            # from the running autoapp's (keeps the "restart AA" hint true
+            # after a restart from A2 / the watchdog).
+            "aa_restart_needed": self._aa_restart_needed(),
             "lte_connected": _val("lte.connected", False),
             # src/network/lte.py publishes lte.signal (0-5 bars); the old
             # lte.signal_strength key was never published, so this was 0.
@@ -2586,6 +2898,18 @@ class WebViewer:
             "audio_treble": _val("audio.treble", 0),
             "audio_fader": _val("audio.fader", 0),
             "audio_balance": _val("audio.balance", 0),
+            # Rear section of the Audio screen: settings changed by another
+            # client and the rear matrix appearing / going away (graph
+            # start, matrix failure) — updated in place, no reload.
+            "audio_rear": _audio_rear_summary(_val("audio.rear")),
+            "audio_channels": _audio_channels_summary(_val("audio.channels")),
+            # Active source of the per-source volume adjust (whitelisted
+            # name or None): highlighted live on the Audio screen.
+            "audio_source": self._audio_source_payload(),
+            # Knob focus (src/input/knob_focus.py): the slider the panel
+            # knob drives and a CUMULATIVE step counter (seq = the lease) —
+            # not edge-triggered, two detents in one frame must both count.
+            "knob_focus": self._knob_focus_payload(),
             # Notifications (src/core/notifications.py) — expired entries are
             # dropped here, the topic itself is only republished on news.
             "notifications": active_notifications(_val("system.notifications", [])),
@@ -2613,12 +2937,19 @@ class WebViewer:
                 bus.publish(_nav, False)
         return data
 
-    def _handle_browser_key(self, key: str) -> None:
-        """Map browser key to event bus input."""
+    def _handle_browser_key(self, key: str, local: bool = True) -> None:
+        """Map browser key to event bus input.
+
+        ``local`` (loopback = the kiosk) keys go to ``input.raw_keyname``.
+        Keys from any other /ws/input client (a phone on the AP) go to
+        ``input.raw_keyname_remote``: the dispatcher treats them as plain
+        keys, so they never move a slider the kiosk's knob focus holds.
+        """
         if self._event_bus is None:
             return
         mapped = _BROWSER_KEY_MAP.get(key, key.lower())
-        self._event_bus.publish("input.raw_keyname", mapped)
+        topic = "input.raw_keyname" if local else "input.raw_keyname_remote"
+        self._event_bus.publish(topic, mapped)
         log.debug("Browser key: %s -> %s", key, mapped)
 
     def _on_aa_voice_trigger(self, topic: str, value, timestamp: float) -> None:
@@ -2723,23 +3054,83 @@ class WebViewer:
                 return result[0].get("openauto")
         return None
 
+    def _aa_running_geometry(self) -> Optional[dict]:
+        """The geometry the running autoapp / Xvfb were started with
+        (OpenAutoController publishes it as ``multimedia.aa_geometry`` on
+        every start), None before the first start. A Settings change to
+        aa_fit / aa_resolution / aa_dpi only reaches it on the next AA
+        start, so the capture, crop and touch mapping follow this, not the
+        config."""
+        if not self._event_bus:
+            return None
+        try:
+            last = self._event_bus.get_last("multimedia.aa_geometry")
+        except Exception:
+            return None
+        geo = last[0] if last else None
+        if isinstance(geo, dict) and isinstance(geo.get("canvas"), (list, tuple)) \
+                and len(geo["canvas"]) == 2:
+            return geo
+        return None
+
+    def _aa_view_now(self) -> dict:
+        """``aa_view`` of what is running (or of the config before AA ever
+        started) — the A2 crop."""
+        return _aa_view(self._config, self._aa_running_geometry())
+
+    def _aa_view_live(self) -> Optional[dict]:
+        """``aa_view`` of the running autoapp for the live data push; None
+        before AA first started."""
+        running = self._aa_running_geometry()
+        return _aa_view(self._config, running) if running is not None else None
+
+    def _aa_restart_needed(self) -> bool:
+        """True when the saved AA picture settings differ from what the
+        running autoapp was started with (Settings: "restart AA")."""
+        try:
+            from src.multimedia.openauto import aa_geometry_differs
+            return aa_geometry_differs(self._aa_running_geometry(), self._config)
+        except Exception:
+            log.debug("AA restart check failed", exc_info=True)
+            return False
+
+    def _aa_settings(self) -> dict:
+        """Settings → "Obraz Android Auto": the saved fit / resolution / DPI
+        plus whether an AA restart is needed to apply them."""
+        try:
+            from src.multimedia.openauto import aa_settings
+            out = aa_settings(self._config)
+        except Exception:
+            log.debug("AA settings unavailable", exc_info=True)
+            out = {"fit": "stretch", "resolution": "720p", "dpi": 140}
+        out["restart_needed"] = self._aa_restart_needed()
+        return out
+
     def _aa_canvas_size(self) -> tuple[int, int]:
         """AA canvas size — the one Xvfb, the MJPEG capture and touch use.
 
-        Imported lazily so the web viewer doesn't hard-fail if the
-        multimedia module is missing (e.g. when AA is disabled).
+        The running AA's snapshot (``_aa_running_geometry``) first, so a
+        Settings change cannot resize the capture or the touch mapping
+        under a running autoapp. Imported lazily so the web viewer doesn't
+        hard-fail if the multimedia module is missing (e.g. when AA is
+        disabled). The openauto helper handles a missing config itself
+        (panel default), so there is a single fallback size for the whole
+        AA path.
         """
-        cfg = self._config
+        running = self._aa_running_geometry()
+        if running is not None:
+            try:
+                w, h = (int(v) for v in running["canvas"])
+                if w > 0 and h > 0:
+                    return w, h
+            except (TypeError, ValueError):
+                pass
         try:
             from src.multimedia.openauto import _aa_canvas_size
-            return _aa_canvas_size(cfg) if cfg else (1024, 504)
+            return _aa_canvas_size(self._config)
         except Exception:
-            w = cfg.get("display.multimedia.width", 1024) if cfg else 1024
-            h = cfg.get("display.multimedia.height", 504) if cfg else 504
-            try:
-                return int(w), int(h)
-            except (TypeError, ValueError):
-                return 1024, 504
+            log.debug("AA canvas size lookup failed", exc_info=True)
+            return _AA_FALLBACK_CANVAS
 
     def _get_aa_injector(self) -> Any:
         """The touch injector, created on first use; None if it can't be."""
@@ -2807,6 +3198,10 @@ class WebViewer:
           ``{"type": "activity"}`` — the kiosk was touched (sent by
              components/wake_banner.js, throttled, only during a session
              after a remote wake); nothing but :meth:`_note_ui_activity`.
+          ``{"type": "knob_focus", "target": "<slider>" | null}`` — the
+             Audio screen asks for (or gives back) the panel knob
+             (src/input/knob_focus.py). Loopback (the kiosk) only: a phone
+             on the AP must not be able to take the volume knob away.
         Anything else — oversized, not JSON, wrong types — is dropped.
         ``local``: the connection comes from loopback (the kiosk) — only
         then does any of this count as ``ui.activity``.
@@ -2829,7 +3224,7 @@ class WebViewer:
                 key = data.get("key")
                 if not isinstance(key, str) or not key or len(key) > _MAX_KEY_NAME:
                     return False
-                self._handle_browser_key(key)
+                self._handle_browser_key(key, local)
                 self._note_ui_activity("key", local)
                 return True
             if kind == "aa_touch":
@@ -2844,10 +3239,89 @@ class WebViewer:
             if kind == "activity":
                 self._note_ui_activity("touch", local)
                 return local
+            if kind == "knob_focus":
+                return self._handle_knob_focus(data, client_key, local)
             return False
         except Exception:
             log.debug("Dropped malformed /ws/input message", exc_info=True)
             return False
+
+    def _get_knob_focus(self) -> Any:
+        """The running KnobFocus (``input._internals``), or None."""
+        if self._event_bus is None:
+            return None
+        try:
+            result = self._event_bus.get_last("input._internals")
+        except Exception:
+            return None
+        internals = result[0] if result else None
+        if isinstance(internals, dict):
+            return internals.get("knob_focus")
+        return None
+
+    def _handle_knob_focus(self, data: dict, client_key: Hashable,
+                           local: bool) -> bool:
+        """``{"type": "knob_focus", "target": ...}`` from /ws/input.
+
+        Only the ``target`` field is read: a whitelisted slider name takes
+        the lease for this connection, ``null`` gives it back (only if this
+        connection holds it). Anything else is dropped.
+        """
+        if not local:
+            return False
+        from src.input.knob_focus import valid_target
+        knob = self._get_knob_focus()
+        if knob is None:
+            return False
+        target = data.get("target")
+        if target is None:
+            knob.release("kiosk", owner=client_key)
+            return True
+        if not valid_target(target):
+            return False
+        ok = bool(knob.set(target, owner=client_key))
+        if ok:
+            self._note_ui_activity("touch", local)
+        return ok
+
+    def _audio_source_payload(self) -> Optional[str]:
+        """The source the per-source VOLUME ADJUST applies to right now
+        (``PipeWireController.active_source``), for the Audio screen's
+        "Głośność" tab to highlight its row. Whitelisted against
+        dsp.VOLUME_ADJUST_SOURCES; None = unknown / none / no controller.
+        A cheap property (three flags read under no lock), fine per frame.
+        None during a phone call too: call audio gets no source adjust
+        (``pipewire_ctrl._source_adjust_db``), so no row is "playing"."""
+        if self._event_bus is None:
+            return None
+        try:
+            result = self._event_bus.get_last("audio._internals")
+            internals = result[0] if result else None
+            pw = internals.get("pipewire") if isinstance(internals, dict) else None
+            if pw is None or getattr(pw, "call_active", False) is True:
+                return None
+            src = getattr(pw, "active_source", None)
+        except Exception:
+            return None
+        from src.audio.dsp import VOLUME_ADJUST_SOURCES
+        return src if isinstance(src, str) and src in VOLUME_ADJUST_SOURCES else None
+
+    def _knob_focus_payload(self) -> dict:
+        """``{"target": str|None, "seq": int, "steps": int, "ttl_ms": int}``
+        for the payload (target None = no lease, or the input module is off;
+        ttl_ms = the backend idle timeout, so the kiosk's timeout bar and
+        release match swc.knob_focus_ttl_s)."""
+        knob = self._get_knob_focus()
+        if knob is not None:
+            try:
+                st = knob.state()
+                if isinstance(st, dict):
+                    return {"target": st.get("target"), "seq": int(st.get("seq", 0)),
+                            "steps": int(st.get("steps", 0)),
+                            "ttl_ms": _knob_ttl_ms(getattr(knob, "ttl_s", None))}
+            except Exception:
+                log.debug("knob_focus.state() failed", exc_info=True)
+        return {"target": None, "seq": 0, "steps": 0, "ttl_ms": _knob_ttl_ms(None)}
 
     def _serve_input_ws(self, ws: Any, local: bool = False) -> None:
         """Read loop of one /ws/input connection.
@@ -2874,6 +3348,15 @@ class WebViewer:
             # A finger still down when the socket drops would leave the AA
             # button pressed — release whatever this client holds.
             self._release_aa_touch(client_key)
+            # A kiosk that reloads or crashes must not keep the volume knob
+            # captured (KnobFocus also times out by itself).
+            if local:
+                knob = self._get_knob_focus()
+                if knob is not None:
+                    try:
+                        knob.release("kiosk disconnected", owner=client_key)
+                    except Exception:
+                        log.debug("Knob focus release failed", exc_info=True)
             log.info("WebSocket client disconnected (input)")
 
     def _aa_stream_alive(self, generation: int) -> bool:
@@ -3096,7 +3579,23 @@ class WebViewer:
 
         @app.route("/")
         def index():
-            return send_from_directory(viewer._web_dir, "index.html")
+            # The interface scale must be right at the first paint (the
+            # kiosk's localStorage is wiped at every start), so it goes into
+            # <html data-ui-scale> here. Only a validated number is written.
+            # Not cached: Settings can change the value at any time.
+            try:
+                with open(os.path.join(viewer._web_dir, "index.html"),
+                          encoding="utf-8") as fh:
+                    page = fh.read()
+            except OSError:
+                log.exception("index.html unreadable")
+                return Response("index.html missing", status=500,
+                                mimetype="text/plain")
+            page = _ui_scale.inject_into_html(
+                page, _ui_scale.ui_scale_from_config(viewer._config))
+            resp = Response(page, mimetype="text/html")
+            resp.headers["Cache-Control"] = "no-cache"
+            return resp
 
         @app.route("/css/<path:filename>")
         def css(filename):
@@ -3147,7 +3646,16 @@ class WebViewer:
                 "aa_auto_restart": cfg.get("multimedia.aa_auto_restart", True),
                 "brightness_backend": cfg.get("display.auto_brightness.backend", "auto"),
                 "brightness_mode": cfg.get("display.auto_brightness.mode", "auto"),
+                "brightness_osd_steps": cfg.get("display.auto_brightness.osd_steps", 0),
+                "brightness_osd_key": cfg.get("display.auto_brightness.osd_brighter_key",
+                                              "right"),
                 "voice_enabled": cfg.get("voice_announce.enabled", True) is not False,
+                "ui_scale": _ui_scale.ui_scale_from_config(cfg),
+                # A2: fit mode + the part of the AA canvas to show (crop).
+                "aa_view": viewer._aa_view_now(),
+                # Settings → "Obraz Android Auto" (saved values + whether AA
+                # needs a restart to apply them).
+                "aa_settings": viewer._aa_settings(),
             })
 
         @app.route("/api/config", methods=["POST"])
@@ -3197,7 +3705,12 @@ class WebViewer:
             if viewer._event_bus:
                 viewer._event_bus.publish("config.changed", applied)
 
-            return jsonify({"ok": True, "persisted": persisted})
+            body = {"ok": True, "persisted": persisted}
+            if any(k in applied for k in ("aa_fit", "aa_resolution", "aa_dpi")):
+                # Never restarts AA itself: the driver may be looking at it.
+                # Settings offers the restart button when this is true.
+                body["aa_settings"] = viewer._aa_settings()
+            return jsonify(body)
 
         # --- Module toggles (Settings -> Moduły) ---
 
@@ -3454,61 +3967,312 @@ class WebViewer:
                     return result[0].get("pipewire")
             return None
 
+        def _get_audio_internal(name: str):
+            if viewer._event_bus:
+                result = viewer._event_bus.get_last("audio._internals")
+                if result and isinstance(result[0], dict):
+                    return result[0].get(name)
+            return None
+
+        def _audio_startup_settings() -> dict:
+            """audio.startup_volume* as the UI shows them (validated)."""
+            from src.audio import audio_state as _as
+            cfg = viewer._config
+            get = cfg.get if cfg is not None else (lambda k, d=None: d)
+            default = (_as.default_startup_volume(cfg) if cfg is not None
+                       else _as.DEFAULT_STARTUP_VOLUME)
+            mode = get("audio.startup_volume_mode", "default")
+            mode = mode if mode in _as.STARTUP_MODES else "default"
+            cap = _as.clamp_int(get("audio.startup_volume_max"), 0, 100,
+                                _as.DEFAULT_STARTUP_VOLUME_MAX)
+            return {"startup_volume": default, "startup_volume_mode": mode,
+                    "startup_volume_max": cap,
+                    # VOL+/VOL- step (read live by VolumeController) and
+                    # the choices the Audio screen offers.
+                    "volume_step": _as.volume_step_from_config(cfg),
+                    "volume_steps": list(_as.VOLUME_STEPS)}
+
+        def _audio_rear_settings(pw) -> dict:
+            """rear_mode / rear_width / rear_delay_ms (re-validated for the UI)."""
+            from src.audio import audio_state as _as
+            rear = getattr(pw, "rear_settings", None) if pw else None
+            rear = rear if isinstance(rear, dict) else {}
+            return {
+                "rear_mode": _as.valid_rear_mode(rear.get("mode")),
+                "rear_width": _as.clamp_int(rear.get("width"), _as.REAR_WIDTH_MIN,
+                                            _as.REAR_WIDTH_MAX, _as.DEFAULT_REAR_WIDTH),
+                "rear_delay_ms": _as.clamp_int(rear.get("delay_ms"), _as.REAR_DELAY_MIN_MS,
+                                               _as.REAR_DELAY_MAX_MS,
+                                               _as.DEFAULT_REAR_DELAY_MS),
+            }
+
+        def _as_volume(v):
+            return v if isinstance(v, int) and not isinstance(v, bool) else None
+
         @app.route("/api/audio/eq", methods=["GET"])
         def api_audio_eq_get():
+            from src.audio import dsp as _dsp
             from src.audio.pipewire_ctrl import EQ_PRESETS, EQ_FREQUENCIES
             pw = _get_audio_ctrl()
-            return jsonify({
-                "preset": pw.current_eq_preset if pw else "flat",
-                "gains": EQ_PRESETS.get(
-                    pw.current_eq_preset if pw else "flat",
-                    [0] * 10),
+            vol = _get_audio_internal("volume")
+            preset = pw.current_eq_preset if pw else "flat"
+            channels = getattr(pw, "channels_info", None) if pw else None
+            body = {
+                "preset": preset,
+                "gains": list(EQ_PRESETS.get(preset, [0] * 10)),
+                "custom_gains": list(EQ_PRESETS.get("custom", [0] * 10)),
                 "frequencies": EQ_FREQUENCIES,
-                "presets": list(EQ_PRESETS.keys()),
+                # Preset buttons: the JVC set + custom. The legacy names
+                # ("rock", "bass_boost") still load and are still accepted
+                # by POST; they are listed only while one is selected, so
+                # the list has no near-duplicates (and no second bass
+                # boost next to the BASS BOOST effect).
+                "presets": [p for p in EQ_PRESETS
+                            if p not in _dsp.LEGACY_PRESETS or p == preset],
+                # bass / treble: dB (-12..+12, unchanged); mid: JVC steps
+                # -9..+9 of mid_step_db on each of 3 bands (src/audio/dsp.py).
                 "bass": pw.bass if pw else 0,
                 "treble": pw.treble if pw else 0,
+                "tone_unit": _dsp.TONE_UNIT,
+                "mid": getattr(pw, "mid", 0) if pw else 0,
+                "mid_step_db": _dsp.MID_STEP_DB,
                 "fader": pw.fader if pw else 0,
                 "balance": pw.balance if pw else 0,
-            })
+                "channels": channels if isinstance(channels, dict) else
+                {"configured": 2, "active": 2, "quad_failed": False, "card_profile": ""},
+                "volume": _as_volume(getattr(vol, "volume", None)) if vol else None,
+            }
+            body.update(_audio_rear_settings(pw))
+            body.update(_audio_startup_settings())
+            return jsonify(body)
+
+        #: Small JSON bodies only (10 gains + a few numbers).
+        _AUDIO_MAX_BODY = 4096
+
+        def _audio_body():
+            if request.content_length is not None and request.content_length > _AUDIO_MAX_BODY:
+                return None, (jsonify({"ok": False, "error": "too_large"}), 413)
+            data = request.get_json(silent=True)
+            if data is None:
+                data = {}
+            if not isinstance(data, dict):
+                return None, (jsonify({"ok": False, "error": "bad_request"}), 400)
+            return data, None
+
+        def _audio_num(data: dict, key: str, lo: int, hi: int, errors: list):
+            """Whitelisted numeric field: finite int/float (not bool), clamped."""
+            from src.audio.audio_state import clamp_int
+            if key not in data:
+                return None
+            v = clamp_int(data[key], lo, hi)
+            if v is None:
+                errors.append(key)
+            return v
 
         @app.route("/api/audio/eq", methods=["POST"])
         def api_audio_eq_set():
-            pw = _get_audio_ctrl()
-            if not pw:
-                return jsonify({"error": "audio not available"}), 503
-            data = request.get_json(silent=True) or {}
-            ok = True
-            if "preset" in data:
-                ok = pw.apply_eq_preset(data["preset"]) and ok
+            from src.audio import audio_state as _as
+            from src.audio.pipewire_ctrl import EQ_PRESETS
+            data, err = _audio_body()
+            if err:
+                return err
+            # Validate EVERYTHING first (whitelisted fields only; anything
+            # else in the body is ignored), then apply — a bad field must not
+            # leave a half-applied change behind.
+            errors: list = []
+            from src.audio import dsp as _dsp
+            # "user" (the JVC name) is accepted for "custom".
+            preset = _dsp.canonical_preset(data.get("preset")) if "preset" in data else None
+            if "preset" in data and not (isinstance(preset, str) and preset in EQ_PRESETS):
+                errors.append("preset")
+            gains = None
             if "gains" in data:
-                ok = pw.set_custom_gains(data["gains"]) and ok
-            if "bass" in data or "treble" in data:
+                gains = _as.validate_custom_gains(data["gains"])
+                if gains is None:
+                    errors.append("gains")
+            bass = _audio_num(data, "bass", _as.TONE_MIN, _as.TONE_MAX, errors)
+            treble = _audio_num(data, "treble", _as.TONE_MIN, _as.TONE_MAX, errors)
+            mid = _audio_num(data, "mid", _dsp.MID_MIN, _dsp.MID_MAX, errors)
+            fader = _audio_num(data, "fader", _as.FADER_MIN, _as.FADER_MAX, errors)
+            balance = _audio_num(data, "balance", _as.BALANCE_MIN, _as.BALANCE_MAX, errors)
+            rear_mode = None
+            if "rear_mode" in data:
+                rear_mode = _as.valid_rear_mode(data["rear_mode"], None)
+                if rear_mode is None:
+                    errors.append("rear_mode")
+            rear_width = _audio_num(data, "rear_width", _as.REAR_WIDTH_MIN,
+                                    _as.REAR_WIDTH_MAX, errors)
+            rear_delay = _audio_num(data, "rear_delay_ms", _as.REAR_DELAY_MIN_MS,
+                                    _as.REAR_DELAY_MAX_MS, errors)
+            startup = _audio_num(data, "startup_volume", 0, 100, errors)
+            startup_max = _audio_num(data, "startup_volume_max", 0, 100, errors)
+            mode = None
+            if "startup_volume_mode" in data:
+                mode = data["startup_volume_mode"]
+                if mode not in _as.STARTUP_MODES:
+                    errors.append("startup_volume_mode")
+            # A whitelist (audio_state.VOLUME_STEPS), not a clamp: 7 is
+            # rejected rather than silently turned into something else.
+            volume_step = None
+            if "volume_step" in data:
+                volume_step = _as.valid_volume_step(data["volume_step"], None)
+                if volume_step is None:
+                    errors.append("volume_step")
+            if errors:
+                return jsonify({"ok": False, "error": "invalid", "fields": errors}), 400
+
+            # Availability checks also come BEFORE any change: a request that
+            # will fail must not leave the startup settings half-applied.
+            sound_fields = (preset is not None or gains is not None or bass is not None
+                            or treble is not None or mid is not None
+                            or fader is not None or balance is not None
+                            or rear_mode is not None or rear_width is not None
+                            or rear_delay is not None)
+            pw = _get_audio_ctrl()
+            if sound_fields and not pw:
+                return jsonify({"ok": False, "error": "audio not available"}), 503
+            startup_changes = [(k, v) for k, v in (("startup_volume", startup),
+                                                   ("startup_volume_mode", mode),
+                                                   ("startup_volume_max", startup_max),
+                                                   ("volume_step", volume_step))
+                               if v is not None]
+            cfg = viewer._config
+            if startup_changes and cfg is None:
+                return jsonify({"ok": False, "error": "config not available"}), 503
+
+            persisted = None
+            if startup_changes:
+                for k, v in startup_changes:
+                    cfg.set(f"audio.{k}", v)
+                # An old local.yaml override of audio.master_volume would
+                # otherwise win again whenever the new startup_volume equals
+                # the base value (and so is not in the overlay): keep it equal.
+                if startup is not None:
+                    try:
+                        legacy = "master_volume" in (cfg.overlay().get("audio") or {})
+                    except Exception:
+                        legacy = False
+                    if legacy:
+                        cfg.set("audio.master_volume", startup)
+                # Saved at once (atomic), not through the debounced
+                # AudioStateSaver: these are rare, deliberate settings.
+                persisted = _save_config(cfg, "audio startup volume / step")
+
+            ok = True
+            if preset is not None:
+                ok = pw.apply_eq_preset(preset) and ok
+            if gains is not None:
+                ok = pw.set_custom_gains(gains) and ok
+            if bass is not None or treble is not None:
                 ok = pw.set_bass_treble(
-                    data.get("bass", pw.bass),
-                    data.get("treble", pw.treble),
+                    bass if bass is not None else pw.bass,
+                    treble if treble is not None else pw.treble,
                 ) and ok
-            if "fader" in data:
-                ok = pw.set_fader(data["fader"]) and ok
-            if "balance" in data:
-                ok = pw.set_balance(data["balance"]) and ok
-            return jsonify({"ok": ok})
+            if mid is not None:
+                ok = pw.set_mid(mid) and ok
+            if fader is not None:
+                ok = pw.set_fader(fader) and ok
+            if balance is not None:
+                ok = pw.set_balance(balance) and ok
+            if rear_mode is not None or rear_width is not None or rear_delay is not None:
+                ok = pw.set_rear(rear_mode, rear_width, rear_delay) and ok
+            body = {"ok": bool(ok)}
+            if persisted is not None:
+                body["persisted"] = bool(persisted)
+            return jsonify(body)
+
+        # --- JVC-style DSP: effects, HPF, time alignment, volume adjust ---
+        # (src/audio/dsp.py). A route of its own: /api/audio/eq keeps the
+        # EQ / tones / fader / rear it always had.
+
+        def _audio_dsp_choices() -> dict:
+            from src.audio import dsp as _dsp
+            return {
+                "loudness": list(range(_dsp.LOUDNESS_MAX + 1)),
+                "bass_boost": list(range(_dsp.BASS_BOOST_MAX + 1)),
+                "sound_response": list(range(_dsp.SOUND_RESPONSE_MAX + 1)),
+                "sound_lift": list(_dsp.SOUND_LIFT_LEVELS),
+                "space_enhance": list(_dsp.SPACE_LEVELS),
+                "hpf_hz": list(_dsp.HPF_CHOICES),
+                "hpf_slope": list(_dsp.HPF_SLOPES),
+                "dta_position": list(_dsp.DTA_POSITIONS),
+                "dta_car": list(_dsp.DTA_CAR_PRESETS),
+                "dta_distance_cm": [_dsp.DTA_DIST_MIN_CM, _dsp.DTA_DIST_MAX_CM],
+                "dta_gain_db": [_dsp.DTA_GAIN_MIN_DB, _dsp.DTA_GAIN_MAX_DB],
+                "volume_adjust_db": [_dsp.VOLUME_ADJUST_MIN_DB, _dsp.VOLUME_ADJUST_MAX_DB],
+                "volume_adjust_sources": list(_dsp.VOLUME_ADJUST_SOURCES),
+            }
+
+        @app.route("/api/audio/dsp", methods=["GET"])
+        def api_audio_dsp_get():
+            from src.audio import audio_state as _as
+            pw = _get_audio_ctrl()
+            settings = getattr(pw, "dsp_settings", None) if pw else None
+            status = getattr(pw, "dsp_status", None) if pw else None
+            # Re-validated through the load-time repair: the controller is
+            # trusted, but nothing odd may reach the UI either way.
+            body = _as.load_dsp_settings(
+                {f"audio.{k}": v for k, v in settings.items()}
+                if isinstance(settings, dict) else {})
+            body["status"] = status if isinstance(status, dict) else None
+            body["choices"] = _audio_dsp_choices()
+            return jsonify(body)
+
+        @app.route("/api/audio/dsp", methods=["POST"])
+        def api_audio_dsp_set():
+            from src.audio import audio_state as _as
+            data, err = _audio_body()
+            if err:
+                return err
+            # Whitelisted fields only (anything else is ignored, like
+            # /api/audio/eq); everything validated before anything changes.
+            fields = {k: data[k] for k in _as.DSP_KEYS if k in data}
+            errors = _as.dsp_change_errors(fields)
+            reset = None
+            if "dta_reset" in data:
+                reset = data["dta_reset"]
+                if reset is not True and reset is not False:
+                    errors.append("dta_reset")
+            if errors:
+                return jsonify({"ok": False, "error": "invalid", "fields": errors}), 400
+            pw = _get_audio_ctrl()
+            if (fields or reset) and not pw:
+                return jsonify({"ok": False, "error": "audio not available"}), 503
+            ok = True
+            if fields:
+                ok = pw.set_dsp(**fields) and ok
+            if reset:
+                ok = pw.dta_reset() and ok
+            return jsonify({"ok": bool(ok)})
 
         @app.route("/api/audio/volume", methods=["POST"])
         def api_audio_volume_set():
-            data = request.get_json(silent=True) or {}
-            if viewer._event_bus:
-                internals = viewer._event_bus.get_last("audio._internals")
-                if internals and internals[0]:
-                    vol_ctrl = internals[0].get("volume")
-                    if vol_ctrl:
-                        if "volume" in data:
-                            vol_ctrl.set_volume(int(data["volume"]))
-                        if "mute" in data:
-                            if data["mute"]:
-                                vol_ctrl.mute()
-                            else:
-                                vol_ctrl.unmute()
-                        return jsonify({"ok": True})
+            from src.audio.audio_state import clamp_int
+            data, err = _audio_body()
+            if err:
+                return err
+            volume = None
+            if "volume" in data:
+                volume = clamp_int(data["volume"], 0, 100)
+                if volume is None:
+                    return jsonify({"ok": False, "error": "invalid",
+                                    "fields": ["volume"]}), 400
+            mute = None
+            if "mute" in data:
+                if not isinstance(data["mute"], bool):
+                    return jsonify({"ok": False, "error": "invalid",
+                                    "fields": ["mute"]}), 400
+                mute = data["mute"]
+            vol_ctrl = _get_audio_internal("volume")
+            if vol_ctrl:
+                if volume is not None:
+                    vol_ctrl.set_volume(volume)
+                if mute is not None:
+                    if mute:
+                        vol_ctrl.mute()
+                    else:
+                        vol_ctrl.unmute()
+                return jsonify({"ok": True})
             return jsonify({"error": "audio not available"}), 503
 
         # --- Boot mode API ---
@@ -3741,6 +4505,8 @@ class WebViewer:
                 "auto_restart": auto_restart,
                 "timeout": timeout,
                 "status": status,
+                # Settings → "Obraz Android Auto".
+                "picture": viewer._aa_settings(),
             })
 
         @app.route("/api/aa/config", methods=["POST"])
@@ -5420,7 +6186,8 @@ class WebViewer:
         # cannot take the entry right now.
         _FUEL_BAD_INPUT = ("bad_request", "litres_required", "litres_range", "price_range",
                            "odometer_range", "odometer_backwards", "bad_full",
-                           "note_too_long")
+                           "note_too_long", "odometer_required", "odometer_jump",
+                           "manual_range")
 
         def _fuel_body():
             if request.content_length is not None and request.content_length > _FUEL_MAX_BODY:
@@ -5442,33 +6209,36 @@ class WebViewer:
 
         _FUEL_UNSET = object()
 
-        def _fuel_reserve(now: float):
+        def _fuel_reserve(now: float, slot: str = "fuel"):
             """Check and take the fuel rate-limit slot in one step.
 
             Flask is threaded: check-then-record after fuel.add() let two
             overlapping taps both pass and store the refuel twice. Returns
-            (429 response or None, previous slot value for _fuel_release)."""
+            (429 response or None, previous slot value for _fuel_release).
+            ``slot``: refuels, odometer readings ("fuel_odo") and the
+            settings ("fuel_settings") are limited separately — a reading
+            typed right after a refuel must not be a 429."""
             with viewer._crash_lock:
-                last = viewer._crash_last.get("fuel")
+                last = viewer._crash_last.get(slot)
                 if last is not None and 0 <= now - last < _FUEL_MIN_INTERVAL_S:
                     wait = int(_FUEL_MIN_INTERVAL_S - (now - last)) + 1
                     res = jsonify({"ok": False, "error": "too many requests",
                                    "retry_after": wait})
                     res.headers["Retry-After"] = str(wait)
                     return (res, 429), _FUEL_UNSET
-                viewer._crash_last["fuel"] = now
+                viewer._crash_last[slot] = now
                 return None, (last if last is not None else _FUEL_UNSET)
 
-        def _fuel_release(previous, now: float) -> None:
+        def _fuel_release(previous, now: float, slot: str = "fuel") -> None:
             """Give the slot back after a refused entry, so the corrected
             retry (e.g. the confirm_odometer second save) is not a 429."""
             with viewer._crash_lock:
-                if viewer._crash_last.get("fuel") != now:
+                if viewer._crash_last.get(slot) != now:
                     return          # another request took it meanwhile
                 if previous is _FUEL_UNSET:
-                    viewer._crash_last.pop("fuel", None)
+                    viewer._crash_last.pop(slot, None)
                 else:
-                    viewer._crash_last["fuel"] = previous
+                    viewer._crash_last[slot] = previous
 
         @app.route("/api/fuel/refuel", methods=["POST"])
         def api_fuel_refuel():
@@ -5530,6 +6300,222 @@ class WebViewer:
                 return _fuel_error(str(result.get("error") or "bad_request"))
             return jsonify({"ok": True})
 
+        def _fuel_reading_json(r: Any) -> Optional[dict]:
+            """One odometer reading → id, ts and km only."""
+            if not isinstance(r, dict):
+                return None
+            rid = r.get("id")
+            if isinstance(rid, bool) or not isinstance(rid, int) or rid < 1:
+                return None
+            km = _fuel_num(r.get("odometer_km"), 0, 1e7, 1)
+            if km is None:
+                return None
+            return {"id": rid, "ts": _fuel_num(r.get("ts"), 0, 1e11, 0), "odometer_km": km}
+
+        @app.route("/api/fuel/odometer", methods=["POST"])
+        def api_fuel_odometer():
+            """"Licznik" on A3: ``{odometer_km, confirm_odometer?}`` (number or
+            string with ","/"."). Kiosk only, its own rate-limit slot. 201
+            with the reading and ``warnings`` (odometer_backwards,
+            odometer_jump, clock_behind); 400 odometer_required /
+            odometer_range / odometer_backwards / odometer_jump (the last two
+            are saved on a retry with ``confirm_odometer: true``)."""
+            refused = _crash_kiosk_only("entering the odometer")
+            if refused is not None:
+                return refused
+            fuel = _fuel_log.get_fuel_log(viewer._event_bus)
+            if fuel is None:
+                return jsonify({"ok": False, "error": "not_running"}), 409
+            data, err = _fuel_body()
+            if err is not None:
+                return err
+            # Whitelist: nothing else from the body reaches the module.
+            clean = {"odometer_km": data.get("odometer_km"),
+                     "confirm_odometer": data.get("confirm_odometer") is True}
+            now = time.monotonic()
+            limited, previous = _fuel_reserve(now, "fuel_odo")
+            if limited is not None:
+                return limited
+            try:
+                result = fuel.add_odometer(clean)
+            except Exception:
+                _fuel_release(previous, now, "fuel_odo")
+                raise
+            if not result.get("ok"):
+                _fuel_release(previous, now, "fuel_odo")
+                return _fuel_error(str(result.get("error") or "bad_request"))
+            warnings = [w for w in result.get("warnings") or []
+                        if w in ("odometer_backwards", "odometer_jump", "clock_behind")]
+            return jsonify({"ok": True, "reading": _fuel_reading_json(result.get("reading")),
+                            "warnings": warnings}), 201
+
+        @app.route("/api/fuel/odometer/<int:reading_id>", methods=["DELETE"])
+        def api_fuel_odometer_delete(reading_id):
+            """Delete the NEWEST odometer reading (older → 409 not_last).
+            Kiosk only, its own rate-limit slot: undoing a typo right after
+            saving it must not be a 429 (only the newest row can go)."""
+            refused = _crash_kiosk_only("deleting an odometer reading")
+            if refused is not None:
+                return refused
+            fuel = _fuel_log.get_fuel_log(viewer._event_bus)
+            if fuel is None:
+                return jsonify({"ok": False, "error": "not_running"}), 409
+            if reading_id > _MAX_TRIP_ID:
+                return jsonify({"ok": False, "error": "not_found"}), 404
+            now = time.monotonic()
+            limited, previous = _fuel_reserve(now, "fuel_odo_del")
+            if limited is not None:
+                return limited
+            try:
+                result = fuel.delete_odometer(reading_id)
+            except Exception:
+                _fuel_release(previous, now, "fuel_odo_del")
+                raise
+            if not result.get("ok"):
+                _fuel_release(previous, now, "fuel_odo_del")
+                return _fuel_error(str(result.get("error") or "bad_request"))
+            return jsonify({"ok": True})
+
+        @app.route("/api/fuel/settings", methods=["POST"])
+        def api_fuel_settings():
+            """Manual consumption ``{manual_l100: number | "6,5" | null}``
+            (2–30 l/100; null or "" clears it). Kiosk only, its own slot.
+            Saved to config/local.yaml (BCMConfig.set + save: atomic, keeps
+            a .bak — engine-off is a power cut) and applied live when the
+            module runs. ``persisted`` false = in memory only."""
+            refused = _crash_kiosk_only("changing the fuel settings")
+            if refused is not None:
+                return refused
+            data, err = _fuel_body()
+            if err is not None:
+                return err
+            if set(data) != {"manual_l100"}:
+                return jsonify({"ok": False, "error": "bad_request"}), 400
+            value, error = _fuel_log.parse_manual_l100(data.get("manual_l100"))
+            if error:
+                return jsonify({"ok": False, "error": error}), 400
+            cfg = viewer._config
+            if cfg is None:
+                return jsonify({"ok": False, "error": "no_config"}), 503
+            now = time.monotonic()
+            limited, _previous = _fuel_reserve(now, "fuel_settings")
+            if limited is not None:
+                return limited
+            cfg.set("fuel_log.manual_l100", value)
+            persisted = _save_config(cfg, "fuel settings")
+            fuel = _fuel_log.get_fuel_log(viewer._event_bus)
+            applied = False
+            if fuel is not None:
+                try:
+                    applied = bool(fuel.set_manual_l100(value).get("ok"))
+                except Exception:
+                    log.exception("Applying the manual consumption failed")
+            return jsonify({"ok": True, "manual_l100": value, "persisted": persisted,
+                            "applied": applied})
+
+        # ── Pro Micro: OSD homing, gauge calibration (kiosk only) ─────────
+
+        @app.route("/api/brightness/osd_home", methods=["POST"])
+        def api_brightness_osd_home():
+            """Settings "Kalibruj (zeruj)": the OSD backend forgets its
+            counted panel level and re-homes. Kiosk only, one per
+            _OSD_HOME_MIN_INTERVAL_S (each one sweeps the backlight)."""
+            refused = _crash_kiosk_only("re-homing the screen brightness")
+            if refused is not None:
+                return refused
+            ctrl = _brightness.get_brightness_controller()
+            if ctrl is None:
+                return jsonify({"ok": False, "error": "not_running"}), 409
+            now = time.monotonic()
+            with viewer._crash_lock:
+                last = viewer._crash_last.get("osd_home")
+                if last is not None and 0 <= now - last < _OSD_HOME_MIN_INTERVAL_S:
+                    wait = int(_OSD_HOME_MIN_INTERVAL_S - (now - last)) + 1
+                    res = jsonify({"ok": False, "error": "too many requests",
+                                   "retry_after": wait})
+                    res.headers["Retry-After"] = str(wait)
+                    return res, 429
+                viewer._crash_last["osd_home"] = now
+            if not ctrl.request_osd_home():
+                return jsonify({"ok": False, "error": "not_osd"}), 409
+            return jsonify({"ok": True})
+
+        @app.route("/api/gauges/fuel_point", methods=["POST"])
+        def api_gauges_fuel_point():
+            """``{point: empty|reserve|half|full|clear}``: the median of the
+            last 30 s of the fuel gauge ratio becomes that calibration point
+            (``clear`` drops them all). Kiosk only, own rate-limit slot.
+            Saved to ``fuel_sender.gauge_points`` in config/local.yaml."""
+            refused = _crash_kiosk_only("calibrating the fuel gauge")
+            if refused is not None:
+                return refused
+            data, err = _fuel_body()
+            if err is not None:
+                return err
+            point = data.get("point")
+            if set(data) != {"point"} or not isinstance(point, str) \
+                    or point not in _fuel_sender.GAUGE_POINTS + ("clear",):
+                return jsonify({"ok": False, "error": "bad_point"}), 400
+            sender = _fuel_sender.get_fuel_sender()
+            if sender is None:
+                return jsonify({"ok": False, "error": "not_running"}), 409
+            cfg = viewer._config
+            if cfg is None:
+                return jsonify({"ok": False, "error": "no_config"}), 503
+            now = time.monotonic()
+            limited, previous = _fuel_reserve(now, "gauge_fuel")
+            if limited is not None:
+                return limited
+            result = sender.clear_points() if point == "clear" else sender.record_point(point)
+            if not result.get("ok"):
+                _fuel_release(previous, now, "gauge_fuel")
+                error = result.get("error")
+                return jsonify({"ok": False, "error": error if error in _GAUGE_ERRORS
+                                else "bad_request"}), 409 if error == "no_reading" else 400
+            points = {k: v for k, v in (result.get("points") or {}).items()
+                      if k in _fuel_sender.GAUGE_POINTS}
+            cfg.set(_fuel_sender.GAUGE_POINTS_CFG, points)
+            persisted = _save_config(cfg, "fuel gauge calibration")
+            return jsonify({"ok": True, "points": points, "persisted": persisted})
+
+        @app.route("/api/gauges/coolant", methods=["POST"])
+        def api_gauges_coolant():
+            """``{action: cold|warm|clear}``: coolant gauge calibration —
+            ``cold`` = outside temperature (only after a long stop), ``warm``
+            = coolant_gauge.warm_c (88 °C, needle in its usual place after a
+            long drive). Kiosk only, own slot; saved to coolant_gauge.cold /
+            .warm in config/local.yaml."""
+            refused = _crash_kiosk_only("calibrating the coolant gauge")
+            if refused is not None:
+                return refused
+            data, err = _fuel_body()
+            if err is not None:
+                return err
+            action = data.get("action")
+            if set(data) != {"action"} or action not in ("cold", "warm", "clear"):
+                return jsonify({"ok": False, "error": "bad_action"}), 400
+            cg = _coolant_gauge.get_coolant_gauge()
+            if cg is None:
+                return jsonify({"ok": False, "error": "not_running"}), 409
+            cfg = viewer._config
+            if cfg is None:
+                return jsonify({"ok": False, "error": "no_config"}), 503
+            now = time.monotonic()
+            limited, previous = _fuel_reserve(now, "gauge_coolant")
+            if limited is not None:
+                return limited
+            result = cg.record(action)
+            if not result.get("ok"):
+                _fuel_release(previous, now, "gauge_coolant")
+                error = result.get("error")
+                return jsonify({"ok": False, "error": error if error in _GAUGE_ERRORS
+                                else "bad_request"}), 409 if error in ("no_reading",
+                                                                       "no_ambient") else 400
+            cfg.set("coolant_gauge.cold", result.get("cold"))
+            cfg.set("coolant_gauge.warm", result.get("warm"))
+            persisted = _save_config(cfg, "coolant gauge calibration")
+            return jsonify({"ok": True, "persisted": persisted})
+
         @app.route("/api/fuel/log")
         def api_fuel_log():
             """Refuels, newest first, with the interval each full fill closes,
@@ -5543,6 +6529,7 @@ class WebViewer:
             limit = _clamp_limit(request.args.get("limit"))
             try:
                 rows = fuel.list_refuels(limit)
+                readings = fuel.list_odometer(limit)
                 stats = fuel.stats()
             except Exception:
                 log.exception("Reading the refuel log failed")
@@ -5553,7 +6540,9 @@ class WebViewer:
                 item = _fuel_refuel_json({**r, "interval": intervals.get(r.get("id"))})
                 if item is not None:
                     out.append(item)
-            return jsonify({"refuels": out, "stats": _fuel_log_summary(viewer._config, stats)})
+            odo = [x for x in (_fuel_reading_json(r) for r in readings) if x is not None]
+            return jsonify({"refuels": out, "odometer_readings": odo,
+                            "stats": _fuel_log_summary(viewer._config, stats)})
 
         # --- Trips + GPX (src/location/tracker.py) ---
 

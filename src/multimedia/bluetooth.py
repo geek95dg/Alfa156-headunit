@@ -19,6 +19,7 @@ from typing import Any, Optional
 
 from src.core.event_bus import EventBus
 from src.core.logger import get_logger
+from src.multimedia.contact_lookup import DIAL_SEPARATORS_RE, ContactResolver
 
 log = get_logger("multimedia.bluetooth")
 
@@ -706,6 +707,8 @@ _CALL_STATE_PRIORITY = {"incoming": 3, "ringing": 2, "active": 1}
 
 _CALL_NUMBER_MAX = 32
 _CALL_NAME_MAX = 64
+#: VoiceCall.LineIdentification of a call whose number the caller withheld.
+_OFONO_WITHHELD = "withheld"
 
 
 def map_ofono_call_state(state: Any) -> Optional[str]:
@@ -731,8 +734,9 @@ def sanitize_call_text(value: Any, limit: int) -> str:
 #: What a dial string may contain after separators are dropped: digits and
 #: the keypad's + * # (oFono validates the number itself as well).
 _DIAL_NUMBER_RE = re.compile(r"^[0-9+*#]{1,%d}$" % _CALL_NUMBER_MAX)
-#: Visual separators phonebooks use ("+48 600-123-456", "(22) 123 45 67").
-_DIAL_SEPARATORS_RE = re.compile(r"[\s\-().\/]")
+#: Visual separators phonebooks use ("+48 600-123-456", "(22) 123 45 67");
+#: shared with contact_lookup so the dialer and caller ID agree.
+_DIAL_SEPARATORS_RE = DIAL_SEPARATORS_RE
 
 
 def normalize_dial_number(value: Any) -> str:
@@ -855,13 +859,16 @@ _E164_RE = re.compile(r"^\+[1-9][0-9]{7,14}$")
 
 
 def _log_number(number: str, origin: str = "") -> str:
-    """A dialled number as it may go into the log. The 112 button's test
-    number (call112 test mode) is a private person's number kept only in
-    local.yaml — masked like call112.mask_number (``+48...599``); 112 itself
-    and ordinary dials from the phone screen stay as they are."""
-    if origin == CALL112_ORIGIN and number != CALL112_NUMBER:
-        return f"{number[:3]}...{number[-3:]}" if len(number) > 6 else "..."
-    return number
+    """A dialled number as it may go into the log (written to disk).
+
+    Every real number is masked like call112.mask_number (``+48...599``):
+    the 112 button's test number is a private person's number kept only in
+    local.yaml, and an ordinary dial from the phone screen is usually one of
+    the driver's contacts. Short codes (112, 997, ``*100#``) stay readable —
+    they identify nobody and matter when a dial is debugged."""
+    if number == CALL112_NUMBER or (origin != CALL112_ORIGIN and len(number) < 7):
+        return number
+    return mask_call_number(number)
 #: A Bluetooth address as authenticated_peers() returns it.
 _MAC_RE = re.compile(r"^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")
 #: bt.phone_status registration states meaning "no cellular network".
@@ -928,10 +935,27 @@ def aggregate_calls(calls: dict[str, dict]) -> tuple[str, dict]:
     if best is None:
         return "idle", {}
     state, props = best
-    return state, {
-        "number": sanitize_call_text(props.get("LineIdentification"), _CALL_NUMBER_MAX),
-        "name": sanitize_call_text(props.get("Name"), _CALL_NAME_MAX),
-    }
+    number = sanitize_call_text(props.get("LineIdentification"), _CALL_NUMBER_MAX)
+    info = {"number": number,
+            "name": sanitize_call_text(props.get("Name"), _CALL_NAME_MAX)}
+    if number.lower() == _OFONO_WITHHELD:
+        # CLIR: oFono's literal text, not a number. The UI translates the
+        # flag ("Numer zastrzeżony"); nothing must try to dial or resolve it.
+        info["number"] = ""
+        info["withheld"] = True
+    return state, info
+
+
+def mask_call_number(number: Any) -> str:
+    """A caller/callee number as it may go into the log: ``+48...456``.
+
+    The log is written to disk on the head unit; a full number of the
+    driver's contacts is personal data (like _log_number for the 112 test
+    number).
+    """
+    if not isinstance(number, str) or not number:
+        return "?"
+    return f"{number[:3]}...{number[-3:]}" if len(number) > 6 else "..."
 
 
 class OfonoCallTracker:
@@ -940,7 +964,7 @@ class OfonoCallTracker:
     Publishes on transitions only:
 
     * ``bt.call_state`` incoming|ringing|active|idle and ``bt.call_info``
-      ``{number, name}``;
+      ``{number, name}`` (plus ``withheld: True`` for a CLIR call);
     * entering ``incoming``: ``bt.call_incoming``;
     * back to idle (last call gone): ``bt.call_ended`` and an empty
       ``bt.call_info``.
@@ -955,13 +979,24 @@ class OfonoCallTracker:
     (receivers and name watch registered, GLib loop running). A tracker that
     is not fed must not "correct" the UI to idle — see reconcile().
 
+    ``name_resolver`` (optional, ``number -> name``; ContactResolver.lookup)
+    fills ``name`` from the phonebook when oFono has none — Android's HFP
+    gateway sends no CNAP, so oFono's ``Name`` is nearly always empty. A
+    non-empty oFono ``Name`` (real CNAP) wins. :meth:`refresh` re-resolves
+    when the phonebook arrives during a call.
+
     Thread-safe: the GLib loop thread feeds it, the BluetoothManager's
     command handlers read it.
     """
 
-    def __init__(self, event_bus: Any) -> None:
+    def __init__(self, event_bus: Any, name_resolver: Optional[Any] = None) -> None:
         self._bus = event_bus
+        self._resolver = name_resolver
         self._lock = threading.Lock()
+        # Serialises _update (snapshot -> resolve -> store) without holding
+        # _lock while the resolver runs: modem/call bookkeeping never waits
+        # on a phonebook lookup.
+        self._update_lock = threading.Lock()
         self._calls: dict[str, dict] = {}
         self._modems: dict[str, list[str]] = {}
         # VoiceCallManager.EmergencyNumbers per modem (see emergency_numbers).
@@ -1083,28 +1118,66 @@ class OfonoCallTracker:
 
     # ── publishing ────────────────────────────────────────────────────────
 
+    def _resolve_name(self, info: dict) -> dict:
+        """Fill an empty ``name`` from the phonebook. Never raises: a lookup
+        failure must not stop the call from being published."""
+        resolver = self._resolver
+        if resolver is None or info.get("name") or not info.get("number"):
+            return info
+        try:
+            name = sanitize_call_text(resolver(info["number"]), _CALL_NAME_MAX)
+        except Exception:
+            log.debug("Caller ID lookup failed", exc_info=True)
+            return info
+        if name:
+            info = dict(info, name=name)
+        return info
+
+    def refresh(self) -> None:
+        """Re-resolve the caller's name (the phonebook changed). Publishes
+        ``bt.call_info`` only when the name actually changed; nothing while
+        idle."""
+        if self.state == "idle":
+            return
+        self._update()
+
     def _update(self) -> None:
-        with self._lock:
-            calls = {p: dict(c) for p, c in self._calls.items()}
-            previous, previous_info = self._state, self._info
+        with self._update_lock:
+            with self._lock:
+                calls = {p: dict(c) for p, c in self._calls.items()}
             state, info = aggregate_calls(calls)
-            self._state, self._info = state, info
-        if state == previous and info == previous_info:
-            return
-        bus = self._bus
-        if state == "idle":
-            bus.publish("bt.call_state", "idle")
-            bus.publish("bt.call_info", {})
-            if previous != "idle":
-                log.info("Call ended (oFono)")
-                bus.publish("bt.call_ended", True)
-            return
-        bus.publish("bt.call_info", dict(info))
-        if state != previous:
-            bus.publish("bt.call_state", state)
-            log.info("Call %s (oFono): %s", state, info.get("name") or info.get("number") or "?")
-            if state == "incoming":
-                bus.publish("bt.call_incoming", True)
+            if state != "idle":
+                # Outside _lock: the resolver takes its own lock and reads
+                # the event bus.
+                info = self._resolve_name(info)
+            with self._lock:
+                previous, previous_info = self._state, self._info
+                self._state, self._info = state, info
+            # Publish while still holding _update_lock: refresh() runs on the
+            # event-bus thread and call_added/removed on the GLib thread, so
+            # releasing first would let a stale publish land after a newer
+            # one (e.g. caller info re-published after the hang-up).
+            # EventBus.publish never blocks and no bt.call_* subscriber calls
+            # back into the tracker, so this cannot deadlock.
+            if state == previous and info == previous_info:
+                return
+            bus = self._bus
+            if state == "idle":
+                bus.publish("bt.call_state", "idle")
+                bus.publish("bt.call_info", {})
+                if previous != "idle":
+                    log.info("Call ended (oFono)")
+                    bus.publish("bt.call_ended", True)
+                return
+            bus.publish("bt.call_info", dict(info))
+            if state != previous:
+                bus.publish("bt.call_state", state)
+                # Never the name or the full number: the log goes to disk.
+                log.info("Call %s (oFono): %s%s", state,
+                         "withheld" if info.get("withheld") else mask_call_number(info.get("number")),
+                         " (contact)" if info.get("name") else "")
+                if state == "incoming":
+                    bus.publish("bt.call_incoming", True)
 
     def reconcile(self) -> None:
         """Re-publish the real state if an optimistic UI publish disagrees.
@@ -1175,6 +1248,8 @@ class BluetoothManager:
         # monitor is up — no D-Bus/oFono on dev machines and in tests.
         self._call_tracker: Optional[OfonoCallTracker] = None
         self._ofono_warned: set[str] = set()
+        # Caller ID: number -> name from the latest bt.contacts (PBAP).
+        self._contact_resolver = ContactResolver(event_bus)
         # Call commands (dial / answer / hangup, see _submit_call): oFono's
         # D-Bus calls run one after another on ONE worker thread ("bt-call"),
         # never on the event-bus dispatcher. One thread, in order: a hang-up
@@ -1213,6 +1288,9 @@ class BluetoothManager:
         # in-process wakes — ignition re-asserted / display back on without
         # a service bounce — so the user never has to tap Connect manually.
         self._event_bus.subscribe("power.modules_start", self._on_power_wake)
+        # Phonebook pulled (or served from cache) during a call: fill in the
+        # caller's name now instead of only at the next oFono signal.
+        self._event_bus.subscribe("bt.contacts", self._on_contacts_changed)
 
     def _check_availability(self) -> None:
         """Check if Bluetooth is available (retries up to 5 times)."""
@@ -2085,8 +2163,10 @@ class BluetoothManager:
         ``bt.dial_result``. True when the dial was queued."""
         number = normalize_dial_number(value)
         if not number:
-            log.warning("HFP dial refused: not a phone number (%r)",
-                        sanitize_call_text(value, _CALL_NUMBER_MAX))
+            # Only the length: a rejected value can still be a contact's full
+            # number (e.g. with an extension) and the log goes to disk.
+            log.warning("HFP dial refused: not a phone number (%d chars)",
+                        len(value) if isinstance(value, str) else 0)
             self._dial_failed("", "invalid", revert=False, origin=origin)
             return False
         with self._dial_lock:
@@ -2101,7 +2181,8 @@ class BluetoothManager:
         self._hfp_active = True
         self._event_bus.publish("bt.hfp_active", True)
         self._event_bus.publish("bt.call_state", "ringing")
-        self._event_bus.publish("bt.call_info", {"number": number, "name": ""})
+        self._event_bus.publish("bt.call_info",
+                                {"number": number, "name": self._lookup_name(number)})
         if not self._submit_call("dial", (number, origin)):
             # Never stay "busy" when the dial cannot even be queued.
             self._dial_done()
@@ -2486,7 +2567,8 @@ class BluetoothManager:
             return False
         if self._call_tracker is not None:
             return True
-        tracker = OfonoCallTracker(self._event_bus)
+        tracker = OfonoCallTracker(self._event_bus,
+                                   name_resolver=self._contact_resolver.lookup)
         self._call_tracker = tracker
 
         def _seed(bus) -> None:
@@ -2602,6 +2684,24 @@ class BluetoothManager:
         self._event_bus.subscribe("bt.connected", self._on_bt_connected_ofono)
         threading.Thread(target=_monitor, daemon=True, name="bt-ofono-monitor").start()
         return True
+
+    def _lookup_name(self, number: str) -> str:
+        """Phonebook name for a dialled number, ``''`` if unknown. Never raises."""
+        try:
+            return sanitize_call_text(self._contact_resolver.lookup(number), _CALL_NAME_MAX)
+        except Exception:
+            log.debug("Caller ID lookup failed", exc_info=True)
+            return ""
+
+    def _on_contacts_changed(self, topic: str, value: Any, timestamp: float) -> None:
+        """bt.contacts arrived: re-resolve the name of a call in progress."""
+        tracker = self._call_tracker
+        if tracker is None or tracker.state == "idle":
+            return
+        try:
+            tracker.refresh()
+        except Exception:
+            log.debug("Caller ID refresh failed", exc_info=True)
 
     def _on_bt_connected_ofono(self, topic: str, value: Any, timestamp: float) -> None:
         """Phone connected: oFono should have a voice modem shortly after."""

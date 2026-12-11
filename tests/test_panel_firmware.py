@@ -1,7 +1,8 @@
-"""Pro Micro v8.6: knob panel on A6, long PLAY → sleep, stalk → next screen.
+"""Pro Micro v8.6+: knob panel on A6, long PLAY → sleep, stalk → next screen.
 
 * arduino/rotary_encoder/press_logic.h — host harness (g++), the same one
-  ``make -C arduino rotary_encoder-test`` runs;
+  ``make -C arduino rotary_encoder-test`` runs (the v8.7 headers have their
+  own harnesses, tests/test_promicro_firmware.py);
 * the sketch — static checks (pins, keys, EEPROM layout) and a host
   ``g++ -fsyntax-only`` pass with tiny stand-ins for Arduino/HID-Project;
 * BCM side — F13/F14 mapping, the sleep request (guards, debounce, argv,
@@ -53,7 +54,8 @@ def test_press_logic_host_harness(tmp_path):
 def test_makefile_runs_the_harness():
     mk = (REPO / "arduino" / "Makefile").read_text(encoding="utf-8")
     assert re.search(r"^test: .*\brotary_encoder-test\b", mk, flags=re.M)
-    assert "rotary_encoder/test/test_press_logic.cpp" in mk
+    assert re.search(r"^ROTARY_HOST_TESTS := .*\bpress_logic\b", mk, flags=re.M)
+    assert "rotary_encoder/test/test_$$t.cpp" in mk
 
 
 class TestSketch:
@@ -91,11 +93,14 @@ class TestSketch:
         table = re.search(r"PANEL_R_OHM\[PANEL_BUTTON_COUNT\] = \{(.*?)\};", code, re.S).group(1)
         assert len(re.findall(r"\d+", table)) == 9          # one entry per button
         assert "#define PANEL_PULLUP_OHM 1000UL" in code
-        assert "r == 0 ? ADC_UNSET" in code                 # not measured → never matches
-        assert "if (p.values[i] == ADC_UNSET) continue;" in code
+        # not measured (0 Ω) → LADDER_ADC_UNSET → never matches (ladder_logic.h)
+        lad = (SKETCH_DIR / "ladder_logic.h").read_text(encoding="utf-8")
+        assert "if (r == 0 ||" in lad and "return LADDER_ADC_UNSET;" in lad
+        assert "if (values[i] == LADDER_ADC_UNSET) continue;" in lad
+        assert "ladderFromOhms(p.ohms, p.values, p.count, p.pullup);" in code
         # setup: table first, then EEPROM (CAL2) may override
         setup = code.split("void setup() {", 1)[1]
-        assert setup.index("panelFromOhms();") < setup.index("loadCalibration();")
+        assert setup.index("podFromOhms(panelPod);") < setup.index("loadPod(panelPod);")
 
     @pytest.mark.parametrize("ohm, adc", [(1, 1), (470, 327), (1000, 512), (14660, 958)])
     def test_ohm_to_adc_formula(self, ohm, adc):
@@ -106,75 +111,22 @@ class TestSketch:
         code = _code(ino)
         assert "#define PLAY_LONG_MS 2000" in code
         assert re.search(r"ev == PRESS_LONG\)\s*\{.*?tapKey\(KEY_F13\)", code, re.S)
-        assert "Keyboard.press(KEY_F14)" in code
+        assert "tapKey(KEY_F14)" in code
         # F10 (old power toggle) is not sent by anything any more
         assert "KEY_F10" not in code
 
     def test_serial_commands(self, ino):
+        parser = (SKETCH_DIR / "cmd_parse.h").read_text(encoding="utf-8")
         code = _code(ino)
-        for cmd in ("CAL", "CAL2", "ADC2", "RESET2", "VAL2"):
-            assert f'equalsIgnoreCase("{cmd}")' in code
+        for cmd, typ in (("CAL", "CMD_CAL"), ("CAL2", "CMD_CAL2"), ("ADC2", "CMD_ADC2"),
+                         ("RESET2", "CMD_RESET2"), ("VAL2", "CMD_VAL2")):
+            assert f'{{"{cmd}", {typ}}}' in parser
+            assert f"case {typ}:" in code
 
 
-_STUBS = {
-    "Arduino.h": """
-#pragma once
-#include <stdint.h>
-#include <stdlib.h>
-class __FlashStringHelper;
-#define F(s) (reinterpret_cast<const __FlashStringHelper*>(s))
-enum { LOW = 0, HIGH = 1, INPUT = 0, OUTPUT = 1, INPUT_PULLUP = 2, CHANGE = 1 };
-enum { A0 = 18, A1, A2, A3, A4, A5, A6 = 24 };
-struct String { void trim() {} bool equalsIgnoreCase(const char*) const { return false; } };
-struct SerialStub {
-  void begin(long) {} void setTimeout(long) {}
-  int available() { return 0; }
-  String readStringUntil(char) { return String(); }
-  template <class T> void print(T) {}
-  template <class T> void println(T) {}
-  void println() {}
-};
-extern SerialStub Serial;
-void pinMode(uint8_t, uint8_t); int digitalRead(uint8_t); int analogRead(uint8_t);
-void delayMicroseconds(unsigned int); void delay(unsigned long); unsigned long millis();
-int digitalPinToInterrupt(int); void attachInterrupt(int, void(*)(), int);
-""",
-    "avr/wdt.h": "#pragma once\n#define WDTO_2S 7\nvoid wdt_disable(); void wdt_enable(int); void wdt_reset();\n",
-    "HID-Project.h": """
-#pragma once
-#include <stdint.h>
-enum KeyboardKeycode : uint8_t { KEY_HOME, KEY_F5, KEY_F6, KEY_F7, KEY_F8, KEY_F9, KEY_F13,
-  KEY_F14, KEY_RETURN, KEY_BACKSPACE, KEY_UP_ARROW, KEY_DOWN_ARROW };
-enum ConsumerKeycode : uint16_t { MEDIA_VOLUME_UP, MEDIA_VOLUME_DOWN, MEDIA_VOLUME_MUTE,
-  MEDIA_NEXT, MEDIA_PREVIOUS, MEDIA_PLAY_PAUSE };
-struct KB { void begin() {} void press(KeyboardKeycode) {} void release(KeyboardKeycode) {} };
-struct CS { void begin() {} void write(ConsumerKeycode) {} };
-extern KB Keyboard; extern CS Consumer;
-""",
-    "EEPROM.h": "#pragma once\n#include <stdint.h>\n"
-                "struct EE { uint8_t read(int) { return 0; } void write(int, uint8_t) {} };\n"
-                "extern EE EEPROM;\n",
-}
-
-
-@pytest.mark.parametrize("defines", [(), ("-DSTALK_F9",),
-                                     ("-DFEATURE_ENCODER", "-DFEATURE_BUTTONS",
-                                      "-DFEATURE_MUSIC", "-DFEATURE_LIGHT")])
-def test_sketch_host_syntax(tmp_path, defines):
-    gxx = shutil.which("g++")
-    if not gxx:
-        pytest.skip("g++ not available")
-    for name, body in _STUBS.items():
-        p = tmp_path / name
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(body, encoding="utf-8")
-    src = tmp_path / "rotary_encoder.cpp"
-    src.write_text("#include <Arduino.h>\n" + SKETCH.read_text(encoding="utf-8"),
-                   encoding="utf-8")
-    res = subprocess.run([gxx, "-std=gnu++11", "-Wall", "-fsyntax-only", f"-I{tmp_path}",
-                          f"-I{SKETCH_DIR}", *defines, str(src)],
-                         capture_output=True, text=True, timeout=120)
-    assert res.returncode == 0, res.stderr
+# The host g++ -fsyntax-only pass of the whole sketch (all FEATURE_* sets,
+# with stand-ins for Arduino/HID-Project/Wire) is in
+# tests/test_promicro_firmware.py.
 
 
 # ── BCM side ───────────────────────────────────────────────────────────────

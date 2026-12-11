@@ -681,6 +681,14 @@ audio:
 - **Rozmowa:** zadzwoń na główny telefon → nakładka połączenia (A8) →
   odbierz z ekranu albo kierownicy. Słyszysz rozmówcę? Rozmówca słyszy
   Ciebie? W logu BCM linia `Call audio: downlink … uplink …`.
+- **Nazwa dzwoniącego:** zadzwoń z numeru zapisanego w kontaktach telefonu →
+  nakładka pokazuje nazwę kontaktu, nie sam numer (BCM szuka numeru
+  w książce PBAP: dokładnie w formacie +48…, a po ostatnich 9 cyfrach tylko
+  wtedy, gdy pasuje do jednego kontaktu). Numer spoza kontaktów → sam numer,
+  ukryty numer → „Numer zastrzeżony”. Książka przychodzi kilka sekund po
+  połączeniu telefonu — jeśli rozmowa zaczęła się wcześniej, nazwa pojawi się
+  w trakcie. W logu jest tylko zamaskowany numer (`+48...456`), bez nazwy.
+  W zakładce „Kontakty” można szukać także po cyfrach numeru.
 - **Echo u rozmówcy** (słyszy siebie): `audio.mic_echo_cancel: auto`
   w `config/local.yaml` — działa tylko z `libspa-aec-webrtc.so` (sekcja 9
   diagnostyki); każdy błąd = surowy mikrofon i jeden błąd w logu.
@@ -990,10 +998,39 @@ najnowszy wpis). Historia jest też na stronie `/trips` (tabela
 `http://<IP bnep0>:5002/trips` — tylko z `phone_tether` (§5).
 
 Gdy po kilku tankowaniach do pełna wciąż nie ma średniej, panel mówi
-dlaczego: „brak dystansu — wpisz stan licznika przy następnym tankowaniu”
+dlaczego: „brak dystansu — wpisz stan licznika przy tankowaniu albo przyciskiem „Licznik””
 (nie było GPS ani licznika) albo „odcinki pominięte” (za krótkie lub
 nierealne). Plik `data/fuel_log.db` ma prawa 0600 (zapisuje też miejsce
 tankowania).
+
+**Bez GPS (zima, brak fixa): „Licznik” i „Spalanie”.** Gdy GPS nie łapie
+pozycji, rejestrator tras nie ma punktów i bez licznika BCM nie wie, ile
+przejechałeś od tankowania. Obok „Zatankowano” są dwa przyciski:
+
+- **Licznik** — wpisz stan licznika (podpowiedź: ostatni znany stan i
+  szacunek „teraz ≈”). „Od pełna” = licznik teraz − licznik przy ostatnim
+  tankowaniu do pełna, plus GPS dopiero PO tym odczycie (bez liczenia tych
+  samych km dwa razy). Odczyt do 30 min od tankowania liczy się jako licznik
+  tego tankowania (wpisany na stacji). Licznik mniejszy niż ostatni znany albo
+  nierealny skok (literówka — dodatkowa cyfra) trzeba potwierdzić drugim
+  „Zapisz”. Ostatni odczyt można usunąć w tym samym okienku (dwa
+  naciśnięcia — pierwsze tylko pyta „Na pewno…?”).
+- **Spalanie** — ręczne l/100 km (2–30, przecinek albo kropka). Działa od
+  razu (bak i zasięg na A1/A3, plan podróży „spalanie ręczne”) i jest
+  zapisywane w `config/local.yaml` (`fuel_log.manual_l100`). Napis
+  „ręczne — po 2 tankowaniach do pełna będzie mierzone”: po pierwszym
+  zmierzonym odcinku wartość ręczna jest z nim uśredniana, od dwóch liczy się
+  tylko pomiar. To samo jest w Ustawienia → Paliwo (z pojemnością baku i
+  rezerwą do podglądu).
+
+Pod kafelkami panel pisze, skąd liczba: „licznik”, „licznik+GPS”, „GPS”,
+„ręczne”/„mierzone”. Gdy od pełnego tankowania minęło ponad 6 h, GPS dał 0 km
+i nie ma odczytu licznika, „od pełna” i zasięg pokazują „?”, a pasek paliwa
+na A1 „? · wpisz licznik” — zamiast udawać pełny bak. Jeśli przy ostatnim
+tankowaniu do pełna nie wpisano licznika, a GPS nie zmierzył drogi do
+pierwszego odczytu, kolejne odczyty tego nie naprawią (nie wiadomo, skąd
+liczyć): panel pisze wtedy „wpisz licznik przy następnym tankowaniu”, a A1
+„? · licznik przy tankowaniu”.
 
 Dystans, czas i średnią prędkość bieżącej jazdy na A3 liczy osobny moduł
 `trip_gps` (wymaga `location`); spalanie i zasięg w tych polach bierze

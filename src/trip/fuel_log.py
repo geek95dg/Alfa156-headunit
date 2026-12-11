@@ -40,10 +40,37 @@ nie ``data/gps_tracks.db``: tankowania to kilka wierszy na miesiąc, cenne
 latami (średnie), a bazę tras można chcieć skasować (prywatność, miejsce)
 — nie może to zabrać historii tankowań. Dystans GPS jest i tak czytany
 przez obiekt rejestratora (``tracking._internals``), pod jego blokadą.
-WAL + ``synchronous=NORMAL`` jak w rejestratorze (twarde cięcie zasilania
-przy każdym zgaszeniu silnika). Schemat: ``CREATE TABLE IF NOT EXISTS``
+WAL + ``synchronous=FULL`` (twarde cięcie zasilania przy każdym zgaszeniu
+silnika: wpis typu „Licznik” tuż przed zgaszeniem nie może zniknąć po tym,
+jak API odpowiedziało 201; zapisów jest kilka dziennie, fsync nic nie kosztuje). Schemat: ``CREATE TABLE IF NOT EXISTS``
 + tabela ``schema_version``; baza z NOWSZEJ wersji (powrót do starszego
 BCM) jest tylko czytana — zapis mógłby ją uszkodzić.
+
+Bez GPS: stan licznika i spalanie ręczne
+----------------------------------------
+Zimą GPS potrafi nie złapać fixa przez całą jazdę — rejestrator nie ma
+wtedy punktów, ``distance_between`` daje 0 km i bez innego źródła bak
+wyglądałby na pełny w nieskończoność (bez ostrzeżenia o rezerwie). Dlatego:
+
+* przycisk „Licznik” na A3 zapisuje sam stan licznika (tabela
+  ``odometer_readings`` w tej samej bazie; dodana bez zmiany
+  ``SCHEMA_VERSION`` — starszy BCM po prostu jej nie czyta). Odczyt do
+  :data:`ODO_MATCH_S` od tankowania liczy się jako licznik tego tankowania;
+* „od pełna” = różnica licznika od ostatniego pełnego tankowania do
+  najnowszego odczytu + skalibrowany GPS PO tym odczycie (nigdy oba za ten
+  sam czas); ``km_since_source`` mówi, skąd liczba (``odometer``,
+  ``odometer+gps``, ``gps``, ``none``);
+* GPS = 0 km przez ponad :data:`STALE_S` od pełnego tankowania i żadnego
+  odczytu licznika → ``km_since_stale`` z powodem ``no_gps``: ekran pokazuje
+  „?” zamiast pełnego baku (to może być brak fixa, nie postój) i prosi o
+  „Licznik”;
+* pełne tankowanie BEZ licznika, a GPS nie zmierzył drogi do pierwszego
+  odczytu (0 km dłużej niż :data:`STALE_S`, albo brak GPS) → stale z powodem
+  ``no_fill_odometer``: kolejne odczyty tego nie naprawią (nieznany punkt
+  startu), więc ekran prosi o licznik przy NASTĘPNYM tankowaniu;
+* spalanie ręczne ``fuel_log.manual_l100`` (2–30 l/100, w config/local.yaml)
+  działa, dopóki nie ma zmierzonego; przy jednym zmierzonym odcinku jest z
+  nim uśredniane (waga :data:`MANUAL_BLEND_KM` km), od dwóch — tylko pomiar.
 
 Publikuje ``fuel.stats`` (po starcie, po każdej zmianie, po końcu trasy
 i co :data:`TICK_S` — przybywa km od tankowania) i ``fuel_log._internals``
@@ -97,6 +124,28 @@ GPS_FRESH_S = 60.0
 #: Co ile sekund przeliczyć ``km_since_full`` w trakcie jazdy.
 TICK_S = 60.0
 MAX_LIST_LIMIT = 500
+#: An odometer reading this close (s) to a refuel counts as that refuel's
+#: odometer (typed at the station a few minutes before/after "Zatankowano").
+ODO_MATCH_S = 1800.0
+#: GPS 0 km this long after the last full fill, with no odometer reading:
+#: the distance is unknown (no fix), not "parked" — km_since_stale.
+STALE_S = 6 * 3600.0
+#: While exactly one measured interval exists, the manual l/100 is blended
+#: in as if it had been measured over this many km (one short interval
+#: must not swing the estimate wildly).
+MANUAL_BLEND_KM = 300.0
+#: Odometer jump check for a stand-alone reading: more than this many km
+#: per hour since the previous reading (+ slack), capped per day...
+ODO_JUMP_KMH = 200.0
+ODO_JUMP_SLACK_KM = 50.0
+ODO_JUMP_KM_PER_DAY = 1500.0
+ODO_SOURCES = ("manual",)
+KM_SINCE_SOURCES = ("odometer", "odometer+gps", "gps", "none")
+#: Why ``km_since_stale`` is set: ``no_gps`` — GPS 0 km for hours and no
+#: reading (a "Licznik" reading fixes it); ``no_fill_odometer`` — the last
+#: full fill has no odometer and GPS cannot bridge to the first reading (only
+#: the odometer at the NEXT full fill fixes it).
+STALE_REASONS = ("no_gps", "no_fill_odometer")
 
 STATS_TOPIC = "fuel.stats"
 INTERNALS_TOPIC = "fuel_log._internals"
@@ -107,7 +156,8 @@ _CTRL_RE = re.compile(r"[\x00-\x1f\x7f]")
 # Notification texts for "no average yet" (same wording as i18n fuel_* keys).
 _STATUS_TEXT_PL = {
     "need_second_full": "brak danych do spalania — zatankuj do pełna jeszcze raz",
-    "no_distance": "brak dystansu — wpisz stan licznika przy następnym tankowaniu",
+    "manual": "spalanie ręczne — po 2 tankowaniach do pełna będzie mierzone",
+    "no_distance": "brak dystansu — wpisz stan licznika przy tankowaniu albo przyciskiem Licznik",
     "intervals_skipped": "odcinki pominięte (za krótkie lub nierealne spalanie) — "
                          "zatankuj do pełna po dłuższej jeździe",
 }
@@ -178,6 +228,95 @@ def reserve_litres(config: Any, tank_l: Optional[float] = None) -> float:
     return res
 
 
+def _odometer_value(data: dict, prev_km: Any, warnings: list) -> tuple[Optional[float], str]:
+    """``data["odometer_km"]`` → (km, error). Shared by refuels and readings.
+
+    ``odometer_range`` outside 0..ODOMETER_MAX; ``odometer_backwards`` when
+    lower than ``prev_km`` unless ``confirm_odometer: true`` (the older value
+    may be the typo) — then a warning.
+    """
+    odometer = parse_number(data.get("odometer_km"))
+    if odometer is None or not 0 <= odometer <= ODOMETER_MAX:
+        return None, "odometer_range"
+    prev = _finite(prev_km)
+    if prev is not None and odometer < prev:
+        if data.get("confirm_odometer") is not True:
+            return None, "odometer_backwards"
+        warnings.append("odometer_backwards")
+    return odometer, ""
+
+
+def odometer_jump_limit_km(elapsed_s: Optional[float]) -> float:
+    """Most km plausible between two readings ``elapsed_s`` apart.
+
+    ODO_JUMP_KMH per hour (+ slack), but at most ODO_JUMP_KM_PER_DAY per
+    started day. An unknown or negative gap (clock went back) allows only
+    the slack — the driver is asked to confirm, nothing is lost.
+    """
+    if elapsed_s is None or not math.isfinite(elapsed_s) or elapsed_s <= 0:
+        return ODO_JUMP_SLACK_KM
+    hours = elapsed_s / 3600.0
+    days = max(1, math.ceil(elapsed_s / 86400.0))
+    return ODO_JUMP_SLACK_KM + min(ODO_JUMP_KMH * hours, ODO_JUMP_KM_PER_DAY * days)
+
+
+def validate_odometer(data: Any, previous: Optional[dict] = None,
+                      now: Optional[float] = None, full_km: Optional[float] = None,
+                      tank_l: float = DEFAULT_TANK_L,
+                      added_l: float = 0.0) -> tuple[Optional[dict], str, list]:
+    """A stand-alone odometer reading (``{odometer_km, confirm_odometer?}``)
+    → ``(clean, error, warnings)``.
+
+    ``previous``: the newest known odometer point ``{"km", "ts"}`` (refuel or
+    reading); ``full_km``: the odometer at the last full fill, if known.
+    Errors: ``bad_request``, ``odometer_required``, ``odometer_range``,
+    ``odometer_backwards`` and ``odometer_jump`` — the last two are saved
+    only with ``confirm_odometer: true`` (then returned as warnings). A jump
+    is more km than plausible since ``previous`` (odometer_jump_limit_km), or
+    more since the last full fill than a full tank plus ``added_l`` (litres
+    of the partial refuels since that fill) covers at L100_MIN — an extra
+    digit typed would otherwise empty the tank estimate and fire the reserve
+    warning.
+    """
+    if not isinstance(data, dict):
+        return None, "bad_request", []
+    if _blank(data.get("odometer_km")):
+        return None, "odometer_required", []
+    warnings: list = []
+    prev = previous if isinstance(previous, dict) else {}
+    odometer, error = _odometer_value(data, prev.get("km"), warnings)
+    if error:
+        return None, error, []
+    jump = False
+    prev_km, prev_ts = _finite(prev.get("km")), _finite(prev.get("ts"))
+    if prev_km is not None and odometer > prev_km:
+        elapsed = (now - prev_ts) if now is not None and prev_ts is not None else None
+        jump = odometer - prev_km > odometer_jump_limit_km(elapsed)
+    fk = _finite(full_km)
+    extra_l = _finite(added_l) or 0.0
+    if fk is not None and odometer - fk > (tank_l + max(0.0, extra_l)) / L100_MIN * 100.0:
+        jump = True
+    if jump:
+        if data.get("confirm_odometer") is not True:
+            return None, "odometer_jump", []
+        warnings.append("odometer_jump")
+    return {"odometer_km": round(odometer, 1)}, "", warnings
+
+
+def parse_manual_l100(value: Any) -> tuple[Optional[float], str]:
+    """Manual consumption from the UI/config → (l/100 or None, error).
+
+    None / "" clears it (no error). Numbers or strings with ``,``/``.``;
+    L100_MIN..L100_MAX, else ``manual_range``.
+    """
+    if _blank(value):
+        return None, ""
+    v = parse_number(value)
+    if v is None or not L100_MIN <= v <= L100_MAX:
+        return None, "manual_range"
+    return round(v, 2), ""
+
+
 def validate_refuel(data: Any, previous: Optional[dict] = None,
                     tank_l: float = DEFAULT_TANK_L) -> tuple[Optional[dict], str, list]:
     """Untrusted JSON body → ``(clean, error, warnings)``.
@@ -205,14 +344,9 @@ def validate_refuel(data: Any, previous: Optional[dict] = None,
             return None, "price_range", []
     odometer = None
     if not _blank(data.get("odometer_km")):
-        odometer = parse_number(data.get("odometer_km"))
-        if odometer is None or not 0 <= odometer <= ODOMETER_MAX:
-            return None, "odometer_range", []
-        prev_odo = _finite((previous or {}).get("odometer_km"))
-        if prev_odo is not None and odometer < prev_odo:
-            if data.get("confirm_odometer") is not True:
-                return None, "odometer_backwards", []
-            warnings.append("odometer_backwards")
+        odometer, error = _odometer_value(data, (previous or {}).get("odometer_km"), warnings)
+        if error:
+            return None, error, []
     full = data.get("full", True)
     if not isinstance(full, bool):
         return None, "bad_full", []
@@ -237,24 +371,61 @@ def _clamp(value: float, lo: float, hi: float) -> float:
     return min(hi, max(lo, value))
 
 
+def _odo_points(rows: list, readings: Optional[list]) -> list:
+    """Merged odometer timeline ``[(ts, km), …]`` (oldest first) from the
+    refuels' own odometer values and the stand-alone readings."""
+    pts = []
+    for r in list(rows) + list(readings or []):
+        ts, km = _finite(r.get("ts")), _finite(r.get("odometer_km"))
+        if ts is not None and km is not None:
+            pts.append((ts, km))
+    pts.sort()
+    return pts
+
+
+def _odo_at(refuel: dict, readings: list) -> tuple[Optional[float], Optional[float]]:
+    """The odometer at ``refuel`` → (km, ts of that value): its own value,
+    else the stand-alone reading closest in time within ODO_MATCH_S."""
+    own = _finite(refuel.get("odometer_km"))
+    if own is not None:
+        return own, refuel["ts"]
+    best = None
+    for ts, km in readings:
+        d = abs(ts - refuel["ts"])
+        if d <= ODO_MATCH_S and (best is None or d < best[0]):
+            best = (d, ts, km)
+    return (best[2], best[1]) if best else (None, None)
+
+
 def compute_stats(rows: list, gps_distance: Optional[Callable[[float, Optional[float]],
                                                                 Optional[float]]],
                   tank_l: float = DEFAULT_TANK_L,
                   min_interval_km: float = MIN_INTERVAL_KM,
-                  reserve_l: float = DEFAULT_RESERVE_L) -> dict:
+                  reserve_l: float = DEFAULT_RESERVE_L,
+                  odo_readings: Optional[list] = None,
+                  manual_l100: Optional[float] = None,
+                  now: Optional[float] = None) -> dict:
     """Statistics from all refuels (oldest first). See the module docstring.
 
     ``gps_distance(start_ts, end_ts_or_None)`` → km or None (no tracker).
+    ``odo_readings``: stand-alone odometer readings ``{"ts", "odometer_km"}``
+    (any order); ``manual_l100``: the driver's consumption (used until a
+    measured one exists); ``now``: wall clock for the stale check.
     Returns the ``fuel.stats`` payload without ``updated_at``.
     """
     gps = gps_distance if gps_distance is not None else (lambda a, b: None)
+    now = time.time() if now is None else now
+    readings = _odo_points([], odo_readings)
+    timeline = _odo_points(rows, odo_readings)
     fulls = [i for i, r in enumerate(rows) if r.get("full")]
     raw: list = []
     for a, b in zip(fulls, fulls[1:]):
         ra, rb = rows[a], rows[b]
         inside = rows[a + 1:b + 1]
         litres = sum(r["litres"] for r in inside)
-        odo_a, odo_b = _finite(ra.get("odometer_km")), _finite(rb.get("odometer_km"))
+        # A reading typed at the station counts as the fill's own odometer.
+        odo_a, _ = _odo_at(ra, readings)
+        odo_b, _ = _odo_at(rb, readings)
         odo_km = odo_b - odo_a if odo_a is not None and odo_b is not None \
             and odo_b - odo_a > 0 else None
         gps_km = _finite(gps(ra["ts"], rb["ts"]))
@@ -306,14 +477,81 @@ def compute_stats(rows: list, gps_distance: Optional[Callable[[float, Optional[f
     cost_per_100 = round(sum(u[3] for u in priced) / priced_km * 100.0, 2) \
         if priced_km > 0 else None
 
+    # Effective consumption: measured wins; the manual value fills the gap
+    # before the first usable interval and softens a single one.
+    manual = _finite(manual_l100)
+    if manual is not None and not L100_MIN <= manual <= L100_MAX:
+        manual = None
+    measured = avg_overall if avg_overall is not None else avg_last
+    blend = False
+    if measured is not None:
+        avg, cons_src = measured, "measured"
+        if manual is not None and len(usable) == 1:
+            litres_m, km_m = usable[0][1], usable[0][2]
+            avg = round((litres_m + manual * MANUAL_BLEND_KM / 100.0)
+                        / (km_m + MANUAL_BLEND_KM) * 100.0, 2)
+            blend = True
+    elif manual is not None:
+        avg, cons_src = manual, "manual"
+    else:
+        avg, cons_src = None, None
+
+    def gps_km(a: float, b: Optional[float]) -> Optional[float]:
+        g = _finite(gps(a, b))
+        return max(0.0, g) * factor if g is not None else None
+
     km_since = used = left = rng = rng_reserve = None
+    km_src, km_as_of, stale = "none", None, False
+    stale_reason: Optional[str] = None
     if fulls:
-        last_full = rows[fulls[-1]]
-        g = _finite(gps(last_full["ts"], None))
-        if g is not None:
-            km_since = round(max(0.0, g) * factor, 1)
+        lf = rows[fulls[-1]]
+        o_full, o_full_ts = _odo_at(lf, readings)
+        # Odometer points from the fill on (a reading at the station just
+        # before "Zatankowano" is the fill's own odometer, so it counts).
+        bound = lf["ts"] if o_full_ts is None else min(lf["ts"], o_full_ts)
+        after = [p for p in timeline if p[0] >= bound]
+        newest = after[-1] if after else None
+        if newest is not None and o_full is not None and newest[0] == o_full_ts:
+            # Only the fill's own odometer: it says nothing about the km
+            # since — GPS (and the stale check) decide below.
+            newest = None
+        if newest is not None and o_full is not None and newest[1] >= o_full:
+            # Odometer delta, then GPS only AFTER the newest reading: the
+            # same kilometres are never counted twice.
+            post = gps_km(max(newest[0], lf["ts"]), None)
+            km_since = (newest[1] - o_full) + (post or 0.0)
+            km_src = "odometer+gps" if post else "odometer"
+            km_as_of = newest[0]
+        elif newest is not None and o_full is None and newest[0] >= lf["ts"]:
+            # No odometer at the fill: GPS bridges the fill → first reading.
+            # GPS 0 km is trusted (parked) only when the first reading came
+            # soon after the fill; 0 km over hours may be "no fix all day".
+            first = after[0]
+            pre = gps_km(lf["ts"], first[0])
+            if pre is not None and (pre > 0 or first[0] - lf["ts"] <= STALE_S) \
+                    and newest[1] >= first[1]:
+                post = gps_km(newest[0], None)
+                km_since = pre + (newest[1] - first[1]) + (post or 0.0)
+                km_src = "odometer+gps" if pre or post else "odometer"
+                km_as_of = newest[0]
+            else:
+                # Readings exist but the start is unknown: never pretend.
+                # More readings cannot fix this — only the odometer at the
+                # next full fill, so the screen must not ask for "Licznik".
+                stale, stale_reason = True, "no_fill_odometer"
+        else:
+            g = gps_km(lf["ts"], None)
+            if g is not None:
+                if g == 0 and now - lf["ts"] > STALE_S:
+                    # distance_between gives 0.0 with NO points (no fix all
+                    # winter) as well as when parked: after hours with
+                    # nothing at all, the distance is unknown, not zero.
+                    stale, stale_reason = True, "no_gps"
+                else:
+                    km_since, km_src = g, "gps"
+        if km_since is not None:
+            km_since = round(km_since, 1)
         added = sum(r["litres"] for r in rows[fulls[-1] + 1:])
-        avg = avg_overall if avg_overall is not None else avg_last
         if km_since is not None and avg is not None:
             used = round(km_since * avg / 100.0, 1)
             left = round(_clamp(tank_l - used + added, 0.0, tank_l), 1)
@@ -321,8 +559,19 @@ def compute_stats(rows: list, gps_distance: Optional[Callable[[float, Optional[f
             # Distance until the reserve light comes on (0 once in reserve).
             rng_reserve = round(max(0.0, left - reserve_l) / avg * 100.0) if avg > 0 else None
 
+    last_odo = timeline[-1] if timeline else None
+    # The newest stand-alone reading (the one "Usuń ostatni odczyt" undoes).
+    valid = [r for r in odo_readings or [] if isinstance(r.get("id"), int)
+             and _finite(r.get("ts")) is not None and _finite(r.get("odometer_km")) is not None]
+    newest_reading = max(valid, key=lambda r: (r["ts"], r["id"])) if valid else None
+    odo_now = None
+    if last_odo is not None:
+        since = gps_km(last_odo[0], None)
+        odo_now = round(last_odo[1] + (since or 0.0))
+
     # Each "no average" case gets its own status: telling the driver to fill
     # up "once more" after the third full fill (all intervals unusable) lies.
+    status_hint: Optional[str] = None
     if not rows:
         status = "empty"
     elif avg_overall is None and avg_last is None:
@@ -335,6 +584,11 @@ def compute_stats(rows: list, gps_distance: Optional[Callable[[float, Optional[f
             status = "no_distance"
         else:
             status = "intervals_skipped"
+        if fulls and manual is not None:
+            # Every estimate runs on the manual value: say so, and keep the
+            # advice why nothing is measured yet as a second line.
+            status_hint = status if status in ("no_distance", "intervals_skipped") else None
+            status = "manual"
     else:
         status = "ok"
 
@@ -347,6 +601,7 @@ def compute_stats(rows: list, gps_distance: Optional[Callable[[float, Optional[f
     last = rows[-1] if rows else None
     return {
         "status": status,
+        "status_hint": status_hint,
         "count": len(rows),
         "avg_l100_last": avg_last,
         "avg_l100_overall": avg_overall,
@@ -359,6 +614,18 @@ def compute_stats(rows: list, gps_distance: Optional[Callable[[float, Optional[f
         "reserve_l": reserve_l,
         "in_reserve": left is not None and left <= reserve_l,
         "range_to_reserve_km": rng_reserve,
+        "avg_l100_effective": avg,
+        "consumption_source": cons_src,
+        "consumption_blend": blend,
+        "manual_l100": manual,
+        "km_since_source": km_src,
+        "km_since_as_of": km_as_of,
+        "km_since_stale": stale,
+        "km_since_stale_reason": stale_reason,
+        "last_odometer": ({"km": last_odo[1], "ts": last_odo[0]} if last_odo else None),
+        "odometer_now_est": odo_now,
+        "last_reading": ({"id": newest_reading["id"], "km": newest_reading["odometer_km"],
+                          "ts": newest_reading["ts"]} if newest_reading else None),
         "calibration": {"factor": round(factor, 4), "samples": samples},
         "gps_available": gps_distance is not None,
         "last_refuel": ({"id": last["id"], "ts": last["ts"], "litres": last["litres"],
@@ -402,6 +669,13 @@ class FuelLog:
         self.min_interval_km = mik if mik is not None and 1 <= mik <= 1000 else MIN_INTERVAL_KM
         self.tank_l = tank_capacity(config)
         self.reserve_l = reserve_litres(config, self.tank_l)
+        # Driver's consumption (Settings / A3 "Spalanie"): config/local.yaml,
+        # changed live through set_manual_l100().
+        raw_manual = cfg("fuel_log.manual_l100", None)
+        self.manual_l100, err = parse_manual_l100(raw_manual)
+        if err:
+            log.warning("fuel_log.manual_l100=%r poza %g–%g l/100 — pomijam",
+                        raw_manual, L100_MIN, L100_MAX)
         self._reserve_warned = False
         self._wall = wall_clock
         self._clock = clock
@@ -424,7 +698,9 @@ class FuelLog:
             os.makedirs(db_dir, exist_ok=True)
         self._db = sqlite3.connect(self.db_path, check_same_thread=False, timeout=2.0)
         self._db.execute("PRAGMA journal_mode=WAL")
-        self._db.execute("PRAGMA synchronous=NORMAL")
+        # FULL, not NORMAL: in WAL mode NORMAL keeps commits atomic but may
+        # lose the last ones on a power cut — and every engine-off is one.
+        self._db.execute("PRAGMA synchronous=FULL")
         self._db.execute("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)")
         row = self._db.execute("SELECT MAX(version) FROM schema_version").fetchone()
         version = row[0] if row else None
@@ -446,6 +722,16 @@ class FuelLog:
             note TEXT
         )""")
         self._db.execute("CREATE INDEX IF NOT EXISTS idx_refuels_ts ON refuels(ts)")
+        # Stand-alone odometer readings ("Licznik" on A3). Added without a
+        # schema version bump: a new table only — an older BCM ignores it,
+        # while a bump would make a rolled-back BCM open the log read-only.
+        self._db.execute("""CREATE TABLE IF NOT EXISTS odometer_readings (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ts REAL NOT NULL,
+            odometer_km REAL NOT NULL,
+            source TEXT NOT NULL DEFAULT 'manual'
+        )""")
+        self._db.execute("CREATE INDEX IF NOT EXISTS idx_odometer_ts ON odometer_readings(ts)")
         if version is None:
             self._db.execute("INSERT INTO schema_version (version) VALUES (?)",
                              (SCHEMA_VERSION,))
@@ -471,6 +757,35 @@ class FuelLog:
             return []
         cur = self._db.execute(f"SELECT {_COLUMNS} FROM refuels ORDER BY ts, id")
         return [_row(r) for r in cur.fetchall()]
+
+    def _odo_rows(self) -> list:
+        """All odometer readings, oldest first (caller holds the lock). A
+        read-only DB from a newer BCM may lack the table: no readings."""
+        if self._db is None:
+            return []
+        try:
+            cur = self._db.execute("SELECT id, ts, odometer_km, source FROM odometer_readings"
+                                   " ORDER BY ts, id")
+        except sqlite3.Error:
+            return []
+        return [{"id": r[0], "ts": r[1], "odometer_km": r[2], "source": r[3]}
+                for r in cur.fetchall()]
+
+    def _next_ts(self, rows: list, odo: list, warnings: list) -> float:
+        """Wall clock for a new entry, kept after every stored refuel AND
+        reading (intervals, the odometer timeline and GPS distance depend on
+        the order); a clock that went back (no time sync yet) gets the entry
+        right after the newest one."""
+        now = self._wall()
+        ts = float(now)
+        newest = max([r["ts"] for r in rows[-1:]] + [r["ts"] for r in odo[-1:]], default=None)
+        if newest is not None and ts <= newest:
+            if now < newest:
+                warnings.append("clock_behind")
+                log.warning("Zegar systemowy cofnięty względem ostatniego wpisu — "
+                            "wpis dostaje czas tuż po poprzednim")
+            ts = newest + 1.0
+        return ts
 
     def list_refuels(self, limit: int = 50) -> list:
         """Newest first; ``limit`` clamped to 1..500."""
@@ -506,21 +821,14 @@ class FuelLog:
             if self._readonly:
                 return {"ok": False, "error": "read_only"}
             rows = self._rows()
-            prev_odo = next((r for r in reversed(rows) if r["odometer_km"] is not None), None)
+            odo = self._odo_rows()
+            # The newest known odometer (refuel or "Licznik" reading).
+            timeline = _odo_points(rows, odo)
+            prev_odo = {"odometer_km": timeline[-1][1]} if timeline else None
             clean, error, warnings = validate_refuel(data, prev_odo, self.tank_l)
             if error:
                 return {"ok": False, "error": error}
-            now = self._wall()
-            ts = float(now)
-            if rows and ts <= rows[-1]["ts"]:
-                # Entries must stay in time order (intervals and GPS distance
-                # depend on it); a wall clock that went back (no time sync
-                # yet) gets the entry right after the previous one.
-                if now < rows[-1]["ts"]:
-                    warnings.append("clock_behind")
-                    log.warning("Zegar systemowy cofnięty względem ostatniego tankowania — "
-                                "wpis dostaje czas tuż po poprzednim")
-                ts = rows[-1]["ts"] + 1.0
+            ts = self._next_ts(rows, odo, warnings)
             lat, lon = self._position()
             try:
                 cur = self._db.execute(
@@ -566,6 +874,92 @@ class FuelLog:
         self.publish_stats()
         return {"ok": True}
 
+    # ── odometer readings ("Licznik") and manual consumption ─────────────
+
+    def add_odometer(self, data: Any) -> dict:
+        """Validate and store one stand-alone odometer reading.
+        ``{"ok", "reading"|"error", "warnings"}``."""
+        with self._lock:
+            if self._db is None:
+                return {"ok": False, "error": "not_running"}
+            if self._readonly:
+                return {"ok": False, "error": "read_only"}
+            rows = self._rows()
+            odo = self._odo_rows()
+            timeline = _odo_points(rows, odo)
+            previous = {"ts": timeline[-1][0], "km": timeline[-1][1]} if timeline else None
+            full_km = None
+            added_l = 0.0
+            fulls = [i for i, r in enumerate(rows) if r["full"]]
+            if fulls:
+                full_km, _ = _odo_at(rows[fulls[-1]], _odo_points([], odo))
+                # Partial top-ups since the full fill extend the plausible km.
+                added_l = sum(r["litres"] for r in rows[fulls[-1] + 1:])
+            clean, error, warnings = validate_odometer(data, previous, self._wall(),
+                                                       full_km, self.tank_l, added_l)
+            if error:
+                return {"ok": False, "error": error}
+            ts = self._next_ts(rows, odo, warnings)
+            try:
+                cur = self._db.execute(
+                    "INSERT INTO odometer_readings (ts, odometer_km, source) VALUES (?,?,?)",
+                    (ts, clean["odometer_km"], "manual"))
+                self._db.commit()
+            except sqlite3.Error as e:
+                log.warning("Dziennik tankowań: zapis licznika nieudany: %s", e)
+                return {"ok": False, "error": "db_error"}
+            reading = {"id": cur.lastrowid, "ts": ts, "odometer_km": clean["odometer_km"],
+                       "source": "manual"}
+        log.info("Stan licznika zapisany%s", " (z ostrzeżeniem)" if warnings else "")
+        self.publish_stats()
+        return {"ok": True, "reading": reading, "warnings": warnings}
+
+    def delete_odometer(self, reading_id: Any) -> dict:
+        """Delete the NEWEST odometer reading only (undo a typo), like delete()."""
+        if isinstance(reading_id, bool) or not isinstance(reading_id, int):
+            return {"ok": False, "error": "bad_request"}
+        with self._lock:
+            if self._db is None:
+                return {"ok": False, "error": "not_running"}
+            if self._readonly:
+                return {"ok": False, "error": "read_only"}
+            row = self._db.execute(
+                "SELECT id FROM odometer_readings ORDER BY ts DESC, id DESC LIMIT 1").fetchone()
+            if row is None or row[0] != reading_id:
+                exists = self._db.execute("SELECT 1 FROM odometer_readings WHERE id=?",
+                                          (reading_id,)).fetchone()
+                return {"ok": False, "error": "not_last" if exists else "not_found"}
+            try:
+                self._db.execute("DELETE FROM odometer_readings WHERE id=?", (reading_id,))
+                self._db.commit()
+            except sqlite3.Error as e:
+                log.warning("Dziennik tankowań: usuwanie licznika nieudane: %s", e)
+                return {"ok": False, "error": "db_error"}
+        log.info("Odczyt licznika %d usunięty", reading_id)
+        self.publish_stats()
+        return {"ok": True}
+
+    def list_odometer(self, limit: int = 50) -> list:
+        """Odometer readings, newest first; ``limit`` clamped to 1..500."""
+        try:
+            limit = int(limit)
+        except (TypeError, ValueError, OverflowError):
+            limit = 50
+        limit = min(max(limit, 1), MAX_LIST_LIMIT)
+        with self._lock:
+            return list(reversed(self._odo_rows()))[:limit]
+
+    def set_manual_l100(self, value: Any) -> dict:
+        """Apply a new manual consumption live (None/"" clears it). The
+        caller persists it (config ``fuel_log.manual_l100``)."""
+        v, error = parse_manual_l100(value)
+        if error:
+            return {"ok": False, "error": error}
+        self.manual_l100 = v
+        log.info("Spalanie ręczne: %s", f"{v:g} l/100 km" if v is not None else "wyłączone")
+        self.publish_stats()
+        return {"ok": True, "manual_l100": v}
+
     # ── statistics ───────────────────────────────────────────────────────
 
     def _gps_distance(self) -> Optional[Callable]:
@@ -592,9 +986,11 @@ class FuelLog:
     def stats(self) -> dict:
         with self._lock:
             rows = self._rows()
+            odo = self._odo_rows()
         # Outside our lock: the tracker takes its own.
         result = compute_stats(rows, self._gps_distance(), self.tank_l, self.min_interval_km,
-                               self.reserve_l)
+                               self.reserve_l, odo_readings=odo,
+                               manual_l100=self.manual_l100, now=self._wall())
         result["updated_at"] = self._wall()
         result["read_only"] = self._readonly
         return result
@@ -643,8 +1039,13 @@ class FuelLog:
             publish_notification(self.bus, "Spalanie od poprzedniego tankowania", desc,
                                  severity="info", icon="local_gas_station", key="fuel_log")
         elif stats.get("status") in _STATUS_TEXT_PL:
+            # With 2+ full fills the manual status' "after 2 fills" text is
+            # wrong: the hint says why nothing is measured.
+            key = stats["status"]
+            if key == "manual" and stats.get("status_hint") in _STATUS_TEXT_PL:
+                key = stats["status_hint"]
             publish_notification(self.bus, "Zapisano tankowanie do pełna",
-                                 _STATUS_TEXT_PL[stats["status"]],
+                                 _STATUS_TEXT_PL[key],
                                  severity="info", icon="local_gas_station", key="fuel_log")
 
     # ── lifecycle ────────────────────────────────────────────────────────

@@ -127,15 +127,27 @@ const App = (() => {
         return NAV_SCREENS.indexOf(_currentScreen);
     }
 
+    /** Is `el` a field the user types into (text input, textarea,
+     *  contenteditable)? Non-text inputs (range, checkbox, …) are not. */
+    function isTextEntry(el) {
+        if (!el) return false;
+        if (el.tagName === "TEXTAREA" || el.isContentEditable) return true;
+        if (el.tagName !== "INPUT") return false;
+        return !/^(range|button|checkbox|radio|submit|reset|color|file|image)$/i.test(String(el.type || ""));
+    }
+
     /** Handle keyboard navigation */
     function handleKeyDown(e) {
         // Don't hijack keys when the user is typing in a text field —
         // weather/trip search inputs need every printable key (including
         // 'h', 'H' and arrows for cursor navigation), and Escape should
         // dismiss the OSK rather than navigate.
+        // Only TEXT entry counts: a slider (<input type=range>, e.g. on the
+        // Audio screen after a drag), a checkbox or a button keeps focus too,
+        // and must not stop the kiosk keys (volume knob, stalk, HOME) from
+        // reaching the backend.
         const ae = document.activeElement;
-        if (ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA"
-                   || ae.isContentEditable)) {
+        if (isTextEntry(ae)) {
             return;
         }
 
@@ -579,6 +591,7 @@ const App = (() => {
         const out = {};
         if (v.number != null && v.number !== "") out.number = String(v.number).slice(0, 32);
         if (v.name != null && v.name !== "") out.name = String(v.name).slice(0, 64);
+        if (v.withheld === true) out.withheld = true;    // CLIR: "Numer zastrzeżony"
         return out;
     }
 
@@ -586,7 +599,8 @@ const App = (() => {
         const next = data ? data.bt_call_state : undefined;
         if (CALL_STATES.indexOf(next) === -1) return;
         const info = next === "idle" ? {} : _callInfoOf(data.bt_call_info);
-        const key = next + "|" + (info.number || "") + "|" + (info.name || "");
+        const key = next + "|" + (info.number || "") + "|" + (info.name || "") +
+            (info.withheld ? "|withheld" : "");
         // Act on NEWS from the backend only. Re-applying an unchanged state on
         // every push would clobber Phone.dial()'s instant local "ringing".
         if (key === _lastCallKey) return;
@@ -688,9 +702,30 @@ const App = (() => {
         }
     }
 
+    /** Interface scale (display.dashboard.ui_scale): re-apply the root font
+     *  through the #bcm-adaptive-rem script in index.html. Returns the
+     *  scale in effect (1 without that script, e.g. in node tests). */
+    function applyUiScale(scale) {
+        const rf = window.BCMRootFont;
+        if (!rf || typeof rf.setScale !== "function") return 1;
+        rf.setScale(scale);
+        _config.ui_scale = rf.getScale();
+        return _config.ui_scale;
+    }
+
     /** Listen for config changes from backend */
     function onConfigChanged(value) {
         if (!value) return;
+        // Only on a real change: the kiosk's own POST /api/config would
+        // echo back here and a second re-render would wipe input in
+        // progress (e.g. a half-typed Wi-Fi password).
+        if (value.ui_scale != null) {
+            const n = Number(value.ui_scale);
+            if (Number.isFinite(n) && Math.abs(n - App.getUiScale()) >= 0.005) {
+                applyUiScale(n);
+                navigateTo(_currentScreen);
+            }
+        }
         if (value.theme && value.theme !== _currentTheme) {
             applyTheme(value.theme);
             navigateTo(_currentScreen);
@@ -781,6 +816,55 @@ const App = (() => {
                     body: JSON.stringify({ theme }),
                 });
             } catch (e) { /* ignore */ }
+        },
+
+        /** Current interface scale (1 = 100 %). */
+        getUiScale() {
+            const rf = window.BCMRootFont;
+            if (rf && typeof rf.getScale === "function") return rf.getScale();
+            const n = Number(_config.ui_scale);
+            return Number.isFinite(n) ? n : 1;
+        },
+
+        /** Settings → Motyw → "Skala interfejsu": apply live, re-render (the
+         *  active step), then save. A value outside 0.8..1.5 is ignored here
+         *  and refused by the server (src/dashboard/ui_scale.py).
+         *  Every engine-off is a power cut, so a save that did not land is
+         *  told to the driver: refused (HTTP error) -> the previous scale is
+         *  restored; persisted:false (local.yaml write failed) -> the scale
+         *  stays for this drive only. The note goes into
+         *  [data-ui-scale-note] (settings.js) as textContent. */
+        async setUiScale(scale) {
+            const n = Number(scale);
+            if (!Number.isFinite(n) || n < 0.8 || n > 1.5) return;
+            const prev = App.getUiScale();
+            applyUiScale(n);
+            navigateTo(_currentScreen);
+            let note = "";
+            try {
+                const res = await fetch("/api/config", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ ui_scale: Math.round(n * 100) / 100 }),
+                });
+                const body = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    applyUiScale(prev);
+                    navigateTo(_currentScreen);
+                    note = App.t("ui_scale_refused", "Nie zapisano skali interfejsu");
+                } else if (body && body.persisted === false) {
+                    note = App.t("ui_scale_not_persisted",
+                        "Skala zapisana tylko do restartu (błąd zapisu konfiguracji)");
+                }
+            } catch (e) {
+                // Offline: the scale stays applied until reload.
+                note = App.t("ui_scale_not_persisted",
+                    "Skala zapisana tylko do restartu (błąd zapisu konfiguracji)");
+            }
+            if (note && typeof document !== "undefined") {
+                const el = document.querySelector("[data-ui-scale-note]");
+                if (el) el.textContent = note;
+            }
         },
 
         /** Set language, reload translations, and re-render */
@@ -1002,6 +1086,9 @@ const App = (() => {
 
             // Apply theme
             applyTheme(_currentTheme);
+            // The server already wrote the scale into <html data-ui-scale>
+            // (first paint); /api/config is the source of truth if they differ.
+            if (_config.ui_scale != null) applyUiScale(_config.ui_scale);
 
             // Init WebSocket
             DataStore.init();

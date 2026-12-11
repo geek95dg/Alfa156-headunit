@@ -30,6 +30,7 @@ const docListeners = {};
 const intervals = [];
 let now = 0;
 let overlayOpen = false;
+const sentKeys = [];
 const appbarNodes = { time: makeEl("t"), date: makeEl("d"), ext_temp: makeEl("e") };
 
 const ctx = {
@@ -48,7 +49,7 @@ const ctx = {
         json: async () => (url === "/api/boot_mode" ? { boot_mode: "cold" } : {}),
     }),
     DataStore: { init() {}, subscribe() {}, unsubscribe() {}, getAll: () => ({ ext_temp: 21.4 }),
-                 get() {}, sendKey() {}, sendAATouch() {} },
+                 get() {}, sendKey(k) { sentKeys.push(k); }, sendAATouch() {} },
 };
 ctx.document = {
     body: el("body"),
@@ -146,6 +147,28 @@ function touch(target, x0, y0, x1, y1, dtMs) {
     assert.ok(appbarNodes.time.writes - before.t <= 1);
     assert.ok(appbarNodes.date.writes - before.d <= 1);
     assert.ok(docListeners.visibilitychange && docListeners.visibilitychange.length === 1);
+
+    // Keyboard: a focused slider (Audio screen after a drag) must not stop
+    // the kiosk keys from reaching the backend; text entry still does.
+    const keydown = (key) => docListeners.keydown.forEach((fn) => fn({ key, preventDefault() {} }));
+    App.navigateTo("a1");
+    ctx.document.activeElement = { tagName: "INPUT", type: "range" };
+    keydown("AudioVolumeUp");
+    keydown("F14");
+    assert.deepStrictEqual(sentKeys, ["AudioVolumeUp", "F14"]);
+    keydown("ArrowRight");                       // navigates, not the slider
+    assert.strictEqual(App.getCurrentScreen(), "a2");
+    for (const ae of [{ tagName: "INPUT", type: "text" }, { tagName: "INPUT", type: "" },
+                      { tagName: "INPUT" }, { tagName: "TEXTAREA" },
+                      { tagName: "DIV", isContentEditable: true }]) {
+        ctx.document.activeElement = ae;
+        keydown("AudioVolumeUp");
+    }
+    assert.deepStrictEqual(sentKeys, ["AudioVolumeUp", "F14", "ArrowRight"]);
+    ctx.document.activeElement = { tagName: "INPUT", type: "checkbox" };
+    keydown("AudioVolumeDown");
+    assert.strictEqual(sentKeys[sentKeys.length - 1], "AudioVolumeDown");
+    ctx.document.activeElement = null;
 
     // AppBar.update tolerates containers without querySelector
     AppBar.update(null, {});

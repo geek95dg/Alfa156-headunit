@@ -5,7 +5,7 @@ Pełna lista do instalacji docelowej w Alfie 156 1.9 JTD:
 - **A.** zasilanie buforowe (bank 7 × AGM i ładowanie z alternatora w bagażniku, **jedna para 10 mm²** do skrzynki pod deską z LVD, dystrybucją i przetwornicą do M910q);
 - **B.** ekran 10,1" 1280 × 800 z dotykiem;
 - **C.** dane auta po K-Line (temperatura płynu, obroty, prędkość) i poziom paliwa;
-- **D.** przyciski: przełączanie ekranów przyciskiem w manetce, panel z pokrętłem (drabinka rezystorowa), **play/pause — długie naciśnięcie usypia BCM (S3)**;
+- **D.** przyciski: przełączanie ekranów przyciskiem w manetce, panel z pokrętłem (drabinka rezystorowa), **play/pause — długie naciśnięcie usypia BCM (S3)**; jasność ekranu przyciskami OSD (PC817), czujnik światła BH1750, podgląd wskaźników paliwa i temperatury (Pro Micro v8.7);
 - **E.** audio: wzmacniacz DIY na TDA7850 **pod deską** i DAC USB, **zasilane z bufora i włączane razem z BCM** (także długie PLAY na panelu → S3 gasi oba), a nie stacyjką; głośniki przez **adapter ISO** do fabrycznej wiązki radia.
 
 Uzasadnienia i nastawy toru zasilania: [`ZASILANIE_BUFOROWANE.md`](ZASILANIE_BUFOROWANE.md) (dalej **ZB**).
@@ -38,6 +38,7 @@ Uzasadnienia i nastawy toru zasilania: [`ZASILANIE_BUFOROWANE.md`](ZASILANIE_BUF
 | Lenovo ThinkCentre M910q Tiny + oryginalny zasilacz | komputer | z zasilacza bierzesz kabel z wtykiem i pinem ID (ZB §3.3) |
 | **CSB HR1221W F2 × 7** (12 V / 5,1 Ah AGM) | bank buforowy 35,7 Ah | wszystkie 7 idą do banku — **nie ma sztuki zapasowej** (ZB §4.2) |
 | **XH-M609** | LVD — ochrona banku 11,00 / 12,60 V | sprawdź na stole (ZB §7.3) |
+| **XH-M604** × 1 | rozłącznik nadnapięciowy jednej gałęzi ładowania (A3) | drugi dokup — patrz A3 |
 | **Arduino Pro Micro** (ATmega32U4) | SWC, panel przycisków, manetka, enkoder — USB HID | |
 | **Arduino Nano** | Nano #2 (sensor hub): zapłon, przycisk zasilania M910q, budzenie, paliwo | zasilany z bufora przez MP1584 — działa także, gdy M910q śpi |
 | **Redmi Note 8 Pro** | internet, GPS, czujniki, SMS | [`PRZYGOTOWANIE_TELEFONU.md`](PRZYGOTOWANIE_TELEFONU.md) |
@@ -80,7 +81,7 @@ przewodu prawdziwe napięcie banku).
 | A1 | **Przetwornica step-up 1200 W / 20 A, wejście 8–60 V, wyjście 12–80 V** (płytka z dwoma radiatorami, potencjometrami napięcia, prądu i progu wejścia; np. Elektroweb 3-T-018) | **wyjście 20,0 V**, próg wejścia (UVLO) **10,5 V** — tuż pod LVD 11,0 V. Stoi **w skrzynce pod deską obok M910q** (przewód 20 V ma 0,5–1 m). Przy 65–95 W bierze z banku 6–10 A, czyli połowę dopuszczalnych 20 A — **bez wentylatora** (potrzebny dopiero powyżej 15 A). Po nastawieniu zabezpiecz potencjometry lakierem. **Nie ma ochrony przed odwrotną polaryzacją ani zwarciową** — stąd bezpieczniki F8 (wejście) i 5 A (wyjście). Test: ZB §3.4 | 1 | 45–60 | 🔗 [oferta](https://allegro.pl/oferta/przetwornica-ladowarka-20a-1200w-step-up-8-60v-12-80v-15504214222) · 🔗 [oferta 2](https://allegro.pl/oferta/przetwornica-1200w-dc-dc-step-up-8-60v-12-80v-11404888486) · 🔎 [AliExpress](https://www.aliexpress.com/w/wholesale-1200W-20A-DC-DC-boost-converter.html) |
 | A1z | *(zapas, opcjonalnie)* **Lenovo ThinkPad 65W DC Travel Adapter (Slim Tip), P/N 0B47481** — oryginalna ładowarka samochodowa Lenovo z wtykiem slim tip **z pinem ID** | plan B, gdyby A1 sprawiała kłopoty; wejście 12 V (Lenovo nie podaje minimum — **sprawdź przy 11 V**), 65 W — starcza na M910q z procesorem 35 W | 0–1 | 80–200 | 🔎 [Allegro](https://allegro.pl/listing?string=lenovo%200B47481) |
 | A2 | **XY-SK120X** (Sinilink, buck-boost CC-CV 6–36 V → 0–36 V, 6 A / 120 W) — wersja **X** (nowsza płytka, przyciski mechaniczne) | **CV 14,40 V, CC 5,0 A** każda; dwie równolegle ≈ 10 A (ZB §5.2–5.3). Po włączeniu zasilania wyjście startuje wyłączone, dopóki nie włączysz go w menu — ustaw włączanie przy starcie (ZB §5.2) | **2** | 120–200 | 🔎 [Allegro](https://allegro.pl/listing?string=XY-SK120X) · 🔎 [AliExpress](https://www.aliexpress.com/w/wholesale-XY-SK120X.html) |
-| A3 | **XH-M603** (moduł sterowania ładowaniem 12–24 V, przekaźnik) — po jednym na ładowarkę | blokada przeładowania **15,30 / 14,00 V** (ZB §6.2–6.3) | **2** | 40–100 | 🔗 [oferta](https://allegro.pl/oferta/modul-sterowania-ladowania-akumulatora-xh-m603-9791660871) · 🔎 [Allegro](https://allegro.pl/listing?string=regulator%20xh%20m603) |
+| A3 | **XH-M604** (masz 1 szt.) **+ 1 × XH-M604** — albo 2 × XH-M603; moduł sterowania ładowaniem z przekaźnikiem, po jednym na ładowarkę | blokada przeładowania **15,30 / 14,00 V** (ZB §6.2–6.3). M604 = ta sama funkcja co M603, szerszy zakres (6–60 V). Weź drugi **taki sam** jak posiadany, żeby obie gałęzie działały identycznie. Przed montażem zmierz pobór płytki z akumulatora przy wyłączonej ładowarce (ZB §6.4) — jeśli M604 zasila się z zacisków BAT, bierze kilka–kilkanaście mA na postoju | **1** | 20–50 | 🔎 [XH-M604](https://allegro.pl/listing?string=xh-m604) · 🔗 [XH-M603](https://allegro.pl/oferta/modul-sterowania-ladowania-akumulatora-xh-m603-9791660871) |
 | A4 | **Przekaźnik Bosch 0 332 209 150** (12 V / 30 A, 5 pinów, przełączny) **+ podstawka 5-pin** | K1 — odcina tor ładowania przy zgaszonym silniku. Sprawdź liczbę pinów w ofercie (bywa mylony z 4-pinowym 0 332 019 150) | 1 | 25–45 | 🔎 [przekaźnik](https://allegro.pl/listing?string=przeka%C5%BAnik%20bosch%200%20332%20209%20150) · 🔎 [podstawka](https://allegro.pl/listing?string=podstawka%20przeka%C5%BAnika%20samochodowego%205%20pin) |
 | A5 | **Listwa bezpiecznikowa ATO 6–8 obwodów z pokrywą** (albo płytka B z [`PCB_ZASILANIE.md`](PCB_ZASILANIE.md)) | dystrybucja za LVD, **pod deską**: F8–F11, F13, F15 | 1 | 40–70 | 🔎 [Allegro](https://allegro.pl/listing?string=skrzynka%20bezpiecznik%C3%B3w%20ATO%206%20obwod%C3%B3w%20pokrywa) |
 | A6 | **Moduł przekaźnika 1-kanałowy 5 V z optoizolacją** (SRD-05VDC + EL817) | styki równolegle do przycisku zasilania M910q (Nano #2, A0) | 1 | 7–15 | 🔗 [oferta](https://allegro.pl/produkt/modul-przekaznika-1-kanal-z-optoizolacja-5v-10a-l-h-arduino-62c7336e-a9cb-46a4-9344-af5671d55ff7) |
@@ -175,6 +176,11 @@ Dwa kosze stalowe wg [`mechanika/kosze_HR1221W_4+3.pdf`](mechanika/kosze_HR1221W
 
 ## B. Ekran 10,1" 1280 × 800
 
+> **Stan w aucie:** dziś jest tam panel 10,1" IPS **1540 × 720** z dotykiem
+> po USB (płytka „10.1" LCD Display-G”) — na nim liczona jest konfiguracja
+> (`display` w `config/bcm_config.yaml`, WDROZENIE_M910Q.md §6.3). Poniższe
+> monitory 1280 × 800 to alternatywa.
+
 | # | Element — konkretny model | Dlaczego | Szt. | Cena (PLN) | Gdzie |
 |---|---------------------------|----------|------|-----------|-------|
 | B1 | **Waveshare 10.1HP-CAPLCD Monitor** (1280 × 800 IPS, 350 cd/m², szkło hartowane klejone optycznie, dotyk pojemnościowy 10 pkt po USB, HDMI / USB-C, zasilanie 5 V USB-C, obudowa aluminiowa **VESA 75**) | gotowy monitor w obudowie; **jasność przez DDC/CI potwierdzona** — działa „Ściemnianie: Sprzętowe (DDC/CI)” w Ustawieniach; dotyk działa w Linuksie bez sterowników | 1 | 650–750 | 🔗 [Kamami](https://kamami.pl/en/tftips-displays/1185263-10-1inch-capacitive-touch-display-wide-color-gamut-1280-800-optical-bonding-toughened-glass-panel-5906623427604.html) · [strona producenta](https://www.waveshare.com/10.1hp-caplcd-monitor.htm) |
@@ -233,16 +239,20 @@ Dwa kosze stalowe wg [`mechanika/kosze_HR1221W_4+3.pdf`](mechanika/kosze_HR1221W
 
 ---
 
-## D. Przyciski: manetka, panel z pokrętłem
+## D. Przyciski: manetka, panel z pokrętłem; jasność, czujnik światła, wskaźniki
 
 | Funkcja | Jak | Co kupić |
 |---------|-----|----------|
 | **Przełączanie ekranów** przyciskiem w manetce | styk manetki (12 V) → transoptor PC817 → Pro Micro **A2** → następny ekran | D1 |
 | **Panel z pokrętłem** (głośność, dalej, wstecz, mikrofon, wyciszenie, odbierz, odrzuć, play/pause) | kostka odbiornika to drabinka rezystorowa: biały **KEY1 → Pro Micro A6** z **pull-upem 1 kΩ do 5 V**, czerwony → +12 V z bufora przez 1 A, czarny → masa wspólna z Arduino | D2, D3 |
 | **Play/pause: krótko = odtwarzaj/pauza, trzymane 2 s = uśpienie BCM (S3)** | w firmware Pro Micro (v8.6) — nic więcej do kupienia | — |
+| **Jasność ekranu** przyciskami OSD płytki (Left/Up, Right/Down) | Pro Micro **D14 / D15** → 1 kΩ → dioda PC817; tranzystor PC817 równolegle do switcha (§4.4.4) | D1 (2 kanały) |
+| **Czujnik światła** zamiast telefonu | BH1750 (GY-302) na I2C: **D2 SDA / D3 SCL**, 5 V, skrętka ≤ 1 m (§4.4.5) | D4 |
+| **Podgląd wskaźników** paliwa / temperatury / zasilania (zegary zostają) | dzielnik 100 kΩ / 33 kΩ + Zener 5V1 + 100 nF × 3 → **A3 / A10 / A9** (§4.4.6) | D5 |
 
 Schemat, wzór ADC, kalibracja (`CAL2`) i sprawdzenie (`ADC2`):
-`SCHEMATY_POLACZEN.md` §4.4 (PR z firmware).
+`SCHEMATY_POLACZEN.md` §4.4 (PR z firmware). Piny Pro Micro: §4.2,
+wgranie z Arduino IDE na Windows: `ARDUINO_SETUP_GUIDE.md` §5A.
 
 > **Zapłon i światła z ISO.** Sygnał zapłonu dla Nano #2 bierzesz z **ISO A7**
 > (+12 V ACC) przez adapter ISO z E12 i istniejący PC817 (A16) — bez
@@ -252,9 +262,11 @@ Schemat, wzór ADC, kalibracja (`CAL2`) i sprawdzenie (`ADC2`):
 
 | # | Element | Specyfikacja / po co | Szt. | Cena (PLN) | Gdzie |
 |---|---------|----------------------|------|-----------|-------|
-| D1 | **Moduł transoptora PC817, wersja 12 V → 5 V** (1–4 kanały) | izolacja przycisku z manetki od Arduino; wolne kanały na zapas | 1 | 8–25 | 🔎 [Allegro](https://allegro.pl/listing?string=PC817%204%20kana%C5%82y%20optoizolator%2012V%205V) · 🔎 [AliExpress](https://www.aliexpress.com/w/wholesale-PC817-4-channel-optocoupler-isolation-board-12V-to-5V.html) |
+| D1 | **Transoptory PC817 — osobno, nie jedna płytka 4-kanałowa:** (a) **gołe kostki PC817 DIP-4 × 3** (+ zapas, paczka 10) + **1 kΩ × 2** — po jednej na przycisk OSD Left/Up i Right/Down, kolektor/emiter wprost na switch; (b) manetka: **osobny 1-kanałowy moduł PC817 „12 V”** albo goła kostka + **2,2 kΩ 0,25 W** | OSD jasności (D14/D15, 5 V) i manetka (12 V → A2). Gotowe płytki „PC817 4 channel” mają jednakowe rezystory wejściowe (12 V i 5 V się nie mieszają), często wspólny emiter wyjść (koniec izolacji switchy) i wejście aktywne LOW (przycisk OSD wciśnięty na stałe) — tylko po sprawdzeniu wg `SCHEMATY_POLACZEN.md` §4.4.4 | kpl. | 5–20 | 🔎 [TME](https://www.tme.eu/pl/katalog/?search=PC817%20DIP4) · 🔎 [Allegro](https://allegro.pl/listing?string=PC817%201%20kana%C5%82%20optoizolator%2012V) |
 | D2 | **Panel z pokrętłem** — [Twój link z AliExpress](https://pl.aliexpress.com/item/1005009589029595.html) | kostka KEY1 / +12 V / GND, panel z akumulatorem ładowanym przez USB-C (na stałe: 5 V z hubu albo LM2596) | 1 | ~80 | AliExpress |
-| D3 | **Rezystor 1 kΩ 1 % 1/4 W** × 2 (pull-up A0 i A6; + 2,2 kΩ na zapas), kondensator 100 nF, bezpiecznik inline 1 A + oprawka, przewód 0,5 mm², złącza | pull-up dla drabinek, zasilanie kostki z bufora | kpl. | 10–25 | 🔎 [TME](https://www.tme.eu/pl/katalog/?search=1k%201%25%200.25W%20THT) |
+| D3 | **Rezystor 1 kΩ 1 % 1/4 W** × 4 (pull-up A0 i A6 + diody PC817 OSD), **2,2 kΩ 1/4 W** × 1 (dioda PC817 manetki przy 12 V), kondensator 100 nF, bezpiecznik inline 1 A + oprawka, przewód 0,5 mm², złącza | pull-up dla drabinek, zasilanie kostki z bufora | kpl. | 10–25 | 🔎 [TME](https://www.tme.eu/pl/katalog/?search=1k%201%25%200.25W%20THT) |
+| D4 | **BH1750 — moduł GY-302** (I2C, zasilanie 5 V, stabilizator i pull-upy na module) + 1 zapas; *(alternatywa: VEML7700 — firmware wykrywa oba)*; *(opcja)* **konwerter poziomów I2C 2-kanałowy (BSS138)** — gdy pomiar SDA/SCL z §4.4.5 da ~3,3 V albo pełne 5 V | czujnik światła zamiast telefonu, adres 0x23; + skrętka 4-żyłowa ~1 m | 2 | 10–20 | 🔎 [Allegro](https://allegro.pl/listing?string=BH1750%20GY-302) · 🔎 [AliExpress](https://www.aliexpress.com/w/wholesale-GY-302-BH1750.html) |
+| D5 | **Podgląd wskaźników (×3):** dioda Zenera **5V1** (BZX55C5V1 / 1N4733A) × 3 (+ paczka 10), kondensator **100 nF** ceramiczny × 3–5, rezystory **100 kΩ × 3** i **33 kΩ × 3** (nie 47 kΩ — przy 14,4 V kanał zasilania stałby przy 5 V, §4.4.6), płytka uniwersalna, złączki do przewodów (bez przecinania) | ochrona wejść A3 / A10 / A9 i dzielnik 20 V → 5 V | kpl. | 5–15 | 🔎 [TME](https://www.tme.eu/pl/katalog/?search=BZX55C5V1) |
 
 ## E. Audio: wzmacniacz DIY (TDA7850), DAC USB, zasilanie z bufora
 

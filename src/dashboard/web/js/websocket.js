@@ -140,6 +140,26 @@ const DataStore = (() => {
         },
 
         /**
+         * Ask for (target = slider name) or give back (null) the panel knob
+         * ({"type":"knob_focus"} on /ws/input; web_viewer accepts it from
+         * loopback only and validates the name against a whitelist). Used
+         * by components/knob_focus.js. Best effort: while the socket is down
+         * nothing is sent, the payload never confirms the lease and the
+         * component lets the focus go again.
+         */
+        sendKnobFocus(target) {
+            const t = (typeof target === "string" && /^(bass|treble|fader|balance|eq[0-9]|rear_width|rear_delay|mid|dta_dist_fl|dta_dist_fr|dta_dist_rl|dta_dist_rr|dta_gain_fl|dta_gain_fr|dta_gain_rl|dta_gain_rr|vol_adj_android_auto|vol_adj_bluetooth|vol_adj_fm_radio|startup_volume|startup_volume_max)$/.test(target))
+                ? target : null;
+            if (_inputWs && _inputWs.readyState === WebSocket.OPEN) {
+                try {
+                    _inputWs.send(JSON.stringify({ type: "knob_focus", target: t }));
+                    return true;
+                } catch (e) { /* best effort */ }
+            }
+            return false;
+        },
+
+        /**
          * Send an Android Auto touch event (A2 overlay → xdotool on :99).
          * action: "down" | "move" | "up" | "cancel" | "tap"; x, y: 0..1
          * relative to the AA canvas (null for cancel).

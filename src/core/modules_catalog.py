@@ -251,9 +251,21 @@ MODULES: dict[str, dict] = {
                      "entry": ("src.power.brightness", "start_auto_brightness"),
                      "default": False, "group": "zasilanie",
                      "requires_any": (("phone_sensors", "input"),),
-                     "hardware": "czujnik światła: telefon w aucie (phone_sensors) albo LDR "
-                                 "Arduino (input); ściemnianie programowe (nakładka), "
-                                 "sprzętowe DDC/CI opcjonalnie (ddcutil)"},
+                     "hardware": "czujnik światła: BH1750 na Pro Micro (input), telefon "
+                                 "w aucie (phone_sensors) albo LDR Arduino (input); "
+                                 "ściemnianie programowe (nakładka), przyciski OSD ekranu "
+                                 "(Pro Micro + PC817) albo DDC/CI (ddcutil)"},
+    # Pro Micro gauge tap (GAUGE: → vehicle.gauge_ratio, read by the input
+    # module's promicro_serial): coolant °C from the centre-console gauge's
+    # sender wire, 2-point calibration (cold = outside temperature after a
+    # long stop, warm = 88 °C) — src/vehicle/coolant_gauge.py. OBD coolant
+    # has priority on the screens whenever it is fresh. Off in code.
+    "coolant_gauge": {"part": 21, "description": "Temperatura płynu z przewodu wskaźnika (Pro Micro, do czasu OBD)",
+                     "entry": ("src.vehicle.coolant_gauge", "start_coolant_gauge"),
+                     "default": False, "requires": ("input",),
+                     "hardware": "Pro Micro v8.7 z FEATURE_GAUGES: dzielniki na A10 (temp.) "
+                                 "i A9 (zasilanie wskaźników); kalibracja w Ustawieniach → "
+                                 "Wskaźniki"},
     "battery":     {"part": 21, "description": "Battery Backup Monitor",
                     "entry": ("src.power.battery", "start_battery"), "default": False},
 
@@ -266,7 +278,7 @@ MODULES: dict[str, dict] = {
     # only with Bluetooth on.
     "phone_status": {"part": 11, "description": "Stan telefonu w pasku górnym (bateria, zasięg, operator — oFono/BlueZ)",
                      "default": False, "requires": ("bluetooth",)},
-    "fuel_sender":  {"part": 21, "description": "Fuel tank sender calibration (Arduino ADC → %)",
+    "fuel_sender":  {"part": 21, "description": "Fuel tank sender calibration (Arduino ADC / Pro Micro gauge tap → %)",
                      "legacy_key": "fuel_sender.enabled", "default": True},
     "wifi_ap":      {"part": 11, "description": "WiFi dla Android Auto wireless (Wi-Fi Direct / P2P-GO, karta wewnętrzna)",
                      "legacy_key": "wifi.enabled", "default": False},

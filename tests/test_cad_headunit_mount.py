@@ -1,0 +1,913 @@
+"""Testy geometrii obudowy ekranu (cad/headunit_mount).
+
+Wymagają build123d (osobny venv, patrz cad/headunit_mount/README.md); w głównym
+venv projektu cały plik jest pomijany (SKIP).
+"""
+
+import math
+import re
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("build123d")
+
+from cad.headunit_mount import parts as P  # noqa: E402
+from cad.headunit_mount.params import DEFAULT  # noqa: E402
+
+pytestmark = pytest.mark.timeout(600)
+
+EPS = 1e-2  # mm^3 — dopuszczalna „objętość” styku powierzchni
+
+
+@pytest.fixture(scope="module")
+def p():
+    return DEFAULT
+
+
+@pytest.fixture(scope="module")
+def parts(p):
+    return P.build_all(p)
+
+
+@pytest.fixture(scope="module")
+def frame(parts):
+    return parts[P.RAMA]
+
+
+@pytest.fixture(scope="module")
+def cover(parts):
+    return parts[P.POKRYWA]
+
+
+@pytest.fixture(scope="module")
+def insert(parts):
+    return parts[P.WKLADKA]
+
+
+@pytest.fixture(scope="module")
+def carrier(parts):
+    return parts[P.NOSNIK]
+
+
+@pytest.fixture(scope="module")
+def split_frames():
+    return P.build_frame(DEFAULT.with_(split_frame=True))
+
+
+def vol(shape):
+    return 0.0 if shape is None else sum(s.volume for s in shape.solids())
+
+
+def inter(a, b):
+    return vol(a & b)
+
+
+# ----------------------------------------------------------------------
+def test_each_part_is_single_valid_solid(parts, split_frames):
+    for name, part in list(parts.items()) + [("split_l", split_frames[0]), ("split_r", split_frames[1])]:
+        assert len(part.solids()) == 1, name
+        assert part.is_valid, name
+        assert part.volume > 100, name
+
+
+def _fits(size, p, brim):
+    sx, sy, sz = size
+    ok_xy = (sx + 2 * brim <= p.bed_x and sy + 2 * brim <= p.bed_y) or \
+            (sy + 2 * brim <= p.bed_x and sx + 2 * brim <= p.bed_y)
+    return ok_xy and sz <= p.bed_z
+
+
+def test_parts_fit_printer_bed_in_print_pose(parts, p):
+    for name, part in parts.items():
+        posed = P.print_pose(name, part)
+        bb = posed.bounding_box()
+        assert abs(bb.min.Z) < 1e-6, name
+        size = (bb.size.X, bb.size.Y, bb.size.Z)
+        assert _fits(size, p, p.brim_margin), (name, size)
+
+
+def test_split_frame_halves_fit_with_real_brim(split_frames, p):
+    for name, half in zip((P.RAMA_L, P.RAMA_P), split_frames):
+        bb = P.print_pose(name, half).bounding_box()
+        assert _fits((bb.size.X, bb.size.Y, bb.size.Z), p, 8.0)
+
+
+def test_split_halves_named_left_right_from_front(p):
+    """03A = lewa, 03B = prawa patrząc z przodu (X+ w prawo); ten sam podział w build_all."""
+    sp = p.with_(split_frame=True)
+    parts_split = P.build_all(sp)
+    assert P.RAMA not in parts_split
+    left, right = parts_split[P.RAMA_L], parts_split[P.RAMA_P]
+    assert left.bounding_box().center().X < sp.split_x < right.bounding_box().center().X
+    assert left.bounding_box().min.X < 0 < sp.split_x < right.bounding_box().max.X
+
+
+def test_split_halves_rebuild_whole_frame(split_frames, frame):
+    assert inter(split_frames[0], split_frames[1]) < EPS
+    total = split_frames[0].volume + split_frames[1].volume
+    assert total == pytest.approx(frame.volume, rel=0.01)
+
+
+def test_glass_pocket_holds_glass_with_clearance(frame, p):
+    assert p.pocket_w >= p.glass_w + 2 * p.glass_clr - 1e-9
+    assert p.pocket_h >= p.glass_h + 2 * p.glass_clr - 1e-9
+    gz0, gz1 = p.glass_z0 - p.glass_clr + 0.02, p.glass_z1 + p.glass_clr - 0.02
+    region = P.box(-p.pocket_w / 2 + 0.02, p.pocket_w / 2 - 0.02,
+                   p.frame_y0 + p.lip_t + 0.02, p.cover_in_y - 0.02, gz0, gz1)
+    assert inter(frame, region) < EPS
+    # i da się ją włożyć od tyłu: cała droga do tylnej krawędzi wolna
+    path = P.box(-p.glass_w / 2, p.glass_w / 2, p.glass_front_y, p.cover_back_y + 1, p.glass_z0, p.glass_z1)
+    assert inter(frame, path) < EPS
+
+
+def test_lip_overlaps_glass_but_not_active_area(frame, p):
+    aa_margin = 2.0
+    gz = (p.glass_z0 + p.glass_z1) / 2
+    aa = P.box(-p.aa_w / 2 - aa_margin, p.aa_w / 2 + aa_margin, p.frame_y0 - 1, p.glass_front_y,
+               gz - p.aa_h / 2 - aa_margin, gz + p.aa_h / 2 + aa_margin)
+    assert inter(frame, aa) < EPS
+    # rant zachodzi na szybę (trzyma ją od przodu) — z każdej strony
+    lip_zone = P.box(-p.glass_w / 2, p.glass_w / 2, p.frame_y0, p.frame_y0 + p.lip_t,
+                     p.glass_z0, p.glass_z1)
+    assert inter(frame, lip_zone) > 0.5 * p.lip_overlap * (p.glass_w + p.glass_h)
+    assert p.lip_overlap >= 2.0
+
+
+def test_knob_clearance_cut(frame, p):
+    assert p.knob_cut_d >= p.knob_d + 2 * p.knob_clr - 1e-9
+    assert p.knob_cut_d >= 40.0 + 2 * p.knob_clr - 1e-9
+    knob = P.cyl_y(0, p.knob_cz, p.knob_cut_d - 0.05, p.frame_y0 - 1, p.bar_front_y)
+    assert inter(frame, knob) < EPS
+
+
+def test_measured_pocket_and_sleeve(insert, p):
+    """Kieszeń zmierzona: 181.5 x 55; tuleja = kieszeń - luz (181.0 x 54.0) + żeberka zgniatane."""
+    assert (p.din_w, p.din_h) == (181.5, 55.0)
+    assert p.sleeve_w == pytest.approx(181.0) and p.sleeve_h == pytest.approx(54.0)
+    assert p.sleeve_depth <= p.panel_y - 2.0 and p.sleeve_depth == pytest.approx(78.0)
+    body = insert & P.box(-500, 500, 0, p.sleeve_depth, 10, 30)  # bez żeberek i uszu
+    assert body.bounding_box().size.X <= p.din_w - 2 * p.sleeve_clr_side + 1e-6
+    top = insert & P.box(10, 50, 0, p.sleeve_depth, -10, 100)  # między żeberkami
+    assert top.bounding_box().max.Z <= p.din_h - p.sleeve_clr_top + 1e-6
+    # żeberka zgniatane wystają minimalnie (wcisk <= 0.5 mm)
+    full = (insert & P.box(-p.din_w / 2 + 0.5, p.din_w / 2 - 0.5, 0, 500, -50, 300)).bounding_box()
+    assert p.din_h < full.max.Z <= p.din_h + 0.5
+    side = (insert & P.box(-500, 500, 0, p.side_edge_y, 0, 40)).bounding_box()
+    assert p.din_w / 2 < side.max.X <= p.din_w / 2 + 0.5
+    assert full.max.Y <= p.din_depth
+    # czoło wkładki przed licem mieści się pod daszkiem
+    nose = (insert & P.box(-500, 500, -100, 0, -50, 300)).bounding_box()
+    assert nose.max.Z <= p.din_h - 0.5
+
+
+def test_assembly_bottom_at_pocket_floor(parts, p):
+    """Dół ramy i tulei = dno kieszeni; pod nim tylko uszy dolne kołnierza 01 (na półce ramki,
+    za dołem ramy)."""
+    zmins = {n: s.bounding_box().min.Z for n, s in parts.items() if n != P.WKLADKA}
+    assert min(zmins.values()) == pytest.approx(0.0, abs=1e-6)
+    assert zmins[P.RAMA] == pytest.approx(0.0, abs=1e-6)
+    ins = parts[P.WKLADKA]
+    assert ins.bounding_box().min.Z == pytest.approx(-p.ear_low_drop)
+    sleeve = ins & P.box(-500, 500, 0, 500, -50, 300)
+    assert sleeve.bounding_box().min.Z == pytest.approx(0.0, abs=1e-6)
+
+
+def test_no_interference_between_parts(parts):
+    names = [n for n in parts if n != P.TULEJKA]
+    for i, a in enumerate(names):
+        for b in names[i + 1:]:
+            assert inter(parts[a], parts[b]) < EPS, (a, b)
+
+
+def test_rails_mate_with_slots_within_clearance(cover, insert, p):
+    assert inter(cover, insert) < EPS
+    d = p.fit + 0.05
+    for dx in (-d, d):
+        assert inter(P.Pos(dx, 0, 0) * cover, insert) > EPS, dx
+    # szyna opiera się na dnie gniazda (Część 2 nie opadnie niżej)
+    assert inter(P.Pos(0, 0, -0.1) * cover, insert) > EPS
+    # do góry można ją wysunąć (gniazda otwarte od góry): przesunięcie w górę bez kolizji
+    assert inter(P.Pos(0, 0, 30) * cover, insert) < EPS
+    # szyny w całości przed daszkiem (wsuwanie z góry przed daszkiem)
+    assert cover.bounding_box().max.Y <= p.brow_y + 1e-6
+
+
+def test_cable_passage_continuous(parts, p):
+    solids = [s for n, s in parts.items() if n != P.TULEJKA]
+    main = P.box(-4, 4, p.cover_in_y - 3, p.sleeve_depth + 1, 36, 44)
+    for s in solids:
+        assert inter(s, main) < EPS
+
+
+USB_CASES = [(ux, mir) for ux in (27.5, -27.5) for mir in (True, False)] + \
+    [(ux, True) for ux in (-100.0, -60.0, 0.0, 60.0, 100.0)] + [(100.0, False), (-60.0, False)]
+
+
+def _usb_check(q, frame, cover, insert):
+    """Wtyk mieści się w KAŻDYM gnieździe w całym zakresie +/- usb_c_tol, kabel dochodzi
+    do przelotu, wtopki M3 pokrywy zostają w pełnym materiale."""
+    u = P.usb_layouts(q)
+    for k in u["sockets"]:
+        ux = k["x"]
+        for dx in (-q.usb_c_tol, 0.0, q.usb_c_tol):
+            x = max(k["slot"][0] + q.usb_plug_w / 2, min(k["slot"][1] - q.usb_plug_w / 2, ux + dx))
+            plug = P.box(x - q.usb_plug_w / 2 + 0.05, x + q.usb_plug_w / 2 - 0.05,
+                         q.bar_front_y + q.usb_c_y - q.usb_plug_l / 2,
+                         q.bar_front_y + q.usb_c_y + q.usb_plug_run, q.bar_z0 - q.usb_plug_h, q.bar_z0)
+            assert inter(frame, plug) < EPS, (ux, dx)
+        # kabel: od gniazda w bok (jeśli trzeba), przez pokrywę do przelotu wkładki i w głąb
+        xc, yc, zc = k["target"], k["y0"] + 2.0, (k["z0"] + q.bar_z0) / 2
+        r = 1.5
+        rods = [P.box(min(ux, xc) - r, max(ux, xc) + r, yc - r, yc + r, zc - r, zc + r),
+                P.box(xc - r, xc + r, yc - r, q.front_block + 5, zc - r, zc + r)]
+        for rod in rods:
+            for s in (frame, cover, insert):
+                assert inter(s, rod) < EPS, ux
+    for sx in u["screws"]:
+        ring = P.cyl_y(sx, q.cover_screw_z, q.insert_m3_d + 2.4, q.cover_in_y - q.insert_m3_l,
+                       q.cover_in_y - 0.1) - P.cyl_y(sx, q.cover_screw_z, q.insert_m3_d + 0.1,
+                                                     q.cover_in_y - 10, q.cover_in_y + 1)
+        assert inter(frame, ring) > 0.95 * vol(ring), sx
+        bolt = P.cyl_y(sx, q.cover_screw_z, 2.9, q.cover_in_y - q.insert_m3_l, q.cover_back_y + 1)
+        assert inter(frame, bolt) < EPS and inter(cover, bolt) < EPS, sx
+        # otwór w pokrywie ma pełny materiał wokół (nie wpada w wycięcie kablowe)
+        ring_c = P.cyl_y(sx, q.cover_screw_z, q.screw_m3_clear + 2.0, q.cover_in_y + 0.1,
+                         q.cover_back_y - 0.1) - P.cyl_y(sx, q.cover_screw_z, q.screw_m3_clear + 0.1,
+                                                         q.cover_in_y - 1, q.cover_back_y + 1)
+        assert inter(cover, ring_c) > 0.9 * vol(ring_c), sx
+    _carrier_screw_check(q, frame, P.build_carrier(q))
+
+
+def _carrier_screw_check(q, frame, carrier):
+    """Wkręty M3 nośnika od spodu ramy: przelot przez pełną półkę (nie przez wycięcie USB-C),
+    łeb w pogłębieniu, otwór pod wkręt 3.0 w stopce nośnika ze ścianką >= p.wall."""
+    cs = P.usb_layouts(q)["carrier"]
+    assert len(cs) == 2 and cs[0] < 0 < cs[1]
+    y = q.carrier_screw_y
+    for cx in cs:
+        assert q.bracket_w / 2 < abs(cx) < q.bar_w / 2
+        # przelot w półce (od łba w pogłębieniu do spodu nośnika) — bez kolizji
+        bolt = P.cyl_z(cx, y, 2.9, -1, q.bar_z0 - 0.01)
+        assert inter(frame, bolt) < EPS, cx
+        # otwór pilotowy w stopce: wolny na całej głębokości
+        bolt = P.cyl_z(cx, y, q.carrier_pilot_d - 0.1, -1, q.bar_z0 + q.carrier_pilot_depth - 0.1)
+        assert inter(frame, bolt) < EPS and inter(carrier, bolt) < EPS, cx
+        head = P.cyl_z(cx, y, 5.6, -1, q.carrier_cbore_h - 0.05)
+        assert inter(frame, head) < EPS, cx
+        # pełny materiał półki wokół przelotu (wkręt dociska nośnik do półki)
+        ring_f = P.cyl_z(cx, y, q.screw_m3_clear + 2.0, q.carrier_cbore_h + 0.1, q.bar_z0 - 0.1) - \
+            P.cyl_z(cx, y, q.screw_m3_clear + 0.1, -5, 50)
+        assert inter(frame, ring_f) > 0.95 * vol(ring_f), cx
+        # ścianka wokół otworu pod wkręt w stopce nośnika (>= p.wall z każdej strony)
+        ring_c = P.cyl_z(cx, y, q.carrier_pilot_d + 2 * q.wall,
+                         q.bar_z0 + q.carrier_pilot_cb_h + 0.1, q.bar_z0 + q.carrier_pilot_depth) - \
+            P.cyl_z(cx, y, q.carrier_pilot_d + 0.1, -5, 80)
+        assert inter(carrier, ring_c) > 0.98 * vol(ring_c), cx
+        # wtopka nośnika i wtopki M3 pokrywy w półce się nie przecinają
+        for sx in P.usb_layouts(q)["screws"]:
+            assert abs(sx - cx) >= q.insert_m3_d / 2 + q.screw_m3_clear / 2 + 1.2, (sx, cx)
+
+
+def test_usb_c_default_measured_position(p):
+    """Zmierzone 27,5 mm od środka, strona nieznana -> dwa lustrzane gniazda ±8 mm."""
+    assert p.usb_c_x == pytest.approx(27.5) and p.usb_c_mirror
+    u = P.usb_layouts(p)
+    slots = sorted(k["slot"] for k in u["sockets"])
+    assert slots == [(-41.5, -13.5), (13.5, 41.5)]
+    # między wycięciami zostaje pełna półka pod pokrętłem
+    assert slots[1][0] - slots[0][1] >= 25.0
+    assert P.usb_layout(p)["slot"] == (13.5, 41.5)  # zgodność wstecz: zmierzone gniazdo
+
+
+@pytest.mark.parametrize("ux,mirror", USB_CASES)
+def test_usb_c_opening_and_cable_route(insert, ux, mirror):
+    """Gniazdo USB-C w dowolnym miejscu panelu (i lustrzane): wtyk się mieści, kabel dochodzi
+    do przelotu, wtopki M3 pokrywy zostają w pełnym materiale."""
+    q = DEFAULT.with_(usb_c_x=ux, usb_c_mirror=mirror)
+    frame, cover = P.build_frame_whole(q), P.build_cover(q)
+    for part in (frame, cover):
+        assert len(part.solids()) == 1 and part.is_valid
+    n = len(P.usb_layouts(q)["sockets"])
+    assert n == (2 if mirror and ux != 0 else 1)
+    _usb_check(q, frame, cover, insert)
+    if not mirror and ux != 0:
+        # bez lustra po drugiej stronie półka zostaje pełna
+        a0, a1 = P.usb_layouts(q)["sockets"][0]["slot"]
+        if a0 > 0 or a1 < 0:
+            other = P.box(-a1 + 1, -a0 - 1, q.bar_front_y + 2, q.bar_front_y + 15,
+                          q.bar_z0 - 3, q.bar_z0 - 0.5)
+            assert inter(frame, other) > 0.9 * vol(other)
+
+
+def test_usb_c_mirror_split_frame():
+    q = DEFAULT.with_(split_frame=True)
+    halves = P.build_frame(q)
+    assert all(len(h.solids()) == 1 and h.is_valid for h in halves)
+
+
+def test_usb_c_bad_positions_rejected():
+    with pytest.raises(ValueError):
+        P.usb_layouts(DEFAULT.with_(usb_c_x=200))
+    with pytest.raises(ValueError):
+        P.usb_layouts(DEFAULT.with_(usb_c_x=60, split_frame=True))
+    # lustrzane gniazdo też trafia w złącze ramy dzielonej
+    with pytest.raises(ValueError):
+        P.usb_layouts(DEFAULT.with_(usb_c_x=-60, split_frame=True))
+    P.usb_layouts(DEFAULT.with_(usb_c_x=-60, usb_c_mirror=False, split_frame=True))
+    # wkręty M3 nie mają gdzie uciec -> czytelny błąd
+    with pytest.raises(ValueError):
+        P.usb_layouts(DEFAULT.with_(usb_c_x=100, usb_c_tol=60))
+
+
+@pytest.mark.parametrize("ux", (27.5, -27.5))
+def test_bar_with_plug_slides_in_from_front(parts, p, ux):
+    """Montaż panelu: rama+pokrywa złożone, panel z pokrętłem i WPIĘTYM wtykiem USB-C
+    (w każdym z możliwych gniazd) wsuwany od przodu na uchwyt — cała droga bez kolizji."""
+    from cad.headunit_mount import build as B
+    q = p.with_(usb_c_x=ux)
+    bar = B.mock_bar(q, bracket=False, plug=True)
+    assert len(bar.solids()) >= 1
+    for x in (ux, -ux):  # oba wtyki są w makiecie
+        plug = B.mock_plug(q, x)
+        assert inter(bar, plug) > 0.9 * vol(plug)
+    for dy in (0.0, -1.0, -3.0, -6.0, -10.0, -15.0, -20.0, -30.0):
+        moved = P.Pos(0, dy, 0) * bar
+        for n in (P.RAMA, P.POKRYWA):
+            assert inter(parts[n], moved) < EPS, (n, dy)
+
+
+def test_cover_top_held_by_screws(frame, cover, p):
+    """Góra pokrywy: wkręty M3 z góry przez półkę ramy we wtopki w pasie pokrywy."""
+    assert len(p.top_screw_xs) >= 2
+    z1 = p.top_band_z1
+    for x in p.top_screw_xs:
+        y = p.top_screw_y
+        bolt = P.cyl_z(x, y, 2.9, z1 - p.insert_m3_l, p.frame_h + 1)
+        assert inter(frame, bolt) < EPS and inter(cover, bolt) < EPS, x
+        wall_f = P.cyl_z(x, y, 6.0, z1 + 0.3, p.frame_h - 0.1) - P.cyl_z(x, y, 3.6, 0, 300)
+        assert inter(frame, wall_f) > 0.9 * vol(wall_f), x
+        wall_c = P.cyl_z(x, y, 6.5, z1 - p.insert_m3_l, z1 - 0.1) - P.cyl_z(x, y, 4.2, 0, 300)
+        assert inter(cover, wall_c) > 0.9 * vol(wall_c), x
+    # pas pokrywy leży pod półką ramy (bez kolizji przy wsuwaniu pokrywy od tyłu)
+    band = cover & P.box(-500, 500, p.cover_back_y, 500, z1 - p.top_band_h + 0.5, 500)
+    for dy in (2.0, 5.0, 10.0):
+        assert inter(P.Pos(0, dy, 0) * band, frame) < EPS, dy
+
+
+def test_set_parser():
+    from cad.headunit_mount import build as B
+    kw = B.parse_set(["ear_low_xs=-42,49", "side_edge_y=33", "split_frame=tak"])
+    assert kw == {"ear_low_xs": (-42.0, 49.0), "side_edge_y": 33.0, "split_frame": True}
+    for bad in (["nie_ma=1"], ["side_edge_y"], ["side_edge_y=abc"]):
+        with pytest.raises(ValueError):
+            B.parse_set(bad)
+
+
+def test_heat_set_holes_deep_enough(p):
+    # wtopka M4 8.1 mm + zapas, śruba M4x16 od łba (z=4) nie dobija do dna otworu
+    assert p.lock_insert_l >= 8.1 + 1.5
+    assert 4.0 + 16.0 <= p.rail_z0 + p.lock_insert_l - 1.0
+    # M3 w półce: >= 2.4 mm nad wtopką (siedzi tam panel) i pod otworem w pokrywie
+    assert p.bar_z0 - (p.cover_screw_z + p.insert_m3_d / 2) >= 2.4
+    assert (p.cover_screw_z - p.screw_m3_clear / 2) - (p.wall + p.cover_fit) >= 2.4
+
+
+def test_mockups_fit_screen_and_bar(parts, p):
+    from cad.headunit_mount import build as B
+    scr, bar = B.mock_screen(p), B.mock_bar(p, plug=True)
+    for n in (P.RAMA, P.POKRYWA, P.NOSNIK):
+        assert inter(parts[n], scr) < EPS, n
+        assert inter(parts[n], bar) < EPS, n
+    assert p.cavity_depth >= p.cavity_min
+    assert p.spacer_len > 1.0
+
+
+def test_tilt_not_silently_ignored(p):
+    with pytest.raises(NotImplementedError):
+        P.build_all(p.with_(tilt_deg=10))
+
+
+def test_rear_cable_route_from_connector_windows(parts, p):
+    """Cienkie kable USB-C z wtykiem kątowym do tyłu (NIE HDMI): okno w pokrywie -> za pokrywą
+    w dół -> z góry do przelotu (obok słupka dzielącego wycięcie)."""
+    wins = P.conn_windows(p)
+    assert wins, "brak okien złączy"
+    (x0, z0), (x1, z1) = wins[-1]
+    yb = p.cover_back_y
+    lane_y = (yb + p.rib_h + 0.5, p.brow_face_y - 1.0)  # nad żebrami, przed daszkiem
+    assert lane_y[1] - lane_y[0] >= 7.0  # kabel HDMI ~7 mm
+    lz = p.bumper_z + p.bumper_foot_d / 2 + 1.0   # poziomo nad tulejami/nóżkami odbojników
+    assert lz + 6 < z0 + 8
+    rods = [
+        P.box(x0 + 2, x0 + 8, p.cover_in_y - 2, lane_y[1], z0 + 2, z0 + 8),       # przez okno
+        P.box(x0 + 2, x0 + 8, *lane_y, lz, z0 + 8),                                # w dół
+        P.box(8, x0 + 8, *lane_y, lz, lz + 6),                                     # w bok (nad odbojnikiem)
+        P.box(8, 16, *lane_y, 30, lz + 6),                                         # w dół do przelotu
+        P.box(8, 16, p.nose_y + 1, p.sleeve_depth + 1, 30, 36),                    # w głąb tulei
+    ]
+    solids = [s for n, s in parts.items() if n != P.TULEJKA]
+    for i, rod in enumerate(rods):
+        for s in solids:
+            assert inter(s, rod) < EPS, i
+
+
+# ----------------------------------------------------------------------
+# Część 2d — nośnik panelu (uchwyt 175 przykręcany poza ramą, panel z góry, całość od przodu)
+# ----------------------------------------------------------------------
+def test_carrier_single_solid_fits_bed(carrier, p):
+    assert len(carrier.solids()) == 1 and carrier.is_valid
+    posed = P.print_pose(P.NOSNIK, carrier)
+    bb = posed.bounding_box()
+    assert abs(bb.min.Z) < 1e-6
+    # stojąco: spód (wtopki M3) na stole, długi bok wzdłuż X; brim 5 mm się mieści
+    assert bb.size.Z == pytest.approx(p.bar_h)
+    assert _fits((bb.size.X, bb.size.Y, bb.size.Z), p, 5.0)
+    # spód jest płaski (leży na stole i na półce ramy)
+    foot = carrier & P.box(-500, 500, -500, 500, p.bar_z0 - 1, p.bar_z0 + 0.2)
+    assert vol(foot) > 0.2 * 0.9 * (2 * (p.bar_w / 2 - p.carrier_end_gap) * p.carrier_t)
+
+
+def test_carrier_bracket_holes(carrier, p):
+    """Otwory M4 uchwytu 175: osie w +/-40 mm (rozstaw 80), Z = oś uchwytu, gniazdo nakrętki od tyłu."""
+    from cad.headunit_mount import build as B
+    assert p.bracket_hole_spacing == pytest.approx(80.0)
+    y0, y1 = p.carrier_y0, p.carrier_boss_y1
+    for bx in (-40.0, 40.0):
+        axis = P.cyl_y(bx, p.bracket_cz, p.screw_m4_clear - 0.2, y0 - 0.5, y1 + 0.5)
+        assert inter(carrier, axis) < EPS, bx
+        ring = P.cyl_y(bx, p.bracket_cz, p.screw_m4_clear + 3.0, y0 + 0.1, y1 - p.nut_m4_t - 0.6) - \
+            P.cyl_y(bx, p.bracket_cz, p.screw_m4_clear + 0.1, y0 - 1, y1 + 1)
+        assert inter(carrier, ring) > 0.98 * vol(ring), bx
+        nut = P.hex_y(bx, p.bracket_cz, p.nut_m4_af, y1 - p.nut_m4_t, y1 + 0.5)
+        assert inter(carrier, nut) < EPS, bx
+        # ścianka tulei w narożach gniazda nakrętki >= 2 mm (nakrętka nie rozsadzi tulei)
+        af = p.nut_m4_af + 0.3
+        corner = af / math.cos(math.radians(30))
+        hring = P.cyl_y(bx, p.bracket_cz, corner + 4.0, y1 - p.nut_m4_t, y1 - 0.1) - \
+            P.hex_y(bx, p.bracket_cz, af + 0.05, y1 - p.nut_m4_t - 1, y1 + 1)
+        assert inter(carrier, hring) > 0.98 * vol(hring), bx
+        # otwór uchwytu pokrywa się z otworem nośnika
+        hole = P.cyl_y(bx, p.bracket_cz, p.bracket_hole_d - 0.2, p.bar_back_y - 0.5, p.carrier_y0 + 0.5)
+        assert inter(B.mock_bracket(p, heads=False), hole) < EPS, bx
+    # śruba M4x12 od czoła uchwytu: łapie całą nakrętkę, nie dobija do wkładki
+    tip = p.bar_back_y + 12.0
+    assert tip >= y1 and tip < p.nose_y
+
+
+def test_bracket_on_carrier_and_bar_slides_down_from_above(carrier, p):
+    """Poza ramą: uchwyt przykręcony do przodu nośnika (styk, bez kolizji), panel nasuwany
+    z góry — nośnik nie przeszkadza na całej drodze."""
+    from cad.headunit_mount import build as B
+    br = B.mock_bracket(p)   # z łbami śrub M4 przed uchwytem
+    assert p.bracket_screw_head_h > 0
+    assert inter(carrier, br) < EPS
+    assert inter(P.Pos(0, 0.1, 0) * br, carrier) > EPS  # uchwyt leży na płycie nośnika
+    bar = B.mock_bar_only(p, plug=False)
+    for dz in (0.0, 2.0, 5.0, 10.0, p.bracket_engage, p.bracket_engage + 10.0):
+        moved = P.Pos(0, 0, dz) * bar
+        assert inter(moved, carrier) < EPS, dz
+        assert inter(moved, br) < EPS, ("łby M4", dz)
+    # bez kanału gniazda T łby by kolidowały — makieta łbów jest naprawdę sprawdzana
+    flat = B.mock_bar_only(p.with_(bar_head_room=0.0), plug=False)
+    assert inter(flat, br) > EPS
+
+
+def test_bracket_heads_too_tall_rejected(p):
+    with pytest.raises(ValueError, match="gnieździe T"):
+        P.build_carrier(p.with_(bracket_screw_head_h=p.bar_head_room + 1.0))
+
+
+@pytest.mark.parametrize("ux", (27.5, -27.5))
+def test_carrier_with_bar_slides_in_from_front(parts, p, ux):
+    """Nośnik + uchwyt + panel z pokrętłem + WPIĘTE wtyki USB-C (oba możliwe gniazda)
+    wsuwane od przodu przez otwór w ramie (rama + pokrywa już złożone)."""
+    from cad.headunit_mount import build as B
+    q = p.with_(usb_c_x=ux)
+    frame, cover = P.build_frame_whole(q), P.build_cover(q)
+    unit = [P.build_carrier(q), B.mock_bar(q, bracket=True, plug=True)]
+    for dy in (0.0, -0.5, -1.0, -3.0, -5.0, -8.0, -10.0, -15.0, -20.0, -25.0, -30.0, -35.0, -40.0):
+        for u in unit:
+            moved = P.Pos(0, dy, 0) * u
+            assert inter(frame, moved) < EPS, ("rama", dy)
+            assert inter(cover, moved) < EPS, ("pokrywa", dy)
+    # cały nośnik mieści się w obrysie otworu panelu (X, Z)
+    bb = unit[0].bounding_box()
+    assert bb.max.X <= p.bar_w / 2 + p.bar_clr and bb.min.Z >= p.bar_z0 - 1e-6
+    assert bb.max.Z <= p.bar_open_z1
+
+
+def test_carrier_seated_and_located(parts, carrier, p):
+    """Złożone: nośnik leży na półce ramy, tyłem oparty o pokrywę (stop), tuleje w oknach
+    pokrywy, bez kolizji z ramą, pokrywą, wkładką, wtykami USB-C i panelem."""
+    from cad.headunit_mount import build as B
+    for n, s in parts.items():
+        if n != P.NOSNIK and n != P.TULEJKA:
+            assert inter(carrier, s) < EPS, n
+    assert inter(carrier, B.mock_bar(p, bracket=True, plug=True)) < EPS
+    for x in P.usb_socket_xs(p):
+        assert inter(carrier, B.mock_plug(p, x)) < EPS, x
+    # stopy: w dół (półka ramy) i do tyłu (pokrywa)
+    assert inter(P.Pos(0, 0, -0.1) * carrier, parts[P.RAMA]) > EPS
+    assert inter(P.Pos(0, 0.1, 0) * carrier, parts[P.POKRYWA]) > EPS
+    # tuleje M4 siedzą w oknach pokrywy (luz na boki, nie wystają za pokrywę)
+    for dx in (-p.carrier_boss_clr - 0.1, p.carrier_boss_clr + 0.1):
+        assert inter(P.Pos(dx, 0, 0) * carrier, parts[P.POKRYWA]) > EPS, dx
+    assert carrier.bounding_box().max.Y < p.cover_back_y
+
+
+def test_bar_position_unchanged(p):
+    """Panel stoi tak jak wcześniej względem ramy: front cofnięty 1.5 mm, dół na półce."""
+    from cad.headunit_mount import build as B
+    assert p.bar_front_y == pytest.approx(p.frame_y0 + 1.5)
+    assert p.bar_recess == pytest.approx(1.5)
+    # korpus panelu (bez pokrętła i klawiszy przed frontem)
+    body = B.mock_bar(p, bracket=False) & P.box(-500, 500, p.bar_front_y + 0.1, 500, -500, 500)
+    bb = body.bounding_box()
+    assert bb.min.Z == pytest.approx(p.bar_z0) and bb.max.Z == pytest.approx(p.bar_z0 + p.bar_h)
+    assert bb.max.Y == pytest.approx(p.bar_back_y)
+    # łańcuch w Y: panel | uchwyt | nośnik | pokrywa — bez luzów i bez wcisku
+    assert p.bar_back_y + p.bracket_t + p.carrier_t == pytest.approx(p.cover_in_y)
+
+
+def test_carrier_screws_from_below(frame, carrier, p):
+    _carrier_screw_check(p, frame, carrier)
+    # wkręt 3.0x16 z łbem w pogłębieniu: >= 6 mm gwintu w stopce, koniec w otworze pilotowym
+    tip = p.carrier_cbore_h + 16.0
+    assert p.bar_z0 + 6.0 <= tip <= p.bar_z0 + p.carrier_pilot_depth - 0.5
+    assert p.bar_z0 + p.carrier_pilot_depth < p.bar_z0 + p.bar_h - 2.0
+    # podcięcie wylotu w spodzie stopki (wypchnięty materiał nie podnosi nośnika z półki)
+    for cx in P.usb_layouts(p)["carrier"]:
+        rel = P.cyl_z(cx, p.carrier_screw_y, p.carrier_pilot_cb_d - 0.1, p.bar_z0 + 0.05,
+                      p.bar_z0 + p.carrier_pilot_cb_h - 0.05)
+        assert inter(carrier, rel) < EPS, cx
+
+
+def test_receiver_cable_path(parts, p):
+    """Kabel odbiornika panelu: nad uchwytem, przez wycięcie nośnika, otwór kablowy pokrywy
+    do przelotu wkładki."""
+    zc = p.bar_z0 + p.bar_h - p.carrier_notch_h / 2 + 0.5
+    rod = P.box(-2, 2, p.bar_back_y + 0.2, p.front_block + 5, zc - 1.0, zc + 1.0)
+    assert zc - 1.0 > p.bracket_cz + p.bracket_h / 2
+    for n, s in parts.items():
+        if n != P.TULEJKA:
+            assert inter(s, rod) < EPS, n
+
+
+def test_split_frame_with_carrier_screws(split_frames, p):
+    xs = P.usb_layouts(p)["carrier"]
+    for half in split_frames:
+        for cx in xs:
+            assert inter(half, P.cyl_z(cx, p.carrier_screw_y, 2.9, -1, p.bar_z0 + 1)) < EPS
+
+
+# ----------------------------------------------------------------------
+# Numeracja części (01..06) — pliki w out/, LISTA_CZESCI.txt, README
+# ----------------------------------------------------------------------
+OUT = Path(__file__).resolve().parents[1] / "cad" / "headunit_mount" / "out"
+README = OUT.parent / "README.md"
+NAME_RE = re.compile(r"^(\d\d)([A-Z]?)_[a-z0-9_]+$")
+
+
+def test_part_names_carry_numbers(parts):
+    assert sorted(P.PART_NUMBERS) == ["01", "02", "03", "04", "05", "06"]
+    for name in list(parts) + [P.RAMA_L, P.RAMA_P]:
+        m = NAME_RE.match(name)
+        assert m and m.group(1) in P.PART_NUMBERS, name
+        assert name in P.PARTS, name
+    # kolejność w build_all = kolejność montażu
+    nrs = [P.part_number(n) for n in parts]
+    assert nrs == sorted(nrs) and set(nrs) == set(P.PART_NUMBERS)
+    assert P.ZLOZENIE.startswith("00_")
+
+
+def test_exported_files_start_with_part_number(parts):
+    files = [f for f in OUT.rglob("*") if f.suffix in (".step", ".stl")]
+    assert files, "brak plików w out/ — uruchom build.py"
+    for f in files:
+        if f.stem == P.ZLOZENIE:
+            continue
+        m = NAME_RE.match(f.stem)
+        assert m and m.group(1) in P.PART_NUMBERS, f.name
+        assert f.stem in P.PARTS, f.name
+    stems = {f.relative_to(OUT).with_suffix("").as_posix() for f in files}
+    want = set(parts) | {P.ZLOZENIE} | {f"{P.SPLIT_DIR}/{n}" for n in (P.RAMA_L, P.RAMA_P)}
+    for n in want:
+        assert n in stems, n
+    for n in parts:
+        assert (OUT / f"{n}.stl").exists() and (OUT / f"{n}.step").exists(), n
+    lista = (OUT / "LISTA_CZESCI.txt").read_text(encoding="utf-8")
+    for n in list(parts) + [P.RAMA_L, P.RAMA_P]:
+        assert n in lista, n
+
+
+def test_readme_parts_table_numbered():
+    text = README.read_text(encoding="utf-8")
+    sec = text.split("## Z czego się składa", 1)[1].split("\n## ", 1)[0]
+    rows = [r for r in sec.splitlines() if r.startswith("|")]
+    assert rows[0].split("|")[1].strip() == "Nr"
+    nrs = [r.split("|")[1].strip().strip("*") for r in rows[2:]]
+    for nr in P.PART_NUMBERS:
+        assert any(x.startswith(nr) for x in nrs), nr
+    for name in (P.WKLADKA, P.LAPACZ_L, P.LAPACZ_P, P.RAMA, P.TULEJKA, P.POKRYWA, P.NOSNIK, P.ZLOZENIE):
+        assert name in text, name
+    assert "czesc" not in text
+    assert "klin" not in text.lower()
+
+
+# ----------------------------------------------------------------------
+# Kieszeń zmierzona w aucie: kołnierz z uszami, łapacze 02, rozpórka tylna, daszek
+# ----------------------------------------------------------------------
+@pytest.fixture(scope="module")
+def dash(p):
+    from cad.headunit_mount import build as B
+    return B.mock_dash(p)
+
+
+@pytest.fixture(scope="module")
+def insert_lowrib(p):
+    """Wkładka z żeberkami zgniatanymi bez wcisku (do sprawdzania kolizji z makietą kieszeni)."""
+    return P.build_insert(p.with_(crush_rib_h=0.25, side_rib_h=0.2))
+
+
+def test_flange_ears_at_estimated_positions(insert, p):
+    """Uszy kołnierza nad istniejącymi punktami wkrętów: pełny materiał, otwór pilotowy Ø2.5
+    w szacowanym środku, kanał na łeb od czoła."""
+    assert p.ears_top() == [(-89.0, 48.25), (89.0, 48.25)]
+    assert p.ears_low() == [(-41.75, -5.0), (49.25, -5.0)]
+    W2 = p.sleeve_w / 2
+    for (x, z), cb, ring_d in [(e, p.ear_top_cb_d, 8.5) for e in p.ears_top()] + \
+                              [(e, p.ear_low_cb_d, 12.0) for e in p.ears_low()]:
+        pilot = P.cyl_y(x, z, p.ear_pilot_d - 0.1, -p.flange_t - 0.5, 0.5)
+        assert inter(insert, pilot) < EPS, (x, z)
+        ring = P.cyl_y(x, z, ring_d, -p.flange_t + 0.1, -0.1) - P.cyl_y(x, z, p.ear_pilot_d + 0.1, -9, 9)
+        assert inter(insert, ring) > 0.99 * vol(ring), (x, z)  # rozwiercone Ø4.5 + 2 mm ścianki dookoła
+        head = P.cyl_y(x, z, cb - 0.1, p.nose_y - 0.5, -p.flange_t - 0.05)
+        assert inter(insert, head) < EPS, (x, z)
+    assert p.flange_t >= 4.0
+    # górne uszy: czoło poszerzone poza otwór (rozwiercony otwór nie wyjdzie bokiem), tylko przed
+    # licem i pod daszkiem; łeb Ø8 przesunięty o ±1.5 mm mieści się w kanale
+    assert abs(p.ears_top()[1][0]) + 4.5 / 2 + 2.0 <= p.din_w / 2 + p.ear_top_lug
+    assert p.ear_top_cb_d >= 8.0 + 2 * 1.5
+    lug = insert & P.box(W2 + p.side_rib_h + 0.01, 500, -500, 500, -500, 500)
+    bb = lug.bounding_box()
+    assert bb.max.Y <= 1e-6 and bb.max.Z <= p.din_h - 0.5 and bb.max.X == pytest.approx(p.din_w / 2 + p.ear_top_lug)
+    # uszy dolne pod dnem kieszeni (z < 0), za dołem ramy (y > tył ramy)
+    low = insert & P.box(-500, 500, -500, 500, -50, -0.01)
+    bb = low.bounding_box()
+    assert bb.min.Z == pytest.approx(-p.ear_low_drop) and bb.min.Y > p.cover_back_y
+
+
+def test_flange_seats_on_trim(insert_lowrib, dash, p):
+    """Wkładka w kieszeni: bez kolizji z makietą, głębiej nie wejdzie — uszy dolne oparte o półkę
+    pod otworem, kołnierz w górnych narożnikach o języczki ramki."""
+    assert inter(insert_lowrib, dash) < EPS
+    moved = P.Pos(0, 0.5, 0) * insert_lowrib
+    for x, z in p.ears_low() + p.ears_top():
+        zone = P.box(x - 4, x + 4, -2, 2, z - 4, z + 4)
+        assert inter(moved & zone, dash) > EPS, (x, z)
+
+
+def test_insert_slides_in_with_claws_retracted(insert_lowrib, dash, p):
+    """Wsuwanie wkładki od przodu z łapaczami schowanymi: nic nie zaczepia o ścianki, języczki
+    w narożnikach (kanały na całej długości) ani daszek."""
+    claws = [P.build_claw(p, s, "retracted", deg=d) for s in (-1, 1) for d in (90.0, p.claw_retract_deg)]
+    for c in claws:
+        assert c.bounding_box().max.X <= p.sleeve_w / 2 and c.bounding_box().min.X >= -p.sleeve_w / 2
+        assert inter(c, insert_lowrib) < EPS
+    for dy in (-90.0, -70.0, -45.0, -30.0, -12.0, -3.0, 0.0):
+        for s in [insert_lowrib] + claws:
+            assert inter(P.Pos(0, dy, 0) * s, dash) < EPS, dy
+
+
+@pytest.mark.parametrize("side", (-1, 1))
+def test_claw_reach_travel_and_clamp(insert, p, side):
+    from cad.headunit_mount import build as B
+    W2 = p.sleeve_w / 2
+    # zakres docisku: krawędź side_edge_y +/- claw_clamp_tol (ZMIERZ)
+    assert p.claw_y_min == pytest.approx(p.side_edge_y - p.claw_clamp_tol)
+    assert p.claw_y_swing >= p.side_edge_y + p.claw_clamp_tol + 0.5
+    for ey in (p.claw_y_min, p.side_edge_y, p.side_edge_y + p.claw_clamp_tol):
+        c = P.build_claw(p, side, "clamped", edge_y=ey)
+        bb = c.bounding_box()
+        out = bb.max.X if side > 0 else -bb.min.X
+        assert out - W2 >= p.claw_reach                             # wysięg poza tuleję
+        assert out >= p.din_w / 2 + p.side_edge_t + 1.0              # zachodzi za całą ściankę
+        assert inter(c, insert) < EPS, ey
+        d = B.mock_dash(p, edge_y=ey)
+        assert inter(c, d) < EPS, ey
+        assert inter(P.Pos(0, -0.3, 0) * c, d) > EPS, ey             # ramię dociska krawędź
+    # obrót z pozycji schowanej na zewnątrz (cofnięte, za najgłębszą krawędzią) — bez kolizji
+    d = B.mock_dash(p, edge_y=p.side_edge_y + p.claw_clamp_tol)
+    for deg in range(0, int(p.claw_retract_deg) + 1, 10):
+        c = P.build_claw(p, side, "retracted", deg=float(deg))
+        assert inter(c, insert) < EPS, deg
+        assert inter(c, d) < EPS, deg
+    # ograniczniki obrotu: za poziomem i za pozycją schowaną ramię opiera się o tuleję
+    assert inter(P.build_claw(p, side, "retracted", deg=-6.0), insert) > EPS
+    assert inter(P.build_claw(p, side, "retracted", deg=p.claw_retract_deg + 8.0), insert) > EPS
+    # ramię NIEOBRÓCONE (opór nakrętki za mały) nie pojedzie do przodu: staje od razu za
+    # kanałem obrotu, więc nie udaje docisku; tylko poziome (0 st.) wchodzi w szczelinę do krawędzi
+    for deg in (5.0, 10.0, 45.0, 90.0, p.claw_retract_deg):
+        c = P.build_claw(p, side, "retracted", edge_y=p.claw_y_rot - 0.3, deg=deg)
+        assert inter(c, insert) > EPS, deg
+    assert p.claw_y_rot >= p.side_edge_y + p.claw_clamp_tol
+
+
+@pytest.mark.parametrize("side", (-1, 1))
+def test_claw_captive_and_screw_path(insert, p, side):
+    """Łapacz nie wypadnie w deskę: piasta w otworze (nie ucieknie na boki), przód blokuje
+    ścianka obudowy, tył — nakrętka samokontrująca na końcu śruby; śruba ma wolną drogę."""
+    from cad.headunit_mount import build as B
+    ret = P.build_claw(p, side, "retracted")
+    for dx, dz in ((1.0, 0), (-1.0, 0), (0, 1.0), (0, -1.0)):
+        assert inter(P.Pos(dx, 0, dz) * ret, insert) > EPS, (dx, dz)
+    sw = P.build_claw(p, side, "swung")
+    dy = p.claw_y_min - p.claw_clr - 0.3 - p.claw_y_swing
+    assert inter(P.Pos(0, dy, 0) * sw, insert) > EPS            # przednia ścianka obudowy
+    # najdalej do tyłu: piasta oparta o nakrętkę samokontrującą — nadal w kanale tulei
+    assert p.claw_screw_l >= p.claw_screw_len
+    y_back = p.claw_seat_y + p.claw_screw_l - p.nylock_proud - p.jam_nut_h - p.claw_hub_l
+    back = P.build_claw(p, side, "retracted", edge_y=y_back)
+    assert inter(back, insert) < EPS
+    assert back.bounding_box().max.X <= p.sleeve_w / 2 and back.bounding_box().min.X >= -p.sleeve_w / 2
+    # śruba M4x60 z łbem w gnieździe i nakrętką na końcu: bez kolizji z tuleją
+    x, z = p.claw_axis(side)
+    screw = B.mock_claw_screws(p)[0 if side < 0 else 1]
+    assert inter(screw, insert) < EPS
+    assert inter(P.Pos(0, 0.3, 0) * screw, insert) > EPS        # łeb oparty o gniazdo
+    hub_nut = P.hex_y(x, z, p.nut_m4_af, p.claw_y_swing + p.claw_hub_l - p.jam_nut_h,
+                      p.claw_y_swing + p.claw_hub_l)
+    assert inter(hub_nut, P.build_claw(p, side, "swung")) < EPS  # gniazdo DIN 985 w piaście
+    assert p.claw_hub_l - p.jam_nut_h - 0.4 >= 2 * p.wall                # piasta przed nakrętką
+
+
+def test_claw_channel_walls(insert, p):
+    """Kanały łapaczy: ścianka >= wall do kanałów języczków w narożnikach i do gniazd szyn
+    (kanał na łeb DIN 912 Ø7 -> claw_head_cb_d); za wysoki języczek -> błąd, nie cienka ścianka."""
+    cuts = P.claw_channel_cuts(p)
+    P.check_claw_walls(p, cuts)
+    for s in (-1, 1):
+        rail = P.prism_z(P.rail_poly(p, s * p.rail_x, grow=p.fit), p.rail_z0, p.sleeve_h + 1)
+        assert P.rot_side(cuts[-1], p, s).distance_to(rail) >= p.wall
+        for c in cuts:
+            assert P.rot_side(c, p, s).distance_to(P.corner_tab_channel(p, s)) >= p.wall
+    assert 7.0 + 0.5 <= p.claw_head_cb_d
+    with pytest.raises(ValueError):
+        P.build_insert(p.with_(corner_tab_h=13.0))
+
+
+@pytest.mark.parametrize("kw", [dict(side_edge_t=2.0), dict(side_edge_t=5.0), dict(din_w=181.0),
+                                dict(din_w=184.0, panel_y=80.0), dict(panel_y=88.0),
+                                dict(brow_protrusion=15.0), dict(brow_protrusion=25.0)])
+def test_pocket_variants_rebuild_and_check(p, kw):
+    """Po przemierzeniu (wartości ZMIERZ) części nadal pasują: wysięg łapaczy, zakres rozpórki,
+    daszek — albo generator zatrzymuje się z komunikatem."""
+    from cad.headunit_mount import build as B
+    q = p.with_(**kw)
+    ins = P.build_insert(q)
+    assert len(ins.solids()) == 1
+    W2 = q.sleeve_w / 2
+    for side in (-1, 1):
+        c = P.build_claw(q, side, "clamped")
+        bb = c.bounding_box()
+        out = bb.max.X if side > 0 else -bb.min.X
+        assert out - W2 >= q.claw_reach and out >= q.din_w / 2 + q.side_edge_t + 1.0
+        assert inter(c, ins) < EPS
+        assert inter(c, B.mock_dash(q)) < EPS
+    lo, hi = q.brace_tip_range
+    assert lo <= q.panel_y <= hi
+    assert inter(B.mock_brace(q), ins) < EPS
+    assert ins.bounding_box().min.Y == pytest.approx(q.nose_y) and q.nose_y < q.brow_y
+    assert q.cover_back_y + max(q.rail_depth, q.bumper_boss_l, q.top_tab_d, q.rib_h) <= q.brow_y + 1e-9
+
+
+@pytest.mark.parametrize("kw", [dict(side_edge_t=7.0), dict(din_w=187.0), dict(panel_y=95.0),
+                                dict(panel_y=75.0)])
+def test_pocket_variants_out_of_range_rejected(p, kw):
+    with pytest.raises(ValueError):
+        P.build_insert(p.with_(**kw))
+
+
+def test_claw_print_pose_flat(parts):
+    for n in (P.LAPACZ_L, P.LAPACZ_P):
+        bb = P.print_pose(n, parts[n]).bounding_box()
+        assert abs(bb.min.Z) < 1e-6 and bb.size.Z == pytest.approx(DEFAULT.claw_hub_l)
+    # L i P to ta sama bryła (obrót), do druku identyczne
+    assert parts[P.LAPACZ_L].volume == pytest.approx(parts[P.LAPACZ_P].volume)
+
+
+def test_rear_brace(insert, dash, p):
+    """Rozpórka tylna M4: oś w tyle dna tulei, zakres końca 78..90 (panel 80-85), klucz
+    imbusowy od czoła przez przelot kabli, gwint we wtopce przy max wysuwie."""
+    from cad.headunit_mount import build as B
+    lo, hi = p.brace_tip_range
+    assert lo <= 78.0 and hi >= 90.0 and lo <= p.panel_y <= hi
+    # łeb DIN 912 do przodu: wolna droga Ø7.5 od czoła do łba (wkrętak imbusowy 3 mm),
+    # gniazdo łba przy panelu 80-85 najwyżej ~65 mm od czoła 01
+    for tip in (80.0, 85.0):
+        head_y = tip - p.brace_cap_l - p.brace_screw_l - p.brace_head_h
+        assert head_y - p.nose_y <= 65.0, tip
+        key = P.cyl_y(p.brace_x, p.brace_z, 7.5, p.nose_y - 1, head_y)
+        assert inter(insert, key) < EPS, tip
+    ring = P.cyl_y(p.brace_x, p.brace_z, p.lock_insert_d + 4.0, p.brace_y1 - p.lock_insert_l, p.brace_y1 - 0.1) \
+        - P.cyl_y(p.brace_x, p.brace_z, p.lock_insert_d + 0.1, 0, 200)
+    assert inter(insert, ring) > 0.9 * vol(ring)
+    for tip in (lo, p.panel_y, hi):
+        b = B.mock_brace(p, tip)
+        assert inter(b, insert) < EPS, tip
+        y1 = tip - p.brace_cap_l
+        engaged = min(y1, p.brace_y1) - max(y1 - p.brace_screw_l, p.brace_y1 - 8.1)
+        assert engaged >= 6.0, tip
+    b = B.mock_brace(p)
+    assert inter(b, dash) < EPS and inter(P.Pos(0, 0.3, 0) * b, dash) > EPS  # oparta o panel
+
+
+def test_part2_in_front_of_brow_and_slides_down(parts, dash, p):
+    """Część 2 (rama, pokrywa, nośnik, tulejki, ekran, panel): nad z = din_h nic nie wchodzi za
+    y = -(20 + 2); zsuwana z góry po szynach nie zahacza o daszek ani o kieszeń."""
+    from cad.headunit_mount import build as B
+    assert p.brow_y == pytest.approx(-22.0) and p.brow_face_y == pytest.approx(-20.0)
+    unit = [parts[n] for n in parts if P.part_number(n) in ("03", "05", "06")]
+    unit += [P.build_spacer(p, x, z) for x, z in p.standoffs()]
+    unit += [B.mock_screen(p), B.mock_bar(p, plug=True)]
+    zone = P.box(-500, 500, p.brow_y + 1e-3, 500, p.din_h, 1000)
+    for s in unit:
+        assert inter(s, zone) < EPS
+    for dz in (0.0, 5.0, 20.0, 45.0, 80.0, 150.0):
+        for s in unit:
+            assert inter(P.Pos(0, 0, dz) * s, dash) < EPS, dz
+    # czoło wkładki (gniazda szyn) wystaje przed daszek
+    assert p.nose_y < p.brow_y and parts[P.WKLADKA].bounding_box().min.Y == pytest.approx(p.nose_y)
+
+
+def test_bumpers_on_brow_preset_and_slide(parts, dash, p):
+    """Odbojniki: gumowe nóżki ustawione NA STOLE (po założeniu Części 2 nie ma do nich dostępu)
+    opierają się o czoło daszka (zmierzone y = -20) z małym wciskiem; przy zjeździe Części 2
+    guma co najwyżej ociera o daszek (wcisk <= bumper_preload), części sztywne zostają przed brow_y."""
+    from cad.headunit_mount import build as B
+    feet = B.mock_bumper_feet(p)
+    y_boss = p.cover_back_y + p.bumper_boss_l
+    assert y_boss <= p.brow_y
+    assert 0 < p.bumper_face_y - y_boss <= p.bumper_reach - 3.0   # nóżka wykręcona, gwint w tulei
+    assert p.bumper_set_from_back == pytest.approx(p.bumper_face_y - p.cover_back_y)
+    assert 0 < p.bumper_preload <= 1.0
+    # na czole daszka: cała stopka nad otworem (z > din_h), w pasie zmierzonym na zdjęciu (58-72)
+    assert p.bumper_z - p.bumper_foot_d / 2 > p.din_h and 58.0 <= p.bumper_z <= 72.0
+    for f in feet:
+        assert inter(f, dash) > EPS                                  # oparta o daszek
+        for dz in (0.0, 5.0, 20.0, 45.0, 80.0, 150.0):
+            g = P.Pos(0, -p.bumper_preload - 0.02, dz) * f
+            assert inter(g, dash) < EPS, dz                          # tylko guma, max wcisk
+        for n in parts:
+            if P.part_number(n) in ("01", "02", "03", "06"):
+                assert inter(f, parts[n]) < EPS, n
+
+
+def test_frame_position(frame, p):
+    bb = frame.bounding_box()
+    assert bb.min.Z == pytest.approx(0.0, abs=1e-6)
+    assert bb.size.X == pytest.approx(p.frame_w) and 265 < p.frame_w < 267
+    assert bb.min.Y == pytest.approx(p.frame_y0) and p.frame_y0 == pytest.approx(-68.0)
+    assert bb.max.Y <= p.brow_y
+
+
+# ----------------------------------------------------------------------
+# Rysunki wymiarowe (out/preview/wymiary): plik dla każdej części, wymiary = geometria
+# ----------------------------------------------------------------------
+def test_dimensioned_drawings_match_geometry(parts, p):
+    from cad.headunit_mount import preview as PV
+
+    sheets = OUT / "preview" / "wymiary"
+    for nr in P.PART_NUMBERS:
+        assert list(sheets.glob(f"{nr}_*.png")), f"brak rysunku wymiarowego części {nr} — uruchom build.py"
+    shapes = {"01": parts[P.WKLADKA], "02": parts[P.LAPACZ_P], "03": parts[P.RAMA],
+              "04": parts[P.TULEJKA], "05": parts[P.POKRYWA], "06": parts[P.NOSNIK]}
+    drawn = {}
+    for nr, shape in shapes.items():
+        d = PV.part_sheet(p, parts, nr)          # bez ścieżki: te same wymiary, bez renderu
+        labels = [k for k, _ in d]
+        assert len(labels) == len(set(labels)), (nr, labels)
+        drawn[nr] = dict(d)
+        bb = shape.bounding_box()
+        for key, size in (("W", bb.size.X), ("H", bb.size.Z), ("D", bb.size.Y)):
+            assert drawn[nr][key] == pytest.approx(size, abs=0.05), (nr, key)
+    # wymiary funkcjonalne = parametry
+    want = {
+        "01": {"tuleja szer.": p.sleeve_w, "tuleja wys.": p.sleeve_h, "głębokość tulei": p.sleeve_depth,
+               "czoło -> lico": -p.nose_y, "rozstaw szyn": 2 * p.rail_x, "oś rozpórki z": p.brace_z,
+               "rozstaw osi łapaczy": 2 * p.claw_x, "rozstaw uszu górnych": 2 * p.ears_top()[1][0]},
+        "02": {"ramię oś -> koniec": p.claw_arm_l, "piasta": p.claw_hub_d},
+        "03": {"okno szer.": p.glass_w - 2 * p.lip_overlap, "okno wys.": p.glass_h - 2 * p.lip_overlap,
+               "wycięcie pokrętła": p.knob_cut_d, "otwór panelu szer.": p.bar_w + 2 * p.bar_clr,
+               "USB-C oś x=+27.5": p.usb_c_x, "USB-C wycięcie x=+27.5": p.usb_plug_w + 2 * p.usb_c_tol},
+        "04": {"D": p.spacer_len, "średnica zewn.": p.spacer_od},
+        "05": {"rozstaw szyn": 2 * p.rail_x, "szyna długość": p.rail_z1 - p.rail_z0,
+               "słupki górne rozstaw": p.glass_w - 2 * p.standoff_up_x,
+               "słupki dolne rozstaw": p.glass_w - 2 * p.standoff_lo_x, "otwór kablowy szer.": p.cable_w},
+        "06": {"W": p.bar_w - 2 * p.carrier_end_gap, "tuleja M4 P od osi": p.bracket_hole_spacing / 2,
+               "rozstaw wkrętów 3.0": 2 * p.carrier_screw_x},
+    }
+    for nr, kv in want.items():
+        for key, val in kv.items():
+            assert drawn[nr][key] == pytest.approx(val, abs=0.05), (nr, key)

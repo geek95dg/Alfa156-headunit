@@ -644,7 +644,7 @@ na porcie szeregowym (115200) je pokazuje. Zapasowo kalibracja: `CAL` —
 adapter na A0, `CAL2` — panel (EEPROM, `RESET2` wraca do tabeli), `ADC2` —
 podgląd odczytu panelu.
 Schemat, wartości i długie PLAY (uśpienie):
-[`SCHEMATY_POLACZEN.md`](SCHEMATY_POLACZEN.md#44-panel-z-pokrętłem-przycisk-na-manetce-czujnik-paliwa--podłączenie).
+[`SCHEMATY_POLACZEN.md`](SCHEMATY_POLACZEN.md#44-panel-z-pokrętłem-manetka-paliwo-jasność-osd-czujnik-światła-wskaźniki--podłączenie).
 
 Szczegóły: [`ARDUINO_SETUP_GUIDE.md`](ARDUINO_SETUP_GUIDE.md).
 

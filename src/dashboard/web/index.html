@@ -19,26 +19,74 @@
          * (padding, gaps, button heights, standard text) WITHOUT a
          * transform:scale (which blurs text + breaks touch mapping).
          *
-         * Quick-start build runs on a 7" 1024x600 panel and the user asked
-         * for a BIGGER UI, so the base is bumped: floor 17px (was 14 → why
-         * everything looked tiny on 1024), reference 17px @ 1280, up to 20px
-         * on wider panels. Re-applied on resize so swapping panels needs no
-         * config. Pixel-literal labels (text-[Npx], icon font-size) are
-         * handled by the escape-bracket overrides in themes.css, not here. */
+         * base = 17 px * min(width / 1024, height / 600), clamped 14..28:
+         * the 7" 1024x600 panel keeps its 17 px, the 1540x720 main screen
+         * gets ~20.4 px (its HEIGHT is the limit — a width-only rule would
+         * overflow the 720 px), a 10.1" 1280x800 21.25 px. Then times the
+         * user's interface scale (display.dashboard.ui_scale, Settings →
+         * Motyw → "Skala interfejsu", 0.8..1.5) and clamped again 12..34.
+         *
+         * The scale comes from <html data-ui-scale>, written by the server
+         * when it serves this page (localStorage is wiped with the kiosk
+         * profile at every start, so it could not be right at first paint).
+         *
+         * --ui-k = root px / 17 is set on <html> too: themes.css sizes the
+         * pixel-literal classes (text-[Npx], icon font-size:NNpx, w-[Npx])
+         * as calc(Npx * var(--ui-k, 1)), so they scale with everything else.
+         *
+         * window.BCMRootFont: compute() is pure (tested under node,
+         * tests/js/root_font_eval.js); setScale() re-applies live. */
         (function () {
-            var REF_W = 1280, REF_PX = 17, MIN_PX = 17, MAX_PX = 20;
-            function applyRem() {
-                var w = window.innerWidth || REF_W;
-                var px = Math.max(MIN_PX, Math.min(MAX_PX, REF_PX * (w / REF_W)));
-                document.documentElement.style.fontSize = px.toFixed(2) + "px";
+            var REF_W = 1024, REF_H = 600, REF_PX = 17;
+            var BASE_MIN = 14, BASE_MAX = 28, MIN_PX = 12, MAX_PX = 34;
+            var SCALE_MIN = 0.8, SCALE_MAX = 1.5;
+
+            function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+            function sanitizeScale(s) {
+                var n = typeof s === "number" ? s : parseFloat(s);
+                if (!isFinite(n) || n < SCALE_MIN || n > SCALE_MAX) return 1;
+                return n;
             }
-            applyRem();
-            window.addEventListener("resize", applyRem);
-            window.addEventListener("DOMContentLoaded", applyRem);
+
+            /* Pure: window size + scale → {px, k}. */
+            function compute(w, h, scale) {
+                w = w > 0 ? w : REF_W;
+                h = h > 0 ? h : REF_H;
+                var base = clamp(REF_PX * Math.min(w / REF_W, h / REF_H), BASE_MIN, BASE_MAX);
+                var px = clamp(base * sanitizeScale(scale), MIN_PX, MAX_PX);
+                px = Math.round(px * 100) / 100;
+                return { px: px, k: Math.round(px / REF_PX * 10000) / 10000 };
+            }
+
+            var root = document.documentElement;
+            var scale = sanitizeScale(root.getAttribute("data-ui-scale"));
+
+            function apply() {
+                var r = compute(window.innerWidth, window.innerHeight, scale);
+                root.style.fontSize = r.px.toFixed(2) + "px";
+                root.style.setProperty("--ui-k", String(r.k));
+                return r;
+            }
+
+            window.BCMRootFont = {
+                compute: compute,
+                sanitizeScale: sanitizeScale,
+                getScale: function () { return scale; },
+                setScale: function (s) {
+                    scale = sanitizeScale(s);
+                    root.setAttribute("data-ui-scale", String(scale));
+                    return apply();
+                },
+                apply: apply,
+            };
+            apply();
+            window.addEventListener("resize", apply);
+            window.addEventListener("DOMContentLoaded", apply);
         })();
     </script>
     <style>
-        /* Adaptive resolution: fits 1024x600 or 1280x800 or scales to window */
+        /* Adaptive resolution: 1024x600, 1540x720, 1280x800 — any window */
         body { margin: 0; overflow: hidden; }
         #app { width: 100vw; height: 100vh; position: relative; }
         .screen-container { width: 100%; height: 100%; }
@@ -67,6 +115,7 @@
     <script defer src="/js/components/wake_banner.js"></script>
     <script defer src="/js/app.js"></script>
     <script defer src="/js/components/appbar.js"></script>
+    <script defer src="/js/components/knob_focus.js"></script>
     <script defer src="/js/components/navbar.js"></script>
     <script defer src="/js/components/keyboard.js"></script>
     <script defer src="/js/components/notifications.js"></script>

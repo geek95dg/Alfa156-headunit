@@ -13,7 +13,7 @@ from src.core.event_bus import EventBus
 from src.core.logger import get_logger
 from src.input.action_dispatch import ActionDispatcher
 from src.input.arduino_hid import ArduinoHidListener
-from src.input.arduino_serial import ArduinoSerialListener
+from src.input.arduino_serial import ArduinoSerialListener, owned_serial_ports
 from src.input.voice_aa import VoiceAAHandler
 
 log = get_logger("input.bt_remote")
@@ -115,8 +115,22 @@ class BTRemoteListener:
 def start_input(config: Any, event_bus: EventBus, hal: Any = None,
                 **kwargs) -> None:
     """Entry point called from main.py to start the input module."""
+    # Knob focus (src/input/knob_focus.py): while the kiosk's Audio screen
+    # holds a lease, the panel knob's VOL+/VOL- move a slider instead of the
+    # volume. prefer_evdev is late-bound: arduino_hid is created below, and
+    # whether it is listening decides which copy of a detent counts (evdev
+    # or the kiosk's).
+    from src.input.knob_focus import KnobFocus, dedup_from_config, ttl_from_config
+    hid_ref: dict = {}
+    knob_focus = KnobFocus(
+        event_bus,
+        ttl_s=ttl_from_config(config),
+        dedup_s=dedup_from_config(config),
+        prefer_evdev=lambda: bool(getattr(hid_ref.get("hid"), "listening", False)),
+    )
+
     # Action dispatcher (keycode → event bus actions)
-    dispatcher = ActionDispatcher(event_bus)
+    dispatcher = ActionDispatcher(event_bus, knob_focus=knob_focus)
 
     # Bridge orphaned SWC actions (media skip, phone answer/hangup) to their
     # real handlers. Without this the wheel next/prev/pickup/hangup do nothing.
@@ -126,11 +140,25 @@ def start_input(config: Any, event_bus: EventBus, hal: Any = None,
     # Arduino HID (resistor-ladder buttons → USB HID keycodes)
     arduino_hid = ArduinoHidListener(event_bus)
     arduino_hid.start()
+    hid_ref["hid"] = arduino_hid
 
     # Arduino serial listener (light sensor, sensor_hub telemetry, BATT: +
     # debug). The config picks the port: arduino.sensor_hub_port, or probing
     # (arduino.probe_ports) that keeps away from ports of enabled modules.
-    arduino_serial = ArduinoSerialListener(event_bus, config)
+    # Pro Micro CDC serial (v8.7: LUX:, GAUGE:, OSD: replies; whitelisted
+    # OSD commands back) — its own port, found by udev symlink / by-id name.
+    # Started first so the sensor_hub probe (if ever switched on) keeps
+    # away from it.
+    from src.input.promicro_serial import start_promicro_serial
+    promicro = None
+    try:
+        promicro = start_promicro_serial(event_bus, config)
+    except Exception:
+        log.exception("Pro Micro serial failed to start (non-critical)")
+    exclude = owned_serial_ports(config)
+    if promicro is not None and promicro.port:
+        exclude = exclude + [promicro.port]
+    arduino_serial = ArduinoSerialListener(event_bus, config, exclude=exclude)
     arduino_serial.start()
 
     # Voice-AA handler (duck audio + tap AA mic on SWC voice button)
@@ -150,6 +178,8 @@ def start_input(config: Any, event_bus: EventBus, hal: Any = None,
         "input_bridge": input_bridge,
         "arduino_hid": arduino_hid,
         "arduino_serial": arduino_serial,
+        "promicro_serial": promicro,
         "bt_remote": bt_remote,
         "voice_aa": voice_aa,
+        "knob_focus": knob_focus,
     })

@@ -1,0 +1,24 @@
+# BCM v8.7 — stała nazwa portu szeregowego Pro Micro (przyciski, czujnik
+# światła, wskaźniki, jasność OSD)
+#
+# Instalacja (opcjonalna — bez niej BCM sam znajdzie płytkę po nazwie
+# w /dev/serial/by-id/):
+#     sudo cp config/udev/99-bcm-promicro.rules /etc/udev/rules.d/
+#     sudo udevadm control --reload-rules && sudo udevadm trigger
+#     ls -l /dev/ttyBCM_PROMICRO     # oczekiwane: dowiązanie do ttyACMn
+# i w config/local.yaml:
+#     arduino: {promicro: {port: /dev/ttyBCM_PROMICRO}}
+#
+# Po co: numeracja /dev/ttyACM* przeskakuje między restartami. Firmware
+# kompilowany jako „Arduino Micro” (arduino:avr:micro) zgłasza się jako
+# 2341:8037 — także na klonach Pro Micro (deskryptory USB pochodzą z
+# definicji płytki, nie z kostki). Bootloader (8 s po resecie) ma 2341:0037
+# i tej reguły NIE dostaje — BCM nie otworzy go w trakcie wgrywania.
+#
+# Przy dwóch płytkach 32U4 w aucie dopisz numer seryjny:
+#     udevadm info -a -n /dev/ttyACM0 | grep -m1 'ATTRS{serial}'
+#
+# BCM otwiera port tylko z prędkością 115200 — nigdy 1200 (otwarcie
+# z 1200 bodów to sygnał „wejdź w bootloader” dla 32U4).
+
+SUBSYSTEM=="tty", ATTRS{idVendor}=="2341", ATTRS{idProduct}=="8037", SYMLINK+="ttyBCM_PROMICRO", GROUP="dialout", MODE="0660"

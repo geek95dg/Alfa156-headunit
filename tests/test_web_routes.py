@@ -171,9 +171,20 @@ class TestInputMessages:
     def test_keydown_still_works(self, env):
         seen = []
         env.bus.subscribe("input.raw_keyname", lambda t, v, ts: seen.append(v))
-        assert env.viewer._handle_input_message('{"type": "keydown", "key": "ArrowUp"}', "c")
-        assert env.viewer._handle_input_message({"type": "keydown", "key": "MediaTrackNext"}, "c")
+        assert env.viewer._handle_input_message('{"type": "keydown", "key": "ArrowUp"}', "c",
+                                                local=True)
+        assert env.viewer._handle_input_message({"type": "keydown", "key": "MediaTrackNext"}, "c",
+                                                local=True)
         assert seen == ["up", "n"]
+
+    def test_remote_keydown_on_its_own_topic(self, env):
+        # A non-loopback client (phone on the AP) is kept apart from the
+        # kiosk's keys (src/input/action_dispatch.py TOPIC_REMOTE_KEYNAME).
+        kiosk, remote = [], []
+        env.bus.subscribe("input.raw_keyname", lambda t, v, ts: kiosk.append(v))
+        env.bus.subscribe("input.raw_keyname_remote", lambda t, v, ts: remote.append(v))
+        assert env.viewer._handle_input_message('{"type": "keydown", "key": "AudioVolumeUp"}', "c")
+        assert kiosk == [] and remote == ["+"]
 
     def test_aa_touch_reaches_injector(self, env):
         msg = json.dumps({"type": "aa_touch", "action": "down", "x": 0.5, "y": 0.5})
@@ -198,7 +209,7 @@ class TestInputMessages:
                      json.dumps({"type": "aa_touch", "action": "down", "x": 0.5, "y": 0.5}),
                      '{"type": "keydown", "key": {}}',
                      json.dumps({"type": "keydown", "key": "Enter"})])
-        env.viewer._serve_input_ws(ws)
+        env.viewer._serve_input_ws(ws, local=True)
         env.viewer._running = False
         assert seen == ["enter"]          # the loop outlived the garbage
         env.injector.process_pending()

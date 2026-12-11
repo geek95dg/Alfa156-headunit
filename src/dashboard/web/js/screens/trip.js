@@ -90,6 +90,35 @@ App.registerScreen("a3", (() => {
         return `${p(d.getDate())}.${p(d.getMonth() + 1)} ${p(d.getHours())}:${p(d.getMinutes())}`;
     }
 
+    /** Where the panel's numbers come from, as short fixed labels:
+     *  `cons` for the consumption (mierzone / ręczne / mierzone + ręczne),
+     *  `km` for "od pełna" (licznik / licznik+GPS / GPS / ?, plus the date of
+     *  the reading), `range` = both. Only whitelisted codes are mapped. */
+    function _fuelSources(fl) {
+        fl = (fl && typeof fl === "object") ? fl : {};
+        let cons = "";
+        if (fl.consumption_source === "manual") cons = _tr("fuel_src_manual", "ręczne");
+        else if (fl.consumption_source === "measured") {
+            cons = fl.consumption_blend === true ? _tr("fuel_src_blend", "mierzone + ręczne")
+                : _tr("fuel_src_measured", "mierzone");
+        }
+        let km = "";
+        if (fl.km_since_stale === true) km = _tr("fuel_src_unknown", "?");
+        else if (fl.km_since_source === "odometer") km = _tr("fuel_src_odometer", "licznik");
+        else if (fl.km_since_source === "odometer+gps") km = _tr("fuel_src_odo_gps", "licznik+GPS");
+        else if (fl.km_since_source === "gps") km = _tr("fuel_src_gps", "GPS");
+        // "licznik z 08.12 14:02" (i18n fuel_as_of) for odometer sources;
+        // the range tile shows the bare source label.
+        const kmBase = km;
+        if ((fl.km_since_source === "odometer" || fl.km_since_source === "odometer+gps")
+                && fl.km_since_stale !== true && typeof fl.km_since_as_of === "number") {
+            km = _tr("fuel_as_of", "{src} z {date}").replace("{src}", kmBase)
+                .replace("{date}", _shortDate(fl.km_since_as_of));
+        }
+        const range = [kmBase, cons].filter(Boolean).join(" · ");
+        return { cons, km, range };
+    }
+
     /** Inner HTML of the panel. Every value is a number from
      *  _fuel_log_summary formatted here, or a fixed string; still escaped. */
     function _fuelPanelHtml(fl, theme) {
@@ -105,28 +134,52 @@ App.registerScreen("a3", (() => {
             return `<div data-fuel-state="blocked" style="font-size:12px;color:${c.dim};padding:6px 2px;">
                         ${_esc(_tr("fuel_not_running", "dziennik tankowań nie działa — wymaga modułu tracking (Ustawienia → Moduły)"))}</div>`;
         }
-        const tile = (label, value, unit, attr) => `
+        // `note`: where the number comes from (licznik / GPS / ręczne) — a
+        // fixed label from _fuelSources, escaped like everything else.
+        const tile = (label, value, unit, attr, note) => `
             <div ${attr || ""} style="flex:1;min-width:0;background:${c.tile};border:1px solid ${c.border};border-radius:8px;padding:4px 6px;">
                 <div style="font-size:9px;color:${c.dim};text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${_esc(label)}</div>
                 <div style="font-size:16px;font-weight:800;color:${c.text};white-space:nowrap;">${_esc(value)} <span style="font-size:9px;color:${c.dim};">${_esc(unit)}</span></div>
+                ${note ? `<div data-fuel-src style="font-size:9px;color:${c.dim};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${_esc(note)}</div>` : ""}
             </div>`;
+        const src = _fuelSources(fl);
+        const stale = fl.km_since_stale === true;
+        // "średnio" shows what the estimates use (measured, else manual).
+        const avg = (typeof fl.avg_l100_effective === "number") ? fl.avg_l100_effective : fl.avg_l100_overall;
+        const approx = fl.consumption_source === "manual" ? "≈" : "";
+        const rangeVal = stale ? "?" : (typeof fl.est_range_km === "number" ? approx + _fmt(fl.est_range_km, 0) : "—");
         const tiles = [
-            tile(_tr("fuel_avg_overall", "średnio"), _fmt(fl.avg_l100_overall, 1), "l/100", 'data-fuel-avg'),
+            tile(_tr("fuel_avg_overall", "średnio"), _fmt(avg, 1), "l/100", 'data-fuel-avg', src.cons),
             tile(_tr("fuel_avg_last", "ostatnio"), _fmt(fl.avg_l100_last, 1), "l/100"),
             tile(_tr("fuel_cost100", "koszt / 100 km"), _fmt(fl.cost_per_100km, 2), "zł"),
-            tile(_tr("fuel_since_full", "od pełna"), _fmt(fl.km_since_full, 0), "km"),
-            tile(_tr("fuel_range_est", "zasięg (szac.)"), _fmt(fl.est_range_km, 0), "km", 'data-fuel-range'),
+            tile(_tr("fuel_since_full", "od pełna"), stale ? "?" : _fmt(fl.km_since_full, 0), "km",
+                 `data-fuel-since="${_esc(stale ? "stale" : (fl.km_since_source || "none"))}"`, src.km),
+            tile(_tr("fuel_range_est", "zasięg (szac.)"), rangeVal, "km", 'data-fuel-range', src.range),
         ].join("");
         let status = "";
+        const noDistance = _tr("fuel_no_distance", "brak dystansu — wpisz stan licznika przy tankowaniu albo przyciskiem „Licznik”");
+        const skipped = _tr("fuel_intervals_skipped", "odcinki pominięte (za krótkie lub nierealne spalanie) — zatankuj do pełna po dłuższej jeździe");
         if (fl.status === "empty") status = _tr("fuel_empty", "brak tankowań — po tankowaniu naciśnij „Zatankowano”");
+        else if (fl.status === "manual" && (fl.status_hint === "no_distance" || fl.status_hint === "intervals_skipped")) {
+            // 2+ full fills, none measurable: the estimate is manual, and
+            // the reason nothing is measured replaces "after 2 fills".
+            status = _tr("fuel_status_manual_short", "spalanie ręczne {l} l/100").replace("{l}", _fmt(fl.manual_l100, 1))
+                + " — " + (fl.status_hint === "no_distance" ? noDistance : skipped);
+        }
+        else if (fl.status === "manual") {
+            status = _tr("fuel_status_manual", "spalanie ręczne {l} l/100 — po 2 tankowaniach do pełna będzie mierzone")
+                .replace("{l}", _fmt(fl.manual_l100, 1));
+        }
         else if (fl.status === "need_second_full") status = _tr("fuel_need_full", "brak danych do spalania — zatankuj do pełna jeszcze raz");
         else if (fl.status === "need_first_full") status = _tr("fuel_need_first_full", "brak tankowania do pełna — spalanie liczy się od pełnego baku");
-        else if (fl.status === "no_distance") status = _tr("fuel_no_distance", "brak dystansu — wpisz stan licznika przy następnym tankowaniu");
-        else if (fl.status === "intervals_skipped") status = _tr("fuel_intervals_skipped", "odcinki pominięte (za krótkie lub nierealne spalanie) — zatankuj do pełna po dłuższej jeździe");
+        else if (fl.status === "no_distance") status = noDistance;
+        else if (fl.status === "intervals_skipped") status = skipped;
         // Reserve (fuel_sender.reserve_litres, Alfa 156: 8 l): once in it, a
         // warning; before it, how far until the light comes on. Numbers only.
         let reserve = "";
-        if (fl.in_reserve === true) {
+        if (stale) {
+            reserve = "";
+        } else if (fl.in_reserve === true) {
             reserve = _tr("fuel_in_reserve", "REZERWA — zatankuj");
         } else if (typeof fl.range_to_reserve_km === "number" && typeof fl.reserve_l === "number") {
             reserve = _tr("fuel_to_reserve", "do rezerwy ({l} l): ~{km} km")
@@ -152,6 +205,11 @@ App.registerScreen("a3", (() => {
                         <span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${_esc(ivText)}</span>
                     </div>`;
         }).join("");
+        // No odometer at the last full fill: more "Licznik" readings cannot
+        // fix the start point, so do not send the driver there.
+        const staleText = fl.km_since_stale_reason === "no_fill_odometer"
+            ? _tr("fuel_stale_no_fill_odo", "brak licznika przy ostatnim tankowaniu do pełna — wpisz licznik przy następnym tankowaniu")
+            : _tr("fuel_stale", "nie wiadomo, ile km od tankowania (GPS bez fixa?) — wpisz stan licznika („Licznik”)");
         const last = recent.length ? recent[0] : null;
         const delBtn = (last && !fl.read_only)
             ? `<button type="button" data-fuel-action="delete" data-fuel-id="${_esc(last.id)}" data-fuel-litres="${_esc(_fmt(last.litres, 2))}"
@@ -161,13 +219,22 @@ App.registerScreen("a3", (() => {
         return `
             <div style="display:flex;gap:6px;">${tiles}</div>
             ${status ? `<div data-fuel-status="${_esc(fl.status)}" style="font-size:11px;color:${c.warn};">${_esc(status)}</div>` : ""}
+            ${stale ? `<div data-fuel-stale="${fl.km_since_stale_reason === "no_fill_odometer" ? "no_fill_odometer" : "no_gps"}" style="font-size:11px;font-weight:700;color:${c.warn};">${_esc(staleText)}</div>` : ""}
             ${reserve ? `<div data-fuel-reserve="${fl.in_reserve === true ? "in" : "ahead"}" style="font-size:11px;font-weight:${fl.in_reserve === true ? 800 : 400};color:${fl.in_reserve === true ? c.warn : c.dim};">${_esc(reserve)}</div>` : ""}
             <div data-fuel-list style="display:flex;flex-direction:column;">${rows}</div>
             ${_fuelMsg ? `<div data-fuel-msg style="font-size:11px;color:${c.warn};">${_esc(_fuelMsg)}</div>` : ""}
-            <div style="display:flex;gap:8px;align-items:center;margin-top:auto;">
+            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:auto;">
                 <button type="button" data-fuel-action="refuel" ${fl.read_only ? "disabled" : ""}
-                        style="flex:1;min-height:52px;border-radius:12px;border:none;background:${c.accent};color:${c.onAccent};font-size:18px;font-weight:800;display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;">
+                        style="flex:1 1 180px;min-height:52px;border-radius:12px;border:none;background:${c.accent};color:${c.onAccent};font-size:18px;font-weight:800;display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;">
                     <span class="material-symbols-outlined" style="font-size:24px;">local_gas_station</span>${_esc(_tr("fuel_refuel_btn", "Zatankowano"))}
+                </button>
+                <button type="button" data-fuel-action="odometer" ${fl.read_only ? "disabled" : ""}
+                        style="min-height:52px;padding:0 14px;border-radius:12px;border:2px solid ${c.accent};background:transparent;color:${c.text};font-size:16px;font-weight:800;display:flex;align-items:center;gap:6px;cursor:pointer;">
+                    <span class="material-symbols-outlined" style="font-size:22px;">speed</span>${_esc(_tr("fuel_odo_btn", "Licznik"))}
+                </button>
+                <button type="button" data-fuel-action="manual"
+                        style="min-height:52px;padding:0 14px;border-radius:12px;border:1px solid ${c.border};background:transparent;color:${c.text};font-size:16px;font-weight:700;display:flex;align-items:center;gap:6px;cursor:pointer;">
+                    <span class="material-symbols-outlined" style="font-size:22px;">tune</span>${_esc(_tr("fuel_manual_btn", "Spalanie"))}
                 </button>
                 ${delBtn}
             </div>`;
@@ -195,6 +262,8 @@ App.registerScreen("a3", (() => {
             const btn = e.target && e.target.closest ? e.target.closest("[data-fuel-action]") : null;
             if (!btn || btn.disabled) return;
             if (btn.dataset.fuelAction === "refuel") _openRefuelForm();
+            else if (btn.dataset.fuelAction === "odometer") _openOdometerForm();
+            else if (btn.dataset.fuelAction === "manual") _openManualForm();
             else if (btn.dataset.fuelAction === "delete") {
                 _confirmDelete(Number(btn.dataset.fuelId), btn.dataset.fuelLitres || "");
             }
@@ -241,10 +310,10 @@ App.registerScreen("a3", (() => {
         return el;
     }
 
-    function _field(name, label, hint) {
+    function _field(name, label, hint, placeholder) {
         return `<label style="display:flex;flex-direction:column;gap:4px;flex:1;min-width:0;">
                     <span style="font-size:14px;color:#d4d4d8;font-weight:700;">${_esc(label)}${hint ? ` <span style="font-weight:400;color:#a1a1aa;font-size:12px;">(${_esc(hint)})</span>` : ""}</span>
-                    <input data-fuel-field="${name}" type="text" inputmode="decimal" autocomplete="off" maxlength="10"
+                    <input data-fuel-field="${name}" type="text" inputmode="decimal" autocomplete="off" maxlength="10"${placeholder ? ` placeholder="${_esc(placeholder)}"` : ""}
                            style="height:56px;font-size:26px;font-weight:700;padding:0 12px;border-radius:10px;border:2px solid #52525b;background:#09090b;color:#ffffff;width:100%;box-sizing:border-box;outline:none;">
                 </label>`;
     }
@@ -259,7 +328,8 @@ App.registerScreen("a3", (() => {
             <div style="display:flex;gap:12px;">
                 ${_field("litres", _tr("fuel_litres", "Litry"), "")}
                 ${_field("price_per_l", _tr("fuel_price", "Cena za litr (zł)"), _tr("fuel_optional", "opcjonalnie"))}
-                ${_field("odometer_km", _tr("fuel_odometer", "Licznik (km)"), _tr("fuel_optional", "opcjonalnie"))}
+                ${_field("odometer_km", _tr("fuel_odometer", "Licznik (km)"), _tr("fuel_optional", "opcjonalnie"),
+                         _odoEstText(_fuelData()))}
             </div>
             <div style="display:flex;align-items:center;gap:12px;margin-top:12px;">
                 <button type="button" data-fuel-full role="switch" aria-checked="true"
@@ -297,8 +367,11 @@ App.registerScreen("a3", (() => {
         litres_range: ["fuel_err_litres_range", "Litry: od 1 do 120"],
         price_range: ["fuel_err_price_range", "Cena: od 0,01 do 30 zł"],
         odometer_range: ["fuel_err_odometer_range", "Licznik: od 0 do 2 000 000 km"],
-        odometer_backwards: ["fuel_err_odometer_backwards", "Licznik mniejszy niż przy poprzednim tankowaniu — naciśnij „Zapisz” jeszcze raz, żeby zapisać mimo to"],
+        odometer_backwards: ["fuel_err_odometer_backwards", "Licznik mniejszy niż ostatni znany (tankowanie lub odczyt) — naciśnij „Zapisz” jeszcze raz, żeby zapisać mimo to"],
         not_last: ["fuel_err_not_last", "Można usunąć tylko ostatnie tankowanie"],
+        odometer_required: ["fuel_err_odometer_required", "Wpisz stan licznika"],
+        odometer_jump: ["fuel_err_odometer_jump", "Duży skok licznika — sprawdź cyfry; naciśnij „Zapisz” jeszcze raz, żeby zapisać mimo to"],
+        manual_range: ["fuel_err_manual_range", "Spalanie: od 2 do 30 l/100 km"],
     };
 
     function _errorText(status, code) {
@@ -387,6 +460,229 @@ App.registerScreen("a3", (() => {
             const m = el.querySelector("[data-fuel-form-msg]");
             if (m) m.textContent = _errorText(status, json && json.error);
         });
+    }
+
+    // --- "Licznik": a stand-alone odometer reading -------------------------
+
+    function _fuelData() {
+        const all = (typeof DataStore !== "undefined" && DataStore.getAll) ? DataStore.getAll() : {};
+        return (all && all.fuel_log && typeof all.fuel_log === "object") ? all.fuel_log : {};
+    }
+
+    /** "123456" for the placeholder: the estimated odometer now (last
+     *  reading + calibrated GPS since), '' when unknown. */
+    function _odoEstText(fl) {
+        return (fl && typeof fl.odometer_now_est === "number" && isFinite(fl.odometer_now_est))
+            ? String(Math.round(fl.odometer_now_est)) : "";
+    }
+
+    /** Thousands with a thin space, like the car's odometer is read. */
+    function _km(v) {
+        return String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+    }
+
+    let _confirmReading = false;
+    // Two-step delete of the last reading: the first tap arms it (the
+    // button sits next to "Anuluj" — a stray tap must not drop data), a
+    // second tap within _ODO_DELETE_ARM_MS deletes.
+    const _ODO_DELETE_ARM_MS = 5000;
+    let _odoDeleteArmedAt = 0;
+
+    function _openOdometerForm() {
+        _confirmReading = false;
+        _odoDeleteArmedAt = 0;
+        const fl = _fuelData();
+        const hints = [];
+        const lo = fl.last_odometer;
+        if (lo && typeof lo.km === "number") {
+            hints.push(_tr("fuel_odo_hint_last", "ostatnio: {km} km ({date})")
+                .replace("{km}", _km(lo.km)).replace("{date}", _shortDate(lo.ts)));
+        }
+        if (typeof fl.odometer_now_est === "number" && (!lo || fl.odometer_now_est !== lo.km)) {
+            hints.push(_tr("fuel_odo_hint_est", "szac. teraz ≈ {km} km").replace("{km}", _km(fl.odometer_now_est)));
+        }
+        const lr = fl.last_reading;
+        const delBtn = (lr && Number.isInteger(lr.id) && typeof lr.km === "number" && !fl.read_only)
+            ? `<button type="button" data-fuel-odo-delete="${_esc(lr.id)}" style="min-height:52px;padding:0 14px;border-radius:12px;border:1px solid #52525b;background:transparent;color:#a1a1aa;font-size:14px;font-weight:700;cursor:pointer;">${_esc(_tr("fuel_odo_delete", "Usuń ostatni odczyt ({km} km)").replace("{km}", _km(lr.km)))}</button>`
+            : "";
+        const el = _modalShell(`
+            <div data-fuel-odo-form style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
+                <span class="material-symbols-outlined" style="color:#f59e0b;font-size:26px;">speed</span>
+                <h2 style="font-size:20px;font-weight:800;margin:0;">${_esc(_tr("fuel_odo_title", "Stan licznika"))}</h2>
+            </div>
+            ${_field("odometer_now", _tr("fuel_odo_field", "Licznik teraz (km)"), "", _odoEstText(fl))}
+            ${hints.length ? `<div data-fuel-odo-hint style="font-size:14px;color:#d4d4d8;margin-top:8px;">${_esc(hints.join(" · "))}</div>` : ""}
+            <div style="font-size:12px;color:#a1a1aa;line-height:1.3;margin-top:6px;">${_esc(_tr("fuel_odo_note", "Wpisz stan licznika, gdy GPS nie działa albo od dawna nie wpisywałeś — „od pełna”, bak i zasięg liczą się wtedy z licznika."))}</div>
+            <div data-fuel-form-msg style="min-height:18px;font-size:13px;color:#fca5a5;margin-top:8px;"></div>
+            <div style="display:flex;gap:12px;margin-top:8px;flex-wrap:wrap;">
+                ${delBtn}
+                <button type="button" data-fuel-cancel style="flex:1;min-height:60px;border-radius:12px;border:1px solid #52525b;background:#27272a;color:#e4e4e7;font-size:18px;font-weight:700;cursor:pointer;">${_esc(_tr("fuel_cancel", "Anuluj"))}</button>
+                <button type="button" data-fuel-odo-save style="flex:2;min-height:60px;border-radius:12px;border:none;background:#f59e0b;color:#1a0f0a;font-size:20px;font-weight:800;cursor:pointer;">${_esc(_tr("fuel_save", "Zapisz"))}</button>
+            </div>`);
+        el.querySelector("[data-fuel-cancel]").addEventListener("click", _closeFuelModal);
+        el.querySelector("[data-fuel-odo-save]").addEventListener("click", _saveOdometer);
+        const del = el.querySelector("[data-fuel-odo-delete]");
+        if (del) {
+            del.addEventListener("click", () => {
+                const now = Date.now();
+                if (_odoDeleteArmedAt && now - _odoDeleteArmedAt <= _ODO_DELETE_ARM_MS) {
+                    _odoDeleteArmedAt = 0;
+                    _deleteReading(Number(del.getAttribute("data-fuel-odo-delete")));
+                    return;
+                }
+                _odoDeleteArmedAt = now;
+                const text = _tr("fuel_odo_delete_confirm", "Na pewno usunąć odczyt {km} km? Naciśnij jeszcze raz")
+                    .replace("{km}", _km(lr.km));
+                del.textContent = text;
+                const m = el.querySelector("[data-fuel-form-msg]");
+                if (m) m.textContent = text;
+            });
+        }
+        const f = el.querySelector('[data-fuel-field="odometer_now"]');
+        if (f) {
+            // Any edit withdraws an earlier "save anyway".
+            f.addEventListener("input", () => { _confirmReading = false; });
+            f.focus();
+        }
+    }
+
+    async function _fuelFetch(url, opts) {
+        let status = 0;
+        let json = {};
+        try {
+            const r = await fetch(url, opts);
+            status = r.status;
+            try { json = await r.json(); } catch (e) { json = {}; }
+        } catch (e) {
+            status = 0;
+        }
+        return { status, json: (json && typeof json === "object") ? json : {} };
+    }
+
+    async function _saveOdometer() {
+        const el = document.getElementById("fuel-modal");
+        if (!el || _fuelBusy) return;
+        const f = el.querySelector('[data-fuel-field="odometer_now"]');
+        const v = f ? String(f.value || "").trim() : "";
+        const msg = el.querySelector("[data-fuel-form-msg]");
+        if (v === "") {
+            if (msg) msg.textContent = _tr("fuel_err_odometer_required", "Wpisz stan licznika");
+            return;
+        }
+        const body = { odometer_km: v };
+        if (_confirmReading) body.confirm_odometer = true;
+        _fuelBusy = true;
+        let res;
+        try {
+            res = await _fuelFetch("/api/fuel/odometer", {
+                method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(body),
+            });
+        } finally {
+            _fuelBusy = false;
+        }
+        if (res.status === 201) {
+            _closeFuelModal();
+            const w = Array.isArray(res.json.warnings) && res.json.warnings.includes("odometer_jump")
+                ? " — " + _tr("fuel_warn_odo_jump", "zapisano mimo dużego skoku licznika") : "";
+            _say(_tr("fuel_odo_saved", "Zapisano stan licznika") + w);
+            return;
+        }
+        const code = typeof res.json.error === "string" ? res.json.error : "";
+        // Lower than the last known value or an implausible jump: the next
+        // "Zapisz" saves it anyway (the older value may be the typo).
+        if (code === "odometer_backwards" || code === "odometer_jump") _confirmReading = true;
+        if (msg) {
+            msg.textContent = code === "odometer_backwards"
+                ? _tr("fuel_err_odo_backwards_reading", "Licznik mniejszy niż ostatni znany — naciśnij „Zapisz” jeszcze raz, żeby zapisać mimo to")
+                : _errorText(res.status, code);
+        }
+    }
+
+    async function _deleteReading(id) {
+        const el = document.getElementById("fuel-modal");
+        if (!el || _fuelBusy || !Number.isInteger(id) || id < 1) return;
+        _fuelBusy = true;
+        let res;
+        try {
+            res = await _fuelFetch(`/api/fuel/odometer/${id}`, { method: "DELETE" });
+        } finally {
+            _fuelBusy = false;
+        }
+        if (res.status === 200) {
+            _closeFuelModal();
+            _say(_tr("fuel_odo_deleted", "Usunięto ostatni odczyt licznika"));
+            return;
+        }
+        const m = el.querySelector("[data-fuel-form-msg]");
+        if (m) {
+            m.textContent = res.json.error === "not_last"
+                ? _tr("fuel_err_not_last_reading", "Można usunąć tylko ostatni odczyt licznika")
+                : _errorText(res.status, res.json.error);
+        }
+    }
+
+    // --- "Spalanie": manual consumption (fuel_log.manual_l100) -------------
+
+    function _openManualForm() {
+        const fl = _fuelData();
+        const cur = (typeof fl.manual_l100 === "number" && isFinite(fl.manual_l100))
+            ? String(fl.manual_l100).replace(".", ",") : "";
+        const measured = fl.consumption_source === "measured";
+        const el = _modalShell(`
+            <div data-fuel-manual-form style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
+                <span class="material-symbols-outlined" style="color:#f59e0b;font-size:26px;">tune</span>
+                <h2 style="font-size:20px;font-weight:800;margin:0;">${_esc(_tr("fuel_manual_title", "Spalanie ręczne"))}</h2>
+            </div>
+            ${_field("manual_l100", _tr("fuel_manual_field", "Spalanie (l/100 km)"), "2–30")}
+            <div data-fuel-manual-note style="font-size:14px;font-weight:700;color:#fcd34d;margin-top:8px;">${_esc(_tr("fuel_manual_note", "ręczne — po 2 tankowaniach do pełna będzie mierzone"))}</div>
+            ${measured ? `<div style="font-size:12px;color:#a1a1aa;line-height:1.3;margin-top:4px;">${_esc(_tr("fuel_manual_measured_note", "Spalanie jest już mierzone z tankowań — wartość ręczna jest używana tylko, gdy pomiaru brak (przy jednym odcinku jest z nim uśredniana)."))}</div>` : ""}
+            <div data-fuel-form-msg style="min-height:18px;font-size:13px;color:#fca5a5;margin-top:8px;"></div>
+            <div style="display:flex;gap:12px;margin-top:8px;">
+                <button type="button" data-fuel-manual-clear style="flex:1;min-height:60px;border-radius:12px;border:1px solid #52525b;background:transparent;color:#e4e4e7;font-size:16px;font-weight:700;cursor:pointer;">${_esc(_tr("fuel_manual_clear", "Wyczyść"))}</button>
+                <button type="button" data-fuel-cancel style="flex:1;min-height:60px;border-radius:12px;border:1px solid #52525b;background:#27272a;color:#e4e4e7;font-size:18px;font-weight:700;cursor:pointer;">${_esc(_tr("fuel_cancel", "Anuluj"))}</button>
+                <button type="button" data-fuel-manual-save style="flex:2;min-height:60px;border-radius:12px;border:none;background:#f59e0b;color:#1a0f0a;font-size:20px;font-weight:800;cursor:pointer;">${_esc(_tr("fuel_save", "Zapisz"))}</button>
+            </div>`);
+        const f = el.querySelector('[data-fuel-field="manual_l100"]');
+        if (f) f.value = cur;
+        el.querySelector("[data-fuel-cancel]").addEventListener("click", _closeFuelModal);
+        el.querySelector("[data-fuel-manual-save]").addEventListener("click", () => {
+            const v = f ? String(f.value || "").trim() : "";
+            // Only "Wyczyść" clears the stored value.
+            if (v === "") {
+                const m = el.querySelector("[data-fuel-form-msg]");
+                if (m) m.textContent = _tr("fuel_err_manual_required", "Wpisz spalanie");
+                return;
+            }
+            _saveManual(v);
+        });
+        el.querySelector("[data-fuel-manual-clear]").addEventListener("click", () => _saveManual(null));
+        if (f) f.focus();
+    }
+
+    async function _saveManual(value) {
+        const el = document.getElementById("fuel-modal");
+        if (!el || _fuelBusy) return;
+        _fuelBusy = true;
+        let res;
+        try {
+            res = await _fuelFetch("/api/fuel/settings", {
+                method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ manual_l100: value }),
+            });
+        } finally {
+            _fuelBusy = false;
+        }
+        if (res.status === 200 && res.json.ok) {
+            _closeFuelModal();
+            let text = value === null ? _tr("fuel_manual_cleared", "Spalanie ręczne wyłączone")
+                : _tr("fuel_manual_saved", "Zapisano spalanie ręczne");
+            if (res.json.persisted === false) text += " — " + _tr("fuel_manual_not_persisted", "zapisano tylko do restartu (błąd zapisu konfiguracji)");
+            _say(text);
+            return;
+        }
+        const m = el.querySelector("[data-fuel-form-msg]");
+        if (m) m.textContent = _errorText(res.status, res.json.error);
     }
 
     function _updateEl(id, text) {
@@ -613,9 +909,11 @@ App.registerScreen("a3", (() => {
                 <div style="background:rgba(24,24,27,0.6);border:1px solid #27272a;border-radius:8px;padding:8px;">
                     <div style="font-size:9px;color:#71717a;text-transform:uppercase;">Fuel</div>
                     <div style="font-size:18px;font-weight:800;color:#f59e0b;">${fuel} <span style="font-size:10px;color:#71717a;">l</span></div>
-                    ${plan.fuel_source === "log" || plan.fuel_source === "default"
+                    ${plan.fuel_source === "log" || plan.fuel_source === "manual" || plan.fuel_source === "default"
                         ? `<div data-trip-fuel-src="${plan.fuel_source}" style="font-size:9px;color:#a1a1aa;">${_esc(plan.fuel_source === "log"
-                            ? _tr("trip_fuel_src_log", "wg tankowań") : _tr("trip_fuel_src_default", "szacunek 7 l/100 km"))}</div>` : ""}
+                            ? _tr("trip_fuel_src_log", "wg tankowań")
+                            : (plan.fuel_source === "manual" ? _tr("trip_fuel_src_manual", "spalanie ręczne")
+                                : _tr("trip_fuel_src_default", "szacunek 7 l/100 km")))}</div>` : ""}
                 </div>
             </div>
             <div>
@@ -985,8 +1283,12 @@ App.registerScreen("a3", (() => {
         return `<div class="screen-container bg-[#1a0f0a] text-zinc-100">
             ${AppBar.render("heritage", data)}
             <main class="content-area flex overflow-hidden">
-                <!-- Left: Compact stats -->
-                <div class="w-[220px] p-4 flex flex-col gap-3 border-r border-amber-900/30 bg-[#221610] shrink-0">
+                <!-- Left: Compact stats. min-h-0 overflow-y-auto on the
+                     stacked side columns (here, A6 Modern, service, weather):
+                     on 1540x720 the content area is 720 - 7rem (~563 px at
+                     110 %, ~520 px at 140 %) while the column grows with the
+                     root font, so it scrolls instead of clipping. -->
+                <div class="w-[220px] p-4 flex flex-col gap-3 border-r border-amber-900/30 bg-[#221610] shrink-0 min-h-0 overflow-y-auto">
                     <h1 class="text-lg font-bold text-amber-500 uppercase tracking-wide amber-glow">${t("trip_title")}</h1>
                     <div class="p-3 rounded-lg bg-zinc-900/60 border border-zinc-800">
                         <p class="text-[9px] text-zinc-500 uppercase tracking-wider">${t("distance")}</p>
@@ -1053,7 +1355,7 @@ App.registerScreen("a3", (() => {
             ${AppBar.render("modern", data)}
             <main class="content-area p-4 overflow-hidden flex gap-3" style="background:#f1f5f9;">
                 <!-- Left: Stats -->
-                <div class="w-[200px] flex flex-col gap-2 shrink-0">
+                <div class="w-[200px] flex flex-col gap-2 shrink-0 min-h-0 overflow-y-auto">
                     <div class="bg-white rounded-xl p-3 shadow-sm border border-slate-200 flex-1 flex flex-col justify-between">
                         <div>
                             <span class="text-[9px] font-bold text-slate-400 uppercase tracking-wider">${t("trip_dist")}</span>
@@ -1169,5 +1471,8 @@ App.registerScreen("a3", (() => {
         </div>`;
     }
 
-    return { render, update };
+    // `_fuel`: the refuel-panel helpers for tests/js/trip_fuel_odo_smoke.js.
+    return { render, update,
+             _fuel: { sources: _fuelSources, panelHtml: _fuelPanelHtml,
+                      openOdometerForm: _openOdometerForm, openManualForm: _openManualForm } };
 })());
