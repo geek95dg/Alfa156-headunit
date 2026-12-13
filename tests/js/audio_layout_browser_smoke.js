@@ -1,5 +1,8 @@
 // Headless-Chromium layout check of the Audio screen (screens/audio.js) at
-// the car's 1540x720 main screen, for tests/test_frontend_gestures.py. Needs
+// the 10.1" 1540x720 main screen and — with BCM_VIEWPORT=1024x600 — at the
+// 7" 1024x600 one (the compact layout), for tests/test_frontend_gestures.py.
+// On the 600 px high screen a long tab scrolls: there every check of
+// "nothing under the nav bar" is done scrolled to the end. Needs
 // the `playwright` package and its Chromium; without either it prints
 // "SKIP: <reason>" and exits 0.
 //
@@ -43,8 +46,13 @@ try {
 
 const WEB = path.resolve(__dirname, "..", "..", "src", "dashboard", "web");
 const ORIGIN = "http://localhost:5002";
-const W = 1540;
-const H = 720;
+const VIEWPORT = /^(\d{3,4})x(\d{3,4})$/.exec(process.env.BCM_VIEWPORT || "1540x720");
+if (!VIEWPORT) throw new Error("BCM_VIEWPORT must be <w>x<h>");
+const W = Number(VIEWPORT[1]);
+const H = Number(VIEWPORT[2]);
+// At ui_scale 1.0 every tab fits above the nav bar without scrolling only on
+// the 720 px high screen.
+const FITS = H >= 720;
 const MIME = {
     ".html": "text/html; charset=utf-8", ".js": "application/javascript; charset=utf-8",
     ".css": "text/css; charset=utf-8", ".json": "application/json", ".svg": "image/svg+xml",
@@ -245,7 +253,7 @@ async function run(browser, theme, scale, lang) {
         if (g.tabsBottom > bottom + 1) fail(`${tag}: tabs under the nav bar (${g.tabsBottom} > ${bottom})`);
         const pre = `${T.dsp_preamp_auto}: −3${T.decimal_sep}5 dB`;
         if (g.preamp !== pre) fail(`${tag}: preamp text "${g.preamp}", want "${pre}"`);
-        if (scale === 1) {
+        if (scale === 1 && FITS) {
             if (g.lowest > g.navTop + 1) fail(`${tag}: controls under the nav bar without scrolling (${g.lowest} > ${g.navTop})`);
         } else {
             // Scrolled to the end: the last control above the nav bar.
@@ -277,11 +285,18 @@ async function run(browser, theme, scale, lang) {
             if (c.wide.length || c.small.length || c.clipped.length) {
                 fail(`${tag}: confirmation layout: ${[...c.wide, ...c.small, ...c.clipped].slice(0, 4).join(" | ")}`);
             }
-            if (scale === 1 && c.lowest > c.navTop + 1) fail(`${tag}: confirmation under the nav bar (${c.lowest})`);
+            if (scale === 1 && FITS && c.lowest > c.navTop + 1) fail(`${tag}: confirmation under the nav bar (${c.lowest})`);
+            if (!FITS) {
+                // Scrolled to the end, the confirmation's buttons are above the nav bar.
+                await page.evaluate(() => { const m = document.querySelector("main.content-area"); m.scrollTop = m.scrollHeight; });
+                const e = await page.evaluate(measure, tab);
+                if (e.lowest > e.navTop + 1) fail(`${tag}: confirmation under the nav bar even scrolled (${e.lowest})`);
+                await page.evaluate(() => { document.querySelector("main.content-area").scrollTop = 0; });
+            }
             await page.click("[data-dta-reset-no]");
         }
         if (SHOTS) {
-            await page.screenshot({ path: path.join(SHOTS, `audio_${theme}_${scale}_${lang}_${tab}.png`) });
+            await page.screenshot({ path: path.join(SHOTS, `audio_${W}x${H}_${theme}_${scale}_${lang}_${tab}.png`) });
         }
     }
     if (errors.length) fail(`${tag0}: page errors: ${errors.join("; ")}`);
@@ -298,9 +313,17 @@ async function run(browser, theme, scale, lang) {
     }
     try {
         for (const theme of ["heritage", "modern", "autodelta"]) await run(browser, theme, 1, "pl");
-        await run(browser, "heritage", 1.4, "pl");
-        await run(browser, "modern", 1, "en");
-        await run(browser, "autodelta", 1.4, "en");
+        if (FITS) {
+            await run(browser, "heritage", 1.4, "pl");
+            await run(browser, "modern", 1, "en");
+            await run(browser, "autodelta", 1.4, "en");
+        } else {
+            // 7": 1.0 is its profile default, 1.1 the 10.1" one (an owner
+            // who picked it in Settings), 1.25 the largest step that fits.
+            await run(browser, "heritage", 1.1, "pl");
+            await run(browser, "modern", 1, "en");
+            await run(browser, "autodelta", 1.25, "en");
+        }
     } finally {
         await browser.close();
     }

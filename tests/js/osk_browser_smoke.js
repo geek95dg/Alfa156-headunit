@@ -149,7 +149,11 @@ async function run(browser, c) {
         }
         sp.style.height = "0px";
         const r0 = el.getBoundingClientRect();
-        sp.style.height = Math.max(0, Math.round(innerHeight * frac - (r0.top + r0.bottom) / 2)) + "px";
+        const want = innerHeight * frac - (r0.top + r0.bottom) / 2;
+        // Below the target (a long Settings page): scroll it up; above it:
+        // push it down with the spacer.
+        if (want < 0) ca.scrollTop = Math.round(-want);
+        else sp.style.height = Math.round(want) + "px";
         const r = el.getBoundingClientRect();
         return { top: r.top, bottom: r.bottom, cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
     }, [sel, frac]);

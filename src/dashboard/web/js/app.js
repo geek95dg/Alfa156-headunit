@@ -57,6 +57,57 @@ const App = (() => {
         }
     }
 
+    /** Main screen size → the server (POST /api/display/viewport,
+     *  src/core/display_profile.py): the kiosk window is the most reliable
+     *  source of the screen BCM runs on — 7" 1024x600 or 10.1" 1540x720 —
+     *  and so of the AA panel area and the default interface scale. Sent
+     *  once per distinct size; the server only accepts it from the kiosk
+     *  itself (any other client gets 403, which is ignored here).
+     *  Resolves to the server's screen info, or null. */
+    let _viewportSent = "";
+    async function reportViewport() {
+        try {
+            const w = Math.round(window.innerWidth || 0);
+            const h = Math.round(window.innerHeight || 0);
+            const dpr = Number(window.devicePixelRatio) || 1;
+            if (!(w > 0 && h > 0)) return null;
+            const key = `${w}x${h}@${dpr}`;
+            if (key === _viewportSent) return null;
+            _viewportSent = key;
+            const res = await fetch("/api/display/viewport", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ width: w, height: h, dpr: dpr }),
+            });
+            if (!res.ok) return null;
+            const body = await res.json();
+            return body && body.display && typeof body.display === "object" ? body.display : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    /** A new screen info from the server: keep it in the config and apply
+     *  a changed interface scale (the default follows the profile unless
+     *  the owner picked one). */
+    function applyDisplayInfo(display) {
+        if (!display || typeof display !== "object") return;
+        _config.display = display;
+        const n = Number(display.ui_scale);
+        if (Number.isFinite(n) && Math.abs(n - App.getUiScale()) >= 0.005) {
+            applyUiScale(n);
+            if (_currentScreen !== "init") navigateTo(_currentScreen);
+        }
+    }
+
+    let _viewportTimer = null;
+    function _onResize() {
+        clearTimeout(_viewportTimer);
+        _viewportTimer = setTimeout(() => {
+            reportViewport().then(applyDisplayInfo);
+        }, 1000);
+    }
+
     /** Fetch i18n strings */
     async function loadI18n(lang) {
         try {
@@ -748,6 +799,17 @@ const App = (() => {
         /** Get config */
         getConfig() { return _config; },
 
+        /** Is the knob panel there (src/core/knob_panel.py)? The live
+         *  value of the data push wins over /api/config's. */
+        hasKnobPanel(data) {
+            if (data && typeof data.knob_panel === "boolean") return data.knob_panel;
+            const d = _config && _config.display;
+            return !!(d && d.knob_panel === true);
+        },
+
+        /** Settings → "Ekran": store the server's new screen info. */
+        applyDisplayInfo(display) { applyDisplayInfo(display); },
+
         /** Get translation string — checks loaded i18n, then fallback, then key */
         t(key, fallback) {
             return _i18n[key] || _fallbackStrings[key] || fallback || key;
@@ -1079,6 +1141,11 @@ const App = (() => {
             // Boot/wake splash overlay — shows small.mp4 until live data is
             // flowing, and replays on every WebSocket reconnect-after-sleep.
             if (typeof Splash !== "undefined") Splash.init();
+
+            // Tell the server the main screen size first, so /api/config
+            // already answers with this screen's profile defaults.
+            await reportViewport();
+            window.addEventListener("resize", _onResize);
 
             // Load config and i18n
             await loadConfig();

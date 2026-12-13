@@ -55,6 +55,14 @@ const Settings = {
     AA_RESOLUTIONS: ["720p", "1080p"],
     AA_DPI_STEPS: [120, 140, 160, 180, 200],
 
+    // Settings → "Ekran" (display.profile, src/core/display_profile.py):
+    // the only values its buttons send to POST /api/display. "custom" stays
+    // config-only (it needs width/height in config/local.yaml).
+    DISPLAY_PROFILES: ["auto", "7", "10"],
+    // Last save error / note under the card ("" = none).
+    _displayNote: "",
+    _displayBusy: false,
+
     // Internet from the phone (Bluetooth PAN, src/network/phone_tether.py).
     // data.phone_tether = {state, ip, iface, hint} from the dashboard payload,
     // or null while the module is not running (production config: no row).
@@ -2524,6 +2532,89 @@ const Settings = {
         </div>`;
     },
 
+    /** Settings → "Ekran": the main screen BCM detected (or the forced
+     *  profile), the profile buttons (Auto / 7" / 10,1") and "restore the
+     *  screen's defaults". `d` = /api/config's display (already JSON from
+     *  our server, still: only known values reach the markup, numbers as
+     *  integers, all text escaped). */
+    displayCardHtml(d, t) {
+        const esc = Settings._esc;
+        const info = d && typeof d === "object" ? d : {};
+        const int = (v) => (Number.isInteger(v) && v > 0 && v < 100000 ? v : 0);
+        const w = int(info.width), h = int(info.height);
+        const setting = Settings.DISPLAY_PROFILES.includes(info.setting) ? info.setting
+            : (info.setting === "custom" ? "custom" : "auto");
+        const label = { "7": '7"', "10": t("display_10_label", '10,1"') }[info.profile]
+            || t("display_custom", "inny");
+        const sources = {
+            kiosk: t("display_src_detected", "wykryto automatycznie"),
+            xinitrc: t("display_src_detected", "wykryto automatycznie"),
+            drm: t("display_src_detected", "wykryto automatycznie"),
+            config: t("display_src_config", "rozmiar z config/local.yaml"),
+            profile: t("display_src_forced", "wymuszone w Ustawieniach"),
+            default: t("display_src_default", "nie wykryto — przyjęto 7\""),
+        };
+        const src = sources[info.source] || "";
+        const line = w && h ? `${w}\u00d7${h} (${label})${src ? " — " + src : ""}` : "";
+        const names = { auto: t("display_auto", "Automatycznie"), "7": '7"', "10": t("display_10_label", '10,1"') };
+        const btn = (v) => {
+            const on = v === setting;
+            const style = (on
+                ? `background:var(--color-primary);color:#fff;border:1px solid var(--color-primary)`
+                : `background:var(--card-bg);color:var(--text-mid);border:1px solid var(--card-border)`)
+                + ";min-height:44px;min-width:44px";
+            return `<button class="px-3 py-2 rounded-lg text-xs font-bold hover:opacity-80" style="${style}" data-display-profile="${v}" aria-pressed="${on}" onclick="Settings.setDisplayProfile('${v}', false)"${Settings._displayBusy ? " disabled" : ""}>${esc(names[v])}</button>`;
+        };
+        const det = info.detected && typeof info.detected === "object" ? info.detected : null;
+        const detLine = setting !== "auto" && det && int(det.width) && int(det.height)
+            ? `<p class="text-[10px] mt-1" style="color:var(--text-dim)" data-display-detected>${esc(t("display_detected_was", "Wykryty ekran"))}: ${int(det.width)}\u00d7${int(det.height)}</p>` : "";
+        const legacy = info.explicit === true && setting === "auto"
+            ? `<p class="text-[10px] mt-1" style="color:#fbbf24" data-display-legacy>${esc(t("display_legacy", "Rozmiar wpisany w config/local.yaml wygrywa z wykrytym — „Przywróć domyślne” go usunie."))}</p>` : "";
+        const knob = `<p class="text-[10px] mt-2" style="color:var(--text-dim)" data-display-knob>${esc(t("knob_panel", "Panel z pokrętłem"))}: ${esc(info.knob_panel === true ? t("knob_panel_yes", "jest") : t("knob_panel_no", "brak"))}</p>`;
+        return `<div class="rounded-xl p-3" style="background:var(--card-bg);border:1px solid var(--card-border)" data-display-card>
+            <p class="text-[10px] font-bold uppercase tracking-wider mb-1" style="color:var(--text-dim)">${esc(t("display_screen", "Ekran"))}</p>
+            <p class="text-xs mb-2" style="color:var(--color-on-surface)" data-display-line>${esc(line)}</p>
+            <div class="flex gap-2" style="flex-wrap:wrap">${Settings.DISPLAY_PROFILES.map(btn).join("")}
+                <button class="px-3 py-2 rounded-lg text-xs font-bold hover:opacity-80" style="background:var(--card-bg);color:var(--text-mid);border:1px solid var(--card-border);min-height:44px" data-display-reset onclick="Settings.setDisplayProfile('${setting === "custom" ? "auto" : setting}', true)"${Settings._displayBusy ? " disabled" : ""}>${esc(t("display_reset", "Przywróć domyślne"))}</button>
+            </div>
+            <p class="text-[10px] mt-2" style="color:var(--text-dim)">${esc(t("display_hint", "Automatycznie: 7\" 1024×600 albo 10,1\" 1540×720 — skala, obraz AA i DPI dopasowane do ekranu. „Przywróć domyślne” usuwa własne ustawienia skali i obrazu AA."))}</p>
+            ${detLine}${legacy}${knob}
+            <p class="text-xs mt-2" style="color:#f87171" role="status" data-display-note>${esc(Settings._displayNote || "")}</p>
+        </div>`;
+    },
+
+    /** Settings → "Ekran": POST /api/display with one of DISPLAY_PROFILES
+     *  (and reset). The new interface scale is applied at once; AA keeps
+     *  running (its picture card then offers the restart). */
+    async setDisplayProfile(profile, reset) {
+        if (!Settings.DISPLAY_PROFILES.includes(profile) || Settings._displayBusy) return;
+        const t = (k, fb) => App.t(k, fb);
+        Settings._displayBusy = true;
+        Settings._displayNote = "";
+        try {
+            const res = await fetch("/api/display", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ profile: profile, reset: reset === true }),
+            });
+            const body = await res.json();
+            if (!res.ok || !body || body.ok !== true) throw new Error("refused");
+            if (body.persisted === false) {
+                Settings._displayNote = t("display_not_persisted",
+                    "Nie zapisano na dysku — ustawienie zniknie po wyłączeniu auta");
+            }
+            const fresh = Settings.aaPictureNorm(body.aa_settings);
+            if (fresh) Settings._aa.picture = fresh;
+            Settings._displayBusy = false;
+            App.applyDisplayInfo(body.display);
+        } catch (e) {
+            Settings._displayNote = t("display_refused", "Nie zapisano ustawienia ekranu");
+        } finally {
+            Settings._displayBusy = false;
+        }
+        if (!App.getCurrentScreen || App.getCurrentScreen() === "settings") App.navigateTo("settings");
+    },
+
     /** Settings → "Obraz Android Auto": save one of fit / resolution / dpi
      *  through POST /api/config. Never restarts AA — the card offers the
      *  restart button when the running AA uses other settings. */
@@ -3739,6 +3830,10 @@ App.registerScreen("settings", (() => {
                             </div>
                             <p class="text-xs mt-2" style="color:#f87171" data-ui-scale-note role="status"></p>
                         </div>
+                        <!-- Ekran (display.profile): detected / forced main
+                             screen, Auto / 7" / 10,1", restore the screen's
+                             defaults (src/core/display_profile.py). -->
+                        ${Settings.displayCardHtml(config && config.display, t)}
                         <!-- Language + Units -->
                         <div class="rounded-xl p-3 flex gap-6" style="background:var(--card-bg);border:1px solid var(--card-border)">
                             <div>

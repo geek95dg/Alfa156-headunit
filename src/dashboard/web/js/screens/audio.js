@@ -1,5 +1,12 @@
 /**
- * Audio / EQ Settings Screen — laid out for the 1540x720 main screen.
+ * Audio / EQ Settings Screen — laid out for the 10.1" 1540x720 main screen,
+ * with a COMPACT variant for the 7" 1024x600 one (window narrower than
+ * COMPACT_W, see _compact()): a narrower rail, and the cards that sit side
+ * by side on 1540 px stacked (Korektor: the bands above bass / middle /
+ * treble; Scena: fader card above DTA; Głośność: two columns, the source
+ * card under both), shorter EQ sliders. The same code serves both screens
+ * (src/core/display_profile.py detects which one BCM runs on); the
+ * layout follows the real window size at render time.
  *
  * The 720 px height is the constraint, so the screen is split into TABS
  * (a vertical rail on the left, where the 1540 px width is plentiful):
@@ -33,7 +40,10 @@
  * is kept in memory (AudioSettings._tab) across redraws and visits.
  *
  * Height at 1540x720 (measured in Chromium, tests/js/
- * audio_layout_browser_smoke.js, ui_scale 1.0 and 1.4): the content area
+ * audio_layout_browser_smoke.js, ui_scale 1.0 and 1.4; at 1024x600 the
+ * same checks run on the compact layout, where a long tab scrolls — the
+ * rail is sticky, the nav-bar padding lets the last control scroll above
+ * it): the content area
  * starts under the app bar; the nav bar overlay (auto-hidden, swiped in)
  * covers its bottom. At ui_scale 1.0 every tab fits above the nav bar
  * without scrolling; at larger scales the app bar / nav bar and the
@@ -42,7 +52,9 @@
  * last control can always be scrolled above it, and the rail is sticky.
  *
  * Every continuous slider is a "knob row" (components/knob_focus.js): a tap
- * on its name or value pill hands the panel knob to it (no value jump), a
+ * on its name or value pill hands the panel knob to it (no value jump) —
+ * without the knob panel (src/core/knob_panel.py; the 7" car has none yet)
+ * the steering wheel VOL+/VOL- move it, and the hint under Barwa says so; a
  * drag or the +/- buttons move it and focus it too. Values carry their unit
  * (dB, %, ms, cm, P/T/L for fader and balance). Changes are shown in place
  * and committed debounced — EQ / tones / fader / rear / startup through
@@ -96,6 +108,9 @@ const AudioSettings = {
     _theme: null,
     // The selected tab: kept in memory across redraws and visits.
     _tab: "eq",
+    // Is the knob panel there (App.hasKnobPanel, live data knob_panel)?
+    // Only picks the hint text under "Barwa".
+    _knobPanel: false,
     TABS: ["eq", "fx", "stage", "xover", "volume"],
     // Debounced re-read of the DSP status (preamp, effects now).
     _statusTimer: null,
@@ -732,6 +747,21 @@ const AudioScreen = (() => {
     const TITLE = "font-size:13px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--text-dim);margin:0 0 6px";
     const HINT = "font-size:12px;margin:4px 0 0;color:var(--text-dim)";
     const D = AudioSettings.DSP;
+    // Below this window width the compact (7" 1024x600) layout is used.
+    const COMPACT_W = 1280;
+
+    /** The 7" layout? From the real window, not from the config: the
+     *  screen BCM runs on is whatever the kiosk window is. */
+    function _compact() {
+        return typeof window !== "undefined" && Number(window.innerWidth) > 0
+            && window.innerWidth < COMPACT_W;
+    }
+
+    function _knobHintText() {
+        return AudioSettings._knobPanel
+            ? _t("knob_hint", "Stuknij nazwę lub wartość, by kręcić nią pokrętłem")
+            : _t("knob_hint_swc", "Stuknij nazwę lub wartość, by zmieniać ją przyciskami VOL+/VOL− na kierownicy");
+    }
 
     function _t(k, d) { return (typeof App !== "undefined" && App && App.t) ? App.t(k, d) : d; }
 
@@ -933,7 +963,7 @@ const AudioScreen = (() => {
                 <p style="${TITLE}">${_esc(_t("eq_presets", "Presety korektora"))}</p>
                 <div data-audio-presets role="group" style="display:flex;flex-wrap:wrap;gap:8px">${_presetsHtml(st)}</div>
             </section>
-            <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,400px);gap:14px;align-items:start;margin-top:12px">
+            <div style="display:grid;grid-template-columns:${_compact() ? "minmax(0,1fr)" : "minmax(0,1fr) minmax(0,400px)"};gap:14px;align-items:start;margin-top:12px">
                 <section style="${CARD}">
                     <p style="${TITLE}">${_esc(_t("eq_10band", "Korektor 10-pasmowy"))}</p>
                     <div style="display:flex;align-items:stretch;gap:4px">
@@ -947,7 +977,7 @@ const AudioScreen = (() => {
                     ${_hRow("treble", _t("treble", "Sopran"), "", st.treble, -12, 12, false, { fmt: _db })}
                     <p style="${HINT};margin-top:8px">
                         <span class="material-symbols-outlined" style="font-size:16px;vertical-align:-3px;">rotate_right</span>
-                        ${_esc(_t("knob_hint", "Stuknij nazwę lub wartość, by kręcić nią pokrętłem"))}</p>
+                        <span data-knob-hint>${_esc(_knobHintText())}</span></p>
                 </section>
             </div>`;
     }
@@ -1244,7 +1274,8 @@ const AudioScreen = (() => {
         const faderNote = quad ? "" : (ch.quad_failed === true
             ? _t("quad_failed", "Graf 4-kanałowy nie wstał — gra stereo")
             : _t("fader_needs_quad", "Fader przód/tył działa tylko przy 4 kanałach"));
-        return `<div style="display:grid;grid-template-columns:minmax(0,470px) minmax(0,1fr);gap:14px;align-items:start">
+        const cols = _compact() ? "minmax(0,1fr)" : "minmax(0,470px) minmax(0,1fr)";
+        return `<div style="display:grid;grid-template-columns:${cols};gap:14px;align-items:start">
                 <section data-audio-channels-card style="${CARD}">
                     <p style="${TITLE}">${_esc(_t("fader", "Fader"))} / ${_esc(_t("balance", "Balans"))}</p>
                     ${_channelsHtml(st)}
@@ -1369,7 +1400,10 @@ const AudioScreen = (() => {
     function _volumePanel(st) {
         // The source column is the widest: its one-line rows need room for
         // a usable slider next to the name / value button.
-        return `<div style="display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,.8fr) minmax(0,1.3fr);gap:14px;align-items:start">
+        // Compact (7"): two columns, the source card under both.
+        const compact = _compact();
+        const cols = compact ? "minmax(0,1fr) minmax(0,1fr)" : "minmax(0,.9fr) minmax(0,.8fr) minmax(0,1.3fr)";
+        return `<div style="display:grid;grid-template-columns:${cols};gap:14px;align-items:start">
                 <section style="${CARD}">
                     <p style="${TITLE}">${_esc(_t("startup_volume", "Głośność po starcie"))}</p>
                     <div data-audio-startup>${_startupHtml(st)}</div>
@@ -1385,7 +1419,7 @@ const AudioScreen = (() => {
                         ${_esc(_t("system_reboot", "Restart komputera"))}
                     </button>
                 </div>
-                <section style="${CARD}">
+                <section style="${CARD}${compact ? ";grid-column:1 / -1" : ""}">
                     <p style="${TITLE}">${_esc(_t("volume_adjust", "Głośność źródła"))}</p>
                     <p style="${HINT};margin:0">${_esc(_t("volume_adjust_hint", "Wyrównuje ciche i głośne źródła; lepiej ściszać — minus nigdy nie przesteruje"))}</p>
                     ${_adjustHtml(st)}
@@ -1424,7 +1458,8 @@ const AudioScreen = (() => {
                     <span class="material-symbols-outlined" style="font-size:24px;">${icon}</span>${_esc(_t(key, dflt))}</button>`;
         }).join("");
         const pre = _preampText(st.dsp);
-        return `<div data-audio-rail style="flex:0 0 190px;width:190px;position:sticky;top:0;display:flex;flex-direction:column;gap:8px">
+        const railW = _compact() ? 150 : 190;
+        return `<div data-audio-rail style="flex:0 0 ${railW}px;width:${railW}px;position:sticky;top:0;display:flex;flex-direction:column;gap:8px">
                 <div role="tablist" aria-orientation="vertical" aria-label="${_esc(_t("audio_tabs", "Ustawienia dźwięku"))}"
                      style="display:flex;flex-direction:column;gap:8px">${tabs}</div>
                 <p data-dsp-preamp title="${_esc(_t("dsp_preamp", "Zapas przed przesterowaniem"))} — ${_esc(_t("dsp_preamp_hint", "Liczone automatycznie z ustawień i głośności — nic nie przesteruje"))}"
@@ -1438,6 +1473,8 @@ const AudioScreen = (() => {
     // ── render ────────────────────────────────────────────────────────
 
     function render(container, theme, data) {
+        AudioSettings._knobPanel = typeof App !== "undefined" && App && typeof App.hasKnobPanel === "function"
+            ? App.hasKnobPanel(data) : false;
         AudioSettings._container = container;
         AudioSettings._theme = theme;
         AudioSettings._mounted = true;
@@ -1472,9 +1509,9 @@ const AudioScreen = (() => {
         // Bottom padding = the nav bar overlay (h-14 = 3.5rem, rem-based so it
         // follows ui_scale) + a margin: the last control of a long tab can be
         // scrolled above the nav bar.
-        container.innerHTML = `<div class="screen-container" style="background:var(--color-surface);color:var(--color-on-surface)">
+        container.innerHTML = `<div class="screen-container${_compact() ? " audio-compact" : ""}" style="background:var(--color-surface);color:var(--color-on-surface)">
             ${AppBar.render(theme, data || {})}
-            <main class="content-area overflow-y-auto" style="padding:12px 16px calc(3.5rem + 16px)">
+            <main class="content-area overflow-y-auto" style="padding:12px ${_compact() ? 12 : 16}px calc(3.5rem + 16px)">
                 <div style="display:flex;gap:14px;align-items:flex-start">
                     ${_railHtml(st, tab)}
                     <div style="flex:1;min-width:0">
@@ -1876,6 +1913,12 @@ const AudioScreen = (() => {
         const st = AudioSettings._state;
         const root = AudioSettings._root();
         if (!st || !data || !root || !root.querySelector) return;
+        if (typeof data.knob_panel === "boolean" && data.knob_panel !== AudioSettings._knobPanel) {
+            // The Pro Micro answered (FEAT PANEL) or a panel key was pressed.
+            AudioSettings._knobPanel = data.knob_panel;
+            const hint = root.querySelector("[data-knob-hint]");
+            if (hint) hint.textContent = _knobHintText();
+        }
         const raw = data.audio_channels;
         if (raw && typeof raw === "object") {
             const next = {
