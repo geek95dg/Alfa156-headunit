@@ -16,11 +16,14 @@
 #   MAIN_W, MAIN_H       force this mode (a cvt modeline is added when the
 #                        EDID lacks it), e.g. MAIN_W=1540 MAIN_H=720.
 #                        Empty (default) = the panel's preferred mode.
-#   BCM_DISPLAY_PROFILE  auto (default) | 7 | 10 — only for a panel that
-#                        reports NO usable mode at all: 10 then forces the
-#                        1540x720 cvt mode, auto / 7 open a 1024x600 window
-#                        (auto first tries the panel's EDID mode from
-#                        /sys/class/drm). Never applied over a working mode.
+#   BCM_DISPLAY_PROFILE  auto (default) | 7 | 10 — only for a panel with
+#                        NO EDID (the kernel then offers 1024x768) or no
+#                        usable mode at all: 10 forces the 1540x720 cvt
+#                        mode, 7 the 1024x600 one; auto keeps the mode
+#                        (no mode: the EDID mode from /sys/class/drm, else
+#                        1024x600). On auto, display.profile from
+#                        $BCM_DIR/config/local.yaml (Settings → Ekran) is
+#                        used the same way. Never over a panel with EDID.
 #   BCM_DISPLAY_STATE    where the result is written
 #                        (default /tmp/bcm-display.env)
 #   BCM_DRM_ROOT         /sys/class/drm (tests point it elsewhere)
@@ -100,7 +103,9 @@ bcm_write_display_state() {
          echo "MAIN_W=$MAIN_W"
          echo "MAIN_H=$MAIN_H"
          echo "SOURCE=$1"
-         echo "PROFILE=${BCM_DISPLAY_PROFILE:-auto}"; } > "$_tmp" 2>/dev/null; then
+         echo "PROFILE=${BCM_DISPLAY_PROFILE:-auto}"
+         # Lets BCM tell "this boot" without the wall clock (timesync).
+         echo "BOOT_ID=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)"; } > "$_tmp" 2>/dev/null; then
         chmod 0644 "$_tmp" 2>/dev/null || true
         mv -f "$_tmp" "$_state" 2>/dev/null || rm -f "$_tmp"
     fi
@@ -108,12 +113,72 @@ bcm_write_display_state() {
 
 # xinput id of a touchscreen when TOUCH_DEVICE is not found (the 10.1"
 # panel's touch controller has another name than the 7" "QDtech MPI5001"):
-# the first slave POINTER whose name contains "touch" (not a touchpad).
+#   1. the first slave POINTER whose properties say "touchscreen": evdev's
+#      "Abs MT Position X" or libinput's "Calibration Matrix" (only
+#      touchscreens / tablets have it), and NOT libinput "Tapping Enabled"
+#      (a touchpad) — this does not depend on the name at all;
+#   2. else the first slave pointer whose name contains "touch" (not a
+#      touchpad).
 # Prints nothing when there is none.
 bcm_find_touch() {
+    _ids=$(xinput list 2>/dev/null | grep -i 'slave  *pointer' | grep -vi 'touchpad' \
+        | grep -vi 'virtual core' | sed -n 's/.*id=\([0-9][0-9]*\).*/\1/p')
+    for _id in $_ids; do
+        _props=$(xinput list-props "$_id" 2>/dev/null)
+        case "$_props" in
+            *"Tapping Enabled"*) continue ;;
+        esac
+        case "$_props" in
+            *"Abs MT Position X"*|*"libinput Calibration Matrix"*)
+                echo "$_id"
+                return 0 ;;
+        esac
+    done
     xinput list 2>/dev/null | grep -i 'touch' | grep -vi 'touchpad' \
         | grep -i 'slave  *pointer' | sed -n 's/.*id=\([0-9][0-9]*\).*/\1/p' | head -1
     return 0
+}
+
+# True when MAIN_OUTPUT's DRM connector has an EDID file that is EMPTY (a
+# panel without / with an unreadable EDID). The kernel then still offers its
+# no-EDID modes (1024x768 & co.), so `xrandr --auto` "works" but with a size
+# that is not the panel's. sysfs reports size 0 for every edid file, so the
+# bytes are counted. False when there is no such file (unknown).
+bcm_no_edid() {
+    _drm=$(bcm_drm_name "$MAIN_OUTPUT")
+    for _dir in "${BCM_DRM_ROOT:-/sys/class/drm}"/card*-"$_drm"; do
+        [ -r "$_dir/edid" ] || continue
+        _n=$(head -c 16 "$_dir/edid" 2>/dev/null | wc -c)
+        [ "${_n:-0}" -gt 0 ] && return 1
+        return 0
+    done
+    return 1
+}
+
+# display.profile from the owner's config/local.yaml (Settings → Ekran),
+# normalised to 7 / 10, else nothing. Only the top-level "display:" block's
+# "  profile:" line is read.
+bcm_config_profile() {
+    _f="${BCM_LOCAL_CONFIG:-${BCM_DIR:-/opt/bcm}/config/local.yaml}"
+    [ -r "$_f" ] || return 0
+    _v=$(awk '/^[^ #]/ { d = ($0 ~ /^display:/) }
+              d && /^  profile:/ { v = $2; gsub(/["\047 ]/, "", v); print v; exit }' "$_f")
+    case "$_v" in
+        7|7in|main_7) echo 7 ;;
+        10|10.1|10,1|101|main_10) echo 10 ;;
+    esac
+    return 0
+}
+
+# The profile for a panel without a usable EDID: BCM_DISPLAY_PROFILE in
+# ~/.xinitrc when it is 7 / 10, else display.profile from local.yaml, else
+# auto.
+bcm_effective_profile() {
+    case "${BCM_DISPLAY_PROFILE:-auto}" in
+        7|10) echo "$BCM_DISPLAY_PROFILE"; return 0 ;;
+    esac
+    _p=$(bcm_config_profile)
+    echo "${_p:-auto}"
 }
 
 bcm_main_display() {
@@ -134,19 +199,35 @@ bcm_main_display() {
 
     # 3. The geometry actually running.
     _got=$(bcm_read_geometry)
+    _prof=$(bcm_effective_profile)
 
-    # 4. No usable mode at all (EDID unreadable, output off): only now the
+    # 4. A panel WITHOUT an EDID gets the kernel's guess (1024x768): a
+    #    profile chosen in ~/.xinitrc or in Settings → Ekran (7 / 10) sets
+    #    its real mode. Never over a mode forced with MAIN_W/MAIN_H, never
+    #    on auto, never when the EDID is there.
+    if [ -z "$_forced_w" ] && [ -n "$_got" ] && bcm_no_edid; then
+        case "$_prof" in
+            10) bcm_force_mode 1540 720; _source=forced ;;
+            7) bcm_force_mode 1024 600; _source=forced ;;
+        esac
+        _now=$(bcm_read_geometry)
+        [ -n "$_now" ] && _got="$_now"
+    fi
+
+    # 5. No usable mode at all (output off, nothing reported): only now the
     #    profile matters. 10 → the 10.1" panel's 1540x720 via cvt;
-    #    auto → the EDID mode from /sys, else 1024x600; 7 → 1024x600.
+    #    7 → 1024x600 via cvt; auto → the EDID mode from /sys, else 1024x600.
     if [ -z "$_got" ]; then
-        case "${BCM_DISPLAY_PROFILE:-auto}" in
+        case "$_prof" in
             10)
                 bcm_force_mode 1540 720
                 _got=$(bcm_read_geometry)
                 [ -n "$_got" ] || _got="1540 720"
                 _source=forced ;;
             7)
-                _got="1024 600"
+                bcm_force_mode 1024 600
+                _got=$(bcm_read_geometry)
+                [ -n "$_got" ] || _got="1024 600"
                 _source=fallback ;;
             *)
                 _got=$(bcm_edid_mode)

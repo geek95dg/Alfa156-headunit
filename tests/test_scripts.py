@@ -1253,11 +1253,14 @@ def _run_lib(tmp_path, body, xrandr_lines, env=None, drm=None):
     (state / "lines").write_text("\n".join(xrandr_lines) + "\n")
     drm_root = tmp_path / "drm"
     drm_root.mkdir(exist_ok=True)
-    for name, (status, modes) in (drm or {}).items():
+    for name, entry in (drm or {}).items():
+        status, modes = entry[0], entry[1]
         d = drm_root / f"card0-{name}"
         d.mkdir()
         (d / "status").write_text(status + "\n")
         (d / "modes").write_text(modes)
+        if len(entry) > 2:
+            (d / "edid").write_bytes(entry[2])
     script = (
         'xrandr() {\n'
         '  echo "$*" >> "$S/calls.log"\n'
@@ -1278,14 +1281,16 @@ def _run_lib(tmp_path, body, xrandr_lines, env=None, drm=None):
         'echo "# ${w}x$2 59.9 Hz"; '
         'printf \'Modeline "%sx%s_60.00"   90.00  %s 1616 1776 2008  %s 723 733 748 -hsync +vsync\\n\' '
         '"$w" "$2" "$w" "$2"; }\n'
-        'xinput() { cat "$S/xinput" 2>/dev/null; }\n'
+        'xinput() { if [ "$1" = list-props ]; then cat "$S/props-$2" 2>/dev/null; '
+        'else cat "$S/xinput" 2>/dev/null; fi; }\n'
         f'. "{MAIN_DISPLAY_LIB}"\n'
         'MAIN_OUTPUT=HDMI-2\n'
         + body
     )
     full_env = {"PATH": "/usr/bin:/bin", "S": str(state),
                 "BCM_DISPLAY_STATE": str(tmp_path / "bcm-display.env"),
-                "BCM_DRM_ROOT": str(drm_root)}
+                "BCM_DRM_ROOT": str(drm_root),
+                "BCM_LOCAL_CONFIG": str(tmp_path / "no-local.yaml")}
     full_env.update(env or {})
     res = subprocess.run(["sh", "-c", script], capture_output=True, text=True, timeout=10,
                          env=full_env)
@@ -1369,6 +1374,44 @@ class TestMainDisplayScript:
                               env={"BCM_DISPLAY_PROFILE": "10"})
         assert res.stdout.strip() == "1024 600" and "--newmode" not in calls
 
+    # A panel without EDID: the kernel offers 1024x768, `--auto` picks it.
+    _NO_EDID_LINES = ["HDMI-2 connected 1024x768+0+0 (normal) 0mm x 0mm", "   1024x768 60.00*"]
+
+    @pytest.mark.parametrize("profile, expected", [("10", "1540 720"), ("7", "1024 600"),
+                                                   ("auto", "1024 768")])
+    def test_no_edid_applies_the_profile(self, tmp_path, profile, expected):
+        res, calls = _run_lib(tmp_path, 'bcm_main_display\necho "$MAIN_W $MAIN_H"\n',
+                              self._NO_EDID_LINES, env={"BCM_DISPLAY_PROFILE": profile},
+                              drm={"HDMI-A-2": ("connected", "1024x768\n", b"")})
+        assert res.returncode == 0, res.stderr
+        assert res.stdout.strip() == expected
+        if profile != "auto":
+            assert f"--mode {expected.replace(' ', 'x')}" in calls
+            assert _state(tmp_path)["SOURCE"] == "forced"
+
+    def test_no_edid_takes_the_profile_from_settings(self, tmp_path):
+        local = tmp_path / "local.yaml"
+        local.write_text("audio:\n  profile: 7\ndisplay:\n  dashboard:\n    fps: 15\n"
+                         "  profile: '10'\n")
+        res, _calls = _run_lib(tmp_path, 'bcm_main_display\necho "$MAIN_W $MAIN_H"\n',
+                               self._NO_EDID_LINES, env={"BCM_LOCAL_CONFIG": str(local)},
+                               drm={"HDMI-A-2": ("connected", "1024x768\n", b"")})
+        assert res.stdout.strip() == "1540 720"
+
+    def test_profile_never_overrides_a_panel_with_edid(self, tmp_path):
+        res, calls = _run_lib(tmp_path, 'bcm_main_display\necho "$MAIN_W $MAIN_H"\n',
+                              ["HDMI-2 connected 1024x600+0+0 (normal) 154mm x 86mm"],
+                              env={"BCM_DISPLAY_PROFILE": "10"},
+                              drm={"HDMI-A-2": ("connected", "1024x600\n", b"\x00\xff" * 64)})
+        assert res.stdout.strip() == "1024 600" and "--newmode" not in calls
+
+    def test_state_file_has_the_boot_id(self, tmp_path):
+        _run_lib(tmp_path, 'bcm_main_display\n',
+                 ["HDMI-2 connected primary 1024x600+0+0 (normal) 0mm x 0mm"])
+        boot = Path("/proc/sys/kernel/random/boot_id")
+        if boot.exists():
+            assert _state(tmp_path)["BOOT_ID"] == boot.read_text().strip()
+
     @pytest.mark.parametrize("main_w, cvt_w", [(1540, 1544), (1520, 1520), (1024, 1024),
                                                (1366, 1368)])
     def test_forced_mode_keeps_the_exact_width(self, tmp_path, main_w, cvt_w):
@@ -1417,6 +1460,27 @@ class TestMainDisplayScript:
             "⎜   ↳ SynPS/2 Synaptics TouchPad              \tid=11\t[slave  pointer  (2)]\n")
         res, _calls = _run_lib(tmp_path, 'bcm_find_touch\n', ["HDMI-2 disconnected"])
         assert res.returncode == 0 and res.stdout.strip() == ""
+
+    def test_find_touch_by_properties_not_name(self, tmp_path):
+        """A touch controller without "touch" in its name (like the 7"
+        "QDtech MPI5001") is found by its properties; a touchpad is not."""
+        state = tmp_path / "state"
+        state.mkdir()
+        (state / "xinput").write_text(
+            "⎡ Virtual core pointer                    \tid=2\t[master pointer  (3)]\n"
+            "⎜   ↳ Virtual core XTEST pointer              \tid=4\t[slave  pointer  (2)]\n"
+            "⎜   ↳ ELAN0501:00 04F3:3060 Mouse              \tid=10\t[slave  pointer  (2)]\n"
+            "⎜   ↳ Logitech USB Receiver                   \tid=12\t[slave  pointer  (2)]\n"
+            "⎜   ↳ QDtech MPI1001                          \tid=13\t[slave  pointer  (2)]\n")
+        (state / "props-10").write_text("\tlibinput Tapping Enabled (300):\t1\n"
+                                        "\tlibinput Calibration Matrix (301):\t1.0\n")
+        (state / "props-12").write_text("\tlibinput Accel Speed (290):\t0.0\n")
+        (state / "props-13").write_text("\tlibinput Calibration Matrix (301):\t1.0\n")
+        res, _calls = _run_lib(tmp_path, 'bcm_find_touch\n', ["HDMI-2 disconnected"])
+        assert res.stdout.strip() == "13"
+        (state / "props-13").write_text("\tAbs MT Position X (270):\t0\n")
+        res, _calls = _run_lib(tmp_path, 'bcm_find_touch\n', ["HDMI-2 disconnected"])
+        assert res.stdout.strip() == "13"
 
     def test_backend_reads_what_the_script_wrote(self, tmp_path, monkeypatch):
         from src.core import display_profile

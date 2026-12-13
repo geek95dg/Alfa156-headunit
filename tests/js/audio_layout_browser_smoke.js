@@ -270,6 +270,16 @@ async function run(browser, theme, scale, lang) {
             if (want.some((t) => !t) || g.presetLabels.join("|") !== want.join("|")) {
                 fail(`${tag}: preset labels not the translated ones: ${g.presetLabels.join(" | ")}`);
             }
+            if (!FITS && scale === 1) {
+                // 7" at its own scale: the whole 10-band EQ, '−' row
+                // included, is usable without scrolling first.
+                const low = await page.evaluate(() => {
+                    const minus = [...document.querySelectorAll('[data-knob-nudge^="eq"][data-dir="-1"]')];
+                    return { n: minus.length, b: Math.max(...minus.map((b) => b.getBoundingClientRect().bottom)),
+                             h: window.innerHeight };
+                });
+                if (low.n !== 10 || low.b > low.h) fail(`${tag}: EQ '−' row below the screen (${low.b} > ${low.h})`);
+            }
             // A tap on the value pill focuses the row (no value change).
             await page.click('[data-knob-toggle="eq3"]');
             const focused = await page.evaluate(() => document.querySelector('[data-knob-row="eq3"]').classList.contains("knob-focused"));

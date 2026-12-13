@@ -933,7 +933,9 @@ const AudioScreen = (() => {
             name.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase())));
         const on = name === current;
         return `<button type="button" class="audio-btn${on ? " is-active" : ""}" aria-pressed="${on ? "true" : "false"}"
-                    data-audio-preset="${name}" style="font-size:16px;padding:0 16px;min-height:52px;border-radius:26px;white-space:nowrap">${label}</button>`;
+                    data-audio-preset="${name}" style="${_compact()
+                        ? "font-size:14px;padding:0 11px;min-height:46px;border-radius:23px"
+                        : "font-size:16px;padding:0 16px;min-height:52px;border-radius:26px"};white-space:nowrap">${label}</button>`;
     }
 
     function _presetsHtml(st) {
@@ -961,7 +963,7 @@ const AudioScreen = (() => {
     function _eqPanel(st, freqs, gains) {
         return `<section style="${CARD};padding:10px 14px">
                 <p style="${TITLE}">${_esc(_t("eq_presets", "Presety korektora"))}</p>
-                <div data-audio-presets role="group" style="display:flex;flex-wrap:wrap;gap:8px">${_presetsHtml(st)}</div>
+                <div data-audio-presets role="group" style="display:flex;flex-wrap:wrap;gap:${_compact() ? 6 : 8}px">${_presetsHtml(st)}</div>
             </section>
             <div style="display:grid;grid-template-columns:${_compact() ? "minmax(0,1fr)" : "minmax(0,1fr) minmax(0,400px)"};gap:14px;align-items:start;margin-top:12px">
                 <section style="${CARD}">

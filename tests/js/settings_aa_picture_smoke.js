@@ -18,6 +18,7 @@ let nextStatus = 200;
 let nextBody = { ok: true };
 let currentScreen = "settings";
 const navigations = [];
+let currentDisplay = { profile: "10", aa_fit_default: "widescreen" };
 const ctx = {
     console, setTimeout, clearTimeout, Promise, JSON, Math, Date, Object, String, Number,
     isFinite, Array,
@@ -30,7 +31,7 @@ const ctx = {
     },
     App: {
         registerScreen() {},
-        getConfig: () => ({ theme: "modern", language: "pl" }),
+        getConfig: () => ({ theme: "modern", language: "pl", display: currentDisplay }),
         t: (key, fallback) => fallback || key,
         navigateTo(s) { navigations.push(s); },
         getCurrentScreen: () => currentScreen,
@@ -72,6 +73,16 @@ const plain = (o) => JSON.parse(JSON.stringify(o));
                         "Zmiana działa po restarcie AA"]) {
         assert.ok(html.includes(text), text);
     }
+    assert.ok(!html.includes("Rozciągnięty (zalecany)"), html);
+    // On the 7" profile the recommended fit is stretch (the pre-1540 AA).
+    currentDisplay = { profile: "7", aa_fit_default: "stretch" };
+    const html7 = card({ fit: "stretch", resolution: "720p", dpi: 140, restart_needed: false });
+    assert.ok(html7.includes("Rozciągnięty (zalecany)") && !html7.includes("Szeroki (zalecany)"), html7);
+    currentDisplay = { profile: "7" };                       // older server: by profile
+    assert.ok(card({ fit: "stretch" }).includes("Rozciągnięty (zalecany)"));
+    currentDisplay = null;                                    // unknown: no mark
+    assert.ok(!card({ fit: "stretch" }).includes("(zalecany)"));
+    currentDisplay = { profile: "10", aa_fit_default: "widescreen" };
     assert.ok(/data-aa-fit="widescreen" aria-pressed="true"/.test(html), html);
     assert.ok(/data-aa-fit="stretch" aria-pressed="false"/.test(html), html);
     assert.ok(/data-aa-resolution="720p" aria-pressed="true"/.test(html), html);

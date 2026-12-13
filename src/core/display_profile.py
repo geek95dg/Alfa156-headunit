@@ -17,8 +17,10 @@ it here (one place):
 ``display.profile`` (config, Settings → "Ekran"):
 
 * ``auto`` (default): the detected size. A legacy config/local.yaml with
-  ``display.dashboard.width/height`` (or ``display.multimedia.*``) set
-  keeps working: an explicit size wins over the detection.
+  ``display.dashboard.width/height`` (or ``display.multimedia.*``) set is
+  only a hint: it wins when nothing is detected, or when it is not a
+  profile's nominal size (1024x600 / 1540x720) and the detected panel is of
+  the same class (see :func:`_explicit_wins_in_auto`).
 * ``7`` / ``10``: the profile is forced. Its nominal size (1024x600 /
   1540x720) is used unless the detected size is of the same profile
   (e.g. a 1520x720 panel under ``10``), legacy width/height are ignored.
@@ -234,6 +236,17 @@ def reset() -> None:
     with _lock:
         _report = None
         _cache.update(at=None, value=None, key=None)
+        _warned.clear()
+
+
+def _boot_id() -> str:
+    """This boot's id (/proc/sys/kernel/random/boot_id), '' if unknown."""
+    try:
+        with open(os.environ.get("BCM_BOOT_ID_FILE") or "/proc/sys/kernel/random/boot_id",
+                  encoding="ascii") as fh:
+            return fh.read(64).strip()
+    except OSError:
+        return ""
 
 
 def _boot_time() -> Optional[float]:
@@ -256,14 +269,24 @@ def read_state_file(path: Optional[str] = None) -> Optional[dict]:
             text = fh.read()
     except OSError:
         return None
-    boot = _boot_time()
-    if boot is not None and mtime < boot - 60:
-        return None                        # left over from an earlier boot
     values: dict[str, str] = {}
     for line in text.splitlines():
         key, sep, value = line.partition("=")
-        if sep and key.strip() in ("MAIN_OUTPUT", "MAIN_W", "MAIN_H", "SOURCE", "PROFILE"):
+        if sep and key.strip() in ("MAIN_OUTPUT", "MAIN_W", "MAIN_H", "SOURCE", "PROFILE",
+                                   "BOOT_ID"):
             values[key.strip()] = value.strip().strip('"').strip("'")
+    # Written this boot? The BOOT_ID line (newer scripts) is immune to the
+    # wall clock moving (bcm-timesync can shift it by hours after X start);
+    # files without it fall back to comparing the mtime with the boot time.
+    file_boot = values.get("BOOT_ID", "")
+    this_boot = _boot_id() if file_boot else ""
+    if file_boot and this_boot:
+        if file_boot != this_boot:
+            return None                    # left over from an earlier boot
+    else:
+        boot = _boot_time()
+        if boot is not None and mtime < boot - 60:
+            return None                    # left over from an earlier boot
     size = valid_size(values.get("MAIN_W"), values.get("MAIN_H"))
     if size is None:
         return None
@@ -362,6 +385,40 @@ def profile_defaults(profile: Optional[str], size: tuple[int, int]) -> dict:
             "aa_dpi": CUSTOM_AA_DPI}
 
 
+def _explicit_wins_in_auto(explicit: tuple[int, int],
+                           det_size: Optional[tuple[int, int]]) -> bool:
+    """Under ``auto`` a width/height from an old config/local.yaml is only a
+    hint. It wins when nothing is detected, or when it is NOT a profile's
+    nominal size (1024x600 / 1540x720 — the profile reproduces those
+    anyway) and the detected panel is of the same class. So the old
+    "7\" workaround" (1024x600 in local.yaml) never keeps the 7\" profile
+    on the 10.1\" panel after the swap."""
+    if det_size is None:
+        return True
+    if explicit in {p.size for p in PROFILES.values()}:
+        return False
+    return classify(*explicit) == classify(*det_size)
+
+
+_warned: set = set()
+
+
+def _warn_ignored(explicit: tuple[int, int], det_size: Optional[tuple[int, int]]) -> None:
+    key = (explicit, det_size)
+    if key in _warned:
+        return
+    _warned.add(key)
+    try:
+        from src.core.logger import get_logger
+        get_logger("display").warning(
+            "display: width/height %dx%d in config ignored (profile auto, detected %s) "
+            "— Ustawienia → Ekran → Przywróć domyślne removes it",
+            explicit[0], explicit[1],
+            f"{det_size[0]}x{det_size[1]}" if det_size else "nothing")
+    except Exception:
+        pass
+
+
 def resolve(cfg: Any = None) -> dict:
     """Everything about the main screen, from one place.
 
@@ -384,7 +441,8 @@ def resolve(cfg: Any = None) -> dict:
         effective = setting
         defaults = profile_defaults(setting, size)
     else:
-        if explicit and (setting == "custom" or setting == "auto"):
+        if explicit and (setting == "custom" or
+                         (setting == "auto" and _explicit_wins_in_auto(explicit, det_size))):
             size, source = explicit, "config"
         elif det_size:
             size, source = det_size, detected["source"]
@@ -394,9 +452,13 @@ def resolve(cfg: Any = None) -> dict:
         effective = "custom" if setting == "custom" else (cls or "custom")
         defaults = profile_defaults(cls, size)
     label = PROFILES[effective].label if effective in PROFILES else ""
+    ignored = bool(explicit) and setting == "auto" and source != "config"
+    if ignored:
+        _warn_ignored(explicit, det_size)
     return {"setting": setting, "profile": effective, "width": size[0], "height": size[1],
             "source": source, "detected": detected, "explicit": explicit is not None,
             "explicit_size": list(explicit) if explicit else None,
+            "explicit_ignored": ignored,
             "defaults": defaults, "label": label}
 
 
@@ -410,10 +472,3 @@ def default_for(cfg: Any, key: str) -> Any:
     """The profile default of 'ui_scale', 'aa_fit' or 'aa_dpi'."""
     return resolve(cfg)["defaults"][key]
 
-
-def is_set(cfg: Any, dotpath: str) -> bool:
-    """True if the config has a (non-None) value at ``dotpath`` — i.e. the
-    owner chose it (the base config leaves these keys out)."""
-    sentinel = object()
-    value = _cfg_get(cfg, dotpath, sentinel)
-    return value is not sentinel and value is not None

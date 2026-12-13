@@ -409,29 +409,73 @@ arduino:
 ```
 
 Stary `config/local.yaml` z wpisanym `display.dashboard.width/height`
-(albo `display.multimedia.width/height`) dalej działa: przy `profile: auto`
-wpisany rozmiar wygrywa z wykrytym (Ustawienia pokazują wtedy ostrzeżenie),
-`custom` używa go wprost, a wymuszone `7`/`10` go pomijają.
+(albo `display.multimedia.width/height`) przy `profile: auto` jest tylko
+**podpowiedzią**: wygrywa, gdy nic nie wykryto, albo gdy to rozmiar inny niż
+nominalny (np. 1520×720), a wykryty ekran jest tej samej klasy. Wpisane
+1024×600 lub 1540×720 są pomijane (profil i tak daje ten rozmiar) — więc
+dawne ręczne 1024×600 nie zatrzyma profilu 7" na 10,1" po wymianie
+(Ustawienia pokazują wtedy notkę, w logu jest ostrzeżenie). `custom` używa
+wpisanego rozmiaru wprost, a wymuszone `7`/`10` go pomijają. Własne
+`ui_scale`, `aa_fit` i `aa_dpi` w `config/local.yaml` zawsze wygrywają
+z profilem — przed wymianą na 10,1" usuń je (*Przywróć domyślne*), jeśli
+wpisałeś je pod 7".
+
+Wymuszenie *7"* / *10,1"* w Ustawieniach na ekranie wykrytym inaczej pyta
+o potwierdzenie. Zmienia skalę interfejsu i obraz AA, **nie** zmienia trybu
+X (okno kiosku zostaje w rozmiarze z `xrandr`) — z jednym wyjątkiem: panel
+**bez EDID** (`/sys/class/drm/card*-<złącze>/edid` pusty; jądro daje wtedy
+zastępcze 1024×768). Wtedy `bcm-main-display.sh` ustawia tryb profilu
+(`10` → 1540×720 przez `cvt`, `7` → 1024×600) — profil bierze z
+`BCM_DISPLAY_PROFILE` w `~/.xinitrc`, a gdy tam jest `auto`, z
+`display.profile` w `config/local.yaml` (czyli z Ustawień; działa od
+następnego startu X). Działa to tylko z `~/.xinitrc` wygenerowanym przez
+obecny `setup-x86.sh`; ze starym — wpisz tryb ręcznie w `MAIN_W`/`MAIN_H`.
 
 **Po `git pull` na aucie z 7"** nic nie trzeba robić: baza
-`config/bcm_config.yaml` nie ma już na sztywno 1540×720, okno kiosku od
-dawna bierze rozmiar z `xrandr --auto`, a backend rozpoznaje 7" z raportu
-kiosku i z EDID. Wystarczy restart BCM (`sudo systemctl restart bcm-headunit`
-albo restart auta). Jeśli kiedyś wpisałeś ręcznie 1024×600 w
-`config/local.yaml`, może zostać (albo *Przywróć domyślne*).
+`config/bcm_config.yaml` nie ma już na sztywno 1540×720, a backend rozpoznaje
+7" z raportu kiosku i z EDID. Wystarczy restart BCM
+(`sudo systemctl restart bcm-headunit` albo restart auta; po samym restarcie
+BCM kiosk zgłasza rozmiar okna ponownie, gdy wróci połączenie). Ręczne
+1024×600 w `config/local.yaml` może zostać.
 
-Ponowne uruchomienie `config/scripts/setup-x86.sh` jest **opcjonalne** —
-nowy `~/.xinitrc` korzysta ze wspólnego `bcm-main-display.sh` z repozytorium
-(kolejne `git pull` go aktualizują), zapisuje plik stanu i ma zapasowe
-wyszukiwanie dotyku po nazwie. Stary `~/.xinitrc` ma
-`MAIN_FALLBACK_W="1540"` / `MAIN_FALLBACK_H="720"`, ale używa ich tylko,
-gdy `xrandr` nie poda żadnej geometrii — na działającym 7" nie mają
-znaczenia. Jeżeli kiedyś wpisałeś tam ręcznie `MAIN_W="1540"`, wyczyść
-`MAIN_W=""` i `MAIN_H=""` (albo uruchom setup ponownie).
+Jaki masz `~/.xinitrc`, zależy od tego, kiedy ostatnio uruchomiono
+`setup-x86.sh` — sprawdź:
 
-**Wymiana na 10,1":** podłącz panel i dotyk, uruchom auto — profil `10`
-włączy się sam (skala 1.1, AA szeroki, DPI 160). Panel z pokrętłem
-pojawi się w interfejsie, gdy firmware Pro Micro zgłosi `PANEL`.
+```bash
+grep -n 'MAIN_W\|MAIN_FALLBACK\|bcm-main-display\|TOUCH_DEVICE' ~/.xinitrc
+```
+
+- jest `bcm-main-display` — aktualny (logika ekranu i dotyku z repozytorium,
+  aktualizuje się przez `git pull`);
+- `MAIN_FALLBACK_W="1540"` (albo `"1520"`) — wersja z okresu 10,1"; zapas
+  używany tylko, gdy `xrandr` nie poda żadnej geometrii;
+- brak obu, zapas `1024`/`600` i ścieżka `/opt/bcm/config/scripts/small-display-watch.sh`
+  — wersja z czasów 7" (najpewniej ta w aucie); nowy `small-display-watch.sh`
+  przyjmuje jej wywołanie.
+
+Na 7" z działającym EDID **żadna z nich nie przeszkadza** — ponowne
+uruchomienie `setup-x86.sh` jest przy 7" opcjonalne. Jedno trzeba sprawdzić:
+jeśli na górze pliku stoi niepuste `MAIN_W=` / `MAIN_H=` (np. ręcznie
+wpisane `MAIN_W="1540"`), wyczyść je (`MAIN_W=""`, `MAIN_H=""`).
+
+**Wymiana na 10,1" — kolejność:**
+
+1. Jeszcze na 7": Ustawienia → Ekran → *Przywróć domyślne* (usuwa ręczne
+   1024×600, `ui_scale`, `aa_fit`, `aa_dpi` z `config/local.yaml`).
+2. **Obowiązkowo** wygeneruj `~/.xinitrc` od nowa:
+   `config/scripts/setup-x86.sh` (albo przynajmniej wpisz w starym
+   `TOUCH_DEVICE` nazwę nowego dotyku z `xinput list`). Stary plik szuka
+   dotyku tylko po nazwie 7" („QDtech MPI5001”); dotyk 10,1" nazywa się
+   inaczej, więc bez tego nie zostanie przypięty do ekranu głównego
+   i dotknięcia trafią w złe miejsce (rozciągnięte na oba ekrany). Nowy plik
+   ma zapasowe wyszukiwanie dotyku (`bcm_find_touch`: po właściwościach
+   urządzenia — „Abs MT Position X” / „libinput Calibration Matrix”, nie
+   touchpad — a dopiero potem po nazwie z „touch”).
+3. Podłącz panel i dotyk, uruchom auto — profil `10` włączy się sam (skala
+   1.1, AA szeroki, DPI 160); sprawdź Ustawienia → Ekran („1540×720
+   (10,1") — wykryto automatycznie”) i `/tmp/bcm-xinput.log` („Touch
+   mapped”). Panel z pokrętłem pojawi się w interfejsie, gdy firmware Pro
+   Micro zgłosi `PANEL`.
 
 #### Okno kiosku i tryb panelu
 

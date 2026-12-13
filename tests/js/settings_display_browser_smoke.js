@@ -13,8 +13,11 @@
 //  - the "Ekran" card shows the size and the profile, fits the width, its
 //    buttons are >= 44 px, on screen and not covered once scrolled in;
 //  - the profile the server detected is the pressed button ("Automatycznie");
+//  - "(zalecany)" marks this screen's own AA fit (stretch on the 7");
 //  - a tap on 10,1" posts {profile:"10",reset:false} once and applies the
-//    new interface scale (1.1); "Przywróć domyślne" posts reset:true;
+//    new interface scale (1.1) — on the 7" only after a confirmation
+//    (Cancel posts nothing); "Przywróć domyślne" posts reset:true;
+//  - after a WebSocket reconnect (BCM restart) the viewport is re-sent;
 //  - the Audio hint names the steering-wheel buttons without the knob panel
 //    and the knob once the live data says the panel is there;
 //  - no page errors.
@@ -197,7 +200,31 @@ async function run(browser, [W, H, label]) {
     const pressed = m.buttons.filter((b) => b.pressed === "true").map((b) => b.name);
     if (JSON.stringify(pressed) !== JSON.stringify(["Automatycznie"])) fail(`${tag}: pressed ${pressed}`);
 
+    // AA picture card: "(zalecany)" on this screen's own default fit.
+    const fits = await page.evaluate(() => [...document.querySelectorAll("[data-aa-fit]")]
+        .map((b) => [b.getAttribute("data-aa-fit"), b.textContent.trim()]));
+    if (fits.length !== 2) fail(`${tag}: AA picture card has ${fits.length} fit buttons`);
+    const recFit = H >= 720 ? "widescreen" : "stretch";
+    for (const [fit, text] of fits) {
+        if (/zalecany/.test(text) !== (fit === recFit)) fail(`${tag}: AA fit label "${text}"`);
+    }
+
     await tap(page, '[data-display-profile="10"]');
+    if (H < 720) {
+        // Forcing 10,1" on a detected 7" asks first; Cancel posts nothing.
+        await page.waitForSelector("[data-display-confirm]", { timeout: 3000 });
+        const q = await page.evaluate(() => document.querySelector("[data-display-confirm]").textContent);
+        if (!/1024×600/.test(q) || !/10,1"/.test(q)) fail(`${tag}: confirm text "${q}"`);
+        if (log.some((e) => e[0] === "display")) fail(`${tag}: posted before the confirmation`);
+        await tap(page, "[data-display-confirm-cancel]");
+        if (await page.$("[data-display-confirm]")) fail(`${tag}: confirm still open after Cancel`);
+        if (log.some((e) => e[0] === "display")) fail(`${tag}: Cancel posted`);
+        await tap(page, '[data-display-profile="10"]');
+        await page.waitForSelector("[data-display-confirm-ok]", { timeout: 3000 });
+        await tap(page, "[data-display-confirm-ok]");
+    } else if (await page.$("[data-display-confirm]")) {
+        fail(`${tag}: confirm shown although 10,1" was detected`);
+    }
     await page.waitForSelector('[data-display-profile="10"][aria-pressed="true"]', { timeout: 3000 });
     const scale1 = await page.evaluate(() => App.getUiScale());
     if (Math.abs(scale1 - 1.1) > 0.001) fail(`${tag}: ui scale after 10,1" ${scale1}`);
@@ -219,6 +246,21 @@ async function run(browser, [W, H, label]) {
     await page.evaluate(() => window.__push({ knob_panel: false }));
     await page.waitForTimeout(200);
     if (!/kierownicy/.test(await hint())) fail(`${tag}: hint after the panel went "${await hint()}"`);
+
+    // BCM restarted under the running kiosk: once the data WebSocket is
+    // back, the viewport is reported again (the server forgot it).
+    const before = log.filter((e) => e[0] === "viewport").length;
+    await page.evaluate(() => {
+        const ws = window.__ws.filter((w) => /\/ws$/.test(w.url)).pop();
+        if (ws.onopen) ws.onopen();
+        ws.onclose();
+    });
+    await page.waitForFunction(() => window.__ws.filter((w) => /\/ws$/.test(w.url)).length >= 2,
+                               null, { timeout: 5000 });
+    await page.evaluate(() => window.__ws.filter((w) => /\/ws$/.test(w.url)).pop().onopen());
+    await page.waitForTimeout(300);
+    const after = log.filter((e) => e[0] === "viewport").length;
+    if (after !== before + 1) fail(`${tag}: viewport re-reported ${after - before}x after reconnect`);
 
     if (errors.length) fail(`${tag}: page errors: ${errors.join("; ")}`);
     await ctx.close();

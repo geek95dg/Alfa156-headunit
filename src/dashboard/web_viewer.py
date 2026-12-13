@@ -290,6 +290,9 @@ def _display_summary(cfg: Any, bus: Any) -> dict:
         knob = _knob_panel.state(cfg, bus, info.get("profile"))
     except Exception:
         knob = {"present": False, "setting": "auto", "reason": "error", "features": None}
+    defaults = info.get("defaults") if isinstance(info.get("defaults"), dict) else {}
+    aa_fit_default = defaults.get("aa_fit") if defaults.get("aa_fit") in ("widescreen", "stretch") \
+        else ("stretch" if info.get("profile") == "7" else "widescreen")
     ui_set = False
     try:
         ui_set = _ui_scale.parse_ui_scale(cfg.get(_ui_scale.CONFIG_KEY)) is not None \
@@ -304,6 +307,8 @@ def _display_summary(cfg: Any, bus: Any) -> dict:
         "source": info.get("source") if info.get("source") in _DISPLAY_SOURCES else "default",
         "detected": detected,
         "explicit": info.get("explicit") is True,
+        "explicit_ignored": info.get("explicit_ignored") is True,
+        "aa_fit_default": aa_fit_default,
         "ui_scale": _ui_scale.ui_scale_from_config(cfg),
         "ui_scale_auto": not ui_set,
         "knob_panel": knob.get("present") is True,
@@ -3766,12 +3771,10 @@ class WebViewer:
             if size is None:
                 return jsonify({"ok": False, "error": "width/height out of range"}), 400
             info = viewer._display_info()
-            if viewer._event_bus and (before.get("profile"), before.get("width"),
-                                      before.get("height")) != (info["profile"], info["width"],
-                                                                info["height"]):
+            if (before.get("profile"), before.get("width"),
+                    before.get("height")) != (info["profile"], info["width"], info["height"]):
                 log.info("Main screen: %dx%d from the kiosk → profile %s",
                          info["width"], info["height"], info["profile"])
-                viewer._event_bus.publish("display.profile", dict(info))
             return jsonify({"ok": True, "display": info})
 
         @app.route("/api/display", methods=["POST"])
@@ -3811,7 +3814,6 @@ class WebViewer:
             if viewer._event_bus:
                 viewer._event_bus.publish("config.changed", {"ui_scale": info["ui_scale"],
                                                              "display_profile": profile})
-                viewer._event_bus.publish("display.profile", dict(info))
             return jsonify({"ok": True, "persisted": persisted, "display": info,
                             "removed": removed, "aa_settings": viewer._aa_settings()})
 

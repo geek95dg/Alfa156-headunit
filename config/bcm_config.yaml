@@ -244,11 +244,14 @@ display:
   #
   # profile: auto (domyślnie) | 7 | 10 | custom — Ustawienia → „Ekran”.
   #   auto   — wykryty rozmiar. Stary config/local.yaml z display.dashboard /
-  #            display.multimedia width/height działa dalej: jawny rozmiar
-  #            wygrywa z wykrytym (usuń go albo wybierz w Ustawieniach
-  #            „Automatycznie” z resetem, żeby wróciło wykrywanie).
+  #            display.multimedia width/height to tylko podpowiedź: wygrywa,
+  #            gdy nic nie wykryto, albo gdy to nie 1024x600 / 1540x720,
+  #            a wykryty ekran jest tej samej klasy (dawne ręczne 1024x600
+  #            nie zatrzyma profilu 7" na 10,1"). Usuwa go Ustawienia →
+  #            Ekran → „Przywróć domyślne”.
   #   7, 10  — wymuszony profil (np. gdy EDID panelu kłamie); jawne
-  #            width/height są wtedy pomijane.
+  #            width/height są wtedy pomijane. Panel bez EDID: ~/.xinitrc
+  #            (bcm-main-display.sh) ustawia wtedy też tryb X profilu.
   #   custom — jawne width/height niżej (w local.yaml), np.
   #              display: {profile: custom,
   #                        dashboard: {width: 1280, height: 800}}

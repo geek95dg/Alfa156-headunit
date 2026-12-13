@@ -316,12 +316,15 @@ class TestAADisplay:
         assert isinstance(ips, list)
 
     def test_display_dimensions(self):
-        disp = AADisplaySimulator(self.config, self.bus)
-        # The base config has no panel size any more (it is detected,
-        # src/core/display_profile.py): the legacy simulator keeps its 7"
-        # 1024x600 default.
-        assert disp.width == 1024
-        assert disp.height == 600
+        from src.core import display_profile
+        display_profile.reset()
+        display_profile.report_viewport(1540, 720)
+        try:
+            disp = AADisplaySimulator(self.config, self.bus)
+            # The panel size is detected (src/core/display_profile.py).
+            assert (disp.width, disp.height) == (1540, 720)
+        finally:
+            display_profile.reset()
 
 
 # ---------------------------------------------------------------------------

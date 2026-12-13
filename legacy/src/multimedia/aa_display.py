@@ -38,8 +38,9 @@ class AADisplaySimulator:
         self._thread: threading.Thread | None = None
 
         # Display config
-        self.width = config.get("display.multimedia.width", 1024)
-        self.height = config.get("display.multimedia.height", 600)
+        # The main screen in effect (detected 7" / 10.1", or the config).
+        from src.core import display_profile
+        self.width, self.height = display_profile.panel_size(config)
 
         # State
         self._aa_connected = False

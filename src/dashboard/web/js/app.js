@@ -1166,6 +1166,18 @@ const App = (() => {
             // Listen for data updates
             DataStore.subscribe("*", onDataUpdate);
 
+            // BCM restarted (e.g. systemctl restart bcm-headunit) while this
+            // page kept running: the server forgot the kiosk's size (memory
+            // only), so report it again once the WebSocket is back.
+            let _wsWasDown = false;
+            DataStore.subscribe("_connection", (up) => {
+                if (!up) { _wsWasDown = true; return; }
+                if (!_wsWasDown) return;
+                _wsWasDown = false;
+                _viewportSent = "";
+                reportViewport().then(applyDisplayInfo);
+            });
+
             // SWC navigate_aa → switch to Android Auto screen
             DataStore.subscribe("navigate_aa", (val) => {
                 if (val && _currentScreen !== "a2") navigateTo("a2");

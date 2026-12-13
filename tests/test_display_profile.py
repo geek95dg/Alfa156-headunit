@@ -153,6 +153,18 @@ class TestDetection:
         os.utime(path, (old, old))
         assert dp.read_state_file() is None
 
+    def test_boot_id_beats_the_wall_clock(self, state_file, tmp_path, monkeypatch):
+        """timesync may move the clock by hours after X started: a file of
+        THIS boot (same BOOT_ID) still counts, one of another boot not."""
+        boot_file = tmp_path / "boot_id"
+        boot_file.write_text("aaaa-1111\n")
+        monkeypatch.setenv("BCM_BOOT_ID_FILE", str(boot_file))
+        path = state_file("MAIN_W=1540\nMAIN_H=720\nBOOT_ID=aaaa-1111\n")
+        os.utime(path, (1, 1))                     # "older than the boot"
+        assert dp.read_state_file()["width"] == 1540
+        state_file("MAIN_W=1540\nMAIN_H=720\nBOOT_ID=bbbb-2222\n")
+        assert dp.read_state_file() is None
+
     def test_kiosk_report_wins(self, drm, state_file):
         drm("HDMI-A-2", "connected", "1540x720\n")
         state_file("MAIN_W=1540\nMAIN_H=720\n")
@@ -186,12 +198,37 @@ class TestDetection:
 
 
 class TestResolve:
-    def test_legacy_explicit_size_wins_in_auto(self, drm):
+    def test_legacy_7_inch_size_does_not_hold_back_the_10_inch(self, drm):
+        """The old "7\" workaround" (1024x600 in local.yaml) must not keep
+        the 7\" profile after the swap to the 10.1\" panel."""
         drm("HDMI-A-2", "connected", "1540x720\n")
         cfg = _Cfg({"display.dashboard.width": 1024, "display.dashboard.height": 600})
         info = dp.resolve(cfg)
-        assert (info["width"], info["source"], info["profile"], info["explicit"]) == \
-            (1024, "config", "7", True)
+        assert (info["width"], info["source"], info["profile"], info["explicit"],
+                info["explicit_ignored"]) == (1540, "drm", "10", True, True)
+
+    def test_legacy_nominal_size_is_ignored_even_on_the_same_panel(self):
+        dp.report_viewport(1024, 600)
+        cfg = _Cfg({"display.dashboard.width": 1540, "display.dashboard.height": 720})
+        info = dp.resolve(cfg)
+        assert (info["width"], info["profile"], info["source"]) == (1024, "7", "kiosk")
+
+    def test_legacy_size_wins_when_nothing_is_detected(self, monkeypatch, tmp_path):
+        monkeypatch.setenv("BCM_DISPLAY_STATE", str(tmp_path / "none"))
+        monkeypatch.setenv("BCM_DRM_ROOT", str(tmp_path / "nodrm"))
+        dp.reset()
+        cfg = _Cfg({"display.dashboard.width": 1540, "display.dashboard.height": 720})
+        info = dp.resolve(cfg)
+        assert (info["width"], info["source"], info["explicit_ignored"]) == \
+            (1540, "config", False)
+
+    def test_legacy_odd_size_of_the_same_class_wins(self):
+        dp.report_viewport(1540, 720)
+        cfg = _Cfg({"display.dashboard.width": 1520, "display.dashboard.height": 720})
+        info = dp.resolve(cfg)
+        assert (info["width"], info["source"], info["profile"]) == (1520, "config", "10")
+        dp.report_viewport(1024, 600)                # another class: ignored
+        assert dp.resolve(cfg)["width"] == 1024
 
     def test_multimedia_size_wins_over_dashboard(self):
         cfg = _Cfg({"display.dashboard.width": 1024, "display.dashboard.height": 600,
@@ -236,9 +273,6 @@ class TestResolve:
         info = dp.resolve(_Cfg())
         assert info["profile"] == "custom" and info["defaults"]["aa_fit"] == "stretch"
 
-    def test_is_set(self):
-        assert dp.is_set(_Cfg({"a.b": 0}), "a.b") and not dp.is_set(_Cfg(), "a.b")
-        assert not dp.is_set(_Cfg({"a.b": None}), "a.b")
 
 
 class TestDerivedValues:
@@ -268,17 +302,18 @@ class TestDerivedValues:
         elif how == "drm":
             drm("HDMI-A-2", "connected", "1024x600\n")
         cfg = _Cfg({"multimedia.aa_resolution": "720p"})
+        old = oa.aa_geometry(self._pre_1540_config())     # as on the 7" car
+        (tmp_path / "old").mkdir()
+        b = self._ini(tmp_path / "old", self._pre_1540_config())
         if how == "forced":
             dp.report_viewport(1540, 720)
             cfg["display.profile"] = "7"
         geo = oa.aa_geometry(cfg)
-        old = oa.aa_geometry(self._pre_1540_config())
         assert geo == old
         assert geo["fit"] == "stretch" and geo["canvas"] == (1024, 600)
         assert geo["dpi"] == 140 and geo["margin"] == (0, 0) and geo["resolution"] == 2
-        a = self._ini(tmp_path / "new", cfg) if (tmp_path / "new").mkdir() is None else None
-        b = self._ini(tmp_path / "old", self._pre_1540_config()) \
-            if (tmp_path / "old").mkdir() is None else None
+        (tmp_path / "new").mkdir()
+        a = self._ini(tmp_path / "new", cfg)
         assert a == b
         # The literal values the pre-1540 openauto.ini had (ScreenDPI=140,
         # margins 0, Resolution 2 = 720p).
@@ -331,15 +366,21 @@ class TestConfigUnset:
                          platform_override="x86", local_path=path, env={}), path
 
     def test_legacy_local_yaml_keeps_working(self, tmp_path):
-        """A car local.yaml written for the 1540 defaults or the old manual
-        7" workaround: its explicit size and values win."""
+        """A car local.yaml with the old manual 7" workaround: on the 7"
+        it is exactly the 7" profile; after the swap to the 10.1" its
+        1024x600 no longer holds the profile back (owner-chosen ui_scale /
+        aa_fit / aa_dpi still win — "Przywróć domyślne" removes them)."""
         cfg, _ = self._cfg(tmp_path, "display:\n  dashboard:\n    width: 1024\n    height: 600\n"
-                                     "    ui_scale: 1.0\nmultimedia:\n  aa_fit: stretch\n"
-                                     "  aa_dpi: 140\n")
-        dp.report_viewport(1540, 720)                 # even on the 10.1"
+                                     "multimedia:\n  aa_dpi: 140\n")
+        dp.report_viewport(1024, 600)                 # the 7" today
         info = dp.resolve(cfg)
-        assert (info["width"], info["source"], info["profile"]) == (1024, "config", "7")
+        assert (info["width"], info["profile"]) == (1024, "7")
         assert oa.aa_geometry(cfg)["canvas"] == (1024, 600)
+        dp.report_viewport(1540, 720)                 # the 10.1" later
+        info = dp.resolve(cfg)
+        assert (info["width"], info["source"], info["profile"]) == (1540, "kiosk", "10")
+        geo = oa.aa_geometry(cfg)
+        assert geo["fit"] == "widescreen" and geo["dpi"] == 140
 
     def test_unset_removes_from_local_yaml(self, tmp_path):
         cfg, path = self._cfg(tmp_path, "display:\n  dashboard:\n    width: 1540\n"
@@ -371,7 +412,7 @@ def _web(tmp_path, local=None, base="bcm_config.yaml"):
                     local_path=path, env={})
     bus = EventBus()
     events = []
-    for topic in ("config.changed", "display.profile"):
+    for topic in ("config.changed",):
         bus.subscribe(topic, lambda t, v, _ts: events.append((t, v)))
     viewer = WebViewer(host="127.0.0.1", port=5099, event_bus=bus, config=cfg)
     return SimpleNamespace(cfg=cfg, local=path, bus=bus, events=events, viewer=viewer,
@@ -396,10 +437,8 @@ class TestDisplayApi:
         assert res.status_code == 200 and body["ok"] is True
         assert body["display"]["profile"] == "10" and body["display"]["source"] == "kiosk"
         assert body["display"]["ui_scale"] == 1.1
-        assert [t for t, _v in web.events] == ["display.profile"]
-        # Same size again: nothing new published.
-        web.client.post("/api/display/viewport", json={"width": 1540, "height": 720})
-        assert len(web.events) == 1
+        # Memory only: nothing published (the kiosk has the answer already).
+        assert web.events == []
         # Never written to local.yaml.
         assert not web.local.exists()
         # The page is served with the 10.1" scale now.

@@ -2496,9 +2496,16 @@ const Settings = {
     aaPictureCardHtml(aa, t) {
         const esc = Settings._esc;
         const p = (aa && aa.picture) || {};
+        // "(zalecany)" goes to the screen profile's own default: stretch on
+        // the 7" 1024x600, widescreen on the 10.1" 1540x720.
+        const disp = (typeof App !== "undefined" && App.getConfig && App.getConfig()
+                      && App.getConfig().display) || {};
+        const rec = Settings.AA_FITS.includes(disp.aa_fit_default) ? disp.aa_fit_default
+            : ({ "7": "stretch", "10": "widescreen" }[disp.profile] || null);
+        const mark = (v, label) => (v === rec ? `${label} ${t("aa_fit_recommended", "(zalecany)")}` : label);
         const fitLabels = {
-            widescreen: t("aa_fit_widescreen", "Szeroki (zalecany)"),
-            stretch: t("aa_fit_stretch", "Rozciągnięty"),
+            widescreen: mark("widescreen", t("aa_fit_widescreen", "Szeroki")),
+            stretch: mark("stretch", t("aa_fit_stretch", "Rozciągnięty")),
         };
         const row = (title, desc, buttons) => `
             <p class="text-[10px] font-bold uppercase tracking-wider mt-3 mb-1" style="color:var(--text-dim)">${esc(title)}</p>
@@ -2519,7 +2526,7 @@ const Settings = {
             <p class="text-[10px] font-bold uppercase tracking-wider" style="color:var(--text-dim)">${esc(t("aa_picture", "Obraz Android Auto"))}</p>
             <p class="text-[10px]" style="color:var(--text-dim)">${esc(t("aa_picture_hint", "Zmiana działa po restarcie AA (przycisk poniżej) albo przy następnym uruchomieniu auta."))}</p>
             ${row(t("aa_fit", "Tryb obrazu AA"),
-                  t("aa_fit_desc", "Szeroki: telefon sam układa ekran w proporcjach panelu — nic nie jest rozciągane ani ucinane."),
+                  t("aa_fit_desc", "Szeroki: telefon układa ekran w proporcjach panelu, bez rozciągania (zalecany na 10,1\"). Rozciągnięty: obraz AA na cały ekran (zalecany na 7\")."),
                   Settings.AA_FITS.map((v) => Settings.aaChoiceBtn("fit", v, esc(fitLabels[v]), p.fit)).join(""))}
             ${row(t("aa_resolution", "Rozdzielczość AA"),
                   t("aa_resolution_desc", "1080p: ostrzejszy tekst, ale więcej pracy dla telefonu i komputera."),
@@ -2563,13 +2570,16 @@ const Settings = {
                 ? `background:var(--color-primary);color:#fff;border:1px solid var(--color-primary)`
                 : `background:var(--card-bg);color:var(--text-mid);border:1px solid var(--card-border)`)
                 + ";min-height:44px;min-width:44px";
-            return `<button class="px-3 py-2 rounded-lg text-xs font-bold hover:opacity-80" style="${style}" data-display-profile="${v}" aria-pressed="${on}" onclick="Settings.setDisplayProfile('${v}', false)"${Settings._displayBusy ? " disabled" : ""}>${esc(names[v])}</button>`;
+            return `<button class="px-3 py-2 rounded-lg text-xs font-bold hover:opacity-80" style="${style}" data-display-profile="${v}" aria-pressed="${on}" onclick="Settings.chooseDisplayProfile('${v}')"${Settings._displayBusy ? " disabled" : ""}>${esc(names[v])}</button>`;
         };
         const det = info.detected && typeof info.detected === "object" ? info.detected : null;
         const detLine = setting !== "auto" && det && int(det.width) && int(det.height)
             ? `<p class="text-[10px] mt-1" style="color:var(--text-dim)" data-display-detected>${esc(t("display_detected_was", "Wykryty ekran"))}: ${int(det.width)}\u00d7${int(det.height)}</p>` : "";
         const legacy = info.explicit === true && setting === "auto"
-            ? `<p class="text-[10px] mt-1" style="color:#fbbf24" data-display-legacy>${esc(t("display_legacy", "Rozmiar wpisany w config/local.yaml wygrywa z wykrytym — „Przywróć domyślne” go usunie."))}</p>` : "";
+            ? (info.explicit_ignored === true
+                ? `<p class="text-[10px] mt-1" style="color:var(--text-dim)" data-display-legacy-ignored>${esc(t("display_legacy_ignored", "Rozmiar wpisany w config/local.yaml pominięty — wykryto inny ekran. „Przywróć domyślne” go usunie."))}</p>`
+                : `<p class="text-[10px] mt-1" style="color:#fbbf24" data-display-legacy>${esc(t("display_legacy", "Rozmiar wpisany w config/local.yaml wygrywa z wykrytym — „Przywróć domyślne” go usunie."))}</p>`)
+            : "";
         const knob = `<p class="text-[10px] mt-2" style="color:var(--text-dim)" data-display-knob>${esc(t("knob_panel", "Panel z pokrętłem"))}: ${esc(info.knob_panel === true ? t("knob_panel_yes", "jest") : t("knob_panel_no", "brak"))}</p>`;
         return `<div class="rounded-xl p-3" style="background:var(--card-bg);border:1px solid var(--card-border)" data-display-card>
             <p class="text-[10px] font-bold uppercase tracking-wider mb-1" style="color:var(--text-dim)">${esc(t("display_screen", "Ekran"))}</p>
@@ -2581,6 +2591,65 @@ const Settings = {
             ${detLine}${legacy}${knob}
             <p class="text-xs mt-2" style="color:#f87171" role="status" data-display-note>${esc(Settings._displayNote || "")}</p>
         </div>`;
+    },
+
+    /** Panel class of a size, as src/core/display_profile.classify():
+     *  "10" wide (aspect >= 1.95), "7" ~1024x600, else null. */
+    displayClass(w, h) {
+        if (!(Number.isInteger(w) && Number.isInteger(h) && w > 0 && h > 0)) return null;
+        if (w / h >= 1.95) return "10";
+        if (Math.abs(w - 1024) <= 32 && Math.abs(h - 600) <= 32) return "7";
+        return null;
+    },
+
+    /** A profile button of "Ekran". Forcing 7" / 10,1" on a screen that was
+     *  detected as something else asks first: one stray tap on "10,1"" on
+     *  the 7" panel would change the scale and the AA picture. */
+    chooseDisplayProfile(profile) {
+        if (!Settings.DISPLAY_PROFILES.includes(profile) || Settings._displayBusy) return;
+        const cfg = (App.getConfig && App.getConfig()) || {};
+        const info = cfg.display && typeof cfg.display === "object" ? cfg.display : {};
+        const det = info.detected && typeof info.detected === "object" ? info.detected : null;
+        const detClass = det ? Settings.displayClass(det.width, det.height) : undefined;
+        if (profile === "auto" || !det || detClass === profile || info.setting === profile) {
+            Settings.setDisplayProfile(profile, false);
+            return;
+        }
+        const esc = Settings._esc;
+        const t = (k, fb) => App.t(k, fb);
+        const names = { "7": '7"', "10": t("display_10_label", '10,1"') };
+        const detName = names[detClass] || t("display_custom", "inny");
+        const text = t("display_force_confirm", "Wykryto {size} ({det}). Wymusić {want}? Skala zmieni się od razu, obraz AA po restarcie AA.")
+            .replace("{size}", `${Number(det.width) | 0}×${Number(det.height) | 0}`)
+            .replace("{det}", detName).replace("{want}", names[profile]);
+        let overlay = document.getElementById("display-profile-modal");
+        if (!overlay) {
+            overlay = document.createElement("div");
+            overlay.id = "display-profile-modal";
+            document.body.appendChild(overlay);
+        }
+        overlay.className = "fixed inset-0 flex items-center justify-center p-4";
+        overlay.style.background = "rgba(0,0,0,0.85)";
+        overlay.style.zIndex = "200";
+        overlay.innerHTML = `
+            <div class="rounded-2xl p-6 shadow-2xl text-center"
+                 style="width:380px;max-width:100%;background:var(--card-bg);border:1px solid var(--card-border);color:var(--color-on-surface)">
+                <p class="text-xs mb-6" style="color:var(--text-mid)" data-display-confirm>${esc(text)}</p>
+                <div class="flex gap-3 justify-center">
+                    <button class="rounded-xl text-xs font-bold hover:opacity-80"
+                            style="background:var(--card-border);color:var(--text-mid);padding:10px 20px;min-height:44px"
+                            data-display-confirm-cancel
+                            onclick="document.getElementById('display-profile-modal').remove()">
+                        ${esc(t("cancel", "Anuluj"))}
+                    </button>
+                    <button class="rounded-xl text-xs font-bold hover:opacity-80"
+                            style="background:var(--color-primary);color:#fff;padding:10px 24px;min-height:44px"
+                            data-display-confirm-ok
+                            onclick="document.getElementById('display-profile-modal').remove(); Settings.setDisplayProfile('${profile}', false)">
+                        ${esc(t("display_force", "Wymuś"))} ${esc(names[profile])}
+                    </button>
+                </div>
+            </div>`;
     },
 
     /** Settings → "Ekran": POST /api/display with one of DISPLAY_PROFILES

@@ -83,8 +83,8 @@ html {
 .audio-vband .audio-center-mark { width: 26px; height: 2px; margin-left: -13px; margin-top: -1px; }
 /* Compact Audio layout (7" 1024x600, screens/audio.js _compact()): shorter
  * EQ sliders — the 10 bands and bass/middle/treble are stacked there. */
-.audio-compact .audio-vband { height: 180px; }
-.audio-compact .audio-vband .audio-range { width: 180px; margin-left: -90px; }
+.audio-compact .audio-vband { height: 150px; }
+.audio-compact .audio-vband .audio-range { width: 150px; margin-left: -75px; }
 .audio-btn {
     min-width: 44px; min-height: 44px; border-radius: 12px;
     display: inline-flex; align-items: center; justify-content: center;

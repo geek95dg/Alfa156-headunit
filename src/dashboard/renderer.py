@@ -134,8 +134,10 @@ class DashboardRenderer:
         self._init_phase = True  # True until init screen expires
 
         # Display settings
-        self.width = config.get("display.dashboard.width", 800)
-        self.height = config.get("display.dashboard.height", 480)
+        # Detected / configured main screen (7" 1024x600 or 10.1" 1540x720),
+        # src/core/display_profile.py — the base config has no size.
+        from src.core import display_profile
+        self.width, self.height = display_profile.panel_size(config)
         self.fps = config.get("display.dashboard.fps", 15)
 
         # Long press tracking
