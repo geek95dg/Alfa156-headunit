@@ -5,16 +5,19 @@
 # ──── USER CONFIG (set these for your hardware) ────
 # Find outputs:  xrandr | grep ' connected'
 # Find touch:    xinput list
-MAIN_OUTPUT="HDMI-2"           # main touchscreen (1540x720 in the car)
+MAIN_OUTPUT="HDMI-2"           # main touchscreen (7" 1024x600 today, 10.1" 1540x720 later)
 SMALL_OUTPUT="HDMI-1"          # 6.86" widescreen, 1280x480 (or FHD dev monitor)
-TOUCH_DEVICE="QDtech MPI5001"  # touchscreen xinput name
-# Force the main panel's mode when its EDID lacks it (cvt modeline added),
-# e.g. MAIN_W=1540 MAIN_H=720. Empty = the panel's preferred mode.
+TOUCH_DEVICE="QDtech MPI5001"  # touchscreen xinput name (7"; another panel's
+                               # touchscreen is found by name "touch" if absent)
+BCM_DIR="/opt/bcm"             # the BCM checkout (bcm-main-display.sh)
+# Main panel mode: the panel's preferred (EDID) mode, whatever panel it is.
+# Force one only if its EDID lacks it, e.g. MAIN_W=1540 MAIN_H=720 (a cvt
+# modeline is added). Empty = the panel's preferred mode.
 MAIN_W=""
 MAIN_H=""
-# Used only if xrandr reports no geometry for MAIN_OUTPUT at all.
-MAIN_FALLBACK_W=1540
-MAIN_FALLBACK_H=720
+# Only for a panel that reports NO usable mode: auto (EDID mode from /sys,
+# else 1024x600) | 7 (1024x600) | 10 (1540x720 via cvt).
+BCM_DISPLAY_PROFILE="auto"
 # ───────────────────────────────────────────────────
 #
 # NOTE: this is a standalone template. The supported path is
@@ -32,45 +35,22 @@ unclutter -idle 0.5 -root &
 sleep 1
 
 # ──── Main display geometry ────
-# 1. Let the panel switch to its preferred (EDID) mode FIRST and only then
-#    read the geometry. Reading before `--auto` saw whatever mode the
-#    output had at X start (or none) and silently fell back to 1024x600, so
-#    Chromium opened a window smaller than the panel.
-xrandr --output "$MAIN_OUTPUT" --primary --auto --pos 0x0
-
-# 2. Forced mode (MAIN_W/MAIN_H set above): a panel whose EDID does not
-#    offer it (e.g. 1540x720) gets a cvt modeline added with
-#    --newmode/--addmode, then the output is switched to it.
-if [ -n "$MAIN_W" ] && [ -n "$MAIN_H" ]; then
-    MODE_NAME="${MAIN_W}x${MAIN_H}"
-    if ! xrandr | sed -n "/^${MAIN_OUTPUT} /,/^[^ ]/p" | grep -q "^ *${MODE_NAME}[ _]"; then
-        # cvt rounds the width DOWN to a multiple of 8 (1540 -> 1536), which
-        # would leave a 1536x720 mode on a 1540x720 panel. So cvt gets the
-        # next multiple of 8 (1544) and the exact width goes back into the
-        # modeline's hdisplay field (2nd number) — the same trick the X
-        # server uses for 1366x768. Same clock and totals; the 4 spare
-        # pixels just widen the front porch. A multiple of 8 is unchanged.
-        CVT_W=$(( (MAIN_W + 7) / 8 * 8 ))
-        MODELINE=$(cvt "$CVT_W" "$MAIN_H" 60 2>/dev/null | sed -n 's/^Modeline "[^"]*" *//p' \
-            | awk -v w="$MAIN_W" 'NF >= 9 { $2 = w; print }')
-        if [ -n "$MODELINE" ]; then
-            # The modeline is a list of numbers and flags: split on purpose.
-            # shellcheck disable=SC2086
-            xrandr --newmode "$MODE_NAME" $MODELINE 2>/dev/null || true
-            xrandr --addmode "$MAIN_OUTPUT" "$MODE_NAME" 2>/dev/null || true
-        fi
-    fi
-    xrandr --output "$MAIN_OUTPUT" --primary --mode "$MODE_NAME" --pos 0x0 || true
+# config/scripts/bcm-main-display.sh: xrandr --auto (the EDID mode), the
+# forced mode if set above, the geometry actually running → MAIN_W/MAIN_H,
+# written to /tmp/bcm-display.env for BCM (src/core/display_profile.py).
+if [ -r "$BCM_DIR/config/scripts/bcm-main-display.sh" ]; then
+    . "$BCM_DIR/config/scripts/bcm-main-display.sh"
+    bcm_main_display
+else
+    # No checkout: the preferred mode; 1024x600 (7") when none is reported.
+    xrandr --output "$MAIN_OUTPUT" --primary --auto --pos 0x0
+    MAIN_GEOM=$(xrandr | grep "^${MAIN_OUTPUT} connected" | grep -oE '[0-9]+x[0-9]+\+[0-9]+\+[0-9]+' | head -1)
+    MAIN_W=${MAIN_GEOM%%x*}
+    MAIN_H=${MAIN_GEOM#*x}
+    MAIN_H=${MAIN_H%%+*}
+    MAIN_W=${MAIN_W:-1024}
+    MAIN_H=${MAIN_H:-600}
 fi
-
-# 3. The geometry actually running, from "HDMI-2 connected primary
-#    1540x720+0+0 ..."; the fallback only if xrandr reports none.
-MAIN_GEOM=$(xrandr | grep "^${MAIN_OUTPUT} connected" | grep -oE '[0-9]+x[0-9]+\+[0-9]+\+[0-9]+' | head -1)
-MAIN_W=${MAIN_GEOM%%x*}
-MAIN_H=${MAIN_GEOM#*x}
-MAIN_H=${MAIN_H%%+*}
-MAIN_W=${MAIN_W:-$MAIN_FALLBACK_W}
-MAIN_H=${MAIN_H:-$MAIN_FALLBACK_H}
 
 # Small panel to the right of the main one
 if xrandr | grep -q "^${SMALL_OUTPUT} connected"; then
@@ -87,6 +67,11 @@ if [ -n "$TOUCH_DEVICE" ]; then
     xrandr >> "$TLOG" 2>&1
 
     TOUCH_ID=$(xinput list --id-only "$TOUCH_DEVICE" 2>/dev/null || true)
+    if [ -z "$TOUCH_ID" ] && command -v bcm_find_touch >/dev/null 2>&1; then
+        # Another panel (the 10.1" touch has another name): any touchscreen.
+        TOUCH_ID=$(bcm_find_touch)
+        [ -n "$TOUCH_ID" ] && echo "'$TOUCH_DEVICE' not found — using touchscreen id=$TOUCH_ID" >> "$TLOG"
+    fi
     if [ -n "$TOUCH_ID" ]; then
         echo "TOUCH_ID=$TOUCH_ID" >> "$TLOG"
         xinput map-to-output "$TOUCH_ID" "$MAIN_OUTPUT" 2>>"$TLOG" && \
