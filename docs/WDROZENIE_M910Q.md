@@ -360,42 +360,146 @@ sudo usermod -aG dialout $USER    # porty szeregowe Arduino
 
 ### 6.3 Rozdzielczość wyświetlacza
 
-`config/bcm_config.yaml` (konfiguracja docelowa auta, od 23.11 baza
-w unitach) ma główny panel **1540×720** (płytka „10.1" LCD Display-G”, 10,1" IPS,
-dotyk po USB); wartości dla 7" 1024×600
-i 10,1" 1280×800 są w nim w komentarzu przy bloku `display`. Zmianę
-wpisz w nakładce `config/local.yaml` (BCM zatrzymany) — bazy z gita nie
-edytuj:
+#### Dwa ekrany: 7" i 10,1"
+
+Ten sam kod działa na obu ekranach, jakie bywają w aucie, bez zmian
+w plikach: na **7" 1024×600** (dzisiejszy panel) i na **10,1" 1540×720**
+(płytka „10.1" LCD Display-G”, 10,1" IPS, dotyk po USB). BCM sam rozpoznaje
+ekran (`src/core/display_profile.py`), w tej kolejności:
+
+1. **kiosk** — Chromium przy starcie zgłasza rozmiar swojego okna
+   (`POST /api/display/viewport`, przyjmowane tylko z samego komputera);
+2. **plik stanu** `/tmp/bcm-display.env` — zapisuje go `~/.xinitrc`
+   (`config/scripts/bcm-main-display.sh`) po `xrandr --auto`;
+3. **EDID** — preferowany tryb z `/sys/class/drm/card*-*/modes` (pomija mały
+   ekran 1280×480; złącze można wskazać w `display.main_output`);
+4. nic z powyższych — **1024×600** (7"), czyli tak jak przed 10,1".
+
+Z rozmiaru wynika **profil**: proporcje ≥ 1,95 (1540×720, 1920×720) → `10`;
+około 1024×600 → `7`; inny ekran (monitor na biurku) → `custom`. Profil daje
+wartości domyślne — wszystkie tylko wtedy, gdy nie ustawiłeś własnych:
+
+| | 7" 1024×600 | 10,1" 1540×720 |
+|-|-------------|----------------|
+| skala interfejsu (`display.dashboard.ui_scale`) | 1.0 | 1.1 |
+| obraz AA (`multimedia.aa_fit`) | `stretch` — jak przed 10,1": płótno 1024×600, marginesy 0 | `widescreen` — marginesy 0/122 przy 720p |
+| DPI AA (`multimedia.aa_dpi`) | 140 | 160 |
+| szerokość ekranu głównego dla `small-display-watch.sh` | z `xrandr` (1024) | z `xrandr` (1540) |
+| panel z pokrętłem (`arduino.promicro.panel: auto`) | gdy Pro Micro zgłasza `PANEL` w `FEAT:` **i** ktoś wcisnął guzik panelu | gdy Pro Micro zgłasza `PANEL` w `FEAT:` |
+
+Na 7" Android Auto dostaje dokładnie to samo `openauto.ini` co przed
+przejściem na 1540×720 (`Resolution=2`, `ScreenDPI=140`, marginesy 0, Xvfb
+1024×600) — pilnuje tego test `tests/test_display_profile.py`.
+
+**Ustawienia → Ekran** pokazuje wykryty rozmiar i skąd pochodzi oraz
+przyciski *Automatycznie / 7" / 10,1"* (zapis do `config/local.yaml`
+jako `display.profile`). Wymuszony profil bierze rozmiar nominalny, chyba że
+wykryty ekran należy do tego samego profilu. *Przywróć domyślne* usuwa
+z `config/local.yaml` własną skalę interfejsu, `aa_fit`, `aa_dpi` i stary
+rozmiar `display.*.width/height` — wtedy wszystko znów idzie z profilu.
+Bez przycisków, w `config/local.yaml`:
 
 ```yaml
 display:
-  dashboard:
-    width: 1024       # auto: 1540; 10,1" 1280×800 → 1280
-    height: 600       # auto: 720;  10,1" 1280×800 → 800
-  multimedia:
-    width: 1024       # auto: 1540; 10,1" 1280×800 → 1280
-    height: 600       # auto: 720;  10,1" 1280×800 → 800
+  profile: auto        # auto | 7 | 10 | custom
+  main_output: ''      # np. HDMI-2 — gdy EDID ma wybrać konkretne złącze
+arduino:
+  promicro:
+    panel: auto        # auto | true | false — panel z pokrętłem
 ```
+
+Stary `config/local.yaml` z wpisanym `display.dashboard.width/height`
+(albo `display.multimedia.width/height`) przy `profile: auto` jest tylko
+**podpowiedzią**: wygrywa, gdy nic nie wykryto, albo gdy to rozmiar inny niż
+nominalny (np. 1520×720), a wykryty ekran jest tej samej klasy. Wpisane
+1024×600 lub 1540×720 są pomijane (profil i tak daje ten rozmiar) — więc
+dawne ręczne 1024×600 nie zatrzyma profilu 7" na 10,1" po wymianie
+(Ustawienia pokazują wtedy notkę, w logu jest ostrzeżenie). `custom` używa
+wpisanego rozmiaru wprost, a wymuszone `7`/`10` go pomijają. Własne
+`ui_scale`, `aa_fit` i `aa_dpi` w `config/local.yaml` zawsze wygrywają
+z profilem — przed wymianą na 10,1" usuń je (*Przywróć domyślne*), jeśli
+wpisałeś je pod 7".
+
+Wymuszenie *7"* / *10,1"* w Ustawieniach na ekranie wykrytym inaczej pyta
+o potwierdzenie. Zmienia skalę interfejsu i obraz AA, **nie** zmienia trybu
+X (okno kiosku zostaje w rozmiarze z `xrandr`) — z jednym wyjątkiem: panel
+**bez EDID** (`/sys/class/drm/card*-<złącze>/edid` pusty; jądro daje wtedy
+zastępcze 1024×768). Wtedy `bcm-main-display.sh` ustawia tryb profilu
+(`10` → 1540×720 przez `cvt`, `7` → 1024×600) — profil bierze z
+`BCM_DISPLAY_PROFILE` w `~/.xinitrc`, a gdy tam jest `auto`, z
+`display.profile` w `config/local.yaml` (czyli z Ustawień; działa od
+następnego startu X). Działa to tylko z `~/.xinitrc` wygenerowanym przez
+obecny `setup-x86.sh`; ze starym — wpisz tryb ręcznie w `MAIN_W`/`MAIN_H`.
+
+**Po `git pull` na aucie z 7"** nic nie trzeba robić: baza
+`config/bcm_config.yaml` nie ma już na sztywno 1540×720, a backend rozpoznaje
+7" z raportu kiosku i z EDID. Wystarczy restart BCM
+(`sudo systemctl restart bcm-headunit` albo restart auta; po samym restarcie
+BCM kiosk zgłasza rozmiar okna ponownie, gdy wróci połączenie). Ręczne
+1024×600 w `config/local.yaml` może zostać.
+
+Jaki masz `~/.xinitrc`, zależy od tego, kiedy ostatnio uruchomiono
+`setup-x86.sh` — sprawdź:
+
+```bash
+grep -n 'MAIN_W\|MAIN_FALLBACK\|bcm-main-display\|TOUCH_DEVICE' ~/.xinitrc
+```
+
+- jest `bcm-main-display` — aktualny (logika ekranu i dotyku z repozytorium,
+  aktualizuje się przez `git pull`);
+- `MAIN_FALLBACK_W="1540"` (albo `"1520"`) — wersja z okresu 10,1"; zapas
+  używany tylko, gdy `xrandr` nie poda żadnej geometrii;
+- brak obu, zapas `1024`/`600` i ścieżka `/opt/bcm/config/scripts/small-display-watch.sh`
+  — wersja z czasów 7" (najpewniej ta w aucie); nowy `small-display-watch.sh`
+  przyjmuje jej wywołanie.
+
+Na 7" z działającym EDID **żadna z nich nie przeszkadza** — ponowne
+uruchomienie `setup-x86.sh` jest przy 7" opcjonalne. Jedno trzeba sprawdzić:
+jeśli na górze pliku stoi niepuste `MAIN_W=` / `MAIN_H=` (np. ręcznie
+wpisane `MAIN_W="1540"`), wyczyść je (`MAIN_W=""`, `MAIN_H=""`).
+
+**Wymiana na 10,1" — kolejność:**
+
+1. Jeszcze na 7": Ustawienia → Ekran → *Przywróć domyślne* (usuwa ręczne
+   1024×600, `ui_scale`, `aa_fit`, `aa_dpi` z `config/local.yaml`).
+2. **Obowiązkowo** wygeneruj `~/.xinitrc` od nowa:
+   `config/scripts/setup-x86.sh` (albo przynajmniej wpisz w starym
+   `TOUCH_DEVICE` nazwę nowego dotyku z `xinput list`). Stary plik szuka
+   dotyku tylko po nazwie 7" („QDtech MPI5001”); dotyk 10,1" nazywa się
+   inaczej, więc bez tego nie zostanie przypięty do ekranu głównego
+   i dotknięcia trafią w złe miejsce (rozciągnięte na oba ekrany). Nowy plik
+   ma zapasowe wyszukiwanie dotyku (`bcm_find_touch`: po właściwościach
+   urządzenia — „Abs MT Position X” / „libinput Calibration Matrix”, nie
+   touchpad — a dopiero potem po nazwie z „touch”).
+3. Podłącz panel i dotyk, uruchom auto — profil `10` włączy się sam (skala
+   1.1, AA szeroki, DPI 160); sprawdź Ustawienia → Ekran („1540×720
+   (10,1") — wykryto automatycznie”) i `/tmp/bcm-xinput.log` („Touch
+   mapped”). Panel z pokrętłem pojawi się w interfejsie, gdy firmware Pro
+   Micro zgłosi `PANEL`.
+
+#### Okno kiosku i tryb panelu
 
 **Wielkość interfejsu.** Kiosk liczy podstawę czcionki z rozmiaru okna:
 17 px × min(szerokość/1024, wysokość/600) — 17 px na 1024×600, ~20,4 px
 na 1540×720 (decyduje wysokość 720 px). Na to nakłada się
-`display.dashboard.ui_scale` (0.8–1.5; w aucie 1.1), zmieniane w
-*Ustawienia → Motyw → Skala interfejsu* (90/100/110/125/140 %): działa od
-razu i zapisuje się do `config/local.yaml`. Serwer wpisuje skalę do strony
-przy jej wczytaniu, więc jest właściwa od pierwszej klatki (profil
-Chromium kiosku jest kasowany przy każdym starcie). Przyciski i listy na
-ekranach mają co najmniej 40 px × skala wysokości.
+`display.dashboard.ui_scale` (0.8–1.5; domyślnie z profilu: 1.0 na 7",
+1.1 na 10,1"), zmieniane w *Ustawienia → Motyw → Skala interfejsu*
+(90/100/110/125/140 %): działa od razu i zapisuje się do
+`config/local.yaml`. Serwer wpisuje skalę do strony przy jej wczytaniu, więc
+jest właściwa od pierwszej klatki (profil Chromium kiosku jest kasowany przy
+każdym starcie). Przyciski i listy na ekranach mają co najmniej 40 px × skala
+wysokości.
 
 **Rozmiar okna kiosku** bierze `~/.xinitrc` z `xrandr` **po**
-`xrandr --auto` (wcześniej czytał go przed i przy panelu bez trybu w
-EDID otwierał okno 1024×600). Gdy panel nie zgłasza 1540×720 w EDID,
-wpisz na górze `~/.xinitrc` `MAIN_W="1540"` i `MAIN_H="720"` — skrypt doda
-tryb przez `cvt` + `xrandr --newmode/--addmode`. Uwaga: `cvt` zaokrągla
+`xrandr --auto`. Niczego nie wymusza: na 7" zostaje tryb, który zgłasza
+panel. Tylko gdy panel nie zgłasza **żadnego** trybu, a w `~/.xinitrc` jest
+`BCM_DISPLAY_PROFILE="10"`, skrypt dodaje 1540×720 przez `cvt` +
+`xrandr --newmode/--addmode`; przy `auto` bierze wtedy tryb z EDID
+w `/sys/class/drm`, a gdy i tego brak — 1024×600. Własny tryb wymusisz,
+wpisując na górze `~/.xinitrc` `MAIN_W` i `MAIN_H`. Uwaga: `cvt` zaokrągla
 szerokość w dół do wielokrotności 8 (1540 → 1536), więc skrypt prosi `cvt`
 o 1544×720 i wpisuje w linię trybu z powrotem dokładne 1540 (te same
-czasy, 4 px więcej w „front porch”) — tryb ma nazwę i rozmiar 1540x720. `MAIN_FALLBACK_W/H` to
-tylko zapas, gdy `xrandr` nie poda żadnej geometrii.
+czasy, 4 px więcej w „front porch”) — tryb ma nazwę i rozmiar 1540x720.
 
 ### 6.4 Test ręczny
 
@@ -676,11 +780,11 @@ a wyświetlacz ma HDMI, potrzebne są **pasywne przejściówki DP → HDMI**
 
 | Wyjście | Wyświetlacz | Rozdzielczość | Zawartość | Port |
 |---------|-------------|---------------|-----------|------|
-| główne | **10,1" IPS 1540×720 z dotykiem USB** (dziś w aucie); wcześniej 7", alternatywnie 10,1" 1280×800 | **1540×720**; 7": **1024×600**; 10,1" 1280×800: **1280×800** | dashboard BCM (A1–A8 + Settings) | 5002 |
+| główne | **7" 1024×600** (dziś w aucie) albo **10,1" IPS 1540×720 z dotykiem USB** (docelowo); alternatywnie 10,1" 1280×800 | wykrywana sama (§6.3): 7": **1024×600**; 10,1": **1540×720**; 1280×800 jako `custom` | dashboard BCM (A1–A8 + Settings) | 5002 |
 | drugie | **6,86" widescreen** *(opcjonalne)* | **1280×480** | karuzela statystyk + kamera cofania | 5003 |
 
-Wartości pochodzą z `display.dashboard` i `display.small` w
-`config/bcm_config.yaml` — to one są źródłem prawdy, a nie ten opis.
+Ekran główny BCM rozpoznaje sam (§6.3, *Ustawienia → Ekran*); drugi ekran
+opisuje `display.small` w `config/bcm_config.yaml`.
 
 > **Drugi ekran jest opcjonalny i obsługuje hotplug.** `small-display-watch.sh`
 > (uruchamiany z wygenerowanego `~/.xinitrc`) podnosi i zdejmuje okno
@@ -926,12 +1030,13 @@ pole proporcji piksela, ale proto openDsh go nie przenosi — aasdk nie
 łatamy.
 
 `multimedia.aa_fit` (Ustawienia → **Obraz Android Auto** → *Tryb obrazu
-AA*):
+AA*; bez wpisu — z profilu ekranu, §6.3: `widescreen` na 10,1", `stretch`
+na 7"):
 
 | `aa_fit` | płótno Xvfb | openauto.ini `[Video]` | co widać |
 |----------|-------------|------------------------|----------|
 | `widescreen` — „Szeroki (zalecany)”, w aucie; stara nazwa `crop` dalej działa | = klatka (1280×720 / 1920×1080) | `MarginHeight` z proporcji panelu: **122** przy 720p, **182** przy 1080p | telefon sam układa szeroki interfejs w pasie 1280×598 (1920×898); kiosk odrzuca tylko czarne pasy i skaluje resztę na cały ekran tym samym współczynnikiem w obu osiach — nic nie jest rozciągnięte ani ucięte; dotyk przeliczany tak samo |
-| `stretch` — „Rozciągnięty”, domyślne w kodzie | = panel (1540×720) | marginesy 0 (lub ręczne) | autoapp rozciąga klatkę — obraz ~20 % za szeroki |
+| `stretch` — „Rozciągnięty”, domyślne na 7" (tam klatka 16:9 prawie pasuje) | = panel (1540×720; na 7" 1024×600) | marginesy 0 (lub ręczne) | autoapp rozciąga klatkę — na 1540×720 obraz ~20 % za szeroki |
 
 Na OPi (autoapp rysuje prosto na HDMI, bez przechwytywania) `widescreen`
 wraca do `stretch` z ostrzeżeniem w logu.
@@ -963,7 +1068,7 @@ telefonów wysyła 1080p dopiero po włączeniu go w opcjach programisty AA.
 Dlatego w aucie zostaje **720p**, a 1080p to opcja do sprawdzenia.
 
 **Skala (DPI)** — `multimedia.aa_dpi` (Ustawienia: 120/140/160/180/200;
-domyślnie w kodzie 140, w aucie 160). Android Auto rozmieszcza interfejs
+bez wpisu z profilu ekranu: 140 na 7", 160 na 10,1"). Android Auto rozmieszcza interfejs
 w dp: *dp = px × 160 / DPI*. Wyższe DPI = większe przyciski i napisy,
 mniej mieści się na mapie; niższe = drobniej, więcej szczegółów.
 `aa_dpi` to wartość **przy 720p** — do `ScreenDPI` w openauto.ini trafia

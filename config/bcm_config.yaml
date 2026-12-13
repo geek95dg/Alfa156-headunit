@@ -4,8 +4,8 @@
 # w config/systemd/bcm-headunit-x86.service i bcm-ignition-watcher.service).
 # Zawiera wszystko, co dziś jeździ w aucie (przeniesione z
 # bcm_config_test.yaml i z config/local.yaml auta, 23.11):
-#   • ekran 7" 1024x600 (wartości dla 10,1" 1280x800 — w komentarzu przy
-#     bloku display niżej)
+#   • ekran główny wykrywany sam: dziś 7" 1024x600, docelowo 10,1" 1540x720
+#     (blok display niżej, docs/WDROZENIE_M910Q.md „Dwa ekrany”)
 #   • Android Auto WIRELESS — P2P-GO na karcie MediaTek MT7921, handshake
 #     bootstrapowany po Bluetooth (src/multimedia/openauto.py, wifi_ap.py)
 #   • dźwięk przez kartę USB (audio.sink niżej), przyciski SWC przez Arduino
@@ -225,33 +225,59 @@ dashboard:
   # Nazwy, które mają działać mimo to, wpisz tutaj, np. ['bcm.local'].
   allowed_hosts: []
 display:
-  # Ekran główny w aucie DZIŚ: panel 10,1" 1540x720 IPS z dotykiem USB (2,14:1). Inne panele — zmień
-  # CZTERY wartości niżej (dashboard i multimedia) na te z komentarzy —
-  # najlepiej w config/local.yaml, np.
-  #   display: {dashboard: {width: 1024, height: 600},
-  #             multimedia: {width: 1024, height: 600}}
-  # — i zrestartuj BCM. Kiosk bierze rozmiar okna z xrandr sam (setup-x86.sh:
-  # MAIN_W/MAIN_H tylko jako zapas i rozmiar animacji startowej).
-  # Interfejs skaluje się sam z rozmiaru okna (17 px * min(szer./1024,
-  # wys./600)); ui_scale to dodatkowy mnożnik.
+  # Ekran główny — WYKRYWANY SAM (src/core/display_profile.py). Ten sam kod
+  # działa na dzisiejszym 7" 1024x600 i na docelowym 10,1" 1540x720, bez
+  # zmian w plikach po git pull. Skąd BCM bierze rozmiar (pierwsze trafienie):
+  #   1. okno kiosku (Chromium zgłasza swój rozmiar, POST /api/display/viewport),
+  #   2. plik /tmp/bcm-display.env z ~/.xinitrc (tryb ustawiony przez xrandr;
+  #      tylko po ponownym setup-x86.sh — bez niego też działa),
+  #   3. preferowany tryb z EDID w /sys/class/drm (znany już przy starcie,
+  #      zanim wstanie X; mały ekran 1280x480 jest pomijany),
+  #   4. nic nie wiadomo → 1024x600 (7").
+  # Z rozmiaru wynika profil i jego wartości domyślne:
+  #   7"    (ok. 1024x600):   skala interfejsu 1.0, AA stretch, AA DPI 140 —
+  #                           dokładnie tak jak w aucie przed pracą nad 10,1"
+  #   10,1" (proporcje ≥1,95, 1540x720): skala 1.1, AA widescreen, AA DPI 160
+  #   inny  (np. monitor FHD na stole): skala 1.0, AA stretch, DPI 140
+  # Wartość ustawiona w Ustawieniach (skala, tryb obrazu AA, DPI) trafia do
+  # config/local.yaml i wygrywa z domyślną profilu na każdym ekranie.
+  #
+  # profile: auto (domyślnie) | 7 | 10 | custom — Ustawienia → „Ekran”.
+  #   auto   — wykryty rozmiar. Stary config/local.yaml z display.dashboard /
+  #            display.multimedia width/height to tylko podpowiedź: wygrywa,
+  #            gdy nic nie wykryto, albo gdy to nie 1024x600 / 1540x720,
+  #            a wykryty ekran jest tej samej klasy (dawne ręczne 1024x600
+  #            nie zatrzyma profilu 7" na 10,1"). Usuwa go Ustawienia →
+  #            Ekran → „Przywróć domyślne”.
+  #   7, 10  — wymuszony profil (np. gdy EDID panelu kłamie); jawne
+  #            width/height są wtedy pomijane. Panel bez EDID: ~/.xinitrc
+  #            (bcm-main-display.sh) ustawia wtedy też tryb X profilu.
+  #   custom — jawne width/height niżej (w local.yaml), np.
+  #              display: {profile: custom,
+  #                        dashboard: {width: 1280, height: 800}}
+  profile: auto
+  # Nazwa wyjścia ekranu głównego w xrandr (jak MAIN_OUTPUT w setup-x86.sh).
+  # Pomaga wykrywaniu z /sys/class/drm wybrać ekran, gdy podłączone są dwa
+  # o podobnym rozmiarze; puste = sam wybierz (pomija mały 1280x480).
+  main_output: ''
   dashboard:
-    width: 1540            # 7": 1024    10,1" 1280x800: 1280
-    height: 720            # 7": 600     10,1" 1280x800: 800
+    # Bez width/height: rozmiar jest wykrywany (wyżej). Jawne
+    # width/height (local.yaml) = stary sposób, zob. profile.
     fps: 15
     # Motyw i jasność przeniesione z config/local.yaml auta (23.11).
     theme: autodelta
     brightness: 62
-    # Skala interfejsu 0.8–1.5 (1.0 = 100 %). Ustawienia → Motyw → „Skala
-    # interfejsu” (90/100/110/125/140 %) zapisuje ją do config/local.yaml.
-    # 1.1 = większe przyciski na 1540x720 (prośba o większy dotyk).
-    ui_scale: 1.1
-  multimedia:
-    # Obszar Android Auto — trzymaj równy panelowi (AA jest pełnoekranowe).
-    # Przy multimedia.aa_fit: widescreen płótno Xvfb to klatka AA (1280x720
-    # przy 720p, 1920x1080 przy 1080p), a ten rozmiar decyduje tylko
-    # o marginesach i przycięciu.
-    width: 1540            # 7": 1024    10,1" 1280x800: 1280
-    height: 720            # 7": 600     10,1" 1280x800: 800
+    # ui_scale — skala interfejsu 0.8–1.5 (1.0 = 100 %). Nie ustawiona =
+    # domyślna profilu ekranu (7": 1.0, 10,1": 1.1 — większe przyciski).
+    # Ustawienia → Motyw → „Skala interfejsu” (90/100/110/125/140 %)
+    # zapisuje ją do config/local.yaml. Interfejs i tak skaluje się sam
+    # z rozmiaru okna (17 px * min(szer./1024, wys./600)); ui_scale to
+    # dodatkowy mnożnik.
+  # Obszar Android Auto = cały ekran główny (wykryty). Jawne width/height
+  # w display.multimedia (local.yaml) wygrywają z display.dashboard — tylko
+  # dla starych configów; przy multimedia.aa_fit: widescreen płótno Xvfb to
+  # klatka AA (1280x720 przy 720p), a rozmiar panelu decyduje o marginesach.
+  multimedia: {}
   small:
     width: 1280
     height: 480
@@ -1074,6 +1100,12 @@ arduino:
   promicro:
     enabled: true
     port: ''
+    # Panel przycisków z pokrętłem (drabinka nr 2 na A6, przychodzi razem
+    # z ekranem 10,1"): auto | true | false. auto = jest, gdy Pro Micro
+    # zgłosi FEAT PANEL (odpowiedź na VER?) ORAZ ekran główny to 10,1" albo
+    # od startu BCM wciśnięto choć jeden przycisk panelu. Bez panelu znika
+    # tylko podpowiedź „kręć pokrętłem” na ekranie Audio — nic się nie psuje.
+    panel: auto
 coolant_gauge:
   # Temperatura płynu z przewodu wskaźnika na konsoli (modules.coolant_gauge,
   # src/vehicle/coolant_gauge.py). Punkty kalibracji zapisują się same do
@@ -1361,7 +1393,10 @@ multimedia:
   # krawędziach, okrągłe ikony okrągłe, stuknięcia w rogach trafiają.
   # Gdy coś nie gra: Ustawienia → „Obraz Android Auto” → Rozciągnięty
   # (albo aa_fit: stretch w config/local.yaml) i restart AA.
-  aa_fit: widescreen
+  # NIE ustawione tutaj = domyślne profilu ekranu (display.profile): stretch
+  # na 7" 1024x600 (jak dotąd), widescreen na 10,1" 1540x720. Wybór
+  # w Ustawieniach zapisuje aa_fit do local.yaml i wygrywa na każdym ekranie.
+  # aa_fit: widescreen
   # Skala UI Android Auto (80–400, domyślnie w kodzie 140; Ustawienia:
   # 120/140/160/180/200). To DPI przy 720p: do openauto.ini ([Video]
   # ScreenDPI) idzie przeliczone z wysokością klatki (160 → 240 przy 1080p),
@@ -1373,7 +1408,9 @@ multimedia:
   # UWAGA (zmiana zachowania): dawniej aa_dpi szło do ScreenDPI bez
   # przeliczenia. Kto miał aa_dpi dobrane pod 1080p, niech podzieli je
   # przez 1,5 (np. 210 → 140).
-  aa_dpi: 160
+  # NIE ustawione tutaj = domyślne profilu ekranu: 140 na 7" (jak dotąd),
+  # 160 na 10,1". Wybór w Ustawieniach (local.yaml) wygrywa.
+  # aa_dpi: 160
   # Ręczne marginesy [Video] MarginWidth/MarginHeight w px klatki (domyślnie
   # 0). Przy aa_fit: widescreen 0/0 = licz automatycznie z proporcji panelu.
   # Ręczne marginesy są osobne dla każdej rozdzielczości (to piksele

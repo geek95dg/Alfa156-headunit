@@ -244,19 +244,16 @@ dashboard:
   # Nazwy, które mają działać mimo to, wpisz tutaj, np. ['bcm.local'].
   allowed_hosts: []
 display:
-  # Stanowisko: panel 7" 1024x600 (w aucie jest 1540x720 — zob. blok
-  # display w bcm_config.yaml; tam też wartości dla innych paneli).
-  # ui_scale (Skala interfejsu, 0.8–1.5) nie ustawione = 1.0.
+  # Stanowisko: ekran wykrywany sam, jak w aucie (profile: auto — opis
+  # w bloku display w bcm_config.yaml). Panel 7" 1024x600 daje profil 7"
+  # (skala 1.0, AA stretch, DPI 140), monitor FHD profil „inny”.
+  # Wymuszenie: profile: 7 | 10, albo custom + width/height w dashboard.
+  profile: auto
   dashboard:
-    width: 1024
-    height: 600
     fps: 15
     theme: heritage
     brightness: 70
-  multimedia:
-    # Rozdzielczość renderowania Android Auto — trzymaj równą panelowi.
-    width: 1024
-    height: 600
+  multimedia: {}
   small:
     width: 1280
     height: 480

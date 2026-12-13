@@ -49,10 +49,16 @@
 * settings_voice_smoke.js: screens/settings.js — the "Komunikaty głosowe"
   row (whitelisted clicks, slider bounds, the fixed-phrase test button);
 * audio_layout_browser_smoke.js: screens/audio.js in headless Chromium at
-  1540x720, ui_scale 1.0 and 1.4, every tab — quad + "Przestrzeń" + DTA +
+  1540x720 (ui_scale 1.0 and 1.4) and at 1024x600 (the 7" screen: the
+  compact layout, checked scrolled), every tab — quad + "Przestrzeń" + DTA +
   an error shown: no horizontal overflow, targets >= 44 px, nothing left
   under the nav bar (1.0: without scrolling; 1.4: scrolled to the end), the
   error line and tabs always in view. Skipped without playwright;
+* settings_display_browser_smoke.js: the screen detection in headless
+  Chromium at 1024x600 and 1540x720 — the viewport report, the "Ekran"
+  card (size, profile, 44 px buttons, the 10,1" profile and "Przywróć
+  domyślne" posts, the new scale applied) and the Audio knob hint following
+  the knob panel. Skipped without playwright;
 * settings_voice_browser_smoke.js: the same row in headless Chromium at
   1024x600 (fits, "Powiedz test" tappable). Skipped without playwright;
 * settings_traccar_browser_smoke.js: the "Traccar" and "Ostatni postój"
@@ -679,18 +685,36 @@ def test_a1_gauges_in_chromium():
 
 
 @pytest.mark.timeout(150)
-def test_audio_layout_in_chromium(tmp_path):
-    """Audio screen at 1540x720 (ui_scale 1.0 and 1.4), every tab, quad +
-    Przestrzeń + DTA + an error shown: no horizontal overflow, every target
-    >= 44 px, nothing clipped, nothing under the nav bar (at 1.0 without
-    scrolling, at 1.4 scrolled to the end), the error line and tabs in view;
-    the full preset list with the Polish labels (see the harness)."""
+@pytest.mark.parametrize("viewport", ["1540x720", "1024x600"])
+def test_audio_layout_in_chromium(tmp_path, viewport):
+    """Audio screen at 1540x720 (ui_scale 1.0 and 1.4) and on the 7"
+    1024x600, every tab, quad + Przestrzeń + DTA + an error shown: no
+    horizontal overflow, every target >= 44 px, nothing clipped, nothing
+    under the nav bar (1540x720 at 1.0 without scrolling, otherwise
+    scrolled to the end), the error line and tabs in view; the full preset
+    list with the Polish labels (see the harness)."""
     from src.dashboard.i18n import STRINGS
     pl = tmp_path / "pl.json"
     pl.write_text(json.dumps(STRINGS["pl"]), encoding="utf-8")
     en = tmp_path / "en.json"
     en.write_text(json.dumps(STRINGS["en"]), encoding="utf-8")
+    env = dict(os.environ, BCM_VIEWPORT=viewport)
     res = subprocess.run([NODE, str(JS / "audio_layout_browser_smoke.js"), str(pl), str(en)],
+                         capture_output=True, text=True, timeout=120, env=env)
+    out = res.stdout.strip()
+    if res.returncode == 0 and out.startswith("SKIP:"):
+        pytest.skip(out[5:].strip())
+    assert res.returncode == 0, res.stderr or res.stdout
+    assert out.endswith("ok"), out
+
+
+@pytest.mark.timeout(150)
+def test_screen_detection_in_chromium():
+    """Both screens (7" 1024x600 and 10.1" 1540x720): the kiosk reports its
+    size before /api/config, Settings → "Ekran" shows it and fits, the
+    profile buttons post only known values and apply the new scale, the
+    Audio hint follows the knob panel (see the harness)."""
+    res = subprocess.run([NODE, str(JS / "settings_display_browser_smoke.js")],
                          capture_output=True, text=True, timeout=120)
     out = res.stdout.strip()
     if res.returncode == 0 and out.startswith("SKIP:"):

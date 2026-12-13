@@ -164,9 +164,25 @@ class TestConfigApi:
         assert body["ui_scale"] == 1.0                           # bench: unset
         assert body["aa_view"] == {"fit": "stretch", "crop": [0.0, 0.0, 1.0, 1.0]}
 
-    def test_get_car_config(self, tmp_path):
+    def test_get_car_config_on_the_7_inch_screen(self, tmp_path):
+        # Nothing detected (or the 7" 1024x600 detected): exactly what the
+        # car ran with before the 10.1" work — 100 %, stretched AA, DPI 140.
         web = _web(tmp_path, base="bcm_config.yaml")
         body = web.client.get("/api/config").get_json()
+        assert body["ui_scale"] == 1.0
+        assert body["aa_view"] == {"fit": "stretch", "crop": [0.0, 0.0, 1.0, 1.0]}
+        assert body["aa_settings"] == {"fit": "stretch", "resolution": "720p",
+                                       "dpi": 140, "restart_needed": False}
+        assert body["display"]["profile"] == "7"
+        assert (body["display"]["width"], body["display"]["height"]) == (1024, 600)
+
+    def test_get_car_config(self, tmp_path):
+        # The 10.1" 1540x720 screen reported by the kiosk.
+        from src.core import display_profile
+        display_profile.report_viewport(1540, 720)
+        web = _web(tmp_path, base="bcm_config.yaml")
+        body = web.client.get("/api/config").get_json()
+        assert body["display"]["profile"] == "10" and body["display"]["source"] == "kiosk"
         assert body["ui_scale"] == 1.1
         assert body["aa_view"]["fit"] == "widescreen"
         left, top, width, height = body["aa_view"]["crop"]
@@ -263,9 +279,15 @@ class TestAAGeometry:
                 video["MarginHeight"]) == ("2", "140", "0", "0")
 
     def test_stretch_on_the_wide_panel(self, tmp_path):
-        geo = oa.aa_geometry(_car())
+        geo = oa.aa_geometry(_car(**{"multimedia.aa_fit": "stretch"}))
         assert geo["canvas"] == (1540, 720) and geo["margin"] == (0, 0)
-        assert oa._aa_canvas_size(_car()) == (1540, 720)
+        assert oa._aa_canvas_size(_car(**{"multimedia.aa_fit": "stretch"})) == (1540, 720)
+
+    def test_wide_panel_defaults_to_widescreen(self):
+        # aa_fit / aa_dpi not set: the 10.1" profile's defaults.
+        geo = oa.aa_geometry(_car())
+        assert geo["fit"] == "widescreen" and geo["margin"] == (0, 122)
+        assert geo["dpi"] == 160 and geo["canvas"] == (1280, 720)
 
     @pytest.mark.parametrize("fit", ["widescreen", "crop", " Crop ", "WIDESCREEN"])
     def test_widescreen_on_1540x720(self, tmp_path, fit):
@@ -302,7 +324,7 @@ class TestAAGeometry:
         assert oa.aa_geometry(cfg)["margin"] == expected
 
     def test_explicit_margins_win_in_both_modes(self, tmp_path):
-        cfg = _car(**{"multimedia.aa_margin_height": 100})
+        cfg = _car(**{"multimedia.aa_margin_height": 100, "multimedia.aa_fit": "stretch"})
         assert oa.aa_geometry(cfg)["margin"] == (0, 100)
         assert oa.aa_geometry(cfg)["crop"] == (0.0, 0.0, 1.0, 1.0)   # stretch: no crop
         crop = _car(**{"multimedia.aa_fit": "widescreen", "multimedia.aa_margin_height": 100})
@@ -316,10 +338,19 @@ class TestAAGeometry:
         ("display.multimedia.width", "wide"), ("display.multimedia.height", 0),
     ])
     def test_junk_falls_back_to_defaults(self, key, value):
+        # The 1540x720 panel: the 10.1" profile's defaults (widescreen,
+        # automatic margins, DPI 160).
         geo = oa.aa_geometry(_car(**{key: value}))
+        assert geo["dpi"] == 160 and geo["fit"] == "widescreen"
+        assert geo["margin"] == (0, 122)
+        assert geo["canvas"] == (1280, 720)
+        # The 7" panel: the defaults that ran before (stretch, 140, none).
+        seven = _Cfg({"display.dashboard.width": 1024, "display.dashboard.height": 600,
+                      "multimedia.aa_resolution": "720p", key: value})
+        geo = oa.aa_geometry(seven)
         assert geo["dpi"] == 140 and geo["fit"] == "stretch"
         assert geo["margin"] == (0, 0)
-        assert geo["canvas"][0] > 0 and geo["canvas"][1] > 0
+        assert geo["canvas"] == (1024, 600)
 
     def test_bad_resolution_warns_only_from_the_ini_writer(self, tmp_path, caplog):
         cfg = _car(**{"multimedia.aa_resolution": "4k"})
@@ -381,8 +412,8 @@ class TestAAGeometry:
 
     def test_car_config_documents_how_to_revert(self):
         text = (ROOT / "config" / "bcm_config.yaml").read_text(encoding="utf-8")
-        block = text[text.index("  aa_fit: widescreen"):]
-        assert "aa_dpi: 160" in block
+        block = text[text.index("  # aa_fit: widescreen\n"):]
+        assert "# aa_dpi: 160" in block
         assert "aa_margin_width: 0" in block and "aa_margin_height: 0" in block
         assert "aa_fit: stretch" in text
         doc = (ROOT / "docs" / "WDROZENIE_M910Q.md").read_text(encoding="utf-8")
@@ -446,11 +477,14 @@ class TestAAWidescreenResolution:
         geo = oa.aa_geometry(cfg)
         assert geo["canvas"] == (1540, 720) and geo["frame"] == (1920, 1080)
         assert geo["margin"] == (0, 0) and geo["crop"] == (0.0, 0.0, 1.0, 1.0)
-        assert geo["dpi"] == 210                                  # 140 x 1.5
+        assert geo["dpi"] == 240                                  # 10.1" default 160 x 1.5
+        seven = _Cfg({"display.dashboard.width": 1024, "display.dashboard.height": 600,
+                      "multimedia.aa_resolution": "1080p"})
+        assert oa.aa_geometry(seven)["dpi"] == 210                # 7" default 140 x 1.5
 
     @pytest.mark.parametrize("res, setting, expected", [
         ("720p", 160, 160), ("1080p", 160, 240), ("1080p", 120, 180),
-        ("1080p", 200, 300), ("480p", 160, 107), ("720p", None, 140), ("1080p", None, 210),
+        ("1080p", 200, 300), ("480p", 160, 107), ("720p", None, 160), ("1080p", None, 240),
     ])
     def test_dpi_is_the_720p_value(self, res, setting, expected):
         extra = {"multimedia.aa_resolution": res}
@@ -491,7 +525,7 @@ class TestAAWidescreenResolution:
         assert oa._warn_margin_aspect(oa.aa_geometry(cfg)) is False
         # stretch never warns (margins there are only black bars).
         assert oa._warn_margin_aspect(oa.aa_geometry(_car(**{
-            "multimedia.aa_margin_height": 200}))) is False
+            "multimedia.aa_margin_height": 200, "multimedia.aa_fit": "stretch"}))) is False
 
     @pytest.mark.parametrize("value, name", [
         ("widescreen", "widescreen"), ("crop", "widescreen"), (" CROP ", "widescreen"),
@@ -500,7 +534,8 @@ class TestAAWidescreenResolution:
     ])
     def test_fit_names(self, value, name):
         assert oa.aa_fit_name(value) == name
-        assert oa.aa_geometry(_car(**{"multimedia.aa_fit": value}))["fit"] == (name or "stretch")
+        # Junk / unset: the panel profile's default (widescreen on 1540x720).
+        assert oa.aa_geometry(_car(**{"multimedia.aa_fit": value}))["fit"] == (name or "widescreen")
 
     def test_ini_log_says_widescreen(self, tmp_path, caplog):
         cfg = _car(**{"multimedia.aa_fit": "crop", "multimedia.aa_resolution": "1080p",
@@ -594,12 +629,14 @@ class TestAAConfigApi:
         web = _web(tmp_path, base="bcm_config.yaml")
         res = web.client.post("/api/config", json={"aa_resolution": "4k", "aa_dpi": 180})
         assert res.status_code == 400 and res.get_json()["key"] == "aa_resolution"
-        assert web.cfg.get("multimedia.aa_dpi") == 160 and not web.local.exists()
+        assert web.cfg.get("multimedia.aa_dpi") is None and not web.local.exists()
 
     def test_running_aa_keeps_its_geometry_until_restart(self, tmp_path):
         """Settings changes the config; the capture, crop and touch keep the
         geometry the running autoapp was started with, and Settings says a
         restart is needed."""
+        from src.core import display_profile
+        display_profile.report_viewport(1540, 720)               # the 10.1" screen
         web = _web(tmp_path, base="bcm_config.yaml")
         viewer, bus = web.viewer, web.viewer._event_bus
         running = oa.aa_geometry(web.cfg)                        # 720p widescreen
@@ -635,6 +672,8 @@ class TestAAConfigApi:
         assert web.viewer._get_dashboard_data()["aa_restart_needed"] is False
 
     def test_live_aa_view_is_none_before_aa_started(self, tmp_path):
+        from src.core import display_profile
+        display_profile.report_viewport(1540, 720)               # the 10.1" screen
         web = _web(tmp_path, base="bcm_config.yaml")
         assert web.viewer._get_dashboard_data()["aa_view"] is None
         # A junk event is ignored (config geometry instead).

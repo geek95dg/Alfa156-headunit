@@ -12,10 +12,26 @@
 #   SMALL_OUTPUT  xrandr name of the small panel (e.g. HDMI-2)
 #   MAIN_OUTPUT   xrandr name of the main panel  (e.g. HDMI-1)
 #   MAIN_W        main panel width in px — x offset for the small window
+#                 (optional: without it the width running on MAIN_OUTPUT
+#                 is read from xrandr, then /tmp/bcm-display.env, else
+#                 1024 — the 7" panel; the 10.1" one gives 1540 the same way)
 
 SMALL_OUTPUT="$1"
 MAIN_OUTPUT="$2"
-MAIN_W="${3:-1540}"   # the car's main panel (setup-x86.sh passes the real width)
+MAIN_W_ARG="${3:-}"
+
+# x offset of the small window = the main panel's width. Read at every
+# launch: the passed value can be stale (panel swapped, mode changed).
+main_width() {
+    w=$(xrandr 2>/dev/null | grep "^${MAIN_OUTPUT} connected" \
+        | grep -oE '[0-9]+x[0-9]+\+0\+0' | head -1)
+    w=${w%%x*}
+    if [ -z "$w" ]; then w="$MAIN_W_ARG"; fi
+    if [ -z "$w" ] && [ -r "${BCM_DISPLAY_STATE:-/tmp/bcm-display.env}" ]; then
+        w=$(sed -n 's/^MAIN_W=\([0-9][0-9]*\)$/\1/p' "${BCM_DISPLAY_STATE:-/tmp/bcm-display.env}" | head -1)
+    fi
+    echo "${w:-1024}"
+}
 
 [ -n "$SMALL_OUTPUT" ] || exit 0
 
@@ -44,6 +60,8 @@ launch_small() {
     S_H=$(xrandr | grep "^${SMALL_OUTPUT} " | grep -oP 'x\K\d+' | head -1)
     S_W=${S_W:-1280}
     S_H=${S_H:-480}
+
+    MAIN_W=$(main_width)
 
     rm -rf "$SMALL_PROFILE"
     chromium --app=http://localhost:5003 \

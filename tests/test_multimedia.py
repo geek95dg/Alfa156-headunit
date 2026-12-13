@@ -316,10 +316,15 @@ class TestAADisplay:
         assert isinstance(ips, list)
 
     def test_display_dimensions(self):
-        disp = AADisplaySimulator(self.config, self.bus)
-        # Main display in the car is the 1540x720 panel (display.multimedia).
-        assert disp.width == 1540
-        assert disp.height == 720
+        from src.core import display_profile
+        display_profile.reset()
+        display_profile.report_viewport(1540, 720)
+        try:
+            disp = AADisplaySimulator(self.config, self.bus)
+            # The panel size is detected (src/core/display_profile.py).
+            assert (disp.width, disp.height) == (1540, 720)
+        finally:
+            display_profile.reset()
 
 
 # ---------------------------------------------------------------------------

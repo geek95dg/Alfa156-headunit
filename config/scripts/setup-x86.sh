@@ -28,17 +28,21 @@ MAIN_OUTPUT="HDMI-2"
 SMALL_OUTPUT="HDMI-1"
 TOUCH_DEVICE="QDtech MPI5001"
 
-# Main display resolution (used for splash generation and as the kiosk's
-# fallback size when xrandr reports none — the kiosk itself takes the real
-# size from xrandr after `xrandr --auto`, see the generated ~/.xinitrc).
-# Must match display.dashboard / display.small in config/bcm_config.yaml.
-# Main   = 1540x720 panel (the car today; 7" 1024x600 or 10.1" 1280x800:
-#          set MAIN_W/MAIN_H to the values commented there). The splash
-#          video assets/splash/main.mp4 is generated at this size only if
-#          missing — delete it to regenerate after a panel change.
+# Main display: NOTHING to set for the panel size. The kiosk uses the
+# panel's preferred (EDID) mode — 1024x600 on the 7" panel the car has
+# today, 1540x720 on the 10.1" one — and BCM detects which one it is
+# (src/core/display_profile.py; config display.profile: auto). The
+# xinitrc logic lives in config/scripts/bcm-main-display.sh, sourced by the
+# generated ~/.xinitrc, so a `git pull` updates it without re-running this.
+# BCM_DISPLAY_PROFILE only matters for a panel that reports NO usable mode:
+#   auto (default) = its EDID mode from /sys, else a 1024x600 window;
+#   10 = force 1540x720 (cvt modeline); 7 = 1024x600.
+BCM_DISPLAY_PROFILE="auto"
+# Splash video sizes, used only when assets/splash/*.mp4 are missing
+# (the shipped main.mp4 is 1280x720; mpv scales it to any panel).
 # Small  = 6.86" widescreen panel, 1280x480 (optional, hot-pluggable)
-MAIN_W=1540
-MAIN_H=720
+SPLASH_W=1280
+SPLASH_H=720
 SMALL_W=1280
 SMALL_H=480
 
@@ -246,7 +250,7 @@ else
     else
         FONT_FILE="/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 
-        # Main splash (MAIN_WxMAIN_H, 8s, dark background + text + fade)
+        # Main splash (SPLASH_WxSPLASH_H, 8s, dark background + text + fade)
         if [ ! -f "$SPLASH_DIR/main.mp4" ]; then
             if [ -f "$FONT_FILE" ]; then
                 MAIN_VF="drawtext=fontfile=${FONT_FILE}:text='ALFA ROMEO 156':fontcolor=white:fontsize=48:x=(w-text_w)/2:y=(h-text_h)/2-30,drawtext=fontfile=${FONT_FILE}:text='BCM v8.5':fontcolor=0xcccccc:fontsize=24:x=(w-text_w)/2:y=(h-text_h)/2+30,fade=t=in:st=0:d=1,fade=t=out:st=7:d=1"
@@ -255,17 +259,17 @@ else
                 MAIN_VF="fade=t=in:st=0:d=1,fade=t=out:st=7:d=1"
             fi
             ffmpeg -y -f lavfi \
-                -i "color=c=0x1a1a2e:s=${MAIN_W}x${MAIN_H}:d=8:r=30" \
+                -i "color=c=0x1a1a2e:s=${SPLASH_W}x${SPLASH_H}:d=8:r=30" \
                 -f lavfi -i "anullsrc=r=44100:cl=stereo" \
                 -vf "$MAIN_VF" \
                 -c:v libx264 -preset fast -crf 23 \
                 -c:a aac -b:a 64k -ac 2 \
                 -t 8 -movflags +faststart -shortest \
                 "$SPLASH_DIR/main.mp4" 2>/tmp/bcm-ffmpeg-main.log && \
-                echo "  Created: main.mp4 (${MAIN_W}x${MAIN_H}, 8s)" || {
+                echo "  Created: main.mp4 (${SPLASH_W}x${SPLASH_H}, 8s)" || {
                 warn "drawtext failed — generating plain video (see /tmp/bcm-ffmpeg-main.log)"
                 ffmpeg -y -f lavfi \
-                    -i "color=c=0x1a1a2e:s=${MAIN_W}x${MAIN_H}:d=8:r=30" \
+                    -i "color=c=0x1a1a2e:s=${SPLASH_W}x${SPLASH_H}:d=8:r=30" \
                     -f lavfi -i "anullsrc=r=44100:cl=stereo" \
                     -c:v libx264 -preset fast -crf 23 \
                     -c:a aac -b:a 64k -ac 2 \
@@ -415,13 +419,15 @@ cat >> "$BCM_HOME/.xinitrc" <<XINITRC_VARS
 MAIN_OUTPUT="$MAIN_OUTPUT"
 SMALL_OUTPUT="$SMALL_OUTPUT"
 TOUCH_DEVICE="$TOUCH_DEVICE"
-# Force the main panel's mode, e.g. MAIN_W=1540 MAIN_H=720, when its EDID
-# does not offer it (a cvt modeline is added). Empty = the preferred mode.
+BCM_DIR="$BCM_DIR"
+# Main panel mode: the panel's preferred (EDID) mode — the 7" 1024x600 and
+# the 10.1" 1540x720 both work unchanged. Force one only if the EDID lacks
+# it, e.g. MAIN_W=1540 MAIN_H=720 (a cvt modeline is added).
 MAIN_W=""
 MAIN_H=""
-# Used only if xrandr reports no geometry for MAIN_OUTPUT at all.
-MAIN_FALLBACK_W="$MAIN_W"
-MAIN_FALLBACK_H="$MAIN_H"
+# Used only when the panel reports no usable mode at all:
+# auto | 7 (1024x600) | 10 (1540x720 via cvt). See bcm-main-display.sh.
+BCM_DISPLAY_PROFILE="$BCM_DISPLAY_PROFILE"
 XINITRC_VARS
 
 cat >> "$BCM_HOME/.xinitrc" <<'XINITRC'
@@ -434,45 +440,23 @@ unclutter -idle 0.5 -root &
 sleep 1
 
 # ──── Main display geometry ────
-# 1. Let the panel switch to its preferred (EDID) mode FIRST and only then
-#    read the geometry. Reading before `--auto` saw whatever mode the
-#    output had at X start (or none) and silently fell back to 1024x600, so
-#    Chromium opened a window smaller than the panel.
-xrandr --output "$MAIN_OUTPUT" --primary --auto --pos 0x0
-
-# 2. Forced mode (MAIN_W/MAIN_H set above): a panel whose EDID does not
-#    offer it (e.g. 1540x720) gets a cvt modeline added with
-#    --newmode/--addmode, then the output is switched to it.
-if [ -n "$MAIN_W" ] && [ -n "$MAIN_H" ]; then
-    MODE_NAME="${MAIN_W}x${MAIN_H}"
-    if ! xrandr | sed -n "/^${MAIN_OUTPUT} /,/^[^ ]/p" | grep -q "^ *${MODE_NAME}[ _]"; then
-        # cvt rounds the width DOWN to a multiple of 8 (1540 -> 1536), which
-        # would leave a 1536x720 mode on a 1540x720 panel. So cvt gets the
-        # next multiple of 8 (1544) and the exact width goes back into the
-        # modeline's hdisplay field (2nd number) — the same trick the X
-        # server uses for 1366x768. Same clock and totals; the 4 spare
-        # pixels just widen the front porch. A multiple of 8 is unchanged.
-        CVT_W=$(( (MAIN_W + 7) / 8 * 8 ))
-        MODELINE=$(cvt "$CVT_W" "$MAIN_H" 60 2>/dev/null | sed -n 's/^Modeline "[^"]*" *//p' \
-            | awk -v w="$MAIN_W" 'NF >= 9 { $2 = w; print }')
-        if [ -n "$MODELINE" ]; then
-            # The modeline is a list of numbers and flags: split on purpose.
-            # shellcheck disable=SC2086
-            xrandr --newmode "$MODE_NAME" $MODELINE 2>/dev/null || true
-            xrandr --addmode "$MAIN_OUTPUT" "$MODE_NAME" 2>/dev/null || true
-        fi
-    fi
-    xrandr --output "$MAIN_OUTPUT" --primary --mode "$MODE_NAME" --pos 0x0 || true
+# config/scripts/bcm-main-display.sh (from the BCM checkout, so `git pull`
+# updates it): xrandr --auto (the EDID mode), the forced mode if set above,
+# the geometry actually running → MAIN_W/MAIN_H, written to
+# /tmp/bcm-display.env for BCM (src/core/display_profile.py).
+if [ -r "$BCM_DIR/config/scripts/bcm-main-display.sh" ]; then
+    . "$BCM_DIR/config/scripts/bcm-main-display.sh"
+    bcm_main_display
+else
+    # No checkout: the preferred mode; 1024x600 (7") when none is reported.
+    xrandr --output "$MAIN_OUTPUT" --primary --auto --pos 0x0
+    MAIN_GEOM=$(xrandr | grep "^${MAIN_OUTPUT} connected" | grep -oE '[0-9]+x[0-9]+\+[0-9]+\+[0-9]+' | head -1)
+    MAIN_W=${MAIN_GEOM%%x*}
+    MAIN_H=${MAIN_GEOM#*x}
+    MAIN_H=${MAIN_H%%+*}
+    MAIN_W=${MAIN_W:-1024}
+    MAIN_H=${MAIN_H:-600}
 fi
-
-# 3. The geometry actually running, from "HDMI-2 connected primary
-#    1540x720+0+0 ..."; the fallback only if xrandr reports none.
-MAIN_GEOM=$(xrandr | grep "^${MAIN_OUTPUT} connected" | grep -oE '[0-9]+x[0-9]+\+[0-9]+\+[0-9]+' | head -1)
-MAIN_W=${MAIN_GEOM%%x*}
-MAIN_H=${MAIN_GEOM#*x}
-MAIN_H=${MAIN_H%%+*}
-MAIN_W=${MAIN_W:-$MAIN_FALLBACK_W}
-MAIN_H=${MAIN_H:-$MAIN_FALLBACK_H}
 
 # Small panel to the right of the main one
 if xrandr | grep -q "^${SMALL_OUTPUT} connected"; then
@@ -489,6 +473,11 @@ if [ -n "$TOUCH_DEVICE" ]; then
     xrandr >> "$TLOG" 2>&1
 
     TOUCH_ID=$(xinput list --id-only "$TOUCH_DEVICE" 2>/dev/null || true)
+    if [ -z "$TOUCH_ID" ] && command -v bcm_find_touch >/dev/null 2>&1; then
+        # Another panel (the 10.1" touch has another name): any touchscreen.
+        TOUCH_ID=$(bcm_find_touch)
+        [ -n "$TOUCH_ID" ] && echo "'$TOUCH_DEVICE' not found — using touchscreen id=$TOUCH_ID" >> "$TLOG"
+    fi
     if [ -n "$TOUCH_ID" ]; then
         echo "TOUCH_ID=$TOUCH_ID" >> "$TLOG"
         xinput map-to-output "$TOUCH_ID" "$MAIN_OUTPUT" 2>>"$TLOG" && \
@@ -522,7 +511,7 @@ chromium --app=http://localhost:5002 \
 # whenever HDMI-2 is plugged/unplugged, so it no longer matters whether
 # the panel was connected at boot. It also handles the connected-at-boot
 # case, so no separate boot-time launch is needed here.
-/opt/bcm/config/scripts/small-display-watch.sh "$SMALL_OUTPUT" "$MAIN_OUTPUT" "$MAIN_W" &
+"$BCM_DIR/config/scripts/small-display-watch.sh" "$SMALL_OUTPUT" "$MAIN_OUTPUT" "$MAIN_W" &
 
 wait
 XINITRC

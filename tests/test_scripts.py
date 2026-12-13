@@ -168,12 +168,16 @@ class TestSetupX86:
         assert "bcm_config_test.yaml}" not in self.text
         assert "--config config/bcm_config.yaml" not in self.text   # always via BCM_CONFIG
 
-    def test_splash_size_matches_the_final_config(self):
-        import yaml
-        cfg = yaml.safe_load((REPO / "config" / "bcm_config.yaml").read_text(encoding="utf-8"))
-        dash = cfg["display"]["dashboard"]
-        assert f"MAIN_W={dash['width']}\n" in self.text
-        assert f"MAIN_H={dash['height']}\n" in self.text
+    def test_no_panel_size_is_baked_in(self):
+        """The 7" 1024x600 and the 10.1" 1540x720 panel run the same setup:
+        no MAIN_W/MAIN_H panel size here (the kiosk uses the EDID mode),
+        only the size of a regenerated splash video (the shipped main.mp4
+        is 1280x720; mpv scales it to any panel)."""
+        assert "SPLASH_W=1280\nSPLASH_H=720\n" in self.text
+        code = "\n".join(_code_lines(self.text))
+        assert "MAIN_W=1540" not in code and "MAIN_H=720" not in code
+        assert 'BCM_DISPLAY_PROFILE="auto"\n' in self.text
+        assert "s=${SPLASH_W}x${SPLASH_H}" in self.text
 
     def test_nm_unmanaged_devices_is_one_key_in_one_file(self):
         """NetworkManager does not merge ``[keyfile] unmanaged-devices=`` from
@@ -1192,130 +1196,339 @@ XINITRCS = {
     "xinitrc-x86-dual": lambda: _read("xinitrc-x86-dual"),
 }
 
+MAIN_DISPLAY_LIB = SCRIPTS / "bcm-main-display.sh"
+
 
 @pytest.mark.parametrize("name", sorted(XINITRCS))
 class TestKioskGeometry:
-    def test_auto_runs_before_the_geometry_is_read(self, name):
+    def test_geometry_comes_from_the_shared_script(self, name):
         text = XINITRCS[name]()
-        auto = text.index('xrandr --output "$MAIN_OUTPUT" --primary --auto --pos 0x0')
-        parse = text.index("MAIN_GEOM=$(xrandr")
+        source = text.index('. "$BCM_DIR/config/scripts/bcm-main-display.sh"')
+        call = text.index("    bcm_main_display\n")
         chromium = text.index("--window-size=${MAIN_W},${MAIN_H}")
-        assert auto < parse < chromium
-        # The old parse-before---auto with a silent 1024x600 fallback is gone.
-        assert "MAIN_W=${MAIN_W:-1024}" not in text and "MAIN_H=${MAIN_H:-600}" not in text
-        assert "MAIN_W=${MAIN_W:-$MAIN_FALLBACK_W}" in text
-        assert "MAIN_H=${MAIN_H:-$MAIN_FALLBACK_H}" in text
+        assert source < call < chromium
+        # Without the checkout: the preferred mode, 1024x600 (7") if none —
+        # never a 1540 the panel does not have.
+        fallback = text[text.index("else\n", call):text.index("\nfi\n", call)]
+        assert 'xrandr --output "$MAIN_OUTPUT" --primary --auto --pos 0x0' in fallback
+        assert "MAIN_W=${MAIN_W:-1024}" in fallback and "MAIN_H=${MAIN_H:-600}" in fallback
 
-    def test_forced_mode_adds_a_cvt_modeline(self, name):
+    def test_nothing_is_forced_by_default(self, name):
         text = XINITRCS[name]()
-        assert 'if [ -n "$MAIN_W" ] && [ -n "$MAIN_H" ]; then' in text
-        # cvt gets the width rounded UP to a multiple of 8, the exact width
-        # goes back into hdisplay (see test_modeline_keeps_the_exact_width).
-        assert 'CVT_W=$(( (MAIN_W + 7) / 8 * 8 ))' in text
-        assert 'cvt "$CVT_W" "$MAIN_H" 60' in text
-        assert 'cvt "$MAIN_W" "$MAIN_H" 60' not in text
-        assert 'xrandr --newmode "$MODE_NAME" $MODELINE' in text
-        assert 'xrandr --addmode "$MAIN_OUTPUT" "$MODE_NAME"' in text
-        assert 'xrandr --output "$MAIN_OUTPUT" --primary --mode "$MODE_NAME" --pos 0x0' in text
-        # The override is empty by default: the panel's preferred mode wins.
         assert '\nMAIN_W=""\nMAIN_H=""\n' in text
+        assert "MAIN_FALLBACK" not in text
+        # Code only: trailing comments ("# 7\" today, 10.1\" 1540x720 later") out.
+        code = "\n".join(re.sub(r"\s#\s.*$", "", line) for line in _code_lines(text))
+        assert "1540" not in code, "the 10.1\" size must never be forced on the 7\" panel"
+        if name == "setup-x86.sh":
+            vars_block = text[text.index("<<XINITRC_VARS"):text.index("\nXINITRC_VARS\n")]
+            assert 'BCM_DISPLAY_PROFILE="$BCM_DISPLAY_PROFILE"' in vars_block
+            assert 'BCM_DIR="$BCM_DIR"' in vars_block
+        else:
+            assert 'BCM_DISPLAY_PROFILE="auto"\n' in text and 'BCM_DIR="/opt/bcm"' in text
 
-    def test_fallback_is_the_car_panel(self, name):
+    def test_touch_falls_back_to_any_touchscreen(self, name):
+        text = XINITRCS[name]()
+        named = text.index('TOUCH_ID=$(xinput list --id-only "$TOUCH_DEVICE"')
+        found = text.index("TOUCH_ID=$(bcm_find_touch)")
+        mapped = text.index('xinput map-to-output "$TOUCH_ID" "$MAIN_OUTPUT"')
+        assert named < found < mapped
+        assert "command -v bcm_find_touch" in text
+
+    def test_watcher_gets_the_real_width(self, name):
         text = XINITRCS[name]()
         if name == "setup-x86.sh":
-            # Baked from the setup's MAIN_W/MAIN_H (= the final config).
-            assert 'MAIN_FALLBACK_W="$MAIN_W"\nMAIN_FALLBACK_H="$MAIN_H"' in text
-            # ...inside the UNQUOTED heredoc, so they are expanded by setup
-            # (1540/720), not left for the xinitrc where MAIN_W is "".
-            vars_block = text[text.index("<<XINITRC_VARS"):text.index("\nXINITRC_VARS\n")]
-            assert 'MAIN_FALLBACK_W="$MAIN_W"' in vars_block
-        else:
-            assert "MAIN_FALLBACK_W=1540\nMAIN_FALLBACK_H=720\n" in text
+            assert '"$BCM_DIR/config/scripts/small-display-watch.sh" "$SMALL_OUTPUT" ' \
+                   '"$MAIN_OUTPUT" "$MAIN_W" &' in text
+        assert "--window-position=${MAIN_W},0" in text or "small-display-watch.sh" in text
 
-    @pytest.mark.skipif(shutil.which("sh") is None, reason="sh not installed")
-    @pytest.mark.parametrize("xrandr_line, expected", [
+
+def _run_lib(tmp_path, body, xrandr_lines, env=None, drm=None):
+    """Source bcm-main-display.sh in sh with fake xrandr / cvt / xinput and
+    run ``body``. The fake xrandr prints ``xrandr_lines`` (the output line
+    gets the geometry of a mode switched to with --mode) and records every
+    call in calls.log. Nothing real is run."""
+    state = tmp_path / "state"
+    state.mkdir(exist_ok=True)
+    (state / "lines").write_text("\n".join(xrandr_lines) + "\n")
+    drm_root = tmp_path / "drm"
+    drm_root.mkdir(exist_ok=True)
+    for name, entry in (drm or {}).items():
+        status, modes = entry[0], entry[1]
+        d = drm_root / f"card0-{name}"
+        d.mkdir()
+        (d / "status").write_text(status + "\n")
+        (d / "modes").write_text(modes)
+        if len(entry) > 2:
+            (d / "edid").write_bytes(entry[2])
+    script = (
+        'xrandr() {\n'
+        '  echo "$*" >> "$S/calls.log"\n'
+        '  if [ "$#" -eq 0 ]; then\n'
+        '    if [ -f "$S/mode" ]; then\n'
+        '      sed "s/^\\(HDMI-2 connected\\)[^(]*/\\1 primary $(cat "$S/mode")+0+0 /" "$S/lines"\n'
+        '    else cat "$S/lines"; fi\n'
+        '    return 0\n'
+        '  fi\n'
+        '  prev=""\n'
+        '  for a in "$@"; do\n'
+        '    if [ "$prev" = "--mode" ]; then echo "$a" > "$S/mode"; fi\n'
+        '    prev="$a"\n'
+        '  done\n'
+        '  return 0\n'
+        '}\n'
+        'cvt() { echo "cvt $*" >> "$S/calls.log"; w=$(( $1 / 8 * 8 )); '
+        'echo "# ${w}x$2 59.9 Hz"; '
+        'printf \'Modeline "%sx%s_60.00"   90.00  %s 1616 1776 2008  %s 723 733 748 -hsync +vsync\\n\' '
+        '"$w" "$2" "$w" "$2"; }\n'
+        'xinput() { if [ "$1" = list-props ]; then cat "$S/props-$2" 2>/dev/null; '
+        'else cat "$S/xinput" 2>/dev/null; fi; }\n'
+        f'. "{MAIN_DISPLAY_LIB}"\n'
+        'MAIN_OUTPUT=HDMI-2\n'
+        + body
+    )
+    full_env = {"PATH": "/usr/bin:/bin", "S": str(state),
+                "BCM_DISPLAY_STATE": str(tmp_path / "bcm-display.env"),
+                "BCM_DRM_ROOT": str(drm_root),
+                "BCM_LOCAL_CONFIG": str(tmp_path / "no-local.yaml")}
+    full_env.update(env or {})
+    res = subprocess.run(["sh", "-c", script], capture_output=True, text=True, timeout=10,
+                         env=full_env)
+    calls = (state / "calls.log").read_text() if (state / "calls.log").exists() else ""
+    return res, calls
+
+
+def _state(tmp_path) -> dict:
+    path = tmp_path / "bcm-display.env"
+    return dict(line.split("=", 1) for line in path.read_text().splitlines())
+
+
+@pytest.mark.skipif(shutil.which("sh") is None or shutil.which("awk") is None,
+                    reason="sh/awk not installed")
+class TestMainDisplayScript:
+    """config/scripts/bcm-main-display.sh, sourced by every ~/.xinitrc."""
+
+    def test_posix_sh_syntax(self):
+        res = subprocess.run(["sh", "-n", str(MAIN_DISPLAY_LIB)], capture_output=True,
+                             text=True, timeout=10)
+        assert res.returncode == 0, res.stderr
+
+    @pytest.mark.parametrize("line, expected", [
         ("HDMI-2 connected primary 1540x720+0+0 (normal left inverted) 0mm x 0mm", "1540 720"),
         ("HDMI-2 connected 1024x600+0+0 (normal) 154mm x 86mm", "1024 600"),
-        ("HDMI-2 connected (normal left inverted right x axis y axis)", "1540 720"),
-        ("HDMI-2 disconnected (normal left inverted right x axis y axis)", "1540 720"),
     ])
-    def test_geometry_parse(self, name, xrandr_line, expected):
-        # Only the parsing lines run, against a fake xrandr shell function —
-        # nothing of the script itself is executed.
-        text = XINITRCS[name]()
-        start = text.index("MAIN_GEOM=$(xrandr")
-        end = text.index("MAIN_H=${MAIN_H:-$MAIN_FALLBACK_H}") + len("MAIN_H=${MAIN_H:-$MAIN_FALLBACK_H}")
-        snippet = (
-            'xrandr() { printf "%s\\n" "Screen 0: minimum 8 x 8" "$LINE" "   1540x720 60.00*+"; }\n'
-            'MAIN_OUTPUT=HDMI-2\nMAIN_FALLBACK_W=1540\nMAIN_FALLBACK_H=720\n'
-            + text[start:end] + '\necho "$MAIN_W $MAIN_H"\n'
-        )
-        res = subprocess.run(["sh", "-c", snippet], capture_output=True, text=True, timeout=10,
-                             env={"LINE": xrandr_line, "PATH": "/usr/bin:/bin"})
+    def test_the_panel_mode_wins(self, tmp_path, line, expected):
+        res, calls = _run_lib(tmp_path, 'MAIN_W=""; MAIN_H=""\nbcm_main_display\n'
+                                        'echo "$MAIN_W $MAIN_H"\n',
+                              ["Screen 0: minimum 8 x 8", line])
         assert res.returncode == 0, res.stderr
         assert res.stdout.strip() == expected
+        assert calls.splitlines()[0] == "--output HDMI-2 --primary --auto --pos 0x0"
+        assert "--newmode" not in calls and "--mode" not in calls     # nothing forced
+        st = _state(tmp_path)
+        assert (st["MAIN_OUTPUT"], f'{st["MAIN_W"]} {st["MAIN_H"]}', st["SOURCE"],
+                st["PROFILE"]) == ("HDMI-2", expected, "xrandr", "auto")
+        assert oct((tmp_path / "bcm-display.env").stat().st_mode & 0o777) == "0o644"
+        assert [p.name for p in tmp_path.iterdir() if p.name.startswith("bcm-display.env.")] == []
 
-    @pytest.mark.skipif(shutil.which("sh") is None or shutil.which("awk") is None,
-                        reason="sh/awk not installed")
+    @pytest.mark.parametrize("profile", ["auto", "7"])
+    def test_7_inch_panel_is_never_forced_to_1540(self, tmp_path, profile):
+        res, calls = _run_lib(tmp_path, 'MAIN_W=""; MAIN_H=""\nbcm_main_display\n'
+                                        'echo "$MAIN_W $MAIN_H"\n',
+                              ["HDMI-2 connected 1024x600+0+0 (normal) 154mm x 86mm"],
+                              env={"BCM_DISPLAY_PROFILE": profile})
+        assert res.stdout.strip() == "1024 600" and "1540" not in calls
+
+    @pytest.mark.parametrize("line", [
+        "HDMI-2 connected (normal left inverted right x axis y axis)",
+        "HDMI-2 disconnected (normal left inverted right x axis y axis)",
+    ])
+    def test_no_mode_auto_uses_the_edid_mode_from_sysfs(self, tmp_path, line):
+        res, _calls = _run_lib(tmp_path, 'bcm_main_display\necho "$MAIN_W $MAIN_H"\n', [line],
+                               drm={"HDMI-A-2": ("connected", "1540x720\n1024x768\n"),
+                                    "HDMI-A-1": ("connected", "1280x480\n")})
+        assert res.stdout.strip() == "1540 720"
+        assert _state(tmp_path)["SOURCE"] == "edid"
+
+    def test_no_mode_and_no_edid_is_a_7_inch_window(self, tmp_path):
+        res, calls = _run_lib(tmp_path, 'bcm_main_display\necho "$MAIN_W $MAIN_H"\n',
+                              ["HDMI-2 connected (normal left inverted right x axis y axis)"])
+        assert res.stdout.strip() == "1024 600"
+        assert _state(tmp_path)["SOURCE"] == "fallback" and "--newmode" not in calls
+
+    def test_no_mode_with_profile_10_forces_1540x720(self, tmp_path):
+        res, calls = _run_lib(tmp_path, 'bcm_main_display\necho "$MAIN_W $MAIN_H"\n',
+                              ["HDMI-2 connected (normal left inverted right x axis y axis)"],
+                              env={"BCM_DISPLAY_PROFILE": "10"})
+        assert res.returncode == 0, res.stderr
+        assert res.stdout.strip() == "1540 720"
+        assert "cvt 1544 720 60" in calls                      # next multiple of 8
+        assert "--newmode 1540x720 90.00 1540 1616" in calls   # exact width back in
+        assert "--addmode HDMI-2 1540x720" in calls
+        assert "--output HDMI-2 --primary --mode 1540x720 --pos 0x0" in calls
+        assert _state(tmp_path)["SOURCE"] == "forced" and _state(tmp_path)["PROFILE"] == "10"
+
+    def test_profile_10_does_not_override_a_working_mode(self, tmp_path):
+        res, calls = _run_lib(tmp_path, 'bcm_main_display\necho "$MAIN_W $MAIN_H"\n',
+                              ["HDMI-2 connected 1024x600+0+0 (normal) 154mm x 86mm"],
+                              env={"BCM_DISPLAY_PROFILE": "10"})
+        assert res.stdout.strip() == "1024 600" and "--newmode" not in calls
+
+    # A panel without EDID: the kernel offers 1024x768, `--auto` picks it.
+    _NO_EDID_LINES = ["HDMI-2 connected 1024x768+0+0 (normal) 0mm x 0mm", "   1024x768 60.00*"]
+
+    @pytest.mark.parametrize("profile, expected", [("10", "1540 720"), ("7", "1024 600"),
+                                                   ("auto", "1024 768")])
+    def test_no_edid_applies_the_profile(self, tmp_path, profile, expected):
+        res, calls = _run_lib(tmp_path, 'bcm_main_display\necho "$MAIN_W $MAIN_H"\n',
+                              self._NO_EDID_LINES, env={"BCM_DISPLAY_PROFILE": profile},
+                              drm={"HDMI-A-2": ("connected", "1024x768\n", b"")})
+        assert res.returncode == 0, res.stderr
+        assert res.stdout.strip() == expected
+        if profile != "auto":
+            assert f"--mode {expected.replace(' ', 'x')}" in calls
+            assert _state(tmp_path)["SOURCE"] == "forced"
+
+    def test_no_edid_takes_the_profile_from_settings(self, tmp_path):
+        local = tmp_path / "local.yaml"
+        local.write_text("audio:\n  profile: 7\ndisplay:\n  dashboard:\n    fps: 15\n"
+                         "  profile: '10'\n")
+        res, _calls = _run_lib(tmp_path, 'bcm_main_display\necho "$MAIN_W $MAIN_H"\n',
+                               self._NO_EDID_LINES, env={"BCM_LOCAL_CONFIG": str(local)},
+                               drm={"HDMI-A-2": ("connected", "1024x768\n", b"")})
+        assert res.stdout.strip() == "1540 720"
+
+    def test_profile_never_overrides_a_panel_with_edid(self, tmp_path):
+        res, calls = _run_lib(tmp_path, 'bcm_main_display\necho "$MAIN_W $MAIN_H"\n',
+                              ["HDMI-2 connected 1024x600+0+0 (normal) 154mm x 86mm"],
+                              env={"BCM_DISPLAY_PROFILE": "10"},
+                              drm={"HDMI-A-2": ("connected", "1024x600\n", b"\x00\xff" * 64)})
+        assert res.stdout.strip() == "1024 600" and "--newmode" not in calls
+
+    def test_state_file_has_the_boot_id(self, tmp_path):
+        _run_lib(tmp_path, 'bcm_main_display\n',
+                 ["HDMI-2 connected primary 1024x600+0+0 (normal) 0mm x 0mm"])
+        boot = Path("/proc/sys/kernel/random/boot_id")
+        if boot.exists():
+            assert _state(tmp_path)["BOOT_ID"] == boot.read_text().strip()
+
     @pytest.mark.parametrize("main_w, cvt_w", [(1540, 1544), (1520, 1520), (1024, 1024),
                                                (1366, 1368)])
-    def test_modeline_keeps_the_exact_width(self, name, main_w, cvt_w):
-        # The car panel is 1540x720 and 1540 is not a multiple of 8: real
-        # cvt would round it down to a 1536x720 mode. The script asks cvt
-        # for the next multiple of 8 and writes the exact width back into
-        # the modeline's hdisplay. A fake cvt (rounding down like the real
-        # one) records the width it was asked for.
-        text = XINITRCS[name]()
-        start = text.index("CVT_W=$((")
-        end = text.index("NF >= 9 { $2 = w; print }')") + len("NF >= 9 { $2 = w; print }')")
-        snippet = (
-            'cvt() { w=$(( $1 / 8 * 8 )); echo "# ${w}x$2 59.95 Hz"; '
-            'printf \'Modeline "%sx%s_60.00"   93.25  %s 1632 1792 2048  %s 723 733 760 -hsync +vsync\\n\' '
-            '"$w" "$2" "$w" "$2"; }\n'
-            f'MAIN_W={main_w}\nMAIN_H=720\n' + text[start:end] + '\necho "$CVT_W|$MODELINE"\n'
-        )
-        res = subprocess.run(["sh", "-c", snippet], capture_output=True, text=True, timeout=10,
-                             env={"PATH": "/usr/bin:/bin"})
+    def test_forced_mode_keeps_the_exact_width(self, tmp_path, main_w, cvt_w):
+        res, calls = _run_lib(tmp_path, f'MAIN_W={main_w}; MAIN_H=720\nbcm_main_display\n'
+                                        'echo "$MAIN_W $MAIN_H"\n',
+                              ["HDMI-2 connected 1024x600+0+0 (normal) 154mm x 86mm",
+                               "   1024x600 60.00*+"])
         assert res.returncode == 0, res.stderr
-        got_cvt_w, modeline = res.stdout.strip().split("|")
-        assert int(got_cvt_w) == cvt_w
-        fields = modeline.split()
-        assert fields[0] == "93.25" and int(fields[1]) == main_w
-        # hsync start stays past the visible width: a valid mode.
-        assert int(fields[2]) > main_w
-        assert fields[5] == "720" and fields[-2:] == ["-hsync", "+vsync"]
+        assert f"cvt {cvt_w} 720 60" in calls
+        newmode = next(l for l in calls.splitlines() if l.startswith("--newmode"))
+        fields = newmode.split()
+        assert fields[1] == f"{main_w}x720" and int(fields[3]) == main_w
+        assert int(fields[4]) > main_w and fields[7] == "720"
+        assert res.stdout.strip() == f"{main_w} 720"
+        assert _state(tmp_path)["SOURCE"] == "forced"
 
-    @pytest.mark.skipif(shutil.which("sh") is None or shutil.which("awk") is None,
-                        reason="sh/awk not installed")
-    def test_modeline_with_recorded_cvt_output(self, name):
-        # CI has no cvt, so replay the output of a real `cvt 1544 720 60`
-        # (CVT 1.1 timings, same values as libxcvt) and check that the awk
-        # rewrite turns it into a valid 1540x720 mode.
-        text = XINITRCS[name]()
-        start = text.index("CVT_W=$((")
-        end = text.index("NF >= 9 { $2 = w; print }')") + len("NF >= 9 { $2 = w; print }')")
-        snippet = (
-            'cvt() { [ "$1 $2 $3" = "1544 720 60" ] || exit 3; '
-            'echo "# 1544x720 59.92 Hz (CVT) hsync: 44.82 kHz; pclk: 90.00 MHz"; '
-            'echo \'Modeline "1544x720_60.00"   90.00  1544 1616 1776 2008  720 723 733 748 -hsync +vsync\'; }\n'
-            'MAIN_W=1540\nMAIN_H=720\n' + text[start:end] + '\necho "$MODELINE"\n'
-        )
-        res = subprocess.run(["sh", "-c", snippet], capture_output=True, text=True, timeout=10,
-                             env={"PATH": "/usr/bin:/bin"})
-        assert res.returncode == 0, res.stderr
-        fields = res.stdout.split()
-        assert fields[0] == "90.00"
-        assert [int(f) for f in fields[1:9]] == [1540, 1616, 1776, 2008, 720, 723, 733, 748]
-        assert fields[-2:] == ["-hsync", "+vsync"]
+    def test_forced_mode_already_known_is_not_added_again(self, tmp_path):
+        _res, calls = _run_lib(tmp_path, 'MAIN_W=1540; MAIN_H=720\nbcm_main_display\n',
+                               ["HDMI-2 connected 1540x720+0+0 (normal) 0mm x 0mm",
+                                "   1540x720 60.00*+", "HDMI-1 disconnected"])
+        assert "--newmode" not in calls
+        assert "--output HDMI-2 --primary --mode 1540x720 --pos 0x0" in calls
 
-    @pytest.mark.skipif(shutil.which("cvt") is None or shutil.which("sh") is None,
-                        reason="cvt not installed")
-    def test_modeline_with_real_cvt(self, name):
-        text = XINITRCS[name]()
-        start = text.index("CVT_W=$((")
-        end = text.index("NF >= 9 { $2 = w; print }')") + len("NF >= 9 { $2 = w; print }')")
-        snippet = 'MAIN_W=1540\nMAIN_H=720\n' + text[start:end] + '\necho "$MODELINE"\n'
-        res = subprocess.run(["sh", "-c", snippet], capture_output=True, text=True, timeout=10)
+    @pytest.mark.skipif(shutil.which("cvt") is None, reason="cvt not installed")
+    def test_modeline_with_real_cvt(self, tmp_path):
+        snippet = (f'. "{MAIN_DISPLAY_LIB}"\nMAIN_OUTPUT=HDMI-2\n'
+                   'xrandr() { echo "$*" >> "$S/x.log"; }\nbcm_force_mode 1540 720\n'
+                   'cat "$S/x.log"\n')
+        res = subprocess.run(["sh", "-c", snippet], capture_output=True, text=True,
+                             timeout=10, env={"PATH": "/usr/bin:/bin", "S": str(tmp_path)})
+        line = next(l for l in res.stdout.splitlines() if l.startswith("--newmode"))
+        fields = line.split()
+        assert int(fields[3]) == 1540 and int(fields[4]) > 1540 and fields[7] == "720"
+
+    def test_find_touch(self, tmp_path):
+        (tmp_path / "state").mkdir()
+        (tmp_path / "state" / "xinput").write_text(
+            "⎡ Virtual core pointer                    \tid=2\t[master pointer  (3)]\n"
+            "⎜   ↳ SynPS/2 Synaptics TouchPad              \tid=11\t[slave  pointer  (2)]\n"
+            "⎜   ↳ ILITEK ILITEK-TOUCH                     \tid=14\t[slave  pointer  (2)]\n"
+            "⎣ Virtual core keyboard                   \tid=3\t[master keyboard (2)]\n"
+            "    ↳ ILITEK ILITEK-TOUCH                     \tid=15\t[slave  keyboard (3)]\n")
+        res, _calls = _run_lib(tmp_path, 'bcm_find_touch\n', ["HDMI-2 disconnected"])
+        assert res.stdout.strip() == "14"
+        (tmp_path / "state" / "xinput").write_text(
+            "⎜   ↳ SynPS/2 Synaptics TouchPad              \tid=11\t[slave  pointer  (2)]\n")
+        res, _calls = _run_lib(tmp_path, 'bcm_find_touch\n', ["HDMI-2 disconnected"])
+        assert res.returncode == 0 and res.stdout.strip() == ""
+
+    def test_find_touch_by_properties_not_name(self, tmp_path):
+        """A touch controller without "touch" in its name (like the 7"
+        "QDtech MPI5001") is found by its properties; a touchpad is not."""
+        state = tmp_path / "state"
+        state.mkdir()
+        (state / "xinput").write_text(
+            "⎡ Virtual core pointer                    \tid=2\t[master pointer  (3)]\n"
+            "⎜   ↳ Virtual core XTEST pointer              \tid=4\t[slave  pointer  (2)]\n"
+            "⎜   ↳ ELAN0501:00 04F3:3060 Mouse              \tid=10\t[slave  pointer  (2)]\n"
+            "⎜   ↳ Logitech USB Receiver                   \tid=12\t[slave  pointer  (2)]\n"
+            "⎜   ↳ QDtech MPI1001                          \tid=13\t[slave  pointer  (2)]\n")
+        (state / "props-10").write_text("\tlibinput Tapping Enabled (300):\t1\n"
+                                        "\tlibinput Calibration Matrix (301):\t1.0\n")
+        (state / "props-12").write_text("\tlibinput Accel Speed (290):\t0.0\n")
+        (state / "props-13").write_text("\tlibinput Calibration Matrix (301):\t1.0\n")
+        res, _calls = _run_lib(tmp_path, 'bcm_find_touch\n', ["HDMI-2 disconnected"])
+        assert res.stdout.strip() == "13"
+        (state / "props-13").write_text("\tAbs MT Position X (270):\t0\n")
+        res, _calls = _run_lib(tmp_path, 'bcm_find_touch\n', ["HDMI-2 disconnected"])
+        assert res.stdout.strip() == "13"
+
+    def test_backend_reads_what_the_script_wrote(self, tmp_path, monkeypatch):
+        from src.core import display_profile
+        _run_lib(tmp_path, 'bcm_main_display\n',
+                 ["HDMI-2 connected primary 1540x720+0+0 (normal) 0mm x 0mm"])
+        got = display_profile.read_state_file(str(tmp_path / "bcm-display.env"))
+        assert got == {"width": 1540, "height": 720, "output": "HDMI-2",
+                       "mode_source": "xrandr"}
+        monkeypatch.setenv("BCM_DISPLAY_STATE", str(tmp_path / "bcm-display.env"))
+        display_profile.reset()
+        info = display_profile.resolve(None)
+        assert (info["width"], info["height"], info["source"], info["profile"]) == \
+            (1540, 720, "xinitrc", "10")
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="sh not installed")
+class TestSmallDisplayWatchWidth:
+    """small-display-watch.sh: the small window's x offset is the width
+    running on the main panel — 1024 on the 7", 1540 on the 10.1"."""
+
+    def _width(self, tmp_path, xrandr_out, arg="", state=None):
+        text = _read("small-display-watch.sh")
+        body = _function_body(text, "main_width")
+        env = {"PATH": "/usr/bin:/bin", "BCM_DISPLAY_STATE": str(tmp_path / "st.env")}
+        if state is not None:
+            (tmp_path / "st.env").write_text(state)
+        snippet = (f'xrandr() {{ printf "%s\\n" "{xrandr_out}"; }}\n'
+                   f'MAIN_OUTPUT=HDMI-2\nMAIN_W_ARG="{arg}"\n'
+                   'main_width() {\n' + body + '}\nmain_width\n')
+        res = subprocess.run(["sh", "-c", snippet], capture_output=True, text=True,
+                             timeout=10, env=env)
         assert res.returncode == 0, res.stderr
-        fields = res.stdout.split()
-        assert int(fields[1]) == 1540 and int(fields[2]) > 1540 and fields[5] == "720"
+        return res.stdout.strip()
+
+    def test_reads_xrandr_first(self, tmp_path):
+        assert self._width(tmp_path, "HDMI-2 connected primary 1540x720+0+0 (normal)",
+                           arg="1024") == "1540"
+        assert self._width(tmp_path, "HDMI-2 connected 1024x600+0+0 (normal)") == "1024"
+
+    def test_then_argument_state_file_and_7_inch_default(self, tmp_path):
+        off = "HDMI-2 disconnected (normal)"
+        assert self._width(tmp_path, off, arg="1280") == "1280"
+        assert self._width(tmp_path, off, state="MAIN_OUTPUT=HDMI-2\nMAIN_W=1540\n") == "1540"
+        (tmp_path / "st.env").unlink()
+        assert self._width(tmp_path, off) == "1024"
+
+    def test_no_1540_default_left(self):
+        text = _read("small-display-watch.sh")
+        assert '${3:-1540}' not in text and 'MAIN_W_ARG="${3:-}"' in text
+        launch = _function_body(text, "launch_small")
+        assert "MAIN_W=$(main_width)" in launch

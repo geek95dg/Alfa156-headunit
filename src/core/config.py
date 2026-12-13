@@ -848,6 +848,27 @@ class BCMConfig:
         with self._lock:
             set_path(self._data, dotpath, value)
 
+    def unset(self, dotpath: str) -> bool:
+        """Remove a value set at runtime or by the overlay (in memory; call
+        :meth:`save` to persist). An overlay cannot express a removal, so
+        the base value — if the base has one — comes back; a key the base
+        does not have disappears from config/local.yaml on the next save.
+        Returns True if something was removed."""
+        keys = dotpath.split(".")
+        with self._lock:
+            node: Any = self._data
+            for key in keys[:-1]:
+                if not isinstance(node, dict) or key not in node:
+                    return False
+                node = node[key]
+            if not isinstance(node, dict) or keys[-1] not in node:
+                return False
+            del node[keys[-1]]
+            base_value = get_path(self._base, dotpath, _MISSING)
+            if base_value is not _MISSING:
+                set_path(self._data, dotpath, copy.deepcopy(base_value))
+            return True
+
     def _snapshot(self) -> dict:
         """Deep copy of the live data, taken under the lock.
 
