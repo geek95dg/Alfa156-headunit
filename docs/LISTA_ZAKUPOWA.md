@@ -176,9 +176,9 @@ Dwa kosze stalowe wg [`mechanika/kosze_HR1221W_4+3.pdf`](mechanika/kosze_HR1221W
 
 ## B. Ekran 10,1" 1280 × 800
 
-> **Stan w aucie:** dziś jest tam panel 10,1" IPS **1540 × 720** z dotykiem
-> po USB (płytka „10.1" LCD Display-G”) — na nim liczona jest konfiguracja
-> (`display` w `config/bcm_config.yaml`, WDROZENIE_M910Q.md §6.3). Poniższe
+> **Stan w aucie:** dziś 7" 1024 × 600, docelowo panel 10,1" IPS
+> **1540 × 720** z dotykiem po USB (płytka „10.1" LCD Display-G”). BCM sam
+> rozpoznaje ekran (WDROZENIE_M910Q.md §6.3 „Dwa ekrany”). Poniższe
 > monitory 1280 × 800 to alternatywa.
 
 | # | Element — konkretny model | Dlaczego | Szt. | Cena (PLN) | Gdzie |
@@ -192,8 +192,8 @@ Dwa kosze stalowe wg [`mechanika/kosze_HR1221W_4+3.pdf`](mechanika/kosze_HR1221W
 > **Zasilanie ekranu.** Najpierw z portu USB M910q. Jeśli obraz miga przy pełnej
 > jasności (port daje ~0,9 A, ekran ~1,2 A), zasil wejście 5 V z LM2596 (A8,
 > bezpiecznik F9 2 A) — wtedy zmierz pobór ekranu w czuwaniu, bo wlicza się do
-> budżetu postoju (ZB §9.1). Po zamontowaniu ustaw rozdzielczość 1280 × 800
-> w `config/local.yaml` (blok `display`, `WDROZENIE_M910Q.md` §6.3).
+> budżetu postoju (ZB §9.1). Rozdzielczość 1280 × 800 BCM wykryje sam
+> (profil `custom`, `WDROZENIE_M910Q.md` §6.3).
 >
 > **Jasność 350 cd/m²** to typowa wartość dla 10,1" w tej cenie. Panele
 > „sunlight readable” (1000 cd/m²) kosztują kilka razy więcej i są trudno
