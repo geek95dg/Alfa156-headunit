@@ -15,6 +15,7 @@ import threading
 import time
 from typing import Any, Optional
 
+from src.core import display_profile as _display_profile
 from src.core.event_bus import EventBus
 from src.core.fsutil import atomic_write_text, cleanup_stale_tmp
 from src.core.logger import get_logger
@@ -87,20 +88,22 @@ def _aa_panel_size(app_config: Any) -> tuple[int, int]:
 
     The AA screen is fullscreen — no AppBar at the top, NavBar floats over
     the canvas only when summoned by a swipe-up gesture (autohides) — so
-    this is the whole dashboard viewport. Explicit
-    ``display.multimedia.{width,height}`` win over ``display.dashboard``;
-    without a config (or with junk in it) the 7" 1024x600 default applies.
+    this is the whole dashboard viewport: the main screen size in effect
+    (src/core/display_profile.py — detected, or forced by display.profile;
+    an explicit ``display.multimedia/dashboard.{width,height}`` in
+    config/local.yaml still wins in ``auto``). Without a config (or with
+    junk in it) the 7" 1024x600 default applies.
     """
-    def _dim(key: str, default: int) -> int:
-        try:
-            value = int(app_config.get(key, default)) if app_config else default
-        except (TypeError, ValueError):
-            return default
-        return value if 0 < value <= _AA_MAX_DIMENSION else default
-
-    dash_w = _dim("display.dashboard.width", _AA_DEFAULT_PANEL[0])
-    dash_h = _dim("display.dashboard.height", _AA_DEFAULT_PANEL[1])
-    return _dim("display.multimedia.width", dash_w), _dim("display.multimedia.height", dash_h)
+    if not app_config:
+        return _AA_DEFAULT_PANEL
+    try:
+        w, h = _display_profile.panel_size(app_config)
+    except Exception:
+        log.debug("display profile unavailable", exc_info=True)
+        return _AA_DEFAULT_PANEL
+    if not (0 < w <= _AA_MAX_DIMENSION and 0 < h <= _AA_MAX_DIMENSION):
+        return _AA_DEFAULT_PANEL
+    return w, h
 
 
 def aa_fit_name(value: Any) -> str:
@@ -113,9 +116,19 @@ def aa_fit_name(value: Any) -> str:
 
 def _aa_fit_requested(app_config: Any) -> str:
     """``multimedia.aa_fit`` as configured: 'stretch' or 'widescreen'
-    ('crop' is the old name of 'widescreen'); junk → 'stretch'."""
-    return aa_fit_name(app_config.get("multimedia.aa_fit", "") if app_config else "") \
-        or "stretch"
+    ('crop' is the old name of 'widescreen'). Not set (the base config
+    leaves it out) or junk → the main screen profile's default: stretch on
+    the 7" 1024x600 (as before the 10.1" work), widescreen on the 10.1"
+    1540x720 (src/core/display_profile.py)."""
+    if not app_config:
+        return "stretch"
+    configured = aa_fit_name(app_config.get("multimedia.aa_fit", ""))
+    if configured:
+        return configured
+    try:
+        return aa_fit_name(_display_profile.default_for(app_config, "aa_fit")) or "stretch"
+    except Exception:
+        return "stretch"
 
 
 def _aa_fit(app_config: Any) -> str:
@@ -142,6 +155,20 @@ def _aa_int_setting(app_config: Any, key: str, default: int, low: int, high: int
     if not isinstance(value, int) or not low <= value <= high:
         return default
     return value
+
+
+def _aa_default_dpi(app_config: Any) -> int:
+    """``multimedia.aa_dpi`` when the config has none: the main screen
+    profile's (140 on the 7" — the old code default —, 160 on the 10.1")."""
+    if not app_config:
+        return AA_DEFAULT_DPI
+    try:
+        dpi = _display_profile.default_for(app_config, "aa_dpi")
+    except Exception:
+        return AA_DEFAULT_DPI
+    if isinstance(dpi, int) and not isinstance(dpi, bool) and AA_DPI_MIN <= dpi <= AA_DPI_MAX:
+        return dpi
+    return AA_DEFAULT_DPI
 
 
 #: ``multimedia.aa_resolution`` spellings → aasdk VideoResolution codes.
@@ -238,7 +265,7 @@ def aa_geometry(app_config: Any) -> dict:
     fit = _aa_fit(app_config)
     code = _aa_resolution_code(app_config, panel_h)
     frame_w, frame_h = AA_FRAME_SIZES.get(code, AA_FRAME_SIZES[2])
-    dpi_setting = _aa_int_setting(app_config, "multimedia.aa_dpi", AA_DEFAULT_DPI,
+    dpi_setting = _aa_int_setting(app_config, "multimedia.aa_dpi", _aa_default_dpi(app_config),
                                   AA_DPI_MIN, AA_DPI_MAX)
     dpi = max(1, round(dpi_setting * frame_h / AA_DPI_REFERENCE_HEIGHT))
     margin_w = _aa_int_setting(app_config, "multimedia.aa_margin_width", 0,

@@ -15,10 +15,12 @@ class TestBCMConfig:
 
     def test_dot_notation_access(self):
         cfg = BCMConfig(platform_override="x86")
-        # Main panel in the car is 1540x720 (display.dashboard in
-        # config/bcm_config.yaml; the 7" / 10.1" values are a comment).
-        assert cfg.get("display.dashboard.width") == 1540
-        assert cfg.get("display.dashboard.height") == 720
+        # The main panel size is detected (display.profile: auto,
+        # src/core/display_profile.py) — the base config has none.
+        assert cfg.get("display.profile") == "auto"
+        assert cfg.get("display.dashboard.width") is None
+        assert cfg.get("display.dashboard.theme") == "autodelta"
+        assert cfg.get("display.small.width") == 1280
 
     def test_default_value(self):
         cfg = BCMConfig(platform_override="x86")

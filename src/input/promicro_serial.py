@@ -29,7 +29,16 @@ publishes NOTHING:
                              is in a blocking ladder calibration and answers
                              nothing (the OSD backend waits)
     ERR:CMD|ARG|LONG|CHAR|RATE|OFF  → ``promicro.cmd_error`` (code) + debug log
-    SWC:/PANEL:/STALK:/FEAT:/CMD:/BCM v…/HELP text   → debug log only
+    FEAT: SWC PANEL STALK OSD(SWAP) LUX GAUGES …
+                             → ``promicro.features`` (list of the known
+                             feature names, the answer to ``VER?`` which is
+                             sent on every connect: the boot copy of the
+                             line is lost, the CDC port drops what was sent
+                             before it was opened). FEAT PANEL only means
+                             "compiled in" — see src/core/knob_panel.py
+    PANEL: <key>             a press on the knob panel (ladder #2) →
+                             ``promicro.panel_seen`` True (once) + debug log
+    SWC:/STALK:/CMD:/BCM v…/HELP text   → debug log only
 
 Commands to the board (:meth:`ProMicroSerialListener.send_command`) — a
 fixed whitelist, nothing else is ever written (:data:`_COMMAND_RE`):
@@ -132,6 +141,11 @@ LUX_SENSORS = ("BH1750", "VEML7700")
 OSD_STATES = ("ack", "busy", "idle", "stop", "err")
 OSD_KEYS = ("UP", "DN", "TEST", "PWR", "T", "")
 CMD_ERRORS = ("CMD", "ARG", "LONG", "CHAR", "RATE", "OFF")
+#: Feature names the firmware's printVersion() can print (FEAT: line).
+FEATURES = ("SWC", "PANEL", "STALK", "OSD", "OSD_POWER", "LUX", "GAUGES", "LIGHT",
+            "ENCODER", "BUTTONS", "MUSIC")
+#: Key names of the knob panel (PANEL_NAMES in the firmware).
+PANEL_KEYS = ("VOL+", "VOL-", "PLAY", "NEXT", "PREV", "MUTE", "PICKUP", "HANGUP", "VOICE")
 
 _LUX_RE = re.compile(r"(0|[1-9][0-9]{0,5})\.([0-9])")
 _LUXSENS_RE = re.compile(r"(?:(BH1750)@0x(23|5C)|(VEML7700)@0x(10)|(NONE))")
@@ -154,6 +168,29 @@ _COMMAND_RE = re.compile(
 
 
 # ── pure helpers (tested directly) ─────────────────────────────────────────
+
+
+def parse_features(payload: str) -> list[str]:
+    """``FEAT:`` payload → the known feature names, in order, without
+    duplicates (``OSD(SWAP)`` counts as ``OSD``). Unknown words are
+    skipped; a payload with none of the known names raises ValueError."""
+    out: list[str] = []
+    for word in payload.split()[:32]:
+        name = word[:-len("(SWAP)")] if word.endswith("(SWAP)") else word
+        if name in FEATURES and name not in out:
+            out.append(name)
+    if not out:
+        raise ValueError("no known feature")
+    return out
+
+
+def parse_panel_key(payload: str) -> str:
+    """``PANEL:`` payload (`` VOL+`` or `` PLAY (dlugo) -> SLEEP``) → the
+    key name; ValueError for anything else (e.g. the calibration texts)."""
+    words = payload.split()
+    if not words or words[0] not in PANEL_KEYS:
+        raise ValueError("not a panel key")
+    return words[0]
 
 
 def parse_lux(payload: str) -> float:
@@ -302,7 +339,8 @@ class ProMicroSerialListener:
     (float lx), ``promicro.lux_sensor`` (str, "" = none), ``promicro.gauge``
     ({f, t, v} raw), ``vehicle.gauge_ratio`` ({fuel, coolant, supply_v}),
     ``arduino.light_level`` (int, LIGHT:), ``promicro.osd`` ({state, key,
-    n}), ``promicro.busy`` (bool), ``promicro.cmd_error`` (str code).
+    n}), ``promicro.busy`` (bool), ``promicro.cmd_error`` (str code),
+    ``promicro.features`` (list of str), ``promicro.panel_seen`` (True).
     """
 
     def __init__(self, event_bus: EventBus, config: Any = None, *,
@@ -321,6 +359,8 @@ class ProMicroSerialListener:
         self._busy = False
         self._busy_since: Optional[float] = None
         self._lux_sensor: Optional[str] = None
+        self._features: Optional[list] = None
+        self._panel_seen = False
         self._noise_log = _LogLimiter(clock, NOISE_LOG_S)
         self._lost_log = _LogLimiter(clock, LOST_LOG_S)
         self._connected_log = _LogLimiter(clock, LOST_LOG_S)
@@ -526,6 +566,9 @@ class ProMicroSerialListener:
             # (whitelisted, host rate limit; the extra "LUX: zakres" text
             # line of the reply is dropped by the parser as noise).
             self.send_command("LUX?")
+            # The FEAT: line (which features the firmware has, e.g. the knob
+            # panel ladder) is printed at boot too, and lost the same way.
+            self.send_command("VER?")
             opened_at = self._clock()
             discard = False
             try:
@@ -610,7 +653,24 @@ class ProMicroSerialListener:
                     raise ValueError("unknown ERR code")
                 self._noise_log(log.debug, "Pro Micro refused a command: ERR:%s", code)
                 self._bus.publish("promicro.cmd_error", code)
-            elif head in ("SWC", "PANEL", "STALK", "FEAT", "CMD", "ADC", "LUXDBG"):
+            elif head == "FEAT":
+                feats = parse_features(payload)
+                if feats != self._features:
+                    log.info("Pro Micro features: %s", " ".join(feats))
+                self._features = feats
+                self._bus.publish("promicro.features", list(feats))
+            elif head == "PANEL":
+                log.debug("Pro Micro: %r", line[:LOG_TEXT_MAX])
+                try:
+                    parse_panel_key(payload)
+                except ValueError:
+                    pass                       # calibration / threshold text
+                else:
+                    if not self._panel_seen:
+                        self._panel_seen = True
+                        log.info("Pro Micro: knob panel key pressed — panel present")
+                        self._bus.publish("promicro.panel_seen", True)
+            elif head in ("SWC", "STALK", "CMD", "ADC", "LUXDBG"):
                 log.debug("Pro Micro: %r", line[:LOG_TEXT_MAX])
             else:
                 raise ValueError("unknown line")

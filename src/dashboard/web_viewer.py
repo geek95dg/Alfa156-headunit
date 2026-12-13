@@ -59,6 +59,8 @@ from src.audio import voice_announce as _voice
 from src.audio import tts as _tts
 from src.weather.weather import valid_coords
 from src.dashboard import ui_scale as _ui_scale
+from src.core import display_profile as _display_profile
+from src.core import knob_panel as _knob_panel
 
 log = get_logger("web_viewer")
 
@@ -251,6 +253,64 @@ def _aa_view(cfg: Any, running: Any = None) -> dict:
     except Exception:
         log.debug("aa_view unavailable", exc_info=True)
         return dict(_AA_VIEW_FULL)
+
+
+# ── Main screen profile (src/core/display_profile.py) ────────────────────
+
+#: Where the main screen size came from (display_profile.resolve "source").
+_DISPLAY_SOURCES = ("kiosk", "xinitrc", "drm", "config", "profile", "default")
+#: The settings POST /api/display accepts (display_profile.PROFILE_SETTINGS).
+_DISPLAY_SETTINGS = _display_profile.PROFILE_SETTINGS
+#: Keys "Przywróć domyślne dla ekranu" removes from the config (they come
+#: back as the profile's defaults): the owner's own picks and a legacy
+#: explicit size from an old config/local.yaml.
+_DISPLAY_RESET_KEYS = (
+    _ui_scale.CONFIG_KEY, "multimedia.aa_fit", "multimedia.aa_dpi",
+    "display.dashboard.width", "display.dashboard.height",
+    "display.multimedia.width", "display.multimedia.height",
+)
+
+
+def _display_summary(cfg: Any, bus: Any) -> dict:
+    """Settings → "Ekran" and the kiosk: the main screen in effect, what the
+    detection saw, the knob panel. Only whitelisted values and ints — never
+    raises (a broken config shows the 7" default)."""
+    try:
+        info = _display_profile.resolve(cfg)
+    except Exception:
+        log.debug("display profile unavailable", exc_info=True)
+        info = {"setting": "auto", "profile": "7", "width": 1024, "height": 600,
+                "source": "default", "detected": None, "explicit": False}
+    det = info.get("detected")
+    detected = None
+    if isinstance(det, dict):
+        detected = {"width": int(det.get("width", 0)), "height": int(det.get("height", 0)),
+                    "source": det.get("source") if det.get("source") in _DISPLAY_SOURCES else ""}
+    try:
+        knob = _knob_panel.state(cfg, bus, info.get("profile"))
+    except Exception:
+        knob = {"present": False, "setting": "auto", "reason": "error", "features": None}
+    ui_set = False
+    try:
+        ui_set = _ui_scale.parse_ui_scale(cfg.get(_ui_scale.CONFIG_KEY)) is not None \
+            if cfg is not None else False
+    except Exception:
+        ui_set = False
+    return {
+        "setting": info.get("setting") if info.get("setting") in _DISPLAY_SETTINGS else "auto",
+        "profile": info.get("profile") if info.get("profile") in ("7", "10", "custom") else "custom",
+        "width": int(info.get("width", 1024)),
+        "height": int(info.get("height", 600)),
+        "source": info.get("source") if info.get("source") in _DISPLAY_SOURCES else "default",
+        "detected": detected,
+        "explicit": info.get("explicit") is True,
+        "ui_scale": _ui_scale.ui_scale_from_config(cfg),
+        "ui_scale_auto": not ui_set,
+        "knob_panel": knob.get("present") is True,
+        "knob_panel_setting": knob.get("setting") if knob.get("setting") in _knob_panel.SETTINGS
+        else "auto",
+        "knob_panel_reason": str(knob.get("reason") or "")[:16],
+    }
 
 
 def _available_languages() -> tuple:
@@ -2108,7 +2168,7 @@ _READONLY_ENDPOINTS = frozenset({
     "bt_pairing_status", "api_radio_status", "api_phone_contacts",
     "api_phone_history", "api_phone_status", "api_trip_route", "api_debug_weather",
     "api_tracking_trips", "api_tracking_trip_gpx", "trips_page", "ws_data_handler",
-    "api_fuel_log",
+    "api_fuel_log", "api_display_get",
 })
 #: GET views deliberately kept OFF the readonly allow-list (documentation,
 #: and the test that every GET view is classified): /ws/input injects keys
@@ -2814,6 +2874,10 @@ class WebViewer:
             # from the running autoapp's (keeps the "restart AA" hint true
             # after a restart from A2 / the watchdog).
             "aa_restart_needed": self._aa_restart_needed(),
+            # The knob panel (src/core/knob_panel.py): the Audio screen shows
+            # its "turn the knob" hint only when it is there. Changes when
+            # the Pro Micro answers VER? or the first panel key is pressed.
+            "knob_panel": self._knob_panel_present(),
             "lte_connected": _val("lte.connected", False),
             # src/network/lte.py publishes lte.signal (0-5 bars); the old
             # lte.signal_strength key was never published, so this was 0.
@@ -3105,6 +3169,18 @@ class WebViewer:
             out = {"fit": "stretch", "resolution": "720p", "dpi": 140}
         out["restart_needed"] = self._aa_restart_needed()
         return out
+
+    def _display_info(self) -> dict:
+        """Settings → "Ekran": the main screen profile in effect."""
+        return _display_summary(self._config, self._event_bus)
+
+    def _knob_panel_present(self) -> bool:
+        try:
+            profile = _display_profile.resolve(self._config).get("profile")
+            return _knob_panel.state(self._config, self._event_bus, profile).get("present") is True
+        except Exception:
+            log.debug("knob panel state unavailable", exc_info=True)
+            return False
 
     def _aa_canvas_size(self) -> tuple[int, int]:
         """AA canvas size — the one Xvfb, the MJPEG capture and touch use.
@@ -3656,7 +3732,88 @@ class WebViewer:
                 # Settings → "Obraz Android Auto" (saved values + whether AA
                 # needs a restart to apply them).
                 "aa_settings": viewer._aa_settings(),
+                # Settings → "Ekran" (detected / forced main screen profile)
+                # and the knob panel.
+                "display": viewer._display_info(),
             })
+
+        # --- Main screen profile (src/core/display_profile.py) ---
+
+        @app.route("/api/display", methods=["GET"])
+        def api_display_get():
+            return jsonify(viewer._display_info())
+
+        @app.route("/api/display/viewport", methods=["POST"])
+        def api_display_viewport():
+            """The kiosk's window size (CSS px x devicePixelRatio): the
+            first-choice source of the main screen size. Kiosk only
+            (loopback + loopback Host/Origin): a browser on the network
+            must not resize the head unit's AA. Kept in memory only.
+            Answers with the screen info, so the page can apply a changed
+            default interface scale at once."""
+            if not _kiosk_request(request.remote_addr, request.host,
+                                  request.headers.get("Origin")):
+                viewer._log_refusal(str(request.remote_addr)[:64], request.method,
+                                    request.path, "loopback_only",
+                                    "only the head unit's own screen reports its size")
+                return jsonify({"ok": False, "error": "forbidden"}), 403
+            data = request.get_json(silent=True)
+            if not isinstance(data, dict):
+                return jsonify({"ok": False, "error": "expected a JSON object"}), 400
+            before = viewer._display_info()
+            size = _display_profile.report_viewport(data.get("width"), data.get("height"),
+                                                    data.get("dpr", 1))
+            if size is None:
+                return jsonify({"ok": False, "error": "width/height out of range"}), 400
+            info = viewer._display_info()
+            if viewer._event_bus and (before.get("profile"), before.get("width"),
+                                      before.get("height")) != (info["profile"], info["width"],
+                                                                info["height"]):
+                log.info("Main screen: %dx%d from the kiosk → profile %s",
+                         info["width"], info["height"], info["profile"])
+                viewer._event_bus.publish("display.profile", dict(info))
+            return jsonify({"ok": True, "display": info})
+
+        @app.route("/api/display", methods=["POST"])
+        def api_display_set():
+            """Settings → "Ekran": ``{"profile": "auto"|"7"|"10"|"custom",
+            "reset": bool}``. ``reset`` also removes the owner's own
+            interface scale, AA fit / DPI and a legacy explicit width/height
+            (config/local.yaml), so the profile's defaults apply. Saved to
+            config/local.yaml; the kiosk gets the new interface scale through
+            config.changed. AA keeps running — Settings offers its restart."""
+            cfg = viewer._config
+            if cfg is None:
+                return jsonify({"ok": False, "error": "no config"}), 500
+            data = request.get_json(silent=True)
+            if not isinstance(data, dict):
+                return jsonify({"ok": False, "error": "expected a JSON object"}), 400
+            profile = data.get("profile")
+            reset = data.get("reset", False)
+            if not isinstance(profile, str) or profile not in _DISPLAY_SETTINGS:
+                return jsonify({"ok": False, "error": "profile must be one of "
+                                f"{list(_DISPLAY_SETTINGS)}", "key": "profile"}), 400
+            if not isinstance(reset, bool):
+                return jsonify({"ok": False, "error": "reset must be true or false",
+                                "key": "reset"}), 400
+            cfg.set(_display_profile.PROFILE_KEY, profile)
+            removed = []
+            if reset:
+                unset = getattr(cfg, "unset", None)
+                for key in _DISPLAY_RESET_KEYS:
+                    try:
+                        if callable(unset) and unset(key):
+                            removed.append(key)
+                    except Exception:
+                        log.debug("unset %s failed", key, exc_info=True)
+            persisted = _save_config(cfg, "display profile")
+            info = viewer._display_info()
+            if viewer._event_bus:
+                viewer._event_bus.publish("config.changed", {"ui_scale": info["ui_scale"],
+                                                             "display_profile": profile})
+                viewer._event_bus.publish("display.profile", dict(info))
+            return jsonify({"ok": True, "persisted": persisted, "display": info,
+                            "removed": removed, "aa_settings": viewer._aa_settings()})
 
         @app.route("/api/config", methods=["POST"])
         def api_config_set():

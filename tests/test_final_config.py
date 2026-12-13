@@ -168,23 +168,47 @@ class TestFinalContent:
         assert cfg.get("multimedia.aa_auto_restart") is True
         assert cfg.get("swc.mapping.mute") == ["SWC_VOICE", "SWC2_MUTE"]
 
-    def test_screen_is_1540x720_with_the_other_panels_in_comments(self):
+    def test_screen_is_detected_not_hard_coded(self):
+        """The same config runs the 7" 1024x600 car and the 10.1" 1540x720
+        one: no panel size, interface scale, AA fit or AA DPI in the base —
+        they come from the detected screen (src/core/display_profile.py);
+        what the owner sets in Settings (local.yaml) still wins."""
         cfg = _load()
+        assert cfg.get("display.profile") == "auto"
         for key in ("dashboard", "multimedia"):
-            assert (cfg.get(f"display.{key}.width"), cfg.get(f"display.{key}.height")) == (1540, 720)
+            assert cfg.get(f"display.{key}.width") is None
+            assert cfg.get(f"display.{key}.height") is None
+        assert cfg.get("display.dashboard.ui_scale") is None
+        assert cfg.get("multimedia.aa_fit") is None
+        assert cfg.get("multimedia.aa_dpi") is None
+        assert cfg.get("arduino.promicro.panel") == "auto"
         text = FINAL.read_text(encoding="utf-8")
-        # 7" and 10,1" values stay next to all four keys.
-        assert text.count('# 7": 1024    10,1" 1280x800: 1280') == 2
-        assert text.count('# 7": 600     10,1" 1280x800: 800') == 2
+        assert "profile: auto (domyślnie) | 7 | 10 | custom" in text
+        assert "/tmp/bcm-display.env" in text and "/sys/class/drm" in text
+
+    def test_car_on_the_7_inch_screen_runs_as_before(self):
+        """Nothing detected or the 7" detected: exactly the pre-10.1"
+        behaviour (ui 1.0, AA stretch on a 1024x600 canvas, DPI 140)."""
+        from src.core import display_profile
+        from src.dashboard.ui_scale import ui_scale_from_config
+        from src.multimedia.openauto import aa_geometry
+        for report in (None, (1024, 600)):
+            display_profile.reset()
+            if report:
+                display_profile.report_viewport(*report)
+            cfg = _load()
+            assert ui_scale_from_config(cfg) == 1.0
+            geo = aa_geometry(cfg)
+            assert geo["fit"] == "stretch" and geo["canvas"] == (1024, 600)
+            assert geo["margin"] == (0, 0) and geo["dpi"] == 140 and geo["resolution"] == 2
 
     def test_car_ui_scale_and_android_auto_fit(self):
+        from src.core import display_profile
         from src.dashboard.ui_scale import UI_SCALE_MAX, UI_SCALE_MIN, ui_scale_from_config
         from src.multimedia.openauto import aa_geometry
+        display_profile.report_viewport(1540, 720)          # the 10.1" screen
         cfg = _load()
-        assert cfg.get("display.dashboard.ui_scale") == 1.1
         assert UI_SCALE_MIN <= ui_scale_from_config(cfg) == 1.1 <= UI_SCALE_MAX
-        assert cfg.get("multimedia.aa_fit") == "widescreen"
-        assert cfg.get("multimedia.aa_dpi") == 160
         assert cfg.get("multimedia.aa_resolution") == "720p"     # known good
         geo = aa_geometry(cfg)
         assert geo["fit"] == "widescreen"

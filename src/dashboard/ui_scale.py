@@ -10,6 +10,11 @@ The value must already be known at the first paint: the kiosk's Chromium
 profile (and with it localStorage) is wiped at every start, so the web viewer
 writes it into ``<html data-ui-scale="…">`` when it serves index.html
 (:func:`inject_into_html`). Only a validated float ever reaches the page.
+
+The base config leaves the key out: then the main screen profile decides
+(src/core/display_profile.py): 1.0 on the 7" 1024x600 (as before the
+10.1" work), 1.1 on the 10.1" 1540x720 ("bigger buttons"). A value the owner
+picks in Settings is saved to config/local.yaml and wins on any screen.
 """
 
 from __future__ import annotations
@@ -46,17 +51,28 @@ def parse_ui_scale(value: Any) -> float | None:
     return round(number, 2)
 
 
+def profile_default(cfg: Any) -> float:
+    """The main screen profile's scale (1.0 on 7", 1.1 on 10.1"). Never
+    raises."""
+    try:
+        from src.core import display_profile
+        parsed = parse_ui_scale(display_profile.default_for(cfg, "ui_scale"))
+    except Exception:
+        return UI_SCALE_DEFAULT
+    return UI_SCALE_DEFAULT if parsed is None else parsed
+
+
 def ui_scale_from_config(cfg: Any) -> float:
-    """The configured scale, or the default for a missing / hand-edited bad
-    value. Never raises."""
+    """The configured scale; the screen profile's default for a missing /
+    hand-edited bad value. Never raises."""
     if cfg is None:
         return UI_SCALE_DEFAULT
     try:
-        value = cfg.get(CONFIG_KEY, UI_SCALE_DEFAULT)
+        value = cfg.get(CONFIG_KEY, None)
     except Exception:
         return UI_SCALE_DEFAULT
     parsed = parse_ui_scale(value)
-    return UI_SCALE_DEFAULT if parsed is None else parsed
+    return profile_default(cfg) if parsed is None else parsed
 
 
 def inject_into_html(html: str, scale: float) -> str:

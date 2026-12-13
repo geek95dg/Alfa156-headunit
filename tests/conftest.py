@@ -27,6 +27,22 @@ def no_bluetooth_hardware(monkeypatch):
     )
 
 
+@pytest.fixture(autouse=True)
+def no_display_detection(monkeypatch, tmp_path_factory):
+    """Keep the main screen detection (src/core/display_profile.py) away
+    from this machine: no kiosk report, no /tmp/bcm-display.env, an empty
+    /sys/class/drm. Without a config size every test then sees the 7"
+    1024x600 default, as before the detection existed. Tests of the
+    detection itself point the two variables at their own files."""
+    from src.core import display_profile
+    empty = tmp_path_factory.mktemp("no-drm")
+    monkeypatch.setenv("BCM_DISPLAY_STATE", str(empty / "bcm-display.env"))
+    monkeypatch.setenv("BCM_DRM_ROOT", str(empty))
+    display_profile.reset()
+    yield
+    display_profile.reset()
+
+
 class OpenAutoSandbox:
     """Stand-in for subprocess, sleeping and kill() inside openauto.py.
 
