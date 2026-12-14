@@ -2939,6 +2939,10 @@ class WebViewer:
             # its instant "ringing" overlay when it failed. None = no dial yet.
             "bt_dial_result": _dial_result_summary(_val("bt.dial_result")),
             "aa_status": _val("multimedia.openauto_status", "unavailable"),
+            # Why AA failed, from OpenAutoController ({"reason": ..., and on
+            # give-up "exit_code"/"crashes"}; None = nothing known). A2 shows
+            # the translated hint (i18n aa_err_<reason>) in its failed badge.
+            "aa_error": _val("multimedia.openauto_error"),
             "aa_available": _val("multimedia.openauto_status", "unavailable") in (
                 "running", "connected", "restarting"),
             "aa_auto_restart": _val("multimedia.aa_auto_restart",

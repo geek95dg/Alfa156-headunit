@@ -70,7 +70,8 @@ const ctx = {
     document: { getElementById: el },
     App: {
         registerScreen: (name, r) => { renderer = r; },
-        t: (k, fb) => fb || k,
+        // One translated aa_err_* hint; others fall back (fb "" -> key).
+        t: (k, fb) => (k === "aa_err_bt_rfcomm_busy" ? "BT busy hint" : fb || k),
         navCycleNext: () => appCalls.push("navCycleNext"),
         showNavBar: () => appCalls.push("showNavBar"),
     },
@@ -138,7 +139,17 @@ assert.strictEqual(changed(), false, "running→connected must not reconnect");
 renderer.update({ ...data, aa_status: "restarting" });
 advance(1000);
 assert.strictEqual(changed(), false);
-assert.ok(el("aa-status-badge").innerHTML.includes("Restarting"));
+assert.ok(el("aa-status-badge").innerHTML.includes("Restartowanie"));
+// Failed with a known reason (multimedia.openauto_error): the hint replaces
+// the generic message; an unknown reason keeps the generic one. A change of
+// the reason alone re-renders, but never reconnects the stream.
+renderer.update({ ...data, aa_status: "failed", aa_error: { reason: "nope" } });
+assert.ok(el("aa-status-badge").innerHTML.includes("Android Auto nie działa"));
+assert.ok(el("aa-placeholder-msg").textContent.includes("przestało działać"));
+renderer.update({ ...data, aa_status: "failed", aa_error: { reason: "bt_rfcomm_busy" } });
+assert.strictEqual(el("aa-placeholder-msg").textContent, "BT busy hint");
+advance(1000);
+assert.strictEqual(changed(), false, "a new error reason must not reconnect");
 renderer.update({ ...data, aa_status: "running" });           // restarting → running
 advance(400);
 assert.strictEqual(changed(), true, "restarting→running must reconnect");
