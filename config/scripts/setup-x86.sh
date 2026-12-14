@@ -1074,6 +1074,10 @@ install -m 0644 "$BCM_DIR/config/systemd/ofono.service.d/10-bcm-hfp-only.conf" \
 install -d /etc/wireplumber/wireplumber.conf.d
 install -m 0644 "$BCM_DIR/config/wireplumber/wireplumber.conf.d/51-bcm-hfp-ofono.conf" \
     /etc/wireplumber/wireplumber.conf.d/51-bcm-hfp-ofono.conf
+# Phone music at full level: A2DP stream volume no longer tied to AVRCP
+# (BCM follows the phone slider itself, see 52-bcm-bt-volume.conf).
+install -m 0644 "$BCM_DIR/config/wireplumber/wireplumber.conf.d/52-bcm-bt-volume.conf" \
+    /etc/wireplumber/wireplumber.conf.d/52-bcm-bt-volume.conf
 systemctl enable ofono 2>/dev/null || true
 # Fresh install: the user's PipeWire/WirePlumber pick up the drop-in and the
 # D-Bus policy at the reboot this script ends with. Restarting them now
