@@ -808,9 +808,65 @@ A1_COOLANT_FRESH_S = 60.0
 A1_GAUGE_FRESH_S = 15.0
 
 
+#: A1 bar colour zones (config ``a1_gauges.*``), used when a value is
+#: missing or invalid. Coolant °C for the 1.9 JTD (thermostat ~88 °C); the
+#: 100/105 pair matches the A5 service card (components/live.js JUDGE).
+A1_ZONE_DEFAULTS: dict = {
+    "fuel_amber_margin_pct": 12.0,       # amber up to reserve + this
+    "coolant_cold_below_c": 60.0,        # blue
+    "coolant_warming_below_c": 80.0,     # cyan
+    "coolant_warn_above_c": 100.0,       # amber
+    "coolant_hot_above_c": 105.0,        # red + pulsing icon
+}
+
+
+def a1_gauge_zones(config: Any) -> dict:
+    """Colour thresholds of the A1 bars from ``a1_gauges.*`` in the config.
+
+    Returns ``{"fuel_amber_margin_pct", "coolant_cold_below_c", ...}`` as
+    floats. Any value that is not a number (bools included), out of range
+    (margin 0–40 points, coolant -20–140 °C) or a coolant set that is not
+    strictly increasing (cold < warming < warn < hot) → all defaults, with a
+    warning, so one typo never leaves the bars half-configured.
+    """
+    out = dict(A1_ZONE_DEFAULTS)
+    if config is None:
+        return out
+    keys = {
+        "fuel_amber_margin_pct": ("a1_gauges.fuel.amber_margin_pct", 0.0, 40.0),
+        "coolant_cold_below_c": ("a1_gauges.coolant.cold_below_c", -20.0, 140.0),
+        "coolant_warming_below_c": ("a1_gauges.coolant.warming_below_c", -20.0, 140.0),
+        "coolant_warn_above_c": ("a1_gauges.coolant.warn_above_c", -20.0, 140.0),
+        "coolant_hot_above_c": ("a1_gauges.coolant.hot_above_c", -20.0, 140.0),
+    }
+    try:
+        raw = {name: config.get(path, None) for name, (path, _lo, _hi) in keys.items()}
+    except Exception:
+        return out
+    bad = []
+    for name, (path, lo, hi) in keys.items():
+        v = raw[name]
+        if v is None:
+            continue                      # not set: keep the default
+        if isinstance(v, bool) or not isinstance(v, (int, float)) \
+                or not math.isfinite(v) or not lo <= v <= hi:
+            bad.append(f"{path}={v!r}")
+            continue
+        out[name] = float(v)
+    order = [out["coolant_cold_below_c"], out["coolant_warming_below_c"],
+             out["coolant_warn_above_c"], out["coolant_hot_above_c"]]
+    if not bad and any(a >= b for a, b in zip(order, order[1:])):
+        bad.append("a1_gauges.coolant: progi muszą rosnąć (cold < warming < warn < hot)")
+    if bad:
+        log.warning("a1_gauges: nieprawidłowe progi (%s) — przyjmuję domyślne", "; ".join(bad))
+        return dict(A1_ZONE_DEFAULTS)
+    return out
+
+
 def _a1_gauges(fuel_last: Any, coolant_last: Any, simulation: bool,
                fuel_log: Any, now: float, reserve_pct: Optional[float] = None,
-               coolant_gauge_last: Any = None, coolant_gauge_state: Any = None) -> dict:
+               coolant_gauge_last: Any = None, coolant_gauge_state: Any = None,
+               zones: Optional[dict] = None) -> dict:
     """The A1 side bars → ``data.a1_gauges``.
 
     ``fuel_last``/``coolant_last`` are ``EventBus.get_last()`` results
@@ -830,6 +886,10 @@ def _a1_gauges(fuel_last: Any, coolant_last: Any, simulation: bool,
     ``reserve_pct``: the reserve (fuel_sender.reserve_litres of the tank,
     Alfa 156: 8 of 63 l ≈ 13 %) — the bar's red zone and tick. None = the
     screen's own 15 %.
+
+    ``zones``: ``a1_gauge_zones()`` (None = its defaults). Adds
+    ``fuel["amber_pct"]`` (reserve + margin: amber below it, green above)
+    and ``coolant["zones"]`` = ``{cold, warming, warn, hot}`` in °C.
 
     Coolant: ``obd.coolant_temp`` (K-Line) when fresh, else
     ``coolant_gauge_last`` (``vehicle.coolant_temp`` from the gauge tap,
@@ -885,6 +945,12 @@ def _a1_gauges(fuel_last: Any, coolant_last: Any, simulation: bool,
             cal = coolant_gauge_state.get("calibration") \
                 if isinstance(coolant_gauge_state, dict) else None
             coolant = {"source": "gauge", "c": round(gtemp), "approx": cal != "full"}
+
+    z = zones if isinstance(zones, dict) else A1_ZONE_DEFAULTS
+    low = fuel["reserve_pct"] if fuel["reserve_pct"] is not None else 15.0
+    fuel["amber_pct"] = round(low + z["fuel_amber_margin_pct"], 1)
+    coolant["zones"] = {"cold": z["coolant_cold_below_c"], "warming": z["coolant_warming_below_c"],
+                        "warn": z["coolant_warn_above_c"], "hot": z["coolant_hot_above_c"]}
     return {"fuel": fuel, "coolant": coolant}
 
 
@@ -2724,6 +2790,14 @@ class WebViewer:
         if injector is not None:
             injector.stop()
 
+    def _a1_zones(self) -> dict:
+        """``a1_gauge_zones(config)``, read once (the thresholds live only in
+        the YAML; a change needs a restart like the rest of the config)."""
+        zones = getattr(self, "_a1_zones_cache", None)
+        if zones is None:
+            zones = self._a1_zones_cache = a1_gauge_zones(self._config)
+        return zones
+
     def _reserve_pct(self) -> Optional[float]:
         """The fuel reserve as % of the tank (fuel_sender.*), for the A1 bar."""
         if self._config is None:
@@ -2836,7 +2910,8 @@ class WebViewer:
             "a1_gauges": _a1_gauges(
                 bus.get_last("obd.fuel_level"), bus.get_last("obd.coolant_temp"),
                 _simulation, _fuel_summary, _now, self._reserve_pct(),
-                bus.get_last(_coolant_gauge.TOPIC_TEMP), _val(_coolant_gauge.TOPIC_STATE)),
+                bus.get_last(_coolant_gauge.TOPIC_TEMP), _val(_coolant_gauge.TOPIC_STATE),
+                self._a1_zones()),
             # Settings → "Wskaźniki" (Pro Micro gauge tap): fuel points and
             # the coolant calibration; None while neither module runs.
             "gauges": _gauges_summary(_val("vehicle.fuel_gauge"),

@@ -167,6 +167,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "a1_estimate": "szac.",
         "a1_demo": "demo",
         "a1_reserve": "rezerwa",
+        "a1_hot": "przegrzanie!",
         "fuel_in_reserve": "REZERWA — zatankuj",
         "fuel_to_reserve": "do rezerwy ({l} l): ~{km} km",
         # A5 / A7 live readings (components/live.js)
@@ -1351,6 +1352,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "a1_estimate": "est.",
         "a1_demo": "demo",
         "a1_reserve": "reserve",
+        "a1_hot": "overheating!",
         "fuel_in_reserve": "RESERVE — refuel",
         "fuel_to_reserve": "to reserve ({l} l): ~{km} km",
         # A5 / A7 live readings (components/live.js)

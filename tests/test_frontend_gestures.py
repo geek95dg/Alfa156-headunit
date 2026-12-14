@@ -677,8 +677,9 @@ def test_spectrum_strip_in_chromium():
 
 @pytest.mark.timeout(150)
 def test_a1_gauges_in_chromium():
-    """A1 side bars at 1024x600: beside the media card, readable, no
-    horizontal scroll, grey without a source (see the harness)."""
+    """A1 side bars at 1024x600 and 1540x720: beside the media card,
+    readable, no horizontal scroll, grey without a source, colour by level
+    per theme, pulsing icon only when critical (see the harness)."""
     res = subprocess.run([NODE, str(JS / "a1_gauges_browser_smoke.js")],
                          capture_output=True, text=True, timeout=120)
     out = res.stdout.strip()

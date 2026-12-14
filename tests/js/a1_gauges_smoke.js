@@ -1,10 +1,12 @@
 // screens/main.js A1 side bars for tests/test_frontend_gestures.py: the pure
 // view() that maps data.a1_gauges to fill / colour / text, and the HTML the
 // three themes render. Checked: no source → grey "brak danych" and an empty
-// bar (never the old 50 % / 0 °C payload defaults); fuel zones (< 15 % red,
-// < 25 % amber); the refuel-log estimate is marked "szac." with litres;
-// demo data is marked "demo"; coolant zones (< 60 °C blue, 80–100 green,
-// 100–105 amber, > 105 red) and the 40–130 °C bar scale; garbage payloads.
+// bar (never the old 50 % / 0 °C payload defaults); fuel levels (below the
+// reserve "bad" + "rezerwa", below reserve + 12 "warn", else "ok"); the
+// refuel-log estimate is marked "szac." with litres; demo data is marked
+// "demo"; coolant levels (< 60 °C cold, < 80 warming, 80–100 ok, 100–105
+// warn, > 105 bad + "przegrzanie!") and the 40–130 °C bar scale; thresholds
+// from the payload (config a1_gauges.*) override the defaults; garbage.
 // Plain node + assert in a vm with DOM stubs. Prints "ok" on success.
 "use strict";
 const assert = require("assert");
@@ -58,11 +60,19 @@ for (const g of [undefined, {}, { source: "none", c: 90 }, { source: "sensor", c
 
 // ── fuel ─────────────────────────────────────────────────────────────────
 let v = view("fuel", { source: "sensor", pct: 62 });
-assert.deepStrictEqual([v.fill, v.value, v.note, v.state, v.color], [62, "62%", "", "ok", null]);
+assert.deepStrictEqual([v.fill, v.value, v.note, v.state, v.level], [62, "62%", "", "ok", "ok"]);
 v = view("fuel", { source: "sensor", pct: 20 });
-assert.strictEqual(v.color, "#f59e0b", "amber below 25 %");
+assert.strictEqual(v.level, "warn", "amber below 27 % (15 + 12)");
+v = view("fuel", { source: "sensor", pct: 10 });
+assert.deepStrictEqual([v.level, v.state, v.note], ["bad", "low", "rezerwa"]);
 v = view("fuel", { source: "sensor", pct: 14 });
-assert.deepStrictEqual([v.color, v.state], ["#ef4444", "low"]);
+assert.deepStrictEqual([v.level, v.state], ["bad", "low"]);
+// amber_pct from the payload (reserve + config margin)
+v = view("fuel", { source: "sensor", pct: 30, reserve_pct: 12.7, amber_pct: 32.7 });
+assert.strictEqual(v.level, "warn");
+v = view("fuel", { source: "sensor", pct: 30, reserve_pct: 12.7, amber_pct: 5 });
+assert.strictEqual(v.level, "ok", "amber below the reserve is nonsense → 12.7 + 12");
+assert.strictEqual(view("fuel", { source: "stale" }).level, "none");
 v = view("fuel", { source: "sensor", pct: 140 });
 assert.strictEqual(v.fill, 100, "clamped");
 v = view("fuel", { source: "estimate", pct: 40, litres: 23.4 });
@@ -80,13 +90,24 @@ assert.strictEqual(v.note, "demo");
 
 // ── coolant ──────────────────────────────────────────────────────────────
 const zone = (c) => view("coolant", { source: "sensor", c });
-assert.deepStrictEqual([zone(30).color, zone(30).state], ["#3b82f6", "cold"]);
-assert.strictEqual(zone(59).state, "cold");
-assert.strictEqual(zone(70).state, "warming");
-assert.deepStrictEqual([zone(90).color, zone(90).state, zone(90).value], ["#22c55e", "ok", "90°"]);
-assert.strictEqual(zone(100).state, "ok");
-assert.strictEqual(zone(103).state, "warm");
-assert.deepStrictEqual([zone(106).color, zone(106).state], ["#ef4444", "hot"]);
+assert.deepStrictEqual([zone(30).level, zone(30).state], ["cold", "cold"]);
+assert.strictEqual(zone(59).level, "cold");
+assert.strictEqual(zone(70).level, "warming");
+assert.deepStrictEqual([zone(90).level, zone(90).state, zone(90).value], ["ok", "ok", "90°"]);
+assert.strictEqual(zone(90).note, "");
+assert.strictEqual(zone(100).level, "ok");
+assert.deepStrictEqual([zone(103).level, zone(103).state], ["warn", "warm"]);
+assert.deepStrictEqual([zone(106).level, zone(106).state, zone(106).note], ["bad", "hot", "przegrzanie!"]);
+assert.strictEqual(zone(110).note, "przegrzanie!", "critical is never colour-only");
+// thresholds from the payload (config a1_gauges.coolant)
+const zc = (c, zones) => view("coolant", { source: "sensor", c, zones });
+const Z95 = { cold: 60, warming: 80, warn: 95, hot: 105 };
+assert.strictEqual(zc(97, Z95).level, "warn", "warn 95 → 97 °C amber");
+assert.strictEqual(zc(97).level, "ok", "old payload without zones → defaults");
+assert.strictEqual(zc(97, { cold: 60, warming: 80, warn: 110, hot: 105 }).level, "ok",
+                   "non-increasing zones → defaults");
+assert.strictEqual(zc(97, { cold: "x" }).level, "ok");
+assert.strictEqual(JSON.stringify(A1._gauges.COOLANT_ZONES), JSON.stringify({ cold: 60, warming: 80, warn: 100, hot: 105 }));
 assert.strictEqual(zone(40).fill, 0);
 assert.strictEqual(zone(130).fill, 100);
 assert.ok(Math.abs(zone(85).fill - 50) < 1e-9, "85 °C is mid-scale");
@@ -96,6 +117,8 @@ assert.strictEqual(view("coolant", { source: "demo", c: 88 }).note, "demo");
 assert.strictEqual(view("coolant", { source: "gauge", c: 88 }).note, "wskaźnik");
 assert.strictEqual(view("coolant", { source: "gauge", c: 70, approx: true }).note, "wskaźnik · przybl.");
 assert.strictEqual(view("coolant", { source: "gauge", c: 110 }).state, "hot");
+assert.strictEqual(view("coolant", { source: "gauge", c: 110, approx: true }).note,
+                   "przegrzanie! · wskaźnik · przybl.");
 
 // ── HTML in all three themes + live apply ────────────────────────────────
 for (const theme of ["heritage", "modern", "autodelta"]) {
@@ -117,17 +140,30 @@ A1.update({ a1_gauges: { fuel: { source: "sensor", pct: 10 }, coolant: { source:
           "heritage");
 assert.strictEqual(el("a1-fuel-val").textContent, "10%");
 assert.strictEqual(el("a1-fuel-fill").style.height, "10.0%");
-assert.strictEqual(el("a1-fuel-fill").style.backgroundColor, "#ef4444");
+assert.strictEqual(el("a1-fuel-fill").style.backgroundColor, "var(--gauge-bad)");
 assert.strictEqual(el("a1-fuel-gauge").getAttribute("data-state"), "low");
+assert.strictEqual(el("a1-fuel-gauge").getAttribute("data-level"), "bad");
+assert.strictEqual(el("a1-fuel-icon").style.color, "var(--gauge-bad-text)");
+assert.strictEqual(el("a1-fuel-val").style.color, "var(--gauge-bad-text)");
 assert.strictEqual(el("a1-coolant-val").textContent, "110°");
 assert.strictEqual(el("a1-coolant-gauge").getAttribute("data-state"), "hot");
+assert.strictEqual(el("a1-coolant-note").textContent, "przegrzanie!");
+// back to normal: green fill and icon, value text in the theme colour
+A1.update({ a1_gauges: { fuel: { source: "sensor", pct: 60 }, coolant: { source: "sensor", c: 90 } } },
+          "heritage");
+assert.strictEqual(el("a1-fuel-fill").style.backgroundColor, "var(--gauge-ok)");
+assert.strictEqual(el("a1-fuel-icon").style.color, "var(--gauge-ok-text)");
+assert.strictEqual(el("a1-fuel-gauge").getAttribute("data-level"), "ok");
+assert.strictEqual(el("a1-coolant-fill").style.backgroundColor, "var(--gauge-ok)");
 
 // Reserve from the payload (8 of 63 l ≈ 12.7 %): red below it, "rezerwa".
 v = view("fuel", { source: "estimate", pct: 12, litres: 7.6, reserve_pct: 12.7 });
-assert.deepStrictEqual([v.color, v.state, v.low], ["#ef4444", "low", 12.7]);
+assert.deepStrictEqual([v.level, v.state, v.low], ["bad", "low", 12.7]);
 assert.ok(v.note.startsWith("rezerwa"), v.note);
 v = view("fuel", { source: "sensor", pct: 14, reserve_pct: 12.7 });
-assert.deepStrictEqual([v.color, v.state], ["#f59e0b", "ok"], "amber within 10 points above");
+assert.deepStrictEqual([v.level, v.state], ["warn", "ok"], "amber within 12 points above");
+v = view("fuel", { source: "sensor", pct: 26, reserve_pct: 12.7 });
+assert.strictEqual(v.level, "ok");
 v = view("fuel", { source: "sensor", pct: 14, reserve_pct: 999 });
 assert.strictEqual(v.low, 15, "nonsense reserve → 15 %");
 

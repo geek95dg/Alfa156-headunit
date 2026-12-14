@@ -42,16 +42,24 @@ const Live = (() => {
 
     /** {level: ok|warn|bad|none, text, color} for a card's corner label.
      *  `judge(v)` returns "ok" | "warn" | "bad". */
-    function status(e, judge) {
+    function status(e, judge, data) {
         if (!e) return { level: "none", text: t("live_no_data", "brak danych"), color: COLORS.none };
-        const level = judge ? judge(e.v) : "ok";
+        const level = judge ? judge(e.v, data) : "ok";
         const text = level === "ok" ? t("ok", "OK") : t("warning", "OSTRZEŻENIE");
         return { level, text, color: COLORS[level] || COLORS.ok };
     }
 
     // Thresholds for the service cards (Alfa 156 1.9 JTD, 12 V AGM buffer).
     const JUDGE = {
-        coolant: (c) => (c > 105 ? "bad" : c > 100 ? "warn" : "ok"),
+        // warn/hot from config a1_gauges.coolant (data.a1_gauges.coolant.zones,
+        // the same thresholds the A1 bar uses), else 100 / 105 °C.
+        coolant: (c, data) => {
+            const z = data && data.a1_gauges && data.a1_gauges.coolant
+                ? data.a1_gauges.coolant.zones : null;
+            const ok = z && Number.isFinite(z.warn) && Number.isFinite(z.hot) && z.warn < z.hot;
+            const warn = ok ? z.warn : 100, hot = ok ? z.hot : 105;
+            return c > hot ? "bad" : c > warn ? "warn" : "ok";
+        },
         // Below 11.8 V the battery is flat; above 14.9 V the charger misbehaves.
         battery_v: (v) => (v < 11.8 || v > 14.9 ? "bad" : v < 12.2 ? "warn" : "ok"),
         oil_level: (p) => (p < 10 ? "bad" : p < 25 ? "warn" : "ok"),
@@ -69,7 +77,7 @@ const Live = (() => {
             const e = get(data, name);
             if (!e) continue;
             have++;
-            const lv = JUDGE[name](e.v);
+            const lv = JUDGE[name](e.v, data);
             if (lv === "bad" || (lv === "warn" && worst === "ok")) worst = lv;
         }
         if (!have) return { level: "none", text: t("live_no_car_data", "brak danych z auta"), color: COLORS.none };

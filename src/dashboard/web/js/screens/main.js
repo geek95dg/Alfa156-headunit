@@ -118,28 +118,45 @@ App.registerScreen("a1", (() => {
     // utility classes would not exist at runtime.
     const GAUGE_TK = {
         heritage:  { track: "rgba(255,255,255,0.07)", border: "#27272a", label: "#71717a",
-                     value: "#e4e4e7", fill: "#d4a017" },
+                     value: "#e4e4e7" },
         modern:    { track: "rgba(15,23,42,0.07)", border: "#e2e8f0", label: "#94a3b8",
-                     value: "#0f172a", fill: "#3b82f6" },
+                     value: "#0f172a" },
         autodelta: { track: "#141414", border: "#222222", label: "#6b7280",
-                     value: "#ffffff", fill: "#FF5F00" },
+                     value: "#ffffff" },
     };
 
     const _gauges = (() => {
         const NO_DATA = "#52525b";            // grey bar: no source
-        const RED = "#ef4444", AMBER = "#f59e0b", GREEN = "#22c55e";
-        const BLUE = "#3b82f6", CYAN = "#06b6d4";
         const COOLANT_MIN = 40, COOLANT_MAX = 130;   // bar scale, °C
-        // Red below the reserve (fuel_sender.reserve_litres of the tank —
-        // Alfa 156: 8 of 63 l ≈ 13 %, data.a1_gauges.fuel.reserve_pct),
-        // amber 10 points above it; 15 % when the payload does not say.
-        const FUEL_LOW_DEFAULT = 15;
+        // Colour zones. The backend sends them from config a1_gauges.*
+        // (web_viewer.a1_gauge_zones); these are the same defaults, used
+        // when the payload has none (old backend) or a nonsense value.
+        //  - fuel: red below the reserve (fuel_sender.reserve_litres of the
+        //    tank — Alfa 156: 8 of 63 l ≈ 13 %, fuel.reserve_pct), amber
+        //    below fuel.amber_pct (reserve + 12 points), green above;
+        //  - coolant °C: blue < cold, cyan < warming, green, amber > warn,
+        //    red > hot (the A5 card uses the same warn/hot, live.js).
+        const FUEL_LOW_DEFAULT = 15, FUEL_AMBER_MARGIN = 12;
+        const COOLANT_ZONES = { cold: 60, warming: 80, warn: 100, hot: 105 };
         const lowOf = (g) => (g && Number.isFinite(g.reserve_pct) && g.reserve_pct >= 0
                               && g.reserve_pct <= 50 ? g.reserve_pct : FUEL_LOW_DEFAULT);
+        const amberOf = (g, low) => (g && Number.isFinite(g.amber_pct) && g.amber_pct >= low
+                                     && g.amber_pct <= 100 ? g.amber_pct : low + FUEL_AMBER_MARGIN);
+        function zonesOf(g) {
+            const z = g && g.zones && typeof g.zones === "object" ? g.zones : null;
+            if (!z) return COOLANT_ZONES;
+            const v = [z.cold, z.warming, z.warn, z.hot];
+            const ok = v.every((x) => Number.isFinite(x) && x >= -20 && x <= 140)
+                && v[0] < v[1] && v[1] < v[2] && v[2] < v[3];
+            return ok ? { cold: z.cold, warming: z.warming, warn: z.warn, hot: z.hot } : COOLANT_ZONES;
+        }
+        const coolantPos = (c) => Math.max(0, Math.min(100, 100 * (c - COOLANT_MIN) / (COOLANT_MAX - COOLANT_MIN)));
 
         const t = (k, d) => (typeof App !== "undefined" && App.t ? App.t(k, d) : d);
 
         // Pure: payload → what one bar shows. Exported for the node test.
+        // ``level`` picks the colour token in themes.css (--gauge-<level>):
+        // fuel bad|warn|ok, coolant cold|warming|ok|warn|bad; "none" = grey.
         function view(kind, g) {
             const src = g && typeof g.source === "string" ? g.source : "none";
             if (kind === "fuel") {
@@ -153,13 +170,14 @@ App.registerScreen("a1", (() => {
                     const note = g && g.reason === "no_fill_odometer"
                         ? t("a1_fuel_stale_fill", "licznik przy tankowaniu")
                         : t("a1_fuel_stale", "wpisz licznik");
-                    return { fill: 0, color: NO_DATA, value: "?", note, state: "stale" };
+                    return { fill: 0, level: "none", value: "?", note, state: "stale" };
                 }
                 if (src === "none" || pct == null) {
-                    return { fill: 0, color: NO_DATA, value: "—", note: t("a1_no_data", "brak danych"), state: "none" };
+                    return { fill: 0, level: "none", value: "—", note: t("a1_no_data", "brak danych"), state: "none" };
                 }
                 const low = lowOf(g);
-                const color = pct < low ? RED : pct < low + 10 ? AMBER : null;
+                const amber = amberOf(g, low);
+                const level = pct < low ? "bad" : pct < amber ? "warn" : "ok";
                 let note = "";
                 if (src === "estimate") {
                     note = t("a1_estimate", "szac.");
@@ -167,20 +185,20 @@ App.registerScreen("a1", (() => {
                 } else if (src === "demo") note = t("a1_demo", "demo");
                 if (pct < low && !note) note = t("a1_reserve", "rezerwa");
                 else if (pct < low) note = t("a1_reserve", "rezerwa") + " · " + note;
-                return { fill: pct, color, value: Math.round(pct) + "%", note,
+                return { fill: pct, level, value: Math.round(pct) + "%", note,
                          state: pct < low ? "low" : "ok", estimate: src === "estimate", low };
             }
             const c = g && Number.isFinite(g.c) ? g.c : null;
             if (src === "none" || c == null) {
-                return { fill: 0, color: NO_DATA, value: "—", note: t("a1_no_data", "brak danych"), state: "none" };
+                return { fill: 0, level: "none", value: "—", note: t("a1_no_data", "brak danych"), state: "none" };
             }
-            const fill = Math.max(0, Math.min(100, 100 * (c - COOLANT_MIN) / (COOLANT_MAX - COOLANT_MIN)));
-            let color, state;
-            if (c > 105) { color = RED; state = "hot"; }
-            else if (c > 100) { color = AMBER; state = "warm"; }
-            else if (c >= 80) { color = GREEN; state = "ok"; }
-            else if (c >= 60) { color = CYAN; state = "warming"; }
-            else { color = BLUE; state = "cold"; }
+            const z = zonesOf(g);
+            let level, state;
+            if (c > z.hot) { level = "bad"; state = "hot"; }
+            else if (c > z.warn) { level = "warn"; state = "warm"; }
+            else if (c >= z.warming) { level = "ok"; state = "ok"; }
+            else if (c >= z.cold) { level = "warming"; state = "warming"; }
+            else { level = "cold"; state = "cold"; }
             // "gauge": read from the centre-console gauge's sender wire
             // (Pro Micro, src/vehicle/coolant_gauge.py) until OBD works;
             // "approx" while only one calibration point exists.
@@ -190,30 +208,46 @@ App.registerScreen("a1", (() => {
                 note = t("a1_gauge", "wskaźnik");
                 if (g.approx === true) note += " · " + t("a1_approx", "przybl.");
             }
-            return { fill, color, value: Math.round(c) + "°", note, state };
+            // Critical is never colour-only: a word (and the pulsing icon).
+            if (level === "bad") note = t("a1_hot", "przegrzanie!") + (note ? " · " + note : "");
+            return { fill: coolantPos(c), level, value: Math.round(c) + "°", note, state, zones: z };
         }
 
         function html(kind, tk) {
             const icon = kind === "fuel" ? "local_gas_station" : "device_thermostat";
             const label = kind === "fuel" ? t("a1_fuel", "Paliwo") : t("a1_coolant", "Silnik");
-            // Coolant: tick at 90 °C (the normal running temperature).
+            // Coolant: ticks at the amber and red thresholds; fuel: the reserve.
+            const tickAt = (id, pos, color, op) =>
+                `<div id="${id}" style="position:absolute;left:0;right:0;bottom:${pos}%;height:1px;background:${color};opacity:${op}"></div>`;
             const tick = kind === "coolant"
-                ? `<div style="position:absolute;left:0;right:0;bottom:${100 * (90 - COOLANT_MIN) / (COOLANT_MAX - COOLANT_MIN)}%;height:1px;background:${tk.label};opacity:.6"></div>`
-                : `<div id="a1-fuel-tick" style="position:absolute;left:0;right:0;bottom:${FUEL_LOW_DEFAULT}%;height:1px;background:${RED};opacity:.5"></div>`;
+                ? tickAt("a1-coolant-tick-warn", coolantPos(COOLANT_ZONES.warn), tk.label, ".6")
+                  + tickAt("a1-coolant-tick-hot", coolantPos(COOLANT_ZONES.hot), "var(--gauge-bad, #ef4444)", ".6")
+                : tickAt("a1-fuel-tick", FUEL_LOW_DEFAULT, "var(--gauge-bad, #ef4444)", ".5");
             // Pixel sizes below are scaled by --ui-k through the a1-gauge*
             // classes in themes.css (they beat these inline values).
-            return `<div id="a1-${kind}-gauge" class="a1-gauge" data-gauge="${kind}" data-state="none"
+            return `<div id="a1-${kind}-gauge" class="a1-gauge" data-gauge="${kind}" data-state="none" data-level="none"
                         style="flex:0 0 52px;width:52px;align-self:stretch;display:flex;flex-direction:column;align-items:center;gap:6px;padding:4px 0">
-                <span class="material-symbols-outlined" style="font-size:20px;color:${tk.label}">${icon}</span>
+                <span id="a1-${kind}-icon" class="material-symbols-outlined a1-gauge-icon" data-base="${tk.label}" style="font-size:20px;color:${tk.label}">${icon}</span>
                 <div class="a1-gauge-label" style="font-size:9px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:${tk.label}">${label}</div>
                 <div class="a1-gauge-track" style="position:relative;flex:1 1 auto;min-height:60px;width:22px;border-radius:11px;overflow:hidden;background:${tk.track};border:1px solid ${tk.border}">
-                    <div id="a1-${kind}-fill" data-fill="${tk.fill}"
+                    <div id="a1-${kind}-fill"
                          style="position:absolute;left:0;right:0;bottom:0;height:0%;background:${NO_DATA};transition:height .6s ease,background-color .6s ease"></div>
                     ${tick}
                 </div>
-                <div id="a1-${kind}-val" class="a1-gauge-val" style="font-size:15px;font-weight:700;font-variant-numeric:tabular-nums;color:${tk.value}">—</div>
-                <div id="a1-${kind}-note" class="a1-gauge-note" style="font-size:9px;line-height:1.1;text-align:center;min-height:20px;color:${tk.label}"></div>
+                <div id="a1-${kind}-val" class="a1-gauge-val" data-base="${tk.value}" style="font-size:15px;font-weight:700;font-variant-numeric:tabular-nums;color:${tk.value}">—</div>
+                <div id="a1-${kind}-note" class="a1-gauge-note" data-base="${tk.label}" style="font-size:9px;line-height:1.1;text-align:center;min-height:20px;color:${tk.label}"></div>
             </div>`;
+        }
+
+        // Colour one element: the level's text token, or its theme colour.
+        function _paint(id, color) {
+            const e = document.getElementById(id);
+            if (!e) return;
+            const c = color || e.getAttribute("data-base") || "";
+            if (e.getAttribute("data-color") !== c) {
+                e.style.color = c;
+                e.setAttribute("data-color", c);
+            }
         }
 
         function _set(kind, v) {
@@ -222,19 +256,40 @@ App.registerScreen("a1", (() => {
             if (!root || !fill) return;
             const h = v.fill.toFixed(1) + "%";
             if (fill.style.height !== h) fill.style.height = h;
-            const color = v.color || fill.getAttribute("data-fill") || GREEN;
+            // Colours are CSS tokens per theme (themes.css --gauge-*), so the
+            // light "modern" theme gets darker, readable text variants.
+            const color = v.level === "none" ? NO_DATA : "var(--gauge-" + v.level + ")";
             if (fill.getAttribute("data-color") !== color) {
                 fill.style.backgroundColor = color;
                 fill.setAttribute("data-color", color);
             }
-            // The estimate is drawn half-transparent: a guess, not a reading.
-            const op = v.estimate ? "0.6" : "1";
+            // The estimate (a guess, not a reading): slightly transparent and
+            // a dashed track — still clearly coloured.
+            const op = v.estimate ? "0.85" : "1";
             if (fill.style.opacity !== op) fill.style.opacity = op;
+            const track = fill.parentElement;
+            const bs = v.estimate ? "dashed" : "solid";
+            if (track && track.style && track.style.borderStyle !== bs) track.style.borderStyle = bs;
             if (root.getAttribute("data-state") !== v.state) root.setAttribute("data-state", v.state);
+            if (root.getAttribute("data-level") !== v.level) root.setAttribute("data-level", v.level);
+            // Icon always in the level colour; value and note only when it
+            // matters (amber / red), so a normal reading stays calm.
+            const txt = v.level === "none" ? "" : "var(--gauge-" + v.level + "-text)";
+            const alert = v.level === "warn" || v.level === "bad";
+            _paint("a1-" + kind + "-icon", txt);
+            _paint("a1-" + kind + "-val", alert ? txt : "");
+            _paint("a1-" + kind + "-note", alert ? txt : "");
             if (kind === "fuel" && Number.isFinite(v.low)) {
                 const tick = document.getElementById("a1-fuel-tick");
                 const b = v.low + "%";
                 if (tick && tick.style.bottom !== b) tick.style.bottom = b;
+            }
+            if (kind === "coolant" && v.zones) {
+                for (const k of ["warn", "hot"]) {
+                    const tick = document.getElementById("a1-coolant-tick-" + k);
+                    const b = coolantPos(v.zones[k]).toFixed(1) + "%";
+                    if (tick && tick.style.bottom !== b) tick.style.bottom = b;
+                }
             }
             _updateEl("a1-" + kind + "-val", v.value);
             _updateEl("a1-" + kind + "-note", v.note);
@@ -246,7 +301,7 @@ App.registerScreen("a1", (() => {
             _set("coolant", view("coolant", g.coolant));
         }
 
-        return { html, apply, view };
+        return { html, apply, view, COOLANT_ZONES, FUEL_LOW_DEFAULT, FUEL_AMBER_MARGIN };
     })();
 
     // ── Spectrum strip renderer ────────────────────────────────────────────

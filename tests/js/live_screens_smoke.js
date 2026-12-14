@@ -52,6 +52,12 @@ assert.strictEqual(Live.src({ v: 1, src: "toString" }), "", "prototype keys neve
     ctx.App.t = t0;
 }
 assert.strictEqual(Live.JUDGE.coolant(106), "bad");
+// Coolant thresholds follow the A1 zones from config when present.
+const Z = { a1_gauges: { coolant: { zones: { cold: 60, warming: 80, warn: 103, hot: 108 } } } };
+assert.strictEqual(Live.JUDGE.coolant(102), "warn");
+assert.strictEqual(Live.JUDGE.coolant(102, Z), "ok");
+assert.strictEqual(Live.JUDGE.coolant(106, Z), "warn");
+assert.strictEqual(Live.JUDGE.coolant(109, Z), "bad");
 assert.strictEqual(Live.JUDGE.battery_v(12.0), "warn");
 assert.strictEqual(Live.JUDGE.tpms([2.2, 2.2, 1.9, 2.2]), "warn");
 assert.strictEqual(Live.overall({}).level, "none");

@@ -777,6 +777,26 @@ fuel_sender:
     - 0
   tank_capacity_litres: 63  # Alfa Romeo 156: bak 63 l
   reserve_litres: 8        # rezerwa: kontrolka od ~8 l (słupek A1, zasięg do rezerwy)
+a1_gauges:
+  # Kolory słupków na ekranie A1 (paliwo po lewej, temperatura silnika po
+  # prawej). Kolor to nie jedyny sygnał: na czerwonym ikona pulsuje i pod
+  # słupkiem jest napis ("rezerwa" / "przegrzanie!").
+  # Błędna wartość (nie liczba, poza zakresem, progi temperatury nie
+  # rosnące) → wszystkie progi domyślne i ostrzeżenie w logu.
+  fuel:
+    # Czerwony poniżej rezerwy (fuel_sender.reserve_litres → ~13 % baku),
+    # bursztynowy do rezerwa + tyle punktów procentowych (~25 %), wyżej
+    # zielony. Zakres 0–40.
+    amber_margin_pct: 12
+  coolant:
+    # °C, 1.9 JTD: termostat ~88 °C. Zakres -20–140, muszą rosnąć.
+    # Odczyt z wskaźnika (Pro Micro, jeden punkt kalibracji) jest
+    # przybliżony (~±5 °C) — przy fałszywych alarmach podnieś warn/hot
+    # w config/local.yaml (np. 103/108).
+    cold_below_c: 60       # niebieski: zimny silnik
+    warming_below_c: 80    # błękitny: rozgrzewa się
+    warn_above_c: 100      # bursztynowy: wysoka (wentylator powinien pracować)
+    hot_above_c: 105       # czerwony + pulsująca ikona: przegrzanie, zatrzymaj się
 wifi:
   # WiFi wyłącznie do Android Auto wireless (Wi-Fi Direct / P2P-GO na
   # karcie wewnętrznej). Sterowane przełącznikiem modules.wifi_ap.
