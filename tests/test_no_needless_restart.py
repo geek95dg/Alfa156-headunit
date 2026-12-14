@@ -15,8 +15,10 @@ DISCONNECTED appears and the screen looks like BCM booted again.
   is registered for broadcasts (two unlocked senders could interleave).
 * ignition watcher: liveness only restarts a unit that really ended and says
   why in ONE "Restart BCM:" line.
-* systemd unit: ExecStopPost logs "Restart BCM:" when the process ended
-  abnormally; the start-limit keys sit in [Unit] where systemd reads them.
+* systemd unit: ExecStopPost logs "BCM ended abnormally" (how it ended, no
+  claim that a restart follows); no start limit, a crash loop is slowed by
+  RestartSteps= back-off instead, so BCM never stays "failed" for good; the
+  liveness check clears a failed state before starting the unit.
 """
 
 from __future__ import annotations
@@ -270,26 +272,71 @@ def _unit():
     return cp
 
 
-def test_start_limit_keys_are_in_unit_section():
+def test_crash_loop_is_slowed_not_capped():
     cp = _unit()
-    assert cp.get("Unit", "StartLimitIntervalSec") == "120"
-    assert cp.get("Unit", "StartLimitBurst") == "4"
+    # No start limit (0 = off), in [Unit] where systemd reads it: N quick
+    # crashes can never leave the unit permanently failed (start-limit-hit).
+    assert cp.get("Unit", "StartLimitIntervalSec") == "0"
     assert not cp.has_option("Service", "StartLimitIntervalSec")
+    assert not cp.has_option("Service", "StartLimitBurst")
+    assert cp.get("Service", "Restart") == "on-failure"
+    assert cp.get("Service", "RestartSec") == "3"
+    assert int(cp.get("Service", "RestartSteps")) > 0
+    assert cp.get("Service", "RestartMaxDelaySec") == "60"
 
 
-def test_exec_stop_post_logs_restart_reason_only_on_failure():
+def test_unit_file_verifies_cleanly():
+    import shutil
+    if not shutil.which("systemd-analyze"):
+        pytest.skip("no systemd-analyze")
+    out = subprocess.run(
+        ["systemd-analyze", "verify", "--man=no",
+         str(REPO / "config" / "systemd" / "bcm-headunit-x86.service")],
+        capture_output=True, text=True)
+    text = out.stdout + out.stderr
+    assert "Unknown key" not in text, text
+    if "RestartSteps" in text:          # systemd < 254 on the test host
+        pytest.skip(text)
+
+
+def test_liveness_resets_failed_before_start():
+    src = (REPO / "src" / "power" / "ignition_watcher.py").read_text(encoding="utf-8")
+    block = src[src.index("# --- Liveness:"):]
+    reset = block.index('systemctl("reset-failed", service)')
+    start = block.index('systemctl("start", service)')
+    assert reset < start
+
+
+def _stop_post_script():
     line = _unit().get("Service", "ExecStopPost")
     assert line.startswith("-/bin/bash -c '") and line.endswith("'")
     # systemd turns "$$" into "$" before bash sees it.
     script = line[len("-/bin/bash -c '"):-1].replace("$$", "$")
-    script = script.replace("logger ", "echo ")
+    return script.replace("logger ", "echo ")
+
+
+def test_exec_stop_post_logs_how_it_ended_only_on_failure():
+    script = _stop_post_script()
     out = subprocess.run(["bash", "-c", script], capture_output=True, text=True,
                          env={"SERVICE_RESULT": "signal", "EXIT_CODE": "killed",
                               "EXIT_STATUS": "SEGV", "PATH": "/usr/bin:/bin"})
-    assert "Restart BCM: process ended abnormally (result=signal, killed=SEGV)" in out.stdout
+    assert "BCM ended abnormally (result=signal, killed=SEGV)" in out.stdout
     out = subprocess.run(["bash", "-c", script], capture_output=True, text=True,
                          env={"SERVICE_RESULT": "success", "PATH": "/usr/bin:/bin"})
     assert out.stdout == "" and out.returncode == 0
+
+
+def test_exec_stop_post_never_claims_a_restart():
+    # A stop that timed out (SIGKILL after TimeoutStopSec) also lands here,
+    # and systemd does not restart a stop job: the line must not say it does
+    # nor use the "Restart BCM:" prefix the owner greps for real restarts.
+    script = _stop_post_script()
+    out = subprocess.run(["bash", "-c", script], capture_output=True, text=True,
+                         env={"SERVICE_RESULT": "timeout", "EXIT_CODE": "killed",
+                              "EXIT_STATUS": "KILL", "PATH": "/usr/bin:/bin"})
+    assert "BCM ended abnormally (result=timeout, killed=KILL)" in out.stdout
+    assert "Restart BCM" not in out.stdout
+    assert "restart" not in out.stdout.lower()
 
 
 def test_main_enables_faulthandler():

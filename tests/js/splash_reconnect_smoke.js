@@ -29,7 +29,15 @@ function runTimers() {
 const sockets = [];
 class FakeWS {
     constructor(url) { this.url = url; sockets.push(this); }
-    close() { if (this.onclose) this.onclose(); }
+    close(code, reason) {
+        if (this.onclose) this.onclose({ code: code || 1006, reason: reason || "", wasClean: !!code });
+    }
+}
+
+const posts = [];
+function fakeFetch(url, opts) {
+    posts.push({ url, body: JSON.parse(opts.body) });
+    return Promise.resolve({ ok: true });
 }
 
 const overlays = [];
@@ -47,7 +55,7 @@ const document = {
 const ctx = {
     console, JSON, Math, Object, String, Array, Promise,
     Date: FakeDate, setTimeout: setTimeoutFake, clearTimeout: () => {},
-    WebSocket: FakeWS, location: { protocol: "http:", host: "localhost:5002" },
+    WebSocket: FakeWS, fetch: fakeFetch, location: { protocol: "http:", host: "localhost:5002" },
     document,
 };
 vm.createContext(ctx);
@@ -81,6 +89,13 @@ open();
 frame({ _server_instance: "111-1", rpm: 810 });
 assert.ok(!body.classList.contains("ws-disconnected"));
 assert.strictEqual(visibleCount(), afterBoot, "no splash replay for the same backend process");
+// The drop is reported to the backend journal once, as a same-process drop.
+assert.strictEqual(posts.length, 1, "one /api/log report per drop");
+assert.strictEqual(posts[0].url, "/api/log");
+assert.strictEqual(posts[0].body.level, "warn");
+assert.match(posts[0].body.message, /^WS \/ws drop: code=1006 clean=false down 6\.0 s, backend same process/);
+frame({ _server_instance: "111-1", rpm: 811 });
+assert.strictEqual(posts.length, 1, "no report without a new drop");
 
 // 2) New backend process (real restart / wake that restarted BCM): splash.
 dataWs().close();
@@ -88,6 +103,8 @@ now += 1500; runTimers();
 open();
 frame({ _server_instance: "222-2", rpm: 820 });
 assert.strictEqual(visibleCount(), afterBoot + 1, "splash replays for a new backend process");
+assert.strictEqual(posts.length, 2);
+assert.match(posts[1].body.message, /NEW process \(111-1 -> 222-2: BCM restarted\)/);
 
 // 3) Same new process again after a short drop: nothing.
 now += 3000; runTimers();

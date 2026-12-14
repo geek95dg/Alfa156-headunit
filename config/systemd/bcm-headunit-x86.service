@@ -5,11 +5,12 @@ After=network.target sound.target
 
 # Started/stopped by bcm-ignition-watcher.service
 PartOf=bcm-ignition-watcher.service
-# Crash-loop cap for Restart=on-failure below. These belong in [Unit]:
-# StartLimitIntervalSec= under [Service] is ignored ("Unknown key name"),
-# which left the default 10 s window, so a crash loop was never capped.
-StartLimitIntervalSec=120
-StartLimitBurst=4
+# No start limit: a crash-looping BCM must keep being restarted (slower and
+# slower, see RestartSteps= below), never end up permanently "failed"
+# (start-limit-hit) with the kiosk stuck on DISCONNECTED until the next
+# ignition cycle. Start-limit keys belong in [Unit]; StartLimitIntervalSec=
+# under [Service] is ignored ("Unknown key name").
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
@@ -49,15 +50,22 @@ KillSignal=SIGTERM
 # owns the normal lifecycle; the ignition watcher additionally has a
 # liveness check as a second layer.
 Restart=on-failure
+# Back-off instead of a cap: 3 s after the first crash, growing over 5
+# steps to 60 s between restarts while it keeps crashing (systemd >= 254;
+# Debian 13 has it). A run that stays up resets the delay.
 RestartSec=3
-# One clear journal line whenever BCM ends abnormally (the case that
-# Restart=on-failure acts on): crash (signal/core dump), OOM kill, nonzero
-# exit, watchdog/timeout. A clean stop (ignition watcher, power button,
-# shutdown) has SERVICE_RESULT=success and logs nothing here.
-#   journalctl -b -t bcm-headunit | grep 'Restart BCM:'
+RestartSteps=5
+RestartMaxDelaySec=60
+# One clear journal line whenever BCM ends abnormally: crash (signal/core
+# dump), OOM kill, nonzero exit, watchdog/timeout - but also a stop that ran
+# past TimeoutStopSec and was killed, which systemd does NOT restart. So the
+# line says only how it ended; whether a restart followed is the next
+# "BCM v8.5 running" (new PID). A clean stop (ignition watcher, power
+# button, shutdown) has SERVICE_RESULT=success and logs nothing here.
+#   journalctl -b -t bcm-headunit | grep -E 'BCM ended abnormally|Restart BCM:'
 # "$$" = literal "$" for bash (see the ExecStart note above). '-' = a
 # failing logger never marks the unit failed.
-ExecStopPost=-/bin/bash -c '[ "$${SERVICE_RESULT:-success}" = success ] || logger -p daemon.warning -t bcm-headunit "Restart BCM: process ended abnormally (result=$${SERVICE_RESULT}, $${EXIT_CODE:-?}=$${EXIT_STATUS:-?}) - systemd restarts it in 3 s (Restart=on-failure)"'
+ExecStopPost=-/bin/bash -c '[ "$${SERVICE_RESULT:-success}" = success ] || logger -p daemon.warning -t bcm-headunit "BCM ended abnormally (result=$${SERVICE_RESULT}, $${EXIT_CODE:-?}=$${EXIT_STATUS:-?})"'
 
 User=root
 SupplementaryGroups=audio video

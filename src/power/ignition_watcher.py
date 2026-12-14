@@ -686,6 +686,11 @@ def main() -> None:
                             f"it should run (liveness) — "
                             f"{unit_exit_reason(service)}")
                         liveness_restarts.append(now_mono)
+                        # A "failed" unit may be start-limit-hit (e.g. an
+                        # older unit file still on disk); systemd refuses a
+                        # plain start then, so clear the failed state first.
+                        if state == "failed":
+                            systemctl("reset-failed", service)
                         if systemctl("start", service):
                             log("BCM headunit restarted after crash")
                         else:
