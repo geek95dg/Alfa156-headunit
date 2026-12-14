@@ -1243,6 +1243,8 @@ wtedy naprawdę.
 | `volume_step` | `5` | `5` | krok VOL+/VOL− w %: `1`, `2`, `3`, `4`, `5` albo `10` (inna wartość = 5), zmienialny na ekranie Audio |
 | `volume_accel` | `false` | `false` | przyspieszenie pokrętła przy szybkim obrocie |
 | `volume_accel_ms` | `200` | `200` | ząbki bliżej niż tyle ms (80..400) liczą się jako „szybki obrót” |
+| `bt_input_unity` | `true` | `true` | muzyka z telefonu (A2DP) wchodzi do EQ z pełnym poziomem (wejście `bluez_input` = 1.0), patrz „Głośność z telefonu” |
+| `bt_volume_sync` | `true` | `true` | suwak głośności w telefonie steruje głośnością auta (tylko telefon → BCM) |
 | `rear_mode` | `ambience` | `ambience` | tył: `mirror` = kopia przodu, `ambience` = przestrzeń (matryca + opóźnienie), patrz niżej |
 | `rear_width` | `60` | `60` | szerokość przestrzeni 0..100 % (0 = kopia przodu) |
 | `rear_delay_ms` | `10` | `10` | opóźnienie tyłu 0..30 ms (tylko w trybie `ambience`) |
@@ -1412,6 +1414,32 @@ maksimum:
   (stanowisko) kopia z przeglądarki spóźniona ponad `swc.knob_dedup_ms`
   (150 ms) liczy się jak drugi ząbek i może zacząć „szybki obrót” — na
   stanowisku zostaw `volume_accel: false`.
+
+#### Głośność z telefonu (Bluetooth)
+
+Dotąd suwak głośności w telefonie przez BCM nic nie zmieniał, a muzyka
+z telefonu była cicha: PipeWire wiązał głośność wejścia `bluez_input.*`
+z głośnością AVRCP telefonu („hardware volume”), więc strumień był
+ściszany jeszcze przed korektorem. Teraz:
+
+* `config/wireplumber/wireplumber.conf.d/52-bcm-bt-volume.conf` wyłącza
+  hardware volume dla A2DP (rola `a2dp_source` = telefon gra do nas;
+  rozmowy HFP bez zmian). BCM po podłączeniu telefonu ustawia wejście
+  `bluez_input` na 1.0 (`audio.bt_input_unity`).
+* Suwak w telefonie (BlueZ `MediaTransport1.Volume`, 0..127) ustawia
+  głośność auta jak pokrętło: 0 → 0 %, 64 → 50 %, 127 → 100 %, z ekranem,
+  OSD i zapamiętaniem (`audio.bt_volume_sync`). Tylko w jedną stronę —
+  pokrętło nie rusza suwaka w telefonie. Przy połączeniu głośność
+  z telefonu jest brana tylko, gdy nie przekracza `startup_volume_max`.
+* **Trzeba ponownie uruchomić `setup-x86.sh`** (albo `apply-fixes.sh`).
+  Ręcznie: skopiuj plik do `/etc/wireplumber/wireplumber.conf.d/`,
+  zrestartuj WirePlumbera jako użytkownik kiosku
+  (`systemctl --user restart wireplumber`) i połącz telefon ponownie.
+  Bez tego pliku BCM **nie** ustawia wejścia na 1.0 (telefonowi wysłałoby
+  to „głośność 127” i suwak skoczyłby na maksimum), nie podąża za suwakiem
+  i zapisuje w logu jedno ostrzeżenie `input volume NOT set to 100%`.
+* Sprawdzenie (tylko odczyt), przy grającym telefonie:
+  `wpctl status | grep -i bluez_input` — oczekiwane `[vol: 1.00]`.
 
 ### 14.2 Ekran Audio i pokrętło panelu
 

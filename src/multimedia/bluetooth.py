@@ -1212,6 +1212,8 @@ class BluetoothManager:
         - bt.hfp_active: bool (triggers audio.phone_call for ducking)
         - bt.device_list: list of paired devices
         - bt.scan_result: list of discovered devices
+        - bt.phone_volume: {volume: 0..127, address, initial} — the phone's
+          media slider (MediaTransport1.Volume), see _on_transport_volume
     """
 
     def __init__(self, config: Any, event_bus: EventBus):
@@ -1273,6 +1275,11 @@ class BluetoothManager:
         # BlueZ path of the MediaPlayer1 we follow (commands go here first).
         self._media_player_path: Optional[str] = None
         self._media_poll_last = 0.0
+        # Phone media slider (MediaTransport1.Volume, AVRCP absolute volume):
+        # last value per transport path, written from the D-Bus thread and
+        # the seed. A path not in here yet = first value of that connection.
+        self._phone_vol_lock = threading.Lock()
+        self._phone_vol_last: dict[str, int] = {}
 
         # Optional explicit adapter override from config — pin a specific
         # USB BT dongle MAC if auto-detect picks the wrong one.
@@ -2886,6 +2893,79 @@ class BluetoothManager:
         except Exception:
             log.debug("BT AVRCP refresh (%s) failed", reason, exc_info=True)
 
+    # --- Phone media volume (AVRCP absolute volume) ---
+    #
+    # The phone's media slider is BlueZ org.bluez.MediaTransport1.Volume
+    # (uint16 0..127) on the A2DP transport. It used to be PipeWire's
+    # hardware volume of the bluez_input node; 52-bcm-bt-volume.conf turns
+    # that off (the stream enters at full level), and the slider is
+    # forwarded here as ``bt.phone_volume`` {volume, address, initial} —
+    # VolumeController maps it onto the master volume. One way only: BCM
+    # never writes Volume back to the phone.
+
+    _PHONE_VOLUME_MAX = 127
+    _A2DP_TRANSPORT_UUIDS = (A2DP_SINK_UUID, "0000110a-0000-1000-8000-00805f9b34fb")
+    _PHONE_VOL_PATHS_MAX = 16
+
+    def _on_transport_volume(self, path: Any, volume: Any, uuid: Any = None) -> None:
+        """Publish ``bt.phone_volume`` for a MediaTransport1 Volume value.
+
+        ``initial`` is True for the first value seen on a transport (the
+        level at connect). Repeated identical values are not published.
+        Never raises (called from D-Bus signal handlers).
+        """
+        try:
+            if uuid is not None and str(uuid).lower() not in self._A2DP_TRANSPORT_UUIDS:
+                return                              # not A2DP (e.g. LE Audio)
+            if not path or not self._media_path_is_ours(path):
+                return                              # another device's transport
+            if isinstance(volume, bool):
+                return
+            value = int(volume)
+            if not 0 <= value <= self._PHONE_VOLUME_MAX:
+                return
+            path = str(path)
+            with self._phone_vol_lock:
+                initial = path not in self._phone_vol_last
+                if not initial and self._phone_vol_last[path] == value:
+                    return
+                if initial and len(self._phone_vol_last) >= self._PHONE_VOL_PATHS_MAX:
+                    self._phone_vol_last.clear()    # old transports, long gone
+                self._phone_vol_last[path] = value
+            dev_path = path.split("/fd")[0].split("/sep")[0]
+            payload = {"volume": value, "address": _device_path_to_addr(dev_path),
+                       "initial": initial}
+            log.info("BT phone volume %d/127%s", value, " (connect)" if initial else "")
+            self._event_bus.publish("bt.phone_volume", payload)
+        except Exception:
+            log.debug("BT phone volume handler failed", exc_info=True)
+
+    def _seed_transport_volume(self, objects: Any) -> None:
+        """Read Volume of every A2DP MediaTransport1 in a GetManagedObjects()
+        result (a phone already connected when the monitor starts)."""
+        try:
+            for path, ifaces in objects.items():
+                props = ifaces.get("org.bluez.MediaTransport1")
+                if props and "Volume" in props:
+                    self._on_transport_volume(path, props["Volume"], props.get("UUID"))
+        except Exception:
+            log.debug("BT phone volume seed failed", exc_info=True)
+
+    def _refresh_transport_volume(self) -> None:
+        """GetManagedObjects() + _seed_transport_volume(). Never raises."""
+        if not HAS_DBUS:
+            return
+        try:
+            import dbus
+            bus = dbus.SystemBus()
+            om = dbus.Interface(
+                bus.get_object("org.bluez", "/"),
+                "org.freedesktop.DBus.ObjectManager",
+            )
+            self._seed_transport_volume(om.GetManagedObjects(timeout=5.0))
+        except Exception:
+            log.debug("BT phone volume read failed", exc_info=True)
+
     def _media_poll_interval(self) -> float:
         """``bluetooth.avrcp_poll_s`` in seconds; 0 turns the poll off."""
         try:
@@ -2939,6 +3019,7 @@ class BluetoothManager:
 
         def _seed() -> None:
             self._refresh_media_from_bus("seed")
+            self._refresh_transport_volume()
 
         def _media_monitor():
             try:
@@ -2951,6 +3032,11 @@ class BluetoothManager:
 
                 def _on_properties_changed(interface, changed, invalidated,
                                            path=None):
+                    if interface == "org.bluez.MediaTransport1":
+                        # Phone media slider (never raises).
+                        if "Volume" in changed:
+                            self._on_transport_volume(path, changed["Volume"])
+                        return
                     if interface != "org.bluez.MediaPlayer1":
                         return
                     # Another device's player (e.g. a second phone still
@@ -2981,8 +3067,18 @@ class BluetoothManager:
                 # a phone connects; re-seed when that fires so we don't
                 # have to wait for the next Track delta.
                 def _on_interfaces_added(_path, ifaces):
-                    if "org.bluez.MediaPlayer1" in ifaces:
-                        _seed()
+                    try:
+                        if "org.bluez.MediaPlayer1" in ifaces:
+                            _seed()
+                        # A new A2DP transport (phone connected): its
+                        # Volume is the slider level at connect.
+                        tprops = ifaces.get("org.bluez.MediaTransport1")
+                        if tprops and "Volume" in tprops:
+                            self._on_transport_volume(
+                                _path, tprops["Volume"], tprops.get("UUID"))
+                    except Exception:
+                        log.debug("BT InterfacesAdded handler failed",
+                                  exc_info=True)
 
                 bus.add_signal_receiver(
                     _on_interfaces_added,

@@ -783,6 +783,59 @@ def _is_a2dp_node(props: dict) -> bool:
     return "a2dp" in str(props.get("node.name") or "").lower()
 
 
+#: ``bluez5.hw-volume`` role that covers a phone playing to us. PipeWire
+#: matches the list against the REMOTE device's role (bluez5-dbus.c:
+#: ``transport->profile = swap_profile(UUID)``), and the phone is the A2DP
+#: source. See config/wireplumber/wireplumber.conf.d/52-bcm-bt-volume.conf.
+BT_HW_VOLUME_ROLE = "a2dp_source"
+
+
+def bt_input_hw_volume(objects: list[dict], source: dict) -> Optional[bool]:
+    """Is the A2DP ``source`` node's volume still AVRCP hardware volume?
+
+    ``objects`` is a pw-dump, ``source`` an entry of _list_source_nodes().
+    True = hardware volume is (or may be) on: setting the node's volume
+    would send AVRCP SetAbsoluteVolume to the phone. False = a plain local
+    software volume, safe to pin. None = cannot tell (no device found).
+
+    Two facts from the node's bluez5 device, both must say "off":
+      * ``bluez5.hw-volume`` in the device props — WirePlumber puts it there
+        from the 52-bcm-bt-volume.conf rule. Missing = PipeWire's default,
+        which includes the A2DP roles = on. Listed with ``a2dp_source`` = on.
+      * the device's Route for this node: PipeWire adds a ``volumeStep`` to
+        the route props only while the transport volume is hardware
+        (bluez5-device.c, ``t_volume->active``) — catches a drop-in that is
+        installed but not yet applied (phone connected before the restart).
+    """
+    props = source.get("props") or {}
+    device_id = props.get("device.id")
+    device = None
+    for obj in objects:
+        if str(obj.get("id")) == str(device_id) and device_id is not None:
+            device = obj
+            break
+    if device is None:
+        return None
+    dev_props = _obj_props(device)
+    roles = dev_props.get("bluez5.hw-volume")
+    if roles is None:
+        return True
+    if BT_HW_VOLUME_ROLE in re.findall(r"[a-z0-9_]+", str(roles).lower()):
+        return True
+    profile_device = props.get("card.profile.device")
+    info = device.get("info") if isinstance(device.get("info"), dict) else {}
+    params = info.get("params") if isinstance(info.get("params"), dict) else {}
+    for route in params.get("Route") or []:
+        if not isinstance(route, dict):
+            continue
+        if profile_device is not None and str(route.get("device")) != str(profile_device):
+            continue
+        route_props = route.get("props")
+        if isinstance(route_props, dict) and "volumeStep" in route_props:
+            return True
+    return False
+
+
 def _is_sco_node(props: dict) -> bool:
     """True for a Bluetooth SCO (HFP/HSP call audio) node.
 
@@ -1006,6 +1059,12 @@ class PipeWireController:
         # A phone that connects later needs its card taken out of the "off"
         # profile and wired to our sink — see attach_bt_audio().
         self._event_bus.subscribe("bt.connected", self._on_bt_connected)
+        # One warning per run when the BT input cannot be pinned to 1.0
+        # (52-bcm-bt-volume.conf missing, see _pin_bt_input_unity).
+        self._bt_unity_warned = False
+        # Last verdict of bt_input_hw_volume() for the phone's A2DP input:
+        # None = not checked yet / unknown, True = AVRCP hardware volume.
+        self.bt_input_hw_volume: Optional[bool] = None
 
         # Calls: only VERIFY what WirePlumber linked (see _check_call_route).
         # One check at a time — a flapping call state must not pile up
@@ -1455,10 +1514,59 @@ class PipeWireController:
             if sources:
                 for src in sources:
                     self._link_stereo(src["name"], target)
+                    self._pin_bt_input_unity(src)
                 return
             time.sleep(BT_ATTACH_DELAY)
         log.debug("No %s* source appeared — phone may not be streaming yet",
                   BT_SOURCE_PREFIX)
+
+    def _pin_bt_input_unity(self, src: dict[str, Any]) -> None:
+        """Set the phone's A2DP source node to volume 1.0 (audio.bt_input_unity).
+
+        The phone's stream should reach the EQ at full level; the car's
+        volume is the master volume (which the phone slider now drives via
+        bt.phone_volume, see VolumeController). Only safe once the node's
+        volume is a local software volume (52-bcm-bt-volume.conf). While
+        PipeWire still treats it as AVRCP hardware volume, 1.0 would be sent
+        to the phone as SetAbsoluteVolume 127 and push its slider to max —
+        so then nothing is set and one warning says how to fix it.
+        Never raises (runs on the bt-attach worker).
+        """
+        try:
+            node_id = str(src.get("id") or "")
+            if not node_id:
+                return
+            rc, out, _ = _run_cmd(["pw-dump"], timeout=8.0)
+            hw = bt_input_hw_volume(_pw_dump_objects(out) if rc == 0 else [], src)
+            # Read by VolumeController: while the phone slider is still
+            # PipeWire's hardware volume, following it on the master volume
+            # too would apply it twice.
+            self.bt_input_hw_volume = hw
+            if not self._config.get("audio.bt_input_unity", True):
+                return
+            if hw is not False:
+                if not self._bt_unity_warned:
+                    self._bt_unity_warned = True
+                    log.warning(
+                        "BT %s: input volume NOT set to 100%% — %s. Re-run "
+                        "config/scripts/setup-x86.sh (or copy "
+                        "52-bcm-bt-volume.conf to /etc/wireplumber/"
+                        "wireplumber.conf.d/, restart wireplumber as the "
+                        "kiosk user and reconnect the phone).",
+                        src.get("name"),
+                        "AVRCP hardware volume is still on for this stream "
+                        "(setting it would push the phone's slider to max)"
+                        if hw else "cannot tell whether AVRCP hardware volume "
+                        "is off")
+                return
+            rc, _, err = _run_cmd(["wpctl", "set-volume", node_id, "1.0"])
+            if rc == 0:
+                log.info("BT %s: input volume pinned to 1.0", src.get("name"))
+            else:
+                log.warning("BT %s: wpctl set-volume 1.0 failed: %s",
+                            src.get("name"), err.strip())
+        except Exception:
+            log.warning("BT input volume pin failed", exc_info=True)
 
     def _list_source_nodes(self) -> list[dict[str, Any]]:
         """Enumerate Audio/Source nodes as [{id, name, props}]."""

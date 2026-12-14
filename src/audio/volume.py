@@ -27,6 +27,22 @@ VOLUME_STEP = _as.DEFAULT_VOLUME_STEP
 VOLUME_MIN = 0
 VOLUME_MAX = 100
 
+#: AVRCP absolute volume range of bt.phone_volume (MediaTransport1.Volume).
+PHONE_VOLUME_MAX = 127
+#: Dragging the phone slider sends a burst of values; at most one master
+#: volume change per this interval, the latest value always wins.
+PHONE_VOLUME_MIN_INTERVAL_S = 0.1
+
+
+def phone_volume_to_percent(value: Any) -> Optional[int]:
+    """AVRCP 0..127 → master volume 0..100 % (0→0, 64→50, 127→100);
+    None for anything that is not an int in range (bool too)."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    if not 0 <= value <= PHONE_VOLUME_MAX:
+        return None
+    return int(round(value * VOLUME_MAX / PHONE_VOLUME_MAX))
+
 
 def _clamp_volume(value: Any, default: Any) -> Any:
     """``value`` clamped to 0..100; ``default`` for non-numbers (bool too)."""
@@ -111,6 +127,16 @@ class VolumeController:
         # Nothing used to consume input.mute, so the wheel mute button did
         # nothing; make it a toggle.
         self._event_bus.subscribe("input.mute", self._on_mute)
+        # Phone media slider (bt.phone_volume from bluetooth.py) drives the
+        # master volume when audio.bt_volume_sync is on. One way only.
+        self._phone_lock = threading.Lock()
+        self._phone_pending: Optional[int] = None
+        self._phone_busy = False
+        self._phone_sleep: Callable[[float], None] = time.sleep
+        self._phone_spawn: Callable[[Callable[[], None]], None] = (
+            lambda fn: threading.Thread(target=fn, daemon=True,
+                                        name="volume-phone").start())
+        self._event_bus.subscribe("bt.phone_volume", self._on_phone_volume)
 
         # Set initial volume
         self._pw.set_volume(self._volume)
@@ -161,6 +187,73 @@ class VolumeController:
     def _on_mute(self, topic: str, value: Any, timestamp: float) -> None:
         # SWC MUTE is a toggle.
         self.unmute() if self._muted else self.mute()
+
+    def _on_phone_volume(self, topic: str, value: Any, timestamp: float) -> None:
+        """The phone's media slider moved (``{volume: 0..127, initial}``).
+
+        Applied like a knob turn (set_volume: PipeWire, audio.volume for the
+        UI/OSD, last_volume saved), on a worker thread: the event can come
+        straight from the D-Bus signal thread. Never raises.
+
+        * ``audio.bt_volume_sync: false`` — ignored.
+        * The level at connect (``initial``) is applied only if it is not
+          above ``audio.startup_volume_max``: a phone left at max must not
+          blast the car the moment it connects.
+        * While the phone's A2DP input is still PipeWire hardware volume
+          (52-bcm-bt-volume.conf not installed) the slider already scales
+          the stream; following it here too would apply it twice.
+        * Nothing is ever sent back to the phone.
+        """
+        try:
+            cfg = self._config
+            if cfg is not None and not cfg.get("audio.bt_volume_sync", True):
+                return
+            if not isinstance(value, dict):
+                return
+            pct = phone_volume_to_percent(value.get("volume"))
+            if pct is None:
+                return
+            if getattr(self._pw, "bt_input_hw_volume", None) is True:
+                log.debug("Phone volume ignored: BT input still on AVRCP "
+                          "hardware volume (52-bcm-bt-volume.conf missing)")
+                return
+            if value.get("initial"):
+                cap = _as.clamp_int(
+                    cfg.get("audio.startup_volume_max") if cfg is not None else None,
+                    VOLUME_MIN, VOLUME_MAX, _as.DEFAULT_STARTUP_VOLUME_MAX)
+                if pct > cap:
+                    log.info("Phone volume at connect %d%% > startup_volume_max "
+                             "%d%% — ignored, volume stays %d%%",
+                             pct, cap, self._volume)
+                    return
+            with self._phone_lock:
+                self._phone_pending = pct
+                if self._phone_busy:
+                    return                      # the worker picks it up
+                self._phone_busy = True
+            self._phone_spawn(self._phone_worker)
+        except Exception:
+            log.warning("Phone volume event failed", exc_info=True)
+
+    def _phone_worker(self) -> None:
+        """Apply the latest pending phone level, at most once per
+        PHONE_VOLUME_MIN_INTERVAL_S, until nothing is pending."""
+        while True:
+            with self._phone_lock:
+                pct = self._phone_pending
+                self._phone_pending = None
+                if pct is None:
+                    self._phone_busy = False
+                    return
+            try:
+                if self._muted and pct > 0:
+                    self.unmute()               # like a knob turn
+                if pct != self._volume:
+                    log.info("Volume from phone slider: %d%%", pct)
+                self.set_volume(pct)
+            except Exception:
+                log.warning("Phone volume apply failed", exc_info=True)
+            self._phone_sleep(PHONE_VOLUME_MIN_INTERVAL_S)
 
     def set_volume(self, volume: int) -> None:
         """Set master volume (0-100)."""

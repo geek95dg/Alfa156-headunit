@@ -470,6 +470,18 @@ audio:
   # Sink sprzętowy trzymamy na maksimum, a użytkownik reguluje głośność na
   # sinku EQ. Inaczej regulacja działa na jednym, a cichy jest drugi.
   hw_volume: 100
+  # Muzyka z telefonu (Bluetooth A2DP) wchodzi do korektora z pełnym
+  # poziomem: BCM ustawia głośność wejścia bluez_input na 1.0. Działa tylko
+  # z plikiem 52-bcm-bt-volume.conf w WirePlumberze (instaluje go
+  # setup-x86.sh) — bez niego BCM nic nie ustawia (inaczej suwak w telefonie
+  # skoczyłby na maksimum) i zapisuje ostrzeżenie w logu.
+  bt_input_unity: true
+  # Suwak głośności w telefonie steruje głośnością auta (ta sama głośność
+  # co pokrętło: ekran, OSD, zapamiętanie). Tylko telefon -> BCM; pokrętło
+  # nie zmienia suwaka w telefonie. Przy połączeniu głośność z telefonu
+  # jest brana tylko, gdy nie przekracza startup_volume_max (żeby nie
+  # huknęło). false = suwak w telefonie nic nie zmienia.
+  bt_volume_sync: true
   # Świeży Realtek potrafi wstać z włączonym Auto-Mute i wyciszonym
   # Headphone — wtedy nic nie zagra mimo poprawnego routingu.
   force_unmute: true
