@@ -5,6 +5,11 @@ After=network.target sound.target
 
 # Started/stopped by bcm-ignition-watcher.service
 PartOf=bcm-ignition-watcher.service
+# Crash-loop cap for Restart=on-failure below. These belong in [Unit]:
+# StartLimitIntervalSec= under [Service] is ignored ("Unknown key name"),
+# which left the default 10 s window, so a crash loop was never capped.
+StartLimitIntervalSec=120
+StartLimitBurst=4
 
 [Service]
 Type=simple
@@ -45,8 +50,14 @@ KillSignal=SIGTERM
 # liveness check as a second layer.
 Restart=on-failure
 RestartSec=3
-StartLimitIntervalSec=120
-StartLimitBurst=4
+# One clear journal line whenever BCM ends abnormally (the case that
+# Restart=on-failure acts on): crash (signal/core dump), OOM kill, nonzero
+# exit, watchdog/timeout. A clean stop (ignition watcher, power button,
+# shutdown) has SERVICE_RESULT=success and logs nothing here.
+#   journalctl -b -t bcm-headunit | grep 'Restart BCM:'
+# "$$" = literal "$" for bash (see the ExecStart note above). '-' = a
+# failing logger never marks the unit failed.
+ExecStopPost=-/bin/bash -c '[ "$${SERVICE_RESULT:-success}" = success ] || logger -p daemon.warning -t bcm-headunit "Restart BCM: process ended abnormally (result=$${SERVICE_RESULT}, $${EXIT_CODE:-?}=$${EXIT_STATUS:-?}) - systemd restarts it in 3 s (Restart=on-failure)"'
 
 User=root
 SupplementaryGroups=audio video

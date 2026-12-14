@@ -8,6 +8,9 @@
 # is triggered. Resume restart is handled by the same hook.
 
 if systemctl is-active --quiet bcm-headunit.service; then
+    # One clear journal line, so a stop+suspend (and the "Restart BCM:
+    # post-resume" that follows on wake) is never mistaken for a crash.
+    logger -p daemon.warning -t bcm-power "Stop BCM: power button / long PLAY - stopping bcm-headunit and suspending (S3)"
     systemctl stop bcm-headunit.service
     sleep 1
 fi

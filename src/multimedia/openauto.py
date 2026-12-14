@@ -727,6 +727,32 @@ def _crash_backoff_s(n: int) -> int:
     return min(AA_CRASH_BACKOFF_MAX_S, AA_CRASH_BACKOFF_BASE_S * (2 ** min(n - 1, 10)))
 
 
+# autoapp log lines that mean "a phone is in an AA session" / "it left".
+#
+# The connection watchdog only knows a session is up through these. It used
+# to look for the literal, case-sensitive "Device Connected", but the openDsh
+# autoapp that install-openauto.sh builds prints
+#   "[App] Wireless Device connected."   (App::start, wireless/TCP path)
+#   "[App] USB Device connected."        (App::aoapDeviceHandler)
+# so the flag never got set on a working wireless session, and 90 s after the
+# phone's BT connect the watchdog tore down a playing AA (autoapp + Xvfb) and
+# started it again. Matched case-insensitively; "Auth completed" from the AA
+# handshake is a second, independent marker. "[App] quit." is printed when
+# the AA entity ends (App::onAndroidAutoQuit).
+_AA_CONNECTED_MARKERS = ("device connected", "[androidautoentity] auth completed")
+_AA_DISCONNECTED_MARKERS = ("device disconnected", "connection lost", "[app] quit")
+
+
+def _autoapp_line_means_connected(text: str) -> bool:
+    low = text.lower()
+    return any(m in low for m in _AA_CONNECTED_MARKERS)
+
+
+def _autoapp_line_means_disconnected(text: str) -> bool:
+    low = text.lower()
+    return any(m in low for m in _AA_DISCONNECTED_MARKERS)
+
+
 def _classify_autoapp_line(text: str) -> Optional[str]:
     """Known autoapp failure in one log line -> reason code, else None.
 
@@ -882,7 +908,7 @@ class OpenAutoController:
         if value and self._running and not self._device_connected.is_set():
             log.info("[AA-Watchdog] Phone connected to BT — arming AA connection timer (%ds)",
                      self._connection_timeout)
-            self._last_start_or_trigger_time = time.time()
+            self._last_start_or_trigger_time = time.monotonic()
             self._connection_restart_count = 0
             self._connection_exhausted = False
 
@@ -891,7 +917,7 @@ class OpenAutoController:
         if self._device_connected.is_set():
             log.info("[AA-Watchdog] Phone disconnected from BT — clearing connected state")
             self._device_connected.clear()
-            self._last_start_or_trigger_time = time.time()
+            self._last_start_or_trigger_time = time.monotonic()
             self._event_bus.publish("multimedia.openauto_status", "running")
 
     def _on_restart_request(self, topic: str, value: Any, timestamp: float) -> None:
@@ -1033,7 +1059,7 @@ class OpenAutoController:
         self._event_bus.publish("multimedia.aa_auto_restart", val)
         log.info("[AA] Auto-restart toggled to %s", val)
         if val and self._running and not self._device_connected.is_set():
-            self._last_start_or_trigger_time = time.time()
+            self._last_start_or_trigger_time = time.monotonic()
             self._connection_restart_count = 0
             self._connection_exhausted = False
             self._ensure_connection_watchdog()
@@ -1177,7 +1203,7 @@ class OpenAutoController:
             self._monitor_thread.start()
 
             # Arm connection watchdog tracking
-            self._last_start_or_trigger_time = time.time()
+            self._last_start_or_trigger_time = time.monotonic()
             self._device_connected.clear()
             self._connection_exhausted = False
 
@@ -1709,7 +1735,10 @@ class OpenAutoController:
                         self._event_bus.publish("multimedia.openauto_error",
                                                 {"reason": reason})
                     # Detect AA connection events from autoapp logs
-                    if "Device Connected" in text:
+                    if _autoapp_line_means_connected(text):
+                        # Two markers per session ("Device connected",
+                        # "Auth completed"): announce it once.
+                        already = self._device_connected.is_set()
                         self._device_connected.set()
                         self._crash_count = 0
                         if self._last_error_reason is not None:
@@ -1717,12 +1746,13 @@ class OpenAutoController:
                             self._event_bus.publish("multimedia.openauto_error", None)
                         self._connection_restart_count = 0
                         self._connection_exhausted = False
-                        self._event_bus.publish("multimedia.openauto_status",
-                                                "connected")
+                        if not already:
+                            self._event_bus.publish("multimedia.openauto_status",
+                                                    "connected")
                         log.info("[AA] Device connected: %s", text)
-                    elif "Device Disconnected" in text or "connection lost" in text.lower():
+                    elif _autoapp_line_means_disconnected(text):
                         self._device_connected.clear()
-                        self._last_start_or_trigger_time = time.time()
+                        self._last_start_or_trigger_time = time.monotonic()
                         self._event_bus.publish("multimedia.openauto_status", "running")
                         log.info("[AA] Device disconnected: %s", text)
                     elif "SocketInfoRequest" in text and "Sent" in text:
@@ -1865,13 +1895,19 @@ class OpenAutoController:
             if not self._process or self._process.poll() is not None:
                 continue
 
-            elapsed = time.time() - self._last_start_or_trigger_time
+            # Monotonic: bcm-timesync may step the wall clock by hours right
+            # after the phone's uplink comes up, which used to fire (or delay)
+            # this watchdog at once.
+            elapsed = time.monotonic() - self._last_start_or_trigger_time
             if elapsed >= self._connection_timeout:
                 if self._connection_restart_count < self._max_connection_restarts:
                     self._connection_restart_count += 1
+                    # One WARNING line with the reason, greppable as
+                    # "Restart Android Auto:" in journalctl. This restarts
+                    # autoapp + Xvfb only, never the BCM process.
                     log.warning(
-                        "[AA-Watchdog] No device connected within %ds — "
-                        "auto-restarting AA (attempt %d/%d)",
+                        "Restart Android Auto: [AA-Watchdog] no device connected "
+                        "within %ds — auto-restarting AA (attempt %d/%d)",
                         int(elapsed), self._connection_restart_count, self._max_connection_restarts
                     )
                     # Same lock as restart(): a manual restart running right

@@ -100,6 +100,9 @@
   "send NMEA to <bnep0 IP>:10110" hint, escaping, change-only update()), the
   weather map badge following gps_fix, and the travel plan's
   "start: domyślny (brak GPS)";
+* splash_reconnect_smoke.js: components/splash.js with the real websocket.js
+  — the boot splash replays on a reconnect only for a NEW backend process
+  (_server_instance changed), not after a socket drop to the same one;
 * dial_result_smoke.js: screens/phone.js drops its instant "ringing"
   overlay when the backend reports a failed dial (bt.dial_result);
 * settings_modules_smoke.js: Settings → Moduły — hardware note,
@@ -544,7 +547,8 @@ def test_call112_in_chromium():
                                      "settings_voice_smoke.js",
                                      "settings_traccar_smoke.js",
                                      "a1_gauges_smoke.js", "live_screens_smoke.js",
-                                     "audio_screen_smoke.js", "knob_focus_smoke.js"])
+                                     "audio_screen_smoke.js", "knob_focus_smoke.js",
+                                     "splash_reconnect_smoke.js"])
 def test_screen_harness(harness):
     res = subprocess.run([NODE, str(JS / harness)], capture_output=True, text=True,
                          timeout=60)

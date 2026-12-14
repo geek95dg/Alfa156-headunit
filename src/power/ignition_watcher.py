@@ -147,6 +147,50 @@ def is_service_active(service: str) -> bool:
         return False
 
 
+def service_state(service: str) -> str:
+    """``systemctl is-active`` output ("active", "failed", "activating"…).
+
+    "" when systemctl itself failed or timed out — that says nothing about
+    the unit, so the liveness check must not read it as "dead".
+    """
+    try:
+        result = subprocess.run(
+            ["systemctl", "is-active", service],
+            capture_output=True, text=True, timeout=5,
+        )
+        return result.stdout.strip()
+    except Exception:
+        return ""
+
+
+def service_is_dead(state: str) -> bool:
+    """Liveness: only a unit that really ended counts as dead.
+
+    "activating" (starting, or systemd's own Restart=on-failure pending),
+    "deactivating", "reloading" and an unknown "" (systemctl timed out on a
+    busy box) are not: starting it on top would at best be a no-op and log
+    a false "BCM DIED".
+    """
+    return state in ("inactive", "failed")
+
+
+def unit_exit_reason(service: str) -> str:
+    """Why the unit last ended, from systemd (Result / ExecMainCode / Status)."""
+    try:
+        result = subprocess.run(
+            ["systemctl", "show", service,
+             "-p", "Result", "-p", "ExecMainCode", "-p", "ExecMainStatus"],
+            capture_output=True, text=True, timeout=5,
+        )
+        props = dict(line.split("=", 1) for line in result.stdout.splitlines()
+                     if "=" in line)
+        return (f"Result={props.get('Result', '?')}, "
+                f"ExecMainCode={props.get('ExecMainCode', '?')}, "
+                f"ExecMainStatus={props.get('ExecMainStatus', '?')}")
+    except Exception:
+        return "reason unknown"
+
+
 # ── Logging ────────────────────────────────────────────────────────────────
 
 def log(msg: str) -> None:
@@ -625,7 +669,8 @@ def main() -> None:
             if (bcm_running and not simulate
                     and now_mono - last_liveness_check >= LIVENESS_CHECK_S):
                 last_liveness_check = now_mono
-                if not is_service_active(service):
+                state = service_state(service)
+                if service_is_dead(state):
                     liveness_restarts = [
                         t for t in liveness_restarts
                         if now_mono - t < LIVENESS_WINDOW_S
@@ -636,7 +681,10 @@ def main() -> None:
                             "giving up until next ignition cycle")
                         bcm_running = False
                     else:
-                        log("=== BCM service DIED — restarting (liveness) ===")
+                        # ONE line with the reason (grep 'Restart BCM:').
+                        log(f"WARNING: Restart BCM: {service} is {state} while "
+                            f"it should run (liveness) — "
+                            f"{unit_exit_reason(service)}")
                         liveness_restarts.append(now_mono)
                         if systemctl("start", service):
                             log("BCM headunit restarted after crash")
@@ -649,7 +697,9 @@ def main() -> None:
         timer.stop()
         swc_monitor.close()
         if bcm_running:
-            log("Watcher exiting — stopping BCM headunit...")
+            # PartOf= stops BCM with the watcher anyway; say why it stops.
+            log("WARNING: Stop BCM: ignition watcher exiting — stopping BCM "
+                "headunit...")
             systemctl("stop", service)
         watcher.close()
         log("Ignition watcher stopped.")

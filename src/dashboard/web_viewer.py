@@ -64,6 +64,10 @@ from src.core import knob_panel as _knob_panel
 
 log = get_logger("web_viewer")
 
+# Identifies this BCM process to the kiosk (see _get_dashboard_data):
+# PID + start time in ms, so a restart that reuses a PID still differs.
+SERVER_INSTANCE = f"{os.getpid()}-{int(time.time() * 1000)}"
+
 # Optional imports — Flask/gevent not required on OPi if using Pygame only
 try:
     from flask import Flask, send_from_directory, jsonify, request, Response
@@ -3083,6 +3087,11 @@ class WebViewer:
         for _nav in ("input.navigate_aa", "input.home", "input.screen_next"):
             if _val(_nav, False):
                 bus.publish(_nav, False)
+        # Which backend process this is. splash.js replays the boot/wake
+        # splash on a reconnect only when this changes (a real BCM restart or
+        # a wake that restarted it), not on every WebSocket gap — a short drop
+        # used to look exactly like "BCM restarted".
+        data["_server_instance"] = SERVER_INSTANCE
         return data
 
     def _handle_browser_key(self, key: str, local: bool = True) -> None:
@@ -4800,6 +4809,9 @@ class WebViewer:
 
                 # 3. If scope is 'system' or 'bcm', also restart bcm-headunit service
                 if scope in ("system", "all", "bcm"):
+                    # The only place BCM restarts itself — say so and why.
+                    log.warning("Restart BCM: requested from the UI "
+                                "(/api/kiosk/restart, scope=%s)", scope)
                     try:
                         subprocess.run(["systemctl", "restart", "bcm-headunit.service"], timeout=5)
                     except Exception as e:
@@ -6866,17 +6878,20 @@ class WebViewer:
                 log.debug("Rejected /ws from foreign Origin %r (host %r)",
                           origin, request.host)
                 return
+            log.info("WebSocket client connected (data)")
+            # Send the initial full snapshot BEFORE registering for
+            # broadcasts: simple-websocket's send() has no lock, so the
+            # broadcast thread sending on the same socket at the same time
+            # could interleave the two frames' bytes, and Chromium closes a
+            # socket with a corrupt frame (onclose -> "DISCONNECTED").
+            try:
+                snapshot = json.dumps(viewer._get_dashboard_data(), default=str)
+                ws.send(snapshot)
+            except Exception:
+                pass
             with viewer._ws_lock:
                 viewer._ws_clients.append(ws)
-            log.info("WebSocket client connected (data)")
             try:
-                # Send initial full state snapshot
-                try:
-                    snapshot = json.dumps(viewer._get_dashboard_data(), default=str)
-                    ws.send(snapshot)
-                except Exception:
-                    pass
-
                 while viewer._running:
                     try:
                         # Keep connection alive — receive pings/pongs
