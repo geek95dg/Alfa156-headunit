@@ -140,11 +140,23 @@ def _finite(value: Any, default: float) -> float:
 
 # ── EQ presets (10 bands: 31 62 125 250 500 1k 2k 4k 8k 16k Hz) ────────────
 #
-# JVC-like preset names. All curves are GENTLE (no band above +5 dB, the
-# preamp headroom takes care of the rest) because the door coaxials have no
-# subwoofer behind them: a "hip hop" curve with +10 dB at 31-62 Hz would
-# only make the doors rattle. The 31 Hz band is a low SHELF, so it lifts
-# everything below ~45 Hz — mostly cut again by the default 50 Hz high-pass.
+# JVC-like preset names. Every curve is shaped for THIS car: 16.5 cm door
+# coaxials, no subwoofer, a 50 Hz high-pass in front of them, road noise.
+#
+# * The bass lives in the 62 / 125 Hz bands. The 31 Hz band is a low shelf
+#   that lifts everything below ~45 Hz — the default 50 Hz high-pass removes
+#   it again and the doors cannot play it, so the presets leave it at 0 (it
+#   is still there for the custom curve).
+# * Every preset moves some point of 80 Hz - 8 kHz by at least 3 dB from
+#   flat, with the car's 50 Hz high-pass in place (checked by the tests on
+#   the rendered graph): a curve has to be heard while driving, not only
+#   seen.
+#   The previous set (≤ 2-3.8 dB, most of it at 31 Hz and 16 kHz, plus
+#   500 Hz - 1 kHz cuts) mostly sounded "quieter" rather than different.
+# * No band above +5 dB, no cut below -2 dB: large boosts only make the
+#   doors rattle and cost level at high volume (the anti-clip preamp has
+#   to take every dB of boost away again near full volume — see "Preamp
+#   headroom" below). The real peaks stay ≤ ~5 dB (6.2 dB for drive_3).
 #
 # drive_1..3 ("DRVN" on JVC): road-noise compensation. Tyre/road noise in a
 # car masks mainly the low range (below ~250 Hz) and, with wind noise, the
@@ -153,18 +165,19 @@ def _finite(value: Any, default: float) -> float:
 # or slightly down so the stage does not get muddy.
 #
 # The old names (flat, rock, jazz, bass_boost, custom) stay valid: they may
-# be saved in a user's config/local.yaml (audio.eq_preset).
+# be saved in a user's config/local.yaml (audio.eq_preset); only the curve
+# values changed, a saved name keeps working.
 JVC_PRESETS: dict[str, list[int]] = {
     "flat": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-    "drive_1": [2, 2, 1, 0, 0, 0, 1, 1, 1, 0],
-    "drive_2": [3, 3, 2, 0, -1, 0, 1, 2, 1, 0],
-    "drive_3": [4, 4, 2, 1, -1, 0, 2, 2, 2, 1],
-    "hard_rock": [4, 3, 1, 0, -2, -1, 1, 3, 3, 2],
-    "hip_hop": [4, 4, 2, 0, -1, -1, 0, 1, 2, 2],
-    "jazz": [3, 2, 1, 2, -1, -1, 0, 1, 2, 3],
-    "pop": [-1, 1, 2, 3, 2, 0, -1, -1, 1, 1],
-    "rnb": [3, 4, 2, 0, -1, 0, 1, 1, 2, 1],
-    "classical": [2, 2, 1, 0, 0, 0, 0, 1, 2, 2],
+    "drive_1": [0, 3, 3, 1, 0, 0, 1, 2, 2, 0],
+    "drive_2": [0, 4, 4, 1, 0, 0, 2, 3, 2, 1],
+    "drive_3": [0, 5, 5, 2, -1, 0, 3, 4, 3, 1],
+    "hard_rock": [0, 4, 3, 0, -2, -1, 1, 4, 4, 2],
+    "hip_hop": [0, 5, 4, 1, -1, -1, 0, 1, 2, 1],
+    "jazz": [0, 2, 3, 2, 0, -1, -1, 1, 3, 2],
+    "pop": [0, -1, 0, 2, 3, 2, 0, -1, 1, 1],
+    "rnb": [0, 4, 4, 1, -1, 0, 1, 2, 3, 1],
+    "classical": [0, 1, 2, 1, 0, -1, -1, 1, 3, 3],
 }
 #: Presets kept for configs saved before the JVC set: they still load and
 #: apply, but GET /api/audio/eq lists them as buttons only while one is
@@ -232,6 +245,14 @@ FX_MID_FREQ_HZ = 2500.0
 FX_MID_Q = 1.0
 #: Q of the effect shelves: S = 1 on every PipeWire release (module docstring).
 FX_SHELF_Q = 0.7071
+#: Q of the ten EQ bands: the eight peaks are one octave wide (Q 1.4, the
+#: bands are an octave apart); the 31 Hz / 16 kHz shelves use the same
+#: S = 1 shape as the effect shelves. A Q 1.4 shelf (the old value) rings:
+#: on PipeWire 1.4 it overshoots past its corner, so a +3 dB 16 kHz band
+#: became +3.8 dB at 18 kHz (and the preamp paid for it) and a 31 Hz cut
+#: put a bump above 45 Hz.
+EQ_PEAK_Q = 1.4
+EQ_SHELF_Q = FX_SHELF_Q
 #: Caps of the summed effects (dB). The low shelf: +9 dB at 80 Hz is already
 #: 8x the power in the lowest octave the doors play; more only buys rattle
 #: and excursion without a sub. The treble: the stock A-pillar tweeters are
@@ -693,6 +714,15 @@ def space_overshoot_db(level: Any) -> float:
 #    point where the chain would clip, turning up no longer raises the level
 #    (the output stays at the 0 dBFS limit instead of clipping).
 #
+# The preamp is ONE flat gain in front of the EQ: it never changes the
+# shape of the curve, only its level. A +5 dB band is always 5 dB above the
+# rest (tests: TestGraphResponse). Near full volume, though, it cannot be
+# louder than flat without clipping, so there the EQ lowers everything else
+# instead — the UI says so next to the preamp value. Only the audible part
+# of the response counts (grid capped at HEADROOM_F_MAX_HZ), and the EQ's
+# shelves use the non-ringing S = 1 shape, so no level is given away for
+# overshoot nobody hears.
+#
 # Timing: when the volume RISES, the controller sends the new preamp at once
 # (timer thread, no debounce) computed for the larger of the effect gains
 # already in the graph and the new ones, so the short window before the
@@ -702,7 +732,7 @@ HEADROOM_FS = 48000.0
 HEADROOM_STEP_DB = 0.5
 #: Cap of the settings headroom. The largest reachable chain peak (all ten
 #: bands at +12, effects at their caps, sound lift high, space large with
-#: its anti-phase worst case) is about 30.3 dB (checked by the tests), so
+#: its anti-phase worst case) is about 28.6 dB (checked by the tests), so
 #: 32 dB covers every combination.
 HEADROOM_MAX_DB = 32.0
 #: Largest preamp attenuation: the settings headroom plus the largest
@@ -712,12 +742,20 @@ PREAMP_MAX_ATTEN_DB = HEADROOM_MAX_DB + float(VOLUME_ADJUST_MAX_DB)
 #: that turning up never makes it audibly quieter, coarse enough not to
 #: re-send float noise.
 PREAMP_STEP_DB = 0.1
+#: Upper end of the headroom grid. Above the top EQ band (16 kHz) a high
+#: shelf keeps rising towards its full gain, but music carries next to no
+#: energy there (cymbal "air" sits 20-30 dB below the bass and vocal peaks)
+#: and the door tweeters hardly reproduce it. Counting 16-20 kHz made the
+#: preamp take up to ~2 dB of level away from EVERY frequency for gain
+#: nobody can hear (owner's report: "the EQ only makes it quieter").
+HEADROOM_F_MAX_HZ = 16000.0
 _GRID_POINTS = 72
-#: 20 Hz .. 20 kHz, log spaced, plus every centre frequency used.
-_GRID = sorted(set(
+#: 20 Hz .. 20 kHz, log spaced, plus every centre frequency used — capped
+#: at HEADROOM_F_MAX_HZ (see there).
+_GRID = sorted(f for f in set(
     [20.0 * (1000.0 ** (i / (_GRID_POINTS - 1))) for i in range(_GRID_POINTS)]
     + [31.0, 62.0, 80.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 2500.0, 4000.0,
-       8000.0, 16000.0]))
+       8000.0, 16000.0]) if f <= HEADROOM_F_MAX_HZ + 1e-6)
 #: Kinds whose response does not depend on a gain (never skipped at 0 dB).
 _GAINLESS_KINDS = ("highpass",)
 
@@ -776,14 +814,16 @@ def _response_db(filters: list[tuple[str, float, float, float]], freq: float) ->
     return total
 
 
-def eq_filters(band_gains: list[float], freqs: list[float], q: float) -> list[tuple]:
-    """The 10-band EQ as filter tuples (31 Hz low shelf, peaks, 16 kHz high shelf)."""
+def eq_filters(band_gains: list[float], freqs: list[float], q: float = EQ_PEAK_Q,
+               shelf_q: float = EQ_SHELF_Q) -> list[tuple]:
+    """The 10-band EQ as filter tuples (31 Hz low shelf, peaks, 16 kHz high
+    shelf) — the same Q values the graph renders (pipewire_ctrl._eq_nodes)."""
     out = []
     last = len(freqs) - 1
     for i, f in enumerate(freqs):
         g = _finite(band_gains[i] if i < len(band_gains) else 0.0, 0.0)
         kind = "lowshelf" if i == 0 else "highshelf" if i == last else "peaking"
-        out.append((kind, float(f), q, g))
+        out.append((kind, float(f), q if kind == "peaking" else shelf_q, g))
     return out
 
 

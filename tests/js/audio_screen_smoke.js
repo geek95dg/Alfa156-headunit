@@ -770,6 +770,13 @@ const flush = () => new Promise(r => setImmediate(r));
     const tabState = () => Object.assign(baseState({ configured: 4, active: 4, rear_matrix: true, rear_reason: "" }),
                                          { rear_mode: "ambience", rear_width: 60, rear_delay_ms: 10, mid: 2,
                                            volume_step: 5, dsp: Audio.validDsp(dspBody()) });
+    // A zero preamp (normal volume): the plain "prevents clipping" hint.
+    {
+        const st0 = tabState();
+        st0.dsp.status.attenuation_db = 0;
+        const h0 = draw(st0).html;
+        assert.ok(h0.includes("auto, chroni przed przesterem") && !h0.includes("ścisza resztę"), "idle hint");
+    }
     Audio._tab = "eq";
     let ct = draw(tabState());
     html = ct.html;
@@ -791,6 +798,8 @@ const flush = () => new Promise(r => setImmediate(r));
     }
     assert.ok(html.includes("Przywróć preset 156") && html.includes("data-dta-car"), "reset + diagram");
     assert.ok(html.includes("Preamp (auto): −3,5 dB"), "preamp in the rail");
+    // A non-zero preamp: the hint says the EQ lowers the rest at this volume.
+    assert.ok(html.includes("korektor ścisza resztę"), "preamp active hint");
     assert.ok(html.includes('title="Zapas przed przesterowaniem — Liczone automatycznie'), "explained");
     assert.ok(html.includes("EASY EQ") === false && html.includes("Barwa: bas, środek, góra"), html);
     // Units on the values.
@@ -897,6 +906,7 @@ const flush = () => new Promise(r => setImmediate(r));
     for (let i = 0; i < 4; i++) await flush();
     assert.deepStrictEqual(gets, ["/api/audio/dsp"], "one status read");
     assert.strictEqual(rt.querySelector("[data-dsp-preamp]").textContent, "Preamp (auto): −6,0 dB");
+    assert.ok(rt.querySelector("[data-dsp-preamp-hint]").textContent.includes("ścisza resztę"), "hint in place");
     assert.strictEqual(rt.querySelector("[data-fx-now]").textContent, "Teraz: 80 Hz +5 dB · 2,5 kHz 0 dB · 8 kHz +2 dB");
     assert.strictEqual(Audio._state.dsp.bass_boost, 2, "a status read leaves the settings alone");
     // Space enhance without the matrix graph: disabled with its note.
@@ -1135,7 +1145,9 @@ const flush = () => new Promise(r => setImmediate(r));
         // on screen (no tooltip on a touchscreen).
         h = draw(tabState()).html;
         assert.strictEqual((h.match(/data-dsp-note role="status" style="[^"]*display:none"/g) || []).length, 4);
-        assert.ok(h.includes("auto, chroni przed przesterem"), "short preamp hint");
+        // (tabState has a 3.5 dB preamp: the "EQ lowers the rest" hint;
+        // the idle one is checked at the tabs above.)
+        assert.ok(h.includes("korektor ścisza resztę"), "short preamp hint");
         // English: the effect frequencies with the English separator.
         ctx.App.t = (key, fallback) => (key === "decimal_sep" ? "." : fallback || key);
         h = draw(tabState()).html;

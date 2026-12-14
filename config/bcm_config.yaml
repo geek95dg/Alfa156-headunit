@@ -536,6 +536,8 @@ audio:
   # Podbicia są automatycznie "zapłacone" ściszeniem na wejściu, ale tylko
   # o tyle, ile przy bieżącej głośności przekroczyłoby pełną skalę — przy
   # cichym słuchaniu nic nie jest ściszane, a nic nie przesteruje karty.
+  # To ściszenie nie zmienia kształtu krzywej korektora (tylko poziom);
+  # jak sprawdzić korektor w aucie: docs/WDROZENIE_M910Q.md § 14.3.
   # Loudness 0/1/2: bas (+4/+7 dB) i sopran (+2/+3 dB) przy cichym słuchaniu,
   # zanika do zera przy ok. 70 % głośności.
   loudness: 0
