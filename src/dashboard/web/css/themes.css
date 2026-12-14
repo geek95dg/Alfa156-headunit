@@ -188,6 +188,17 @@ header [data-bind="bar_left"], header [data-bind="bar_right"] { max-width: 34vw;
 .a1-gauge .a1-gauge-track { width: calc(22px * var(--ui-k, 1)) !important; border-radius: calc(11px * var(--ui-k, 1)) !important; }
 .a1-gauge .a1-gauge-label, .a1-gauge .a1-gauge-note { font-size: calc(9px * var(--ui-k, 1)) !important; }
 .a1-gauge .a1-gauge-val { font-size: calc(15px * var(--ui-k, 1)) !important; }
+/* The note box is a fixed two lines (9px x 1.1 line-height, scaled like its
+   font): the bar's track takes the remaining height, so a note that changes
+   length (no data / estimate / reserve / overheating) must never move the
+   fill or the ticks or let the two bars stop lining up. */
+.a1-gauge .a1-gauge-note {
+    line-height: 1.1 !important;
+    height: calc(9px * 1.1 * 2 * var(--ui-k, 1)) !important;
+    min-height: 0 !important;
+    overflow: hidden;
+    flex-shrink: 0;
+}
 /* The icon is recoloured from JS (style.color), which re-serialises its
    style attribute, so the [style*="font-size:20px"] rule below would stop
    matching: size it by class instead. */

@@ -803,6 +803,10 @@ class OpenAutoController:
         self._last_start_or_trigger_time = 0.0
         self._device_connected = threading.Event()
         self._connection_watchdog_thread: Optional[threading.Thread] = None
+        # Guards spawning / retiring the single connection watchdog so that a
+        # start() racing with a watchdog that is just exiting never ends up
+        # with zero watchdogs (see _ensure_connection_watchdog()).
+        self._conn_wd_lock = threading.Lock()
         self._connection_exhausted = False
 
         # Crash watchdog state (GitHub #12). The counter lives on the instance:
@@ -1032,12 +1036,7 @@ class OpenAutoController:
             self._last_start_or_trigger_time = time.time()
             self._connection_restart_count = 0
             self._connection_exhausted = False
-            if self._connection_watchdog_thread is None or not self._connection_watchdog_thread.is_alive():
-                self._connection_watchdog_thread = threading.Thread(
-                    target=self._connection_watchdog, daemon=True,
-                    name="aa-connection-watchdog",
-                )
-                self._connection_watchdog_thread.start()
+            self._ensure_connection_watchdog()
 
     def start(self) -> bool:
         """Launch OpenAuto.
@@ -1185,14 +1184,10 @@ class OpenAutoController:
             # One connection watchdog is enough: it outlives a crash restart
             # (it only skips its checks while there is no process), so
             # starting another one on every crash used to pile them up.
-            if self._auto_restart_enabled and (
-                    self._connection_watchdog_thread is None
-                    or not self._connection_watchdog_thread.is_alive()):
-                self._connection_watchdog_thread = threading.Thread(
-                    target=self._connection_watchdog, daemon=True,
-                    name="aa-connection-watchdog",
-                )
-                self._connection_watchdog_thread.start()
+            # It also survives its own auto-restart (stop()+start() from
+            # inside the watchdog thread) and keeps looping.
+            if self._auto_restart_enabled:
+                self._ensure_connection_watchdog()
 
             self._event_bus.publish("multimedia.openauto_status", "running")
             self._event_bus.publish("audio.source_available", {
@@ -1821,6 +1816,25 @@ class OpenAutoController:
             "source": "android_auto", "available": False,
         })
 
+    def _ensure_connection_watchdog(self) -> None:
+        """Start the connection watchdog unless one is already running.
+
+        Paired with the exit check in _connection_watchdog() under
+        ``_conn_wd_lock``: a watchdog only retires while ``_running`` is
+        False, and start() sets ``_running`` before calling this, so either
+        the old watchdog sees the new run and keeps going, or it has already
+        unregistered itself and a new one is spawned here.
+        """
+        with self._conn_wd_lock:
+            t = self._connection_watchdog_thread
+            if t is not None and t.is_alive():
+                return
+            self._connection_watchdog_thread = threading.Thread(
+                target=self._connection_watchdog, daemon=True,
+                name="aa-connection-watchdog",
+            )
+            self._connection_watchdog_thread.start()
+
     def _connection_watchdog(self) -> None:
         """Watchdog that monitors AA connection status.
 
@@ -1830,10 +1844,17 @@ class OpenAutoController:
 
         Can be enabled/disabled via self.auto_restart_enabled (UI switch).
         """
-        while self._running:
+        me = threading.current_thread()
+        while True:
             time.sleep(2)
             if not self._running:
-                break
+                with self._conn_wd_lock:
+                    if not self._running:
+                        if self._connection_watchdog_thread is me:
+                            self._connection_watchdog_thread = None
+                        return
+                # A start() raced in between — keep watching the new run.
+                continue
 
             if not self._auto_restart_enabled:
                 continue
@@ -1858,9 +1879,12 @@ class OpenAutoController:
                     # with it would start an autoapp that its _kill_stale()
                     # then kills.
                     if not self._restart_lock.acquire(blocking=False):
+                        # Not counted as an attempt: the manual restart
+                        # re-arms the timer through start(). Keep watching.
+                        self._connection_restart_count -= 1
                         log.info("[AA-Watchdog] Restart already in progress — "
                                  "skipping auto-restart")
-                        return
+                        continue
                     try:
                         self._event_bus.publish("multimedia.openauto_status", "restarting")
                         self._event_bus.publish("multimedia.aa_auto_restarting", {
@@ -1874,7 +1898,12 @@ class OpenAutoController:
                             self.start()
                     finally:
                         self._restart_lock.release()
-                    return
+                    # Keep looping: start() saw this (still alive) thread and
+                    # did not spawn another, so this one must count the next
+                    # attempts up to _max_connection_restarts. If start() was
+                    # skipped or failed, _running is False and the check at
+                    # the top of the loop retires the watchdog.
+                    continue
                 else:
                     if not self._connection_exhausted:
                         log.warning(

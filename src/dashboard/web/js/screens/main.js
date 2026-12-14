@@ -22,7 +22,8 @@ App.registerScreen("a1", (() => {
         // Media now-playing — live refresh every tick (no full re-render).
         // This fixes the old bug where track info only updated after switching
         // screens (main.js looked for id="media-info" which never existed).
-        _updateEl("media-title", data.bt_media_title || "No Media");
+        _updateEl("media-title", data.bt_media_title
+            || (typeof App !== "undefined" && App.t ? App.t("no_media", "No media") : "No media"));
         _updateEl("media-artist", data.bt_media_artist || "---");
         _updateEl("media-playpause", data.bt_media_playing ? "pause" : "play_arrow");
         _updateEl("media-mute-icon", data.audio_muted ? "volume_off" : "volume_up");
@@ -209,7 +210,10 @@ App.registerScreen("a1", (() => {
                 if (g.approx === true) note += " · " + t("a1_approx", "przybl.");
             }
             // Critical is never colour-only: a word (and the pulsing icon).
-            if (level === "bad") note = t("a1_hot", "przegrzanie!") + (note ? " · " + note : "");
+            // The word alone: "przegrzanie! · wskaźnik · przybl." wrapped to
+            // a third line at 1024x600 and the bar jumped exactly when it
+            // turned red; the colour and the icon already say the rest.
+            if (level === "bad") note = t("a1_hot", "przegrzanie!");
             return { fill: coolantPos(c), level, value: Math.round(c) + "°", note, state, zones: z };
         }
 

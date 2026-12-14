@@ -431,11 +431,42 @@ class TestGraphResponse:
         assert max(r.values()) <= 1e-6
 
     def test_headroom_ignores_inaudible_shelf_top(self):
-        # A +6 dB 16 kHz shelf reaches +6 only far above 16 kHz; the
-        # headroom counts what it does up to 16 kHz (~+3 dB).
+        # A +6 dB 16 kHz shelf reaches ~+5.5 dB only far above 16 kHz; with
+        # the air allowance there the headroom counts what it does up to
+        # 16 kHz (~+3 dB).
         peak = dsp.chain_peak_db(dsp.eq_filters([0] * 9 + [6], pc.EQ_FREQUENCIES), [])
         assert 2.5 < peak < 3.5
-        assert max(dsp._GRID) == dsp.HEADROOM_F_MAX_HZ == 16000.0
+        assert dsp.HEADROOM_F_MAX_HZ == 16000.0
+        assert max(dsp._GRID) == pytest.approx(20000.0)
+
+    def test_large_custom_treble_boost_is_counted(self):
+        # +12 dB at 16 kHz: +6 dB at 16 kHz, ~+11.3 dB at 20 kHz. Ignoring
+        # 16-20 kHz entirely counted only 6 dB; now the part above 16 kHz
+        # counts minus the air allowance, so the uncounted gain is bounded.
+        eq = dsp.eq_filters([0] * 9 + [12], pc.EQ_FREQUENCIES)
+        peak = dsp.chain_peak_db(eq, [])
+        true_peak = max(dsp._response_db(eq, f) for f in dsp._GRID)
+        assert true_peak > 11.0
+        assert peak >= true_peak - dsp.HEADROOM_AIR_ALLOWANCE_DB - 1e-9
+        assert peak > 5.0
+
+    @pytest.mark.parametrize("preset", [n for n in dsp.JVC_PRESETS if n != "flat"])
+    def test_air_allowance_bounds_uncounted_gain_of_presets(self, preset):
+        # Every JVC preset, with the bass and treble effects at their caps:
+        # the gain above 16 kHz that the full-weight grid does not see is
+        # small (<= 1.5 dB) — far inside the allowance, so the allowance
+        # never costs a preset any level, and what it leaves uncounted for
+        # the presets is bounded.
+        eq = dsp.eq_filters(dsp.JVC_PRESETS[preset], pc.EQ_FREQUENCIES)
+        fx = [("lowshelf", dsp.FX_LOW_FREQ_HZ, dsp.FX_SHELF_Q, dsp.FX_LOW_MAX_DB),
+              ("highshelf", dsp.FX_HIGH_FREQ_HZ, dsp.FX_SHELF_Q, dsp.FX_HIGH_MAX_DB)]
+        for chain in (eq, eq + fx):
+            audible = max(dsp._response_db(chain, f) for f in dsp._GRID
+                          if f <= dsp.HEADROOM_F_MAX_HZ + 1e-6)
+            air = max(dsp._response_db(chain, f) for f in dsp._GRID
+                      if f > dsp.HEADROOM_F_MAX_HZ + 1e-6)
+            assert air - audible <= 1.5, (preset, air, audible)
+            assert dsp.chain_peak_db(chain, []) == pytest.approx(max(audible, 0.0)), preset
 
     def test_rendered_q_matches_the_model(self, monkeypatch):
         _, conf = self._render(monkeypatch, "jazz", 45)

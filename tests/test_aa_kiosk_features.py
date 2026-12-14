@@ -114,6 +114,64 @@ class TestAAAutoRestartController:
         assert calls == []
         assert len(sleeps) == 3
 
+    def test_connection_watchdog_survives_its_own_restarts(self, monkeypatch):
+        # Regression: the watchdog's own auto-restart calls stop(); start()
+        # from inside the watchdog thread. start() only spawns a watchdog when
+        # none is alive, so the watchdog has to keep looping afterwards —
+        # otherwise only one of the max_connection_restarts attempts happens.
+        from src.multimedia import openauto
+
+        class _Proc:
+            pid = 4242
+            returncode = None
+            stdout = None
+
+            def poll(self):
+                return None
+
+            def send_signal(self, sig):
+                self.returncode = 0
+
+            def wait(self, timeout=None):
+                return 0
+
+        ctrl = self.ctrl
+        ctrl._binary = "/bin/true"
+        for name in ("_wait_for_mic_state", "_take_geometry_snapshot", "_write_ini",
+                     "_kill_stale", "_stop_xvfb", "_force_fullscreen_window",
+                     "_read_logs", "_watchdog"):
+            monkeypatch.setattr(ctrl, name, lambda *a, **k: None)
+        monkeypatch.setattr(ctrl, "_start_xvfb", lambda *a, **k: ":99")
+        monkeypatch.setattr(openauto.subprocess, "Popen", lambda *a, **k: _Proc())
+        ctrl._connection_timeout = 0.05
+        ctrl._max_connection_restarts = 3
+        failed = []
+        self.bus.subscribe("multimedia.aa_connection_failed",
+                           lambda t, v, ts: failed.append(v))
+        try:
+            assert ctrl.start()
+            deadline = time.monotonic() + 5
+            while not ctrl._connection_exhausted and time.monotonic() < deadline:
+                time.sleep(0.01)
+            assert ctrl._connection_restart_count == 3
+            assert ctrl._connection_exhausted is True
+            assert failed == [True]
+            wd = ctrl._connection_watchdog_thread
+            assert wd is not None and wd.is_alive()
+            assert sum(th.name == "aa-connection-watchdog"
+                       for th in threading.enumerate()) == 1
+            # A BT connect re-arms the same (still running) watchdog.
+            self.bus.publish("bt.connected", {"address": "11:22:33:44:55:66",
+                                              "name": "Phone"})
+            deadline = time.monotonic() + 5
+            while ctrl._connection_restart_count < 1 and time.monotonic() < deadline:
+                time.sleep(0.01)
+            assert ctrl._connection_restart_count >= 1
+        finally:
+            ctrl.auto_restart_enabled = False
+            ctrl.stop()
+            _join_threads("aa-connection-watchdog")
+
 
 def _join_threads(name: str, timeout: float = 5.0) -> None:
     """Wait for every live thread called ``name`` (fails if one hangs)."""

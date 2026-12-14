@@ -1541,9 +1541,16 @@ wejście L/P → przedwzmacniacz (zapas + głośność źródła)
   (pasmo +5 dB zawsze jest 5 dB nad resztą). Blisko maksimum gałki
   korektor nie może jednak grać głośniej niż „płasko” bez przesterowania,
   więc tam zamiast podbijać ścisza resztę — pod „Preamp (auto)” pojawia
-  się wtedy „blisko max: korektor ścisza resztę”. Liczy się tylko słyszalna część charakterystyki (do 16 kHz),
-  a półki korektora (31 Hz, 16 kHz) mają kształt bez przerzutu (Q 0,7071),
-  więc preamp nie zabiera poziomu za podbicia, których nikt nie słyszy.
+  się wtedy „blisko max: korektor ścisza resztę”. Pełną wagę ma słyszalna
+  część charakterystyki (do 16 kHz); powyżej 16 kHz podbicie liczy się
+  pomniejszone o 6 dB (w muzyce jest tam dużo mniej energii), a półki
+  korektora (31 Hz, 16 kHz) mają kształt bez przerzutu (Q 0,7071), więc
+  preamp nie zabiera poziomu za podbicia, których nikt nie słyszy. Dla
+  presetów JVC (także z efektami na maksimum) nic powyżej 16 kHz nie
+  zostaje pominięte poza ≤ 1,5 dB; duże własne podbicie pasma 16 kHz
+  (np. +12 dB) jest liczone ponownie. Pełnej skali ton testowy powyżej
+  16 kHz z dużym podbiciem sopranów może jednak przesterować przy
+  gałce blisko maksimum.
 * **Koszt CPU:** 62 węzły w kwadro z matrycą (42 filtry biquad, 12
   mikserów, 6 linii opóźniających, 2 odwracacze) — ok. 10 mln mnożeń na
   sekundę, poniżej 1 % jednego rdzenia (szacunek; sprawdź `pw-top`).

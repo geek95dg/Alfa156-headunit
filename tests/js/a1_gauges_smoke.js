@@ -117,8 +117,10 @@ assert.strictEqual(view("coolant", { source: "demo", c: 88 }).note, "demo");
 assert.strictEqual(view("coolant", { source: "gauge", c: 88 }).note, "wskaźnik");
 assert.strictEqual(view("coolant", { source: "gauge", c: 70, approx: true }).note, "wskaźnik · przybl.");
 assert.strictEqual(view("coolant", { source: "gauge", c: 110 }).state, "hot");
+// Critical: the word alone, so the note never wraps to a third line and
+// moves the bar at the moment it turns red (1024x600, browser smoke).
 assert.strictEqual(view("coolant", { source: "gauge", c: 110, approx: true }).note,
-                   "przegrzanie! · wskaźnik · przybl.");
+                   "przegrzanie!");
 
 // ── HTML in all three themes + live apply ────────────────────────────────
 for (const theme of ["heritage", "modern", "autodelta"]) {

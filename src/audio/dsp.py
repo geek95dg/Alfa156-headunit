@@ -718,10 +718,10 @@ def space_overshoot_db(level: Any) -> float:
 # shape of the curve, only its level. A +5 dB band is always 5 dB above the
 # rest (tests: TestGraphResponse). Near full volume, though, it cannot be
 # louder than flat without clipping, so there the EQ lowers everything else
-# instead — the UI says so next to the preamp value. Only the audible part
-# of the response counts (grid capped at HEADROOM_F_MAX_HZ), and the EQ's
-# shelves use the non-ringing S = 1 shape, so no level is given away for
-# overshoot nobody hears.
+# instead — the UI says so next to the preamp value. Above 16 kHz the
+# response counts with a reduced weight (HEADROOM_AIR_ALLOWANCE_DB), and the
+# EQ's shelves use the non-ringing S = 1 shape, so no level is given away
+# for overshoot nobody hears.
 #
 # Timing: when the volume RISES, the controller sends the new preamp at once
 # (timer thread, no debounce) computed for the larger of the effect gains
@@ -742,20 +742,35 @@ PREAMP_MAX_ATTEN_DB = HEADROOM_MAX_DB + float(VOLUME_ADJUST_MAX_DB)
 #: that turning up never makes it audibly quieter, coarse enough not to
 #: re-send float noise.
 PREAMP_STEP_DB = 0.1
-#: Upper end of the headroom grid. Above the top EQ band (16 kHz) a high
-#: shelf keeps rising towards its full gain, but music carries next to no
-#: energy there (cymbal "air" sits 20-30 dB below the bass and vocal peaks)
-#: and the door tweeters hardly reproduce it. Counting 16-20 kHz made the
-#: preamp take up to ~2 dB of level away from EVERY frequency for gain
-#: nobody can hear (owner's report: "the EQ only makes it quieter").
+#: Upper end of the full-weight headroom grid. Above the top EQ band
+#: (16 kHz) a high shelf keeps rising towards its full gain, but music
+#: carries far less energy there (cymbal "air" sits 20-30 dB below the bass
+#: and vocal peaks) and the door tweeters hardly reproduce it. Counting
+#: 16-20 kHz at full weight made the preamp take up to ~2 dB of level away
+#: from EVERY frequency for gain nobody can hear (owner's report: "the EQ
+#: only makes it quieter").
 HEADROOM_F_MAX_HZ = 16000.0
+#: ... but ignoring 16-20 kHz entirely let a CUSTOM treble boost through
+#: uncounted (+12 dB at 16 kHz is +11.3 dB at 20 kHz but only +6 dB at
+#: 16 kHz). The grid therefore still runs to 20 kHz, and above
+#: HEADROOM_F_MAX_HZ the response counts minus this allowance: content up
+#: there is assumed to be at least this far below the full-scale peaks. For
+#: every JVC preset (effects at their caps included) the 16-20 kHz excess is
+#: ≤ ~1.3 dB, well inside it, so the presets keep their level; a custom
+#: boost of more than ~6 dB above 16 kHz is counted again. A full-scale
+#: test tone above 16 kHz with a large treble boost can still clip at the
+#: top of the volume range — by design (tests: TestHeadroom).
+HEADROOM_AIR_ALLOWANCE_DB = 6.0
 _GRID_POINTS = 72
-#: 20 Hz .. 20 kHz, log spaced, plus every centre frequency used — capped
-#: at HEADROOM_F_MAX_HZ (see there).
-_GRID = sorted(f for f in set(
+#: 20 Hz .. 20 kHz, log spaced, plus every centre frequency used. Points
+#: above HEADROOM_F_MAX_HZ get HEADROOM_AIR_ALLOWANCE_DB subtracted.
+_GRID = sorted(set(
     [20.0 * (1000.0 ** (i / (_GRID_POINTS - 1))) for i in range(_GRID_POINTS)]
     + [31.0, 62.0, 80.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 2500.0, 4000.0,
-       8000.0, 16000.0]) if f <= HEADROOM_F_MAX_HZ + 1e-6)
+       8000.0, 16000.0]))
+#: (frequency, dB subtracted from the chain response there) for every grid point.
+_GRID_WEIGHTED = [(f, HEADROOM_AIR_ALLOWANCE_DB if f > HEADROOM_F_MAX_HZ + 1e-6 else 0.0)
+                  for f in _GRID]
 #: Kinds whose response does not depend on a gain (never skipped at 0 dB).
 _GAINLESS_KINDS = ("highpass",)
 
@@ -841,8 +856,8 @@ def chain_peak_db(stereo: list[tuple], front: list[tuple], front_extra_db: float
     Without ``rear`` the bare bus counts as well (callers that do not model
     the outputs, e.g. the tests of single filters)."""
     peak = -120.0
-    for f in _GRID:
-        bus = _response_db(stereo, f)
+    for f, allowance in _GRID_WEIGHTED:
+        bus = _response_db(stereo, f) - allowance
         peak = max(peak, bus + _response_db(front, f) + front_extra_db)
         if rear is None:
             peak = max(peak, bus)

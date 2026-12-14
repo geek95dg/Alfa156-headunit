@@ -84,8 +84,10 @@ const MediaPlayer = (() => {
         },
     };
 
+    const _t = (k, d) => (typeof App !== "undefined" && App.t ? App.t(k, d) : d);
+
     function _card(data, tk) {
-        const title = data.bt_media_title || "No Media";
+        const title = data.bt_media_title || _t("no_media", "No media");
         const artist = data.bt_media_artist || "---";
         const playIcon = data.bt_media_playing ? "pause" : "play_arrow";
         const volNum = Number(data.audio_volume);
@@ -97,7 +99,7 @@ const MediaPlayer = (() => {
                     <span class="material-symbols-outlined ${tk.icon}" style="font-size:34px;font-variation-settings:'FILL' 1;">music_note</span>
                 </div>
                 <div class="flex-1 overflow-hidden">
-                    <p class="text-[10px] font-black uppercase tracking-widest ${tk.label}">Now Playing</p>
+                    <p class="text-[10px] font-black uppercase tracking-widest ${tk.label}">${_esc(_t("now_playing", "Now Playing"))}</p>
                     <p id="media-title" class="text-xl font-bold truncate ${tk.title}">${_esc(title)}</p>
                     <p id="media-artist" class="text-sm truncate ${tk.artist}">${_esc(artist)}</p>
                 </div>

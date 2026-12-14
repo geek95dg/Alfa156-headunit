@@ -261,6 +261,28 @@ async function run(browser, theme, shotDir, W, H) {
     if (g.scrollW > g.vw) fail(`${tag}: horizontal scroll ${g.scrollW} > ${g.vw}`);
     if (shotDir) await page.screenshot({ path: path.join(shotDir, `a1_${theme}_${W}_warn.png`) });
 
+    // No layout shift from the note: the gauge-tap source (the usual one in
+    // the car) at 90 °C ("wskaźnik · przybl.") and overheating at 110 °C
+    // leave both tracks the same height, equal to each other, and no note
+    // is cut off by its fixed two-line box.
+    const trackHeights = [];
+    for (const c of [90, 110]) {
+        await push(page, { a1_gauges: { fuel: { source: "estimate", pct: 12, litres: 7, reserve_pct: 12.7 },
+                                        coolant: { source: "gauge", c, approx: true } } });
+        await page.waitForTimeout(100);
+        g = await geometry(page);
+        trackHeights.push(g.coolantTrack.track, g.fuelTrack.track);
+        const clipped = await page.evaluate(() => ["fuel", "coolant"].filter((k) => {
+            const n = document.getElementById("a1-" + k + "-note");
+            return n.scrollHeight > n.clientHeight + 1;
+        }));
+        if (clipped.length) fail(`${tag}: note cut off at ${c} °C: ${clipped.join(", ")}`);
+    }
+    if (g.coolantState !== "hot") fail(`${tag}: gauge 110 °C state ${g.coolantState}`);
+    if (Math.max(...trackHeights) - Math.min(...trackHeights) > 0.5) {
+        fail(`${tag}: track heights move with the note: ${trackHeights.join(", ")}`);
+    }
+
     await colours(page, tag);
 
     if (errors.length) fail(`${tag}: page errors: ${errors.join("; ")}`);
