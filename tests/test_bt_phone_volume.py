@@ -267,12 +267,15 @@ class TestPhoneVolumeSync:
         assert vc.volume == pct
         assert bus.get_last("audio.volume")[0] == pct   # UI/OSD path
 
-    def test_connect_value_above_cap_ignored(self):
+    def test_connect_value_never_applied(self):
+        """Value at connect / stream reopen: neither blast (127) nor mute (0)."""
         vc, bus, pw = _vc(initial=30)
         bus.publish("bt.phone_volume", {"volume": 127, "initial": True})
         assert vc.volume == 30
-        bus.publish("bt.phone_volume", {"volume": 50, "initial": True})  # 39 % ≤ 45
-        assert vc.volume == 39
+        bus.publish("bt.phone_volume", {"volume": 0, "initial": True})
+        assert vc.volume == 30
+        bus.publish("bt.phone_volume", {"volume": 50, "initial": True})
+        assert vc.volume == 30
         bus.publish("bt.phone_volume", {"volume": 127, "initial": False})  # user moved it
         assert vc.volume == 100
 

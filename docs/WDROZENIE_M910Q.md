@@ -1429,8 +1429,9 @@ z głośnością AVRCP telefonu („hardware volume”), więc strumień był
 * Suwak w telefonie (BlueZ `MediaTransport1.Volume`, 0..127) ustawia
   głośność auta jak pokrętło: 0 → 0 %, 64 → 50 %, 127 → 100 %, z ekranem,
   OSD i zapamiętaniem (`audio.bt_volume_sync`). Tylko w jedną stronę —
-  pokrętło nie rusza suwaka w telefonie. Przy połączeniu głośność
-  z telefonu jest brana tylko, gdy nie przekracza `startup_volume_max`.
+  pokrętło nie rusza suwaka w telefonie. Poziom zgłaszany przez telefon przy
+  połączeniu i po pauzie jest pomijany (BCM zostaje przy swojej głośności) —
+  działa dopiero ruch suwaka.
 * **Trzeba ponownie uruchomić `setup-x86.sh`** (albo `apply-fixes.sh`).
   Ręcznie: skopiuj plik do `/etc/wireplumber/wireplumber.conf.d/`,
   zrestartuj WirePlumbera jako użytkownik kiosku
