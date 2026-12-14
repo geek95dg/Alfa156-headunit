@@ -727,6 +727,7 @@ class TestCallRoute:
         ])
         linked = []
         monkeypatch.setattr(ctrl, "_link_stereo", lambda s, t: linked.append((s, t)))
+        monkeypatch.setattr(ctrl, "_pin_bt_input_unity", lambda src: None)
         ctrl._link_bt_sources()
         assert linked == [("bluez_input.11_22.2", USB_SINK)]
 
