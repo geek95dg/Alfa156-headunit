@@ -413,9 +413,10 @@ audio:
   bt_input_unity: true
   # Suwak głośności w telefonie steruje głośnością auta (ta sama głośność
   # co pokrętło: ekran, OSD, zapamiętanie). Tylko telefon -> BCM; pokrętło
-  # nie zmienia suwaka w telefonie. Przy połączeniu głośność z telefonu
-  # jest brana tylko, gdy nie przekracza startup_volume_max (żeby nie
-  # huknęło). false = suwak w telefonie nic nie zmienia.
+  # nie zmienia suwaka w telefonie. Poziom zgłaszany przy połączeniu (i po
+  # każdej pauzie, gdy telefon otwiera strumień od nowa) jest pomijany —
+  # liczą się tylko ruchy suwaka, więc nic nie huknie ani nie wyciszy auta.
+  # false = suwak w telefonie nic nie zmienia.
   bt_volume_sync: true
   # Świeży Realtek potrafi wstać z włączonym Auto-Mute i wyciszonym
   # Headphone — wtedy nic nie zagra mimo poprawnego routingu.

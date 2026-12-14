@@ -196,9 +196,9 @@ class VolumeController:
         straight from the D-Bus signal thread. Never raises.
 
         * ``audio.bt_volume_sync: false`` — ignored.
-        * The level at connect (``initial``) is applied only if it is not
-          above ``audio.startup_volume_max``: a phone left at max must not
-          blast the car the moment it connects.
+        * The level at connect / stream reopen (``initial``) is never
+          applied: only real slider moves are followed, so a phone left at
+          0 or at max neither mutes nor blasts the car.
         * While the phone's A2DP input is still PipeWire hardware volume
           (52-bcm-bt-volume.conf not installed) the slider already scales
           the stream; following it here too would apply it twice.
@@ -218,14 +218,14 @@ class VolumeController:
                           "hardware volume (52-bcm-bt-volume.conf missing)")
                 return
             if value.get("initial"):
-                cap = _as.clamp_int(
-                    cfg.get("audio.startup_volume_max") if cfg is not None else None,
-                    VOLUME_MIN, VOLUME_MAX, _as.DEFAULT_STARTUP_VOLUME_MAX)
-                if pct > cap:
-                    log.info("Phone volume at connect %d%% > startup_volume_max "
-                             "%d%% — ignored, volume stays %d%%",
-                             pct, cap, self._volume)
-                    return
+                # The level reported when a stream (re)appears is NOT a
+                # slider move: phones reopen the A2DP stream after every
+                # pause, and the value may be 0 or the max. Following it
+                # would mute or blast the car on connect / resume, so BCM
+                # keeps its own level and follows only real slider moves.
+                log.info("Phone volume at connect %d%% — not applied, "
+                         "volume stays %d%%", pct, self._volume)
+                return
             with self._phone_lock:
                 self._phone_pending = pct
                 if self._phone_busy:
