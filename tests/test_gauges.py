@@ -417,7 +417,9 @@ class TestA1Coolant:
         g = wv._a1_gauges(None, None, False, None, NOW,
                           coolant_gauge_last=(84.6, NOW - 2),
                           coolant_gauge_state={"calibration": "cold"})
-        assert g["coolant"] == {"source": "gauge", "c": 85, "approx": True}
+        assert g["coolant"] == {"source": "gauge", "c": 85, "approx": True,
+                                "zones": {"cold": 60.0, "warming": 80.0, "warn": 100.0,
+                                          "hot": 105.0}}
 
     def test_full_calibration_not_approx(self):
         g = wv._a1_gauges(None, None, False, None, NOW,

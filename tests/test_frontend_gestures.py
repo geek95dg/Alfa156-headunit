@@ -100,6 +100,9 @@
   "send NMEA to <bnep0 IP>:10110" hint, escaping, change-only update()), the
   weather map badge following gps_fix, and the travel plan's
   "start: domyślny (brak GPS)";
+* splash_reconnect_smoke.js: components/splash.js with the real websocket.js
+  — the boot splash replays on a reconnect only for a NEW backend process
+  (_server_instance changed), not after a socket drop to the same one;
 * dial_result_smoke.js: screens/phone.js drops its instant "ringing"
   overlay when the backend reports a failed dial (bt.dial_result);
 * settings_modules_smoke.js: Settings → Moduły — hardware note,
@@ -183,6 +186,10 @@
 * a1_gauges_browser_smoke.js: the same bars at 1024x600 in headless
   Chromium in all three themes — on screen beside the media card without
   covering it, no horizontal scroll, fill in proportion. Skipped without
+  playwright;
+* a1_track_browser_smoke.js: the A1 now-playing card at 1024x600 and
+  1540x720 in all three themes follows two different bt_media_title /
+  bt_media_artist payloads, one #media-title, stays on A1. Skipped without
   playwright.
 """
 
@@ -540,7 +547,8 @@ def test_call112_in_chromium():
                                      "settings_voice_smoke.js",
                                      "settings_traccar_smoke.js",
                                      "a1_gauges_smoke.js", "live_screens_smoke.js",
-                                     "audio_screen_smoke.js", "knob_focus_smoke.js"])
+                                     "audio_screen_smoke.js", "knob_focus_smoke.js",
+                                     "splash_reconnect_smoke.js"])
 def test_screen_harness(harness):
     res = subprocess.run([NODE, str(JS / harness)], capture_output=True, text=True,
                          timeout=60)
@@ -673,9 +681,23 @@ def test_spectrum_strip_in_chromium():
 
 @pytest.mark.timeout(150)
 def test_a1_gauges_in_chromium():
-    """A1 side bars at 1024x600: beside the media card, readable, no
-    horizontal scroll, grey without a source (see the harness)."""
+    """A1 side bars at 1024x600 and 1540x720: beside the media card,
+    readable, no horizontal scroll, grey without a source, colour by level
+    per theme, pulsing icon only when critical (see the harness)."""
     res = subprocess.run([NODE, str(JS / "a1_gauges_browser_smoke.js")],
+                         capture_output=True, text=True, timeout=120)
+    out = res.stdout.strip()
+    if res.returncode == 0 and out.startswith("SKIP:"):
+        pytest.skip(out[5:].strip())
+    assert res.returncode == 0, res.stderr or res.stdout
+    assert out.endswith("ok"), out
+
+
+@pytest.mark.timeout(150)
+def test_a1_track_in_chromium():
+    """A1 now-playing card follows the current track (title and artist) at
+    1024x600 and 1540x720 in all themes (see the harness)."""
+    res = subprocess.run([NODE, str(JS / "a1_track_browser_smoke.js")],
                          capture_output=True, text=True, timeout=120)
     out = res.stdout.strip()
     if res.returncode == 0 and out.startswith("SKIP:"):

@@ -24,6 +24,7 @@
 
 App.registerScreen("a2", (() => {
     let _lastStatus;        // aa_status as last applied to the DOM
+    let _lastErrorKey = ""; // aa_error reason as last applied to the DOM
     let _lastEpoch;         // aa_stream_epoch as last seen
     let _lastAutoRestart;   // aa_auto_restart as last rendered
     let _lastViewKey = "";  // AAView.viewKey of the crop the <img> / touch use
@@ -31,8 +32,21 @@ App.registerScreen("a2", (() => {
 
     const _live = (s) => s === "running" || s === "connected";
 
-    function _statusView(status) {
+    // multimedia.openauto_error reason -> translated hint ("" if none).
+    function _errorReason(err) {
+        return (err && typeof err === "object" && typeof err.reason === "string") ? err.reason : "";
+    }
+
+    function _errorHint(reason) {
+        if (!reason) return "";
+        const key = "aa_err_" + reason;
+        const text = App.t(key, "");
+        return text && text !== key ? text : "";
+    }
+
+    function _statusView(status, err) {
         const t = App.t.bind(App);
+        const hint = _errorHint(_errorReason(err));
         const isFailed = status === "failed" || status === "error";
         const isUnavailable = status === "unavailable";
         const isRestarting = status === "restarting";
@@ -42,26 +56,28 @@ App.registerScreen("a2", (() => {
         let badge = "";
         if (isFailed) {
             badge = `<div class="absolute top-2 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 bg-red-600/90 text-white text-xs font-bold px-4 py-1.5 rounded-full shadow-lg">
-                <span>AA Service Failed</span>
+                <span>${t("aa_failed", "Android Auto nie działa")}</span>
                 <button onclick="App.restartAA()" class="underline ml-2 flex items-center gap-1 hover:opacity-80">
-                    <span class="material-symbols-outlined text-xs">sync</span> Restart
+                    <span class="material-symbols-outlined text-xs">sync</span> ${t("aa_restart", "Restartuj AA")}
                 </button>
             </div>`;
         } else if (isRestarting) {
-            badge = `<div class="absolute top-2 left-1/2 -translate-x-1/2 z-20 bg-amber-600/90 text-white text-xs font-bold px-4 py-1.5 rounded-full animate-pulse shadow-lg">Restarting...</div>`;
+            badge = `<div class="absolute top-2 left-1/2 -translate-x-1/2 z-20 bg-amber-600/90 text-white text-xs font-bold px-4 py-1.5 rounded-full animate-pulse shadow-lg">${t("aa_restarting", "Restartowanie AA...")}</div>`;
         }
 
         // Placeholder message varies by status
         let msg = t("connect_aa");
         let icon = "link_off";
         if (isUnavailable) {
-            msg = "OpenAuto not installed";
+            msg = t("aa_unavailable", "OpenAuto nie jest zainstalowane");
             icon = "block";
         } else if (isFailed) {
-            msg = "Android Auto service failed. Check logs or restart.";
+            // The reason from autoapp's log (crash series, busy BT channel,
+            // TCP_TRANSFER, no audio) when one is known.
+            msg = hint || t("aa_failed_msg", "Android Auto przestało działać. Sprawdź logi albo zrestartuj AA.");
             icon = "error";
         } else if (isRestarting) {
-            msg = "Android Auto is restarting...";
+            msg = t("aa_restarting_msg", "Android Auto uruchamia się ponownie...");
             icon = "sync";
         }
 
@@ -85,7 +101,7 @@ App.registerScreen("a2", (() => {
     function render(container, theme, data) {
         const t = App.t.bind(App);
         const bgCls = theme === "modern" ? "bg-slate-100 text-slate-900" : "bg-black text-white";
-        const view = _statusView(data.aa_status || "unavailable");
+        const view = _statusView(data.aa_status || "unavailable", data.aa_error);
 
         // Fullscreen — no AppBar. The autohiding NavBar floats over the
         // canvas, revealed by a swipe up from the bottom edge. The
@@ -185,8 +201,8 @@ App.registerScreen("a2", (() => {
         if (el && el.textContent !== text) el.textContent = text;
     }
 
-    function _applyStatus(status) {
-        const view = _statusView(status);
+    function _applyStatus(status, err) {
+        const view = _statusView(status, err);
         _setHTML("aa-status-badge", view.badge);
         _setText("aa-placeholder-msg", view.msg);
         _setText("aa-placeholder-icon", view.icon);
@@ -196,6 +212,7 @@ App.registerScreen("a2", (() => {
     function mount() {
         const data = DataStore.getAll();
         _lastStatus = data.aa_status || "unavailable";
+        _lastErrorKey = _errorReason(data.aa_error);
         _lastEpoch = data.aa_stream_epoch || 0;
         _lastAutoRestart = !!data.aa_auto_restart;
         // Crop (multimedia.aa_fit): the live data carries the one of the
@@ -218,13 +235,15 @@ App.registerScreen("a2", (() => {
 
     function update(data) {
         const status = data.aa_status || "unavailable";
-        if (status !== _lastStatus) {
+        const errKey = _errorReason(data.aa_error);
+        if (status !== _lastStatus || errKey !== _lastErrorKey) {
             const prev = _lastStatus;
             _lastStatus = status;
-            _applyStatus(status);
+            _lastErrorKey = errKey;
+            _applyStatus(status, data.aa_error);
             // Into running/connected from a dead state (or with no picture):
             // autoapp is up again, so is a fresh Xvfb — reconnect.
-            if (_live(status) && (!_live(prev) || !AAStream.isShowing())) {
+            if (status !== prev && _live(status) && (!_live(prev) || !AAStream.isShowing())) {
                 AAStream.reconnectSoon();
             }
         }

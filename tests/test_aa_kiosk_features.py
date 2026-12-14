@@ -80,18 +80,97 @@ class TestAAAutoRestartController:
         self.bus.publish("bt.disconnected", {"address": "11:22:33:44:55:66"})
         assert not self.ctrl._device_connected.is_set()
 
-    def test_watchdog_does_not_restart_when_disabled(self):
+    def test_watchdog_does_not_restart_when_disabled(self, monkeypatch):
+        # One real _connection_watchdog pass with auto-restart off and the
+        # connection timeout long gone: no stop()/start(), then the loop
+        # ends when _running drops (set by the fake sleep).
+        from src.multimedia import openauto
+
+        class _Alive:
+            pid = 4242
+
+            def poll(self):
+                return None
+
         self.ctrl.auto_restart_enabled = False
         self.ctrl._running = True
+        self.ctrl._process = _Alive()
         self.ctrl._connection_timeout = 0.1
         self.ctrl._last_start_or_trigger_time = time.time() - 10
+        calls = []
+        monkeypatch.setattr(self.ctrl, "stop", lambda: calls.append("stop"))
+        monkeypatch.setattr(self.ctrl, "start", lambda: calls.append("start"))
+        sleeps = []
 
-        # Simulate watchdog check
-        restarted = False
-        # When disabled, watchdog loop does not perform restart
-        if not self.ctrl.auto_restart_enabled:
-            restarted = False
-        assert not restarted
+        def _sleep(seconds):
+            sleeps.append(seconds)
+            if len(sleeps) >= 3:
+                self.ctrl._running = False
+
+        monkeypatch.setattr(openauto, "time", type("T", (), {
+            "time": staticmethod(time.time), "monotonic": staticmethod(time.monotonic),
+            "sleep": staticmethod(_sleep)}))
+        self.ctrl._connection_watchdog()
+        assert calls == []
+        assert len(sleeps) == 3
+
+    def test_connection_watchdog_survives_its_own_restarts(self, monkeypatch):
+        # Regression: the watchdog's own auto-restart calls stop(); start()
+        # from inside the watchdog thread. start() only spawns a watchdog when
+        # none is alive, so the watchdog has to keep looping afterwards —
+        # otherwise only one of the max_connection_restarts attempts happens.
+        from src.multimedia import openauto
+
+        class _Proc:
+            pid = 4242
+            returncode = None
+            stdout = None
+
+            def poll(self):
+                return None
+
+            def send_signal(self, sig):
+                self.returncode = 0
+
+            def wait(self, timeout=None):
+                return 0
+
+        ctrl = self.ctrl
+        ctrl._binary = "/bin/true"
+        for name in ("_wait_for_mic_state", "_take_geometry_snapshot", "_write_ini",
+                     "_kill_stale", "_stop_xvfb", "_force_fullscreen_window",
+                     "_read_logs", "_watchdog"):
+            monkeypatch.setattr(ctrl, name, lambda *a, **k: None)
+        monkeypatch.setattr(ctrl, "_start_xvfb", lambda *a, **k: ":99")
+        monkeypatch.setattr(openauto.subprocess, "Popen", lambda *a, **k: _Proc())
+        ctrl._connection_timeout = 0.05
+        ctrl._max_connection_restarts = 3
+        failed = []
+        self.bus.subscribe("multimedia.aa_connection_failed",
+                           lambda t, v, ts: failed.append(v))
+        try:
+            assert ctrl.start()
+            deadline = time.monotonic() + 5
+            while not ctrl._connection_exhausted and time.monotonic() < deadline:
+                time.sleep(0.01)
+            assert ctrl._connection_restart_count == 3
+            assert ctrl._connection_exhausted is True
+            assert failed == [True]
+            wd = ctrl._connection_watchdog_thread
+            assert wd is not None and wd.is_alive()
+            assert sum(th.name == "aa-connection-watchdog"
+                       for th in threading.enumerate()) == 1
+            # A BT connect re-arms the same (still running) watchdog.
+            self.bus.publish("bt.connected", {"address": "11:22:33:44:55:66",
+                                              "name": "Phone"})
+            deadline = time.monotonic() + 5
+            while ctrl._connection_restart_count < 1 and time.monotonic() < deadline:
+                time.sleep(0.01)
+            assert ctrl._connection_restart_count >= 1
+        finally:
+            ctrl.auto_restart_enabled = False
+            ctrl.stop()
+            _join_threads("aa-connection-watchdog")
 
 
 def _join_threads(name: str, timeout: float = 5.0) -> None:
@@ -402,3 +481,220 @@ class TestWebViewerAPI:
         data = viewer._get_dashboard_data()
         assert "aa_auto_restart" in data
         assert data["aa_auto_restart"] is True
+
+
+class _FakeClock:
+    """Stands in for ``time`` inside openauto.py: sleep() advances the clock."""
+
+    def __init__(self):
+        self.now = 1000.0
+        self.slept = 0.0
+        self.on_sleep = None
+
+    def time(self):
+        return self.now
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        seconds = max(0.0, float(seconds))
+        self.now += seconds
+        self.slept += seconds
+        if self.on_sleep:
+            self.on_sleep()
+
+
+class _DeadProc:
+    """An autoapp that has already exited."""
+
+    pid = 31337
+
+    def __init__(self, code=134):
+        self.returncode = code
+
+    def poll(self):
+        return self.returncode
+
+
+class TestAACrashWatchdog:
+    """GitHub #12: crash restarts back off and stop after N in a row.
+
+    The counter used to be a local of _watchdog() while every crash restart
+    started a new _watchdog thread, so it never passed 1: restarts every
+    3 s forever and the "failed" branch was dead code.
+    """
+
+    def setup_method(self):
+        self.bus = EventBus()
+        self.config = BCMConfig(platform_override="x86")
+        self.config.save = lambda path=None: None
+        self.ctrl = OpenAutoController(self.config, self.bus)
+        self.events = []
+        for topic in ("multimedia.openauto_status", "multimedia.openauto_error",
+                      "audio.source_available"):
+            self.bus.subscribe(topic, lambda t, v, ts: self.events.append((t, v)))
+
+    def _wire(self, monkeypatch, lifetime=1.0):
+        """Fake clock + a start() that launches an autoapp dying after ``lifetime`` s."""
+        from src.multimedia import openauto
+        clock = _FakeClock()
+        monkeypatch.setattr(openauto, "time", clock)
+        monkeypatch.setattr(self.ctrl, "_stop_xvfb", lambda: None)
+        self.kills = []
+        monkeypatch.setattr(self.ctrl, "_kill_stale", lambda: self.kills.append(1))
+        self.starts = []
+        self.delays = []
+        self._last_slept = 0.0
+
+        def fake_start():
+            self.delays.append(round(clock.slept - self._last_slept))
+            self._last_slept = clock.slept
+            self.starts.append(clock.now)
+            self.ctrl._running = True
+            self.ctrl._launch_monotonic = clock.now
+            clock.now += lifetime          # it runs this long, then dies
+            self.ctrl._process = _DeadProc()
+            self._last_slept = clock.slept
+            return True
+
+        monkeypatch.setattr(self.ctrl, "start", fake_start)
+        return clock
+
+    def _run_watchdogs(self, limit=50):
+        """What the chain of watchdog threads does, run inline."""
+        for _ in range(limit):
+            if not (self.ctrl._running and self.ctrl._process is not None):
+                return
+            self.ctrl._watchdog(self.ctrl._process)
+        raise AssertionError("watchdog never gave up")
+
+    def test_backoff_sequence(self):
+        from src.multimedia.openauto import _crash_backoff_s
+        assert [_crash_backoff_s(n) for n in range(1, 9)] == [3, 6, 12, 24, 48, 60, 60, 60]
+        assert _crash_backoff_s(0) == 3
+        assert _crash_backoff_s(1000) == 60
+
+    def test_gives_up_after_max_restarts(self, monkeypatch):
+        self._wire(monkeypatch)
+        self.ctrl._max_crash_restarts = 5
+        self.ctrl._running = True
+        self.ctrl._launch_monotonic = 1000.0
+        self.ctrl._process = _DeadProc()
+        self._run_watchdogs()
+
+        assert len(self.starts) == 5
+        assert self.delays == [3, 6, 12, 24, 48]
+        assert self.ctrl._running is False
+        assert ("multimedia.openauto_status", "failed") in self.events
+        errors = [v for t, v in self.events if t == "multimedia.openauto_error"]
+        assert errors and errors[-1]["reason"] == "crash"
+        assert errors[-1]["crashes"] == 6
+        assert errors[-1]["exit_code"] == 134
+        assert ("audio.source_available",
+                {"source": "android_auto", "available": False}) in self.events
+
+    def test_default_max_from_config(self):
+        assert self.ctrl._max_crash_restarts == 5
+        self.config.set("multimedia.aa_max_crash_restarts", 2)
+        ctrl = OpenAutoController(self.config, EventBus())
+        assert ctrl._max_crash_restarts == 2
+
+    def test_long_run_resets_counter(self, monkeypatch):
+        self._wire(monkeypatch, lifetime=120.0)   # each run is "stable"
+        self.ctrl._max_crash_restarts = 2
+        self.ctrl._running = True
+        self.ctrl._launch_monotonic = 1000.0
+        self.ctrl._process = _DeadProc()
+        for _ in range(6):
+            self.ctrl._watchdog(self.ctrl._process)
+        assert self.ctrl._crash_count == 1
+        assert len(self.starts) == 6
+        assert set(self.delays) == {3}
+        assert ("multimedia.openauto_status", "failed") not in self.events
+
+    def test_stop_during_backoff_aborts_restart(self, monkeypatch):
+        clock = self._wire(monkeypatch)
+        self.ctrl._running = True
+        self.ctrl._crash_count = 4                 # next delay: 48 s
+        self.ctrl._launch_monotonic = clock.now
+        self.ctrl._process = _DeadProc()
+
+        def stop_after_two_seconds():
+            if clock.slept >= 2:
+                self.ctrl._running = False
+        clock.on_sleep = stop_after_two_seconds
+        self.ctrl._watchdog(self.ctrl._process)
+        assert self.starts == []
+        assert clock.slept < 5
+
+    def test_stale_watchdog_leaves_new_process_alone(self, monkeypatch):
+        self._wire(monkeypatch)
+        self.ctrl._running = True
+        old = _DeadProc()
+        self.ctrl._process = _DeadProc()            # a newer launch
+        self.ctrl._watchdog(old)
+        assert self.starts == [] and self.ctrl._crash_count == 0
+
+    def test_rfcomm_busy_kills_stale_before_retry(self, monkeypatch):
+        self._wire(monkeypatch)
+        self.ctrl._running = True
+        self.ctrl._launch_monotonic = 1000.0
+        self.ctrl._last_error_reason = "bt_rfcomm_busy"
+        self.ctrl._process = _DeadProc()
+        self.ctrl._watchdog(self.ctrl._process)
+        assert self.kills == [1] and len(self.starts) == 1
+
+    def test_manual_restart_resets_counter(self, monkeypatch):
+        self.ctrl._crash_count = 6
+        self.ctrl._last_error_reason = "aa_tcp_transfer"
+        monkeypatch.setattr(self.ctrl, "stop", lambda: None)
+        monkeypatch.setattr(self.ctrl, "_kill_stale", lambda: None)
+        monkeypatch.setattr(self.ctrl, "_reset_bt_adapter", lambda: None)
+        monkeypatch.setattr(self.ctrl, "start", lambda: True)
+        self.ctrl.restart()
+        assert self.ctrl._crash_count == 0
+        assert self.ctrl._last_error_reason is None
+        assert ("multimedia.openauto_error", None) in self.events
+
+    def test_log_reader_classifies_and_resets_on_connect(self):
+        lines = [b"[btservice] Server start failed. bind: Address already in use\n",
+                 b"[btservice] Server start failed again\n",
+                 b"Device Connected usb\n"]
+
+        class _Proc:
+            stdout = iter(lines)
+        self.ctrl._process = _Proc()
+        self.ctrl._running = True
+        self.ctrl._crash_count = 3
+        self.ctrl._read_logs()
+        errors = [v for t, v in self.events if t == "multimedia.openauto_error"]
+        # Published once per new reason, cleared when the phone connects.
+        assert errors == [{"reason": "bt_rfcomm_busy"}, None]
+        assert self.ctrl._crash_count == 0
+
+
+class TestAutoappLogClassifier:
+    @pytest.mark.parametrize("line,reason", [
+        ("[btservice] Server start failed. bind: Address already in use", "bt_rfcomm_busy"),
+        ("bind: Address already in use", "bt_rfcomm_busy"),
+        ("AaSdk error code: 33 (TCP_TRANSFER), native code: 2", "aa_tcp_transfer"),
+        ("Failed to connect to pulseaudio server", "no_pulse"),
+        ("PulseAudio: connection refused", "no_pulse"),
+        ("Device Connected", None),
+        ("[AA] SocketInfoRequest Sent", None),
+    ])
+    def test_classify(self, line, reason):
+        from src.multimedia.openauto import _classify_autoapp_line
+        assert _classify_autoapp_line(line) == reason
+
+
+class TestAAErrorI18n:
+    KEYS = ("aa_failed", "aa_failed_msg", "aa_restarting_msg", "aa_unavailable",
+            "aa_err_crash", "aa_err_bt_rfcomm_busy", "aa_err_aa_tcp_transfer",
+            "aa_err_no_pulse")
+
+    def test_keys_in_both_languages(self):
+        for lang in ("pl", "en"):
+            for key in self.KEYS:
+                assert STRINGS[lang].get(key), (lang, key)

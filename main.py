@@ -17,6 +17,7 @@ from the UI are saved there) + secrets from the environment
 """
 
 import argparse
+import faulthandler
 import os
 import signal
 import time
@@ -209,6 +210,12 @@ def resolve_local_config(args: argparse.Namespace, base_path: Path) -> Optional[
 
 
 def main() -> None:
+    # A native crash (SIGSEGV/SIGABRT/SIGBUS/SIGFPE in dbus/GLib/opencv…)
+    # used to end BCM without a word: systemd's Restart=on-failure brought it
+    # back and the kiosk only showed DISCONNECTED and the boot splash. With
+    # faulthandler every thread's Python stack goes to stderr = the journal
+    # (journalctl -u bcm-headunit), so the crashing code is named.
+    faulthandler.enable(all_threads=True)
     args = parse_args()
 
     # Headless mode: set SDL dummy drivers before anything imports PyGame
@@ -507,7 +514,10 @@ def main() -> None:
                 log.info("  Themes: Heritage / Modern / Autodelta")
                 log.info("  Main:  A1-A7 + Settings (7/8\" touch)")
                 log.info("  Small: Stats carousel + reverse camera (4.3\")")
-                log.info("BCM v8.5 running (frontend mode). Press Ctrl+C to stop.")
+                # PID in the line: two different PIDs in one boot's journal
+                # = the process really was restarted.
+                log.info("BCM v8.5 running (frontend mode, PID %d). Press Ctrl+C to stop.",
+                         os.getpid())
                 while not shutdown:
                     time.sleep(0.5)
             except Exception:

@@ -35,7 +35,7 @@ App.registerScreen("a5", (() => {
     }
 
     function _status(data, name) {
-        return Live.status(Live.get(data, name), Live.JUDGE[name]);
+        return Live.status(Live.get(data, name), Live.JUDGE[name], data);
     }
 
     function update(data) {

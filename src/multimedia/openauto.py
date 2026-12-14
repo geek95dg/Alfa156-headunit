@@ -711,6 +711,71 @@ AdapterMAC={wifi_mac}
             "input_buttons": input_buttons}
 
 
+# Crash watchdog (GitHub #12): backoff 3 -> 6 -> 12 -> 24 -> 48 -> 60 s.
+AA_CRASH_BACKOFF_BASE_S = 3
+AA_CRASH_BACKOFF_MAX_S = 60
+# Default number of crash restarts in a row before giving up (status "failed").
+AA_MAX_CRASH_RESTARTS = 5
+# autoapp that ran at least this long before dying counts as a fresh crash:
+# the series of quick crashes is over, the counter starts again from zero.
+AA_CRASH_STABLE_AFTER_S = 60.0
+
+
+def _crash_backoff_s(n: int) -> int:
+    """Delay before crash restart number ``n`` (1-based): 3, 6, 12, ... 60 s."""
+    n = max(1, int(n))
+    return min(AA_CRASH_BACKOFF_MAX_S, AA_CRASH_BACKOFF_BASE_S * (2 ** min(n - 1, 10)))
+
+
+# autoapp log lines that mean "a phone is in an AA session" / "it left".
+#
+# The connection watchdog only knows a session is up through these. It used
+# to look for the literal, case-sensitive "Device Connected", but the openDsh
+# autoapp that install-openauto.sh builds prints
+#   "[App] Wireless Device connected."   (App::start, wireless/TCP path)
+#   "[App] USB Device connected."        (App::aoapDeviceHandler)
+# so the flag never got set on a working wireless session, and 90 s after the
+# phone's BT connect the watchdog tore down a playing AA (autoapp + Xvfb) and
+# started it again. Matched case-insensitively; "Auth completed" from the AA
+# handshake is a second, independent marker. "[App] quit." is printed when
+# the AA entity ends (App::onAndroidAutoQuit).
+_AA_CONNECTED_MARKERS = ("device connected", "[androidautoentity] auth completed")
+_AA_DISCONNECTED_MARKERS = ("device disconnected", "connection lost", "[app] quit")
+
+
+def _autoapp_line_means_connected(text: str) -> bool:
+    low = text.lower()
+    return any(m in low for m in _AA_CONNECTED_MARKERS)
+
+
+def _autoapp_line_means_disconnected(text: str) -> bool:
+    low = text.lower()
+    return any(m in low for m in _AA_DISCONNECTED_MARKERS)
+
+
+def _classify_autoapp_line(text: str) -> Optional[str]:
+    """Known autoapp failure in one log line -> reason code, else None.
+
+    The codes go out on ``multimedia.openauto_error`` and A2 shows a
+    translated hint for them (i18n ``aa_err_<reason>``):
+
+    - ``bt_rfcomm_busy``: btservice could not bind its RFCOMM server
+      ("Server start failed" / "Address already in use") — another
+      autoapp/btservice still holds the channel (GitHub #10).
+    - ``aa_tcp_transfer``: AaSdk TCP_TRANSFER after the wireless handshake,
+      usually the phone closing the socket (GitHub #11).
+    - ``no_pulse``: autoapp could not reach the PulseAudio/PipeWire socket.
+    """
+    low = text.lower()
+    if "server start failed" in low or "address already in use" in low:
+        return "bt_rfcomm_busy"
+    if "tcp_transfer" in low:
+        return "aa_tcp_transfer"
+    if "pulse" in low and ("fail" in low or "refused" in low):
+        return "no_pulse"
+    return None
+
+
 class OpenAutoController:
     """Manages OpenAuto process lifecycle.
 
@@ -764,7 +829,29 @@ class OpenAutoController:
         self._last_start_or_trigger_time = 0.0
         self._device_connected = threading.Event()
         self._connection_watchdog_thread: Optional[threading.Thread] = None
+        # Guards spawning / retiring the single connection watchdog so that a
+        # start() racing with a watchdog that is just exiting never ends up
+        # with zero watchdogs (see _ensure_connection_watchdog()).
+        self._conn_wd_lock = threading.Lock()
         self._connection_exhausted = False
+
+        # Crash watchdog state (GitHub #12). The counter lives on the instance:
+        # it used to be a local of _watchdog(), and every crash restart starts
+        # a NEW _watchdog thread (from start()), so it never got past 1 — the
+        # "give up" branch was unreachable and a crashing autoapp was
+        # restarted every 3 s forever.
+        try:
+            max_crash = int(config.get("multimedia.aa_max_crash_restarts",
+                                       AA_MAX_CRASH_RESTARTS)) if config else AA_MAX_CRASH_RESTARTS
+        except (TypeError, ValueError):
+            max_crash = AA_MAX_CRASH_RESTARTS
+        self._max_crash_restarts = max(0, max_crash)
+        self._crash_count = 0
+        self._crash_stable_after_s = AA_CRASH_STABLE_AFTER_S
+        self._launch_monotonic = 0.0
+        # Last known failure reason seen in autoapp's log (see
+        # _classify_autoapp_line); None = nothing recognised.
+        self._last_error_reason: Optional[str] = None
 
         # restart() takes ~10 s (stop, kill stale, BT power cycle, start). A
         # second tap on "Restart AA" — or the HTTP endpoint and the event-bus
@@ -821,7 +908,7 @@ class OpenAutoController:
         if value and self._running and not self._device_connected.is_set():
             log.info("[AA-Watchdog] Phone connected to BT — arming AA connection timer (%ds)",
                      self._connection_timeout)
-            self._last_start_or_trigger_time = time.time()
+            self._last_start_or_trigger_time = time.monotonic()
             self._connection_restart_count = 0
             self._connection_exhausted = False
 
@@ -830,7 +917,7 @@ class OpenAutoController:
         if self._device_connected.is_set():
             log.info("[AA-Watchdog] Phone disconnected from BT — clearing connected state")
             self._device_connected.clear()
-            self._last_start_or_trigger_time = time.time()
+            self._last_start_or_trigger_time = time.monotonic()
             self._event_bus.publish("multimedia.openauto_status", "running")
 
     def _on_restart_request(self, topic: str, value: Any, timestamp: float) -> None:
@@ -972,15 +1059,10 @@ class OpenAutoController:
         self._event_bus.publish("multimedia.aa_auto_restart", val)
         log.info("[AA] Auto-restart toggled to %s", val)
         if val and self._running and not self._device_connected.is_set():
-            self._last_start_or_trigger_time = time.time()
+            self._last_start_or_trigger_time = time.monotonic()
             self._connection_restart_count = 0
             self._connection_exhausted = False
-            if self._connection_watchdog_thread is None or not self._connection_watchdog_thread.is_alive():
-                self._connection_watchdog_thread = threading.Thread(
-                    target=self._connection_watchdog, daemon=True,
-                    name="aa-connection-watchdog",
-                )
-                self._connection_watchdog_thread.start()
+            self._ensure_connection_watchdog()
 
     def start(self) -> bool:
         """Launch OpenAuto.
@@ -1102,6 +1184,7 @@ class OpenAutoController:
                 stderr=subprocess.STDOUT,
             )
             self._running = True
+            self._launch_monotonic = time.monotonic()
 
             # Start log reader thread
             self._log_thread = threading.Thread(
@@ -1110,22 +1193,27 @@ class OpenAutoController:
             self._log_thread.start()
 
             # Start watchdog
+            # It watches THIS process only: a watchdog left over from an
+            # earlier launch exits as soon as self._process is another one,
+            # so a crash is never handled (and counted) twice.
             self._monitor_thread = threading.Thread(
-                target=self._watchdog, daemon=True
+                target=self._watchdog, args=(self._process,), daemon=True,
+                name="aa-crash-watchdog",
             )
             self._monitor_thread.start()
 
             # Arm connection watchdog tracking
-            self._last_start_or_trigger_time = time.time()
+            self._last_start_or_trigger_time = time.monotonic()
             self._device_connected.clear()
             self._connection_exhausted = False
 
+            # One connection watchdog is enough: it outlives a crash restart
+            # (it only skips its checks while there is no process), so
+            # starting another one on every crash used to pile them up.
+            # It also survives its own auto-restart (stop()+start() from
+            # inside the watchdog thread) and keeps looping.
             if self._auto_restart_enabled:
-                self._connection_watchdog_thread = threading.Thread(
-                    target=self._connection_watchdog, daemon=True,
-                    name="aa-connection-watchdog",
-                )
-                self._connection_watchdog_thread.start()
+                self._ensure_connection_watchdog()
 
             self._event_bus.publish("multimedia.openauto_status", "running")
             self._event_bus.publish("audio.source_available", {
@@ -1210,6 +1298,11 @@ class OpenAutoController:
             return False
         try:
             log.info("[AA] Manual restart requested")
+            # A manual restart is a fresh series: the user saw "failed" and
+            # asked for another go.
+            self._crash_count = 0
+            self._last_error_reason = None
+            self._event_bus.publish("multimedia.openauto_error", None)
             self._connection_restart_count = 0
             self._connection_exhausted = False
             self._device_connected.clear()
@@ -1635,17 +1728,31 @@ class OpenAutoController:
                     break
                 text = line.decode("utf-8", errors="replace").rstrip()
                 if text:
+                    reason = _classify_autoapp_line(text)
+                    if reason and reason != self._last_error_reason:
+                        self._last_error_reason = reason
+                        log.warning("[AA] Known failure (%s): %s", reason, text)
+                        self._event_bus.publish("multimedia.openauto_error",
+                                                {"reason": reason})
                     # Detect AA connection events from autoapp logs
-                    if "Device Connected" in text:
+                    if _autoapp_line_means_connected(text):
+                        # Two markers per session ("Device connected",
+                        # "Auth completed"): announce it once.
+                        already = self._device_connected.is_set()
                         self._device_connected.set()
+                        self._crash_count = 0
+                        if self._last_error_reason is not None:
+                            self._last_error_reason = None
+                            self._event_bus.publish("multimedia.openauto_error", None)
                         self._connection_restart_count = 0
                         self._connection_exhausted = False
-                        self._event_bus.publish("multimedia.openauto_status",
-                                                "connected")
+                        if not already:
+                            self._event_bus.publish("multimedia.openauto_status",
+                                                    "connected")
                         log.info("[AA] Device connected: %s", text)
-                    elif "Device Disconnected" in text or "connection lost" in text.lower():
+                    elif _autoapp_line_means_disconnected(text):
                         self._device_connected.clear()
-                        self._last_start_or_trigger_time = time.time()
+                        self._last_start_or_trigger_time = time.monotonic()
                         self._event_bus.publish("multimedia.openauto_status", "running")
                         log.info("[AA] Device disconnected: %s", text)
                     elif "SocketInfoRequest" in text and "Sent" in text:
@@ -1667,47 +1774,96 @@ class OpenAutoController:
         except Exception:
             log.exception("Error reading autoapp logs")
 
-    def _watchdog(self) -> None:
-        """Monitor OpenAuto process and restart on crash.
+    def _watchdog(self, proc: Optional[subprocess.Popen] = None) -> None:
+        """Watch one autoapp process and restart it when it crashes.
 
-        Uses exponential backoff (3s→6s→12s) and stops after max restarts.
-        Publishes detailed status to event bus so the web UI can show the state.
+        GitHub #12: exponential backoff (3 -> 6 -> 12 -> ... -> 60 s) and, after
+        ``multimedia.aa_max_crash_restarts`` crash restarts in a row, give
+        up: one clear log line, status "failed" and the reason on
+        ``multimedia.openauto_error`` for the UI. The series counter is
+        ``self._crash_count``; it resets when autoapp ran at least
+        ``_crash_stable_after_s``, on "Device Connected" and on restart().
         """
-        _restart_count = 0
-        _max_restarts = 3
-        while self._running:
-            if self._process and self._process.poll() is not None:
-                exit_code = self._process.returncode
-                _restart_count += 1
-                self._process = None
+        if proc is None:
+            proc = self._process
+        if proc is None:
+            return
+        while self._running and self._process is proc:
+            if proc.poll() is None:
+                time.sleep(1)
+                continue
 
-                if _restart_count > _max_restarts:
-                    log.error("OpenAuto crashed %d times — giving up. "
-                              "Check port 5000 and BT service conflicts.",
-                              _restart_count)
-                    self._event_bus.publish("multimedia.openauto_status",
-                                            "failed")
-                    self._event_bus.publish("multimedia.openauto_error",
-                                            f"Crashed {_restart_count} times "
-                                            f"(last exit code: {exit_code})")
-                    self._running = False
-                    return
+            exit_code = proc.returncode
+            self._process = None
+            lived = time.monotonic() - self._launch_monotonic
+            if lived >= self._crash_stable_after_s:
+                self._crash_count = 0
+            self._crash_count += 1
 
-                # Exponential backoff: 3s, 6s, 12s
-                delay = min(60, 3 * (2 ** (_restart_count - 1)))
-                log.warning("OpenAuto exited (code %d) — restart %d/%d in %ds",
-                            exit_code, _restart_count, _max_restarts, delay)
-                self._event_bus.publish("multimedia.openauto_status",
-                                        "restarting")
-
-                # Clean up Xvfb between restarts to prevent stale display
-                self._stop_xvfb()
-                time.sleep(delay)
-                if self._running:
-                    self.start()
+            if self._crash_count > self._max_crash_restarts:
+                self._give_up_after_crashes(exit_code)
                 return
 
-            time.sleep(1)
+            delay = _crash_backoff_s(self._crash_count)
+            log.warning("OpenAuto exited (code %s) after %.0f s — restart %d/%d in %d s",
+                        exit_code, lived, self._crash_count,
+                        self._max_crash_restarts, delay)
+            self._event_bus.publish("multimedia.openauto_status", "restarting")
+
+            # Clean up Xvfb between restarts to prevent stale display
+            self._stop_xvfb()
+            # btservice could not bind RFCOMM (#10): a stale autoapp /
+            # btservice still holds it — clear them before the next try.
+            if self._last_error_reason == "bt_rfcomm_busy":
+                self._kill_stale()
+            # Sleep in short slices so stop() (or a manual restart) during
+            # a 60 s backoff is not followed by a stray start().
+            deadline = time.monotonic() + delay
+            while self._running and time.monotonic() < deadline:
+                time.sleep(min(0.5, max(0.0, deadline - time.monotonic())))
+            # Restart only if nobody else (stop(), restart()) took over.
+            if self._running and self._process is None:
+                self.start()
+            return
+
+    def _give_up_after_crashes(self, exit_code: Any) -> None:
+        """Too many crash restarts in a row: stop retrying, tell the UI."""
+        reason = self._last_error_reason or "crash"
+        log.error(
+            "OpenAuto crashed %d times in a row (last exit code %s, reason: %s) "
+            "— giving up auto-restart. Use \"Restart AA\" after fixing the cause; "
+            "check `journalctl -u bcm-headunit | grep -E 'AA|autoapp|btservice'`.",
+            self._crash_count, exit_code, reason)
+        self._running = False
+        self._stop_xvfb()
+        self._event_bus.publish("multimedia.openauto_error", {
+            "reason": reason,
+            "exit_code": exit_code,
+            "crashes": self._crash_count,
+        })
+        self._event_bus.publish("multimedia.openauto_status", "failed")
+        self._event_bus.publish("audio.source_available", {
+            "source": "android_auto", "available": False,
+        })
+
+    def _ensure_connection_watchdog(self) -> None:
+        """Start the connection watchdog unless one is already running.
+
+        Paired with the exit check in _connection_watchdog() under
+        ``_conn_wd_lock``: a watchdog only retires while ``_running`` is
+        False, and start() sets ``_running`` before calling this, so either
+        the old watchdog sees the new run and keeps going, or it has already
+        unregistered itself and a new one is spawned here.
+        """
+        with self._conn_wd_lock:
+            t = self._connection_watchdog_thread
+            if t is not None and t.is_alive():
+                return
+            self._connection_watchdog_thread = threading.Thread(
+                target=self._connection_watchdog, daemon=True,
+                name="aa-connection-watchdog",
+            )
+            self._connection_watchdog_thread.start()
 
     def _connection_watchdog(self) -> None:
         """Watchdog that monitors AA connection status.
@@ -1718,10 +1874,17 @@ class OpenAutoController:
 
         Can be enabled/disabled via self.auto_restart_enabled (UI switch).
         """
-        while self._running:
+        me = threading.current_thread()
+        while True:
             time.sleep(2)
             if not self._running:
-                break
+                with self._conn_wd_lock:
+                    if not self._running:
+                        if self._connection_watchdog_thread is me:
+                            self._connection_watchdog_thread = None
+                        return
+                # A start() raced in between — keep watching the new run.
+                continue
 
             if not self._auto_restart_enabled:
                 continue
@@ -1732,13 +1895,19 @@ class OpenAutoController:
             if not self._process or self._process.poll() is not None:
                 continue
 
-            elapsed = time.time() - self._last_start_or_trigger_time
+            # Monotonic: bcm-timesync may step the wall clock by hours right
+            # after the phone's uplink comes up, which used to fire (or delay)
+            # this watchdog at once.
+            elapsed = time.monotonic() - self._last_start_or_trigger_time
             if elapsed >= self._connection_timeout:
                 if self._connection_restart_count < self._max_connection_restarts:
                     self._connection_restart_count += 1
+                    # One WARNING line with the reason, greppable as
+                    # "Restart Android Auto:" in journalctl. This restarts
+                    # autoapp + Xvfb only, never the BCM process.
                     log.warning(
-                        "[AA-Watchdog] No device connected within %ds — "
-                        "auto-restarting AA (attempt %d/%d)",
+                        "Restart Android Auto: [AA-Watchdog] no device connected "
+                        "within %ds — auto-restarting AA (attempt %d/%d)",
                         int(elapsed), self._connection_restart_count, self._max_connection_restarts
                     )
                     # Same lock as restart(): a manual restart running right
@@ -1746,9 +1915,12 @@ class OpenAutoController:
                     # with it would start an autoapp that its _kill_stale()
                     # then kills.
                     if not self._restart_lock.acquire(blocking=False):
+                        # Not counted as an attempt: the manual restart
+                        # re-arms the timer through start(). Keep watching.
+                        self._connection_restart_count -= 1
                         log.info("[AA-Watchdog] Restart already in progress — "
                                  "skipping auto-restart")
-                        return
+                        continue
                     try:
                         self._event_bus.publish("multimedia.openauto_status", "restarting")
                         self._event_bus.publish("multimedia.aa_auto_restarting", {
@@ -1762,7 +1934,12 @@ class OpenAutoController:
                             self.start()
                     finally:
                         self._restart_lock.release()
-                    return
+                    # Keep looping: start() saw this (still alive) thread and
+                    # did not spawn another, so this one must count the next
+                    # attempts up to _max_connection_restarts. If start() was
+                    # skipped or failed, _running is False and the check at
+                    # the top of the loop retires the watchdog.
+                    continue
                 else:
                     if not self._connection_exhausted:
                         log.warning(

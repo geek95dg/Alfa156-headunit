@@ -396,6 +396,12 @@ class TestRestartEndpoint:
         env.bus.publish("multimedia.aa_stream_epoch", 1234.5)
         assert env.viewer._get_dashboard_data()["aa_stream_epoch"] == 1234.5
 
+    def test_dashboard_data_carries_aa_error(self, env):
+        # OpenAutoController's failure reason, shown in A2's failed badge.
+        assert env.viewer._get_dashboard_data()["aa_error"] is None
+        env.bus.publish("multimedia.openauto_error", {"reason": "aa_tcp_transfer"})
+        assert env.viewer._get_dashboard_data()["aa_error"] == {"reason": "aa_tcp_transfer"}
+
 
 # ── /aa/stream MJPEG generator ───────────────────────────────────────────
 

@@ -23,7 +23,7 @@ const App = (() => {
         "best_time": "Best Time", "peak_boost": "Peak Boost", "g_force": "G-Force",
         "engine_temp": "Engine Temp", "fuel_level": "Fuel Level", "coolant": "Coolant",
         "fuel": "Fuel", "oil_press": "Oil Press", "battery": "Battery",
-        "notifications": "Notifications", "now_playing": "Now Playing",
+        "notifications": "Notifications", "now_playing": "Now Playing", "no_media": "No media",
         "avg_speed": "Avg Speed", "drive_time": "Drive Time", "voltage": "Voltage",
         "distance": "Distance", "time": "Time", "avg_fuel": "Avg Consumption",
         "instant_cons": "Inst. Cons.", "range": "Range", "trip_dist": "Trip Distance",

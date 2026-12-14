@@ -536,6 +536,8 @@ audio:
   # Podbicia są automatycznie "zapłacone" ściszeniem na wejściu, ale tylko
   # o tyle, ile przy bieżącej głośności przekroczyłoby pełną skalę — przy
   # cichym słuchaniu nic nie jest ściszane, a nic nie przesteruje karty.
+  # To ściszenie nie zmienia kształtu krzywej korektora (tylko poziom);
+  # jak sprawdzić korektor w aucie: docs/WDROZENIE_M910Q.md § 14.3.
   # Loudness 0/1/2: bas (+4/+7 dB) i sopran (+2/+3 dB) przy cichym słuchaniu,
   # zanika do zera przy ok. 70 % głośności.
   loudness: 0
@@ -775,6 +777,26 @@ fuel_sender:
     - 0
   tank_capacity_litres: 63  # Alfa Romeo 156: bak 63 l
   reserve_litres: 8        # rezerwa: kontrolka od ~8 l (słupek A1, zasięg do rezerwy)
+a1_gauges:
+  # Kolory słupków na ekranie A1 (paliwo po lewej, temperatura silnika po
+  # prawej). Kolor to nie jedyny sygnał: na czerwonym ikona pulsuje i pod
+  # słupkiem jest napis ("rezerwa" / "przegrzanie!").
+  # Błędna wartość (nie liczba, poza zakresem, progi temperatury nie
+  # rosnące) → wszystkie progi domyślne i ostrzeżenie w logu.
+  fuel:
+    # Czerwony poniżej rezerwy (fuel_sender.reserve_litres → ~13 % baku),
+    # bursztynowy do rezerwa + tyle punktów procentowych (~25 %), wyżej
+    # zielony. Zakres 0–40.
+    amber_margin_pct: 12
+  coolant:
+    # °C, 1.9 JTD: termostat ~88 °C. Zakres -20–140, muszą rosnąć.
+    # Odczyt z wskaźnika (Pro Micro, jeden punkt kalibracji) jest
+    # przybliżony (~±5 °C) — przy fałszywych alarmach podnieś warn/hot
+    # w config/local.yaml (np. 103/108).
+    cold_below_c: 60       # niebieski: zimny silnik
+    warming_below_c: 80    # błękitny: rozgrzewa się
+    warn_above_c: 100      # bursztynowy: wysoka (wentylator powinien pracować)
+    hot_above_c: 105       # czerwony + pulsująca ikona: przegrzanie, zatrzymaj się
 wifi:
   # WiFi wyłącznie do Android Auto wireless (Wi-Fi Direct / P2P-GO na
   # karcie wewnętrznej). Sterowane przełącznikiem modules.wifi_ap.
@@ -1438,6 +1460,10 @@ multimedia:
 bluetooth:
   enabled: true
   preferred_adapter: ''
+  # Odczyt bieżącego utworu (AVRCP) co tyle sekund, gdy telefon jest
+  # połączony — zapas na wypadek, gdy sygnały zmiany utworu z BlueZ
+  # nie dotrą (tytuł na A1 stałby w miejscu). 0 = wyłączone.
+  avrcp_poll_s: 5
   # Ile sekund po połączeniu telefonu odczekać przed pobraniem kontaktów
   # (PBAP = sesja OBEX po RFCOMM). W tym czasie Android Auto wymienia po
   # RFCOMM dane Wi-Fi Direct — tyle samo co network.phone_tether.settle_sec.

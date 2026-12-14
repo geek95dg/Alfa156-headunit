@@ -7,18 +7,22 @@ from src.dashboard.web_viewer import (A1_COOLANT_FRESH_S, A1_FUEL_FRESH_S,
 
 NOW = 1_800_000_000.0
 LOG = {"running": True, "fuel_left_est_l": 29.0, "tank_capacity_l": 58.0}
+# Colour zones every payload carries (defaults: config/bcm_config.yaml a1_gauges).
+ZONES = {"cold": 60.0, "warming": 80.0, "warn": 100.0, "hot": 105.0}
 
 
 def test_no_source_is_none():
     g = _a1_gauges(None, None, False, None, NOW)
-    assert g == {"fuel": {"source": "none", "pct": None, "litres": None, "reserve_pct": None},
-                 "coolant": {"source": "none", "c": None}}
+    assert g == {"fuel": {"source": "none", "pct": None, "litres": None, "reserve_pct": None,
+                          "amber_pct": 27.0},
+                 "coolant": {"source": "none", "c": None, "zones": ZONES}}
 
 
 def test_fresh_sensor_values():
     g = _a1_gauges((61.4, NOW - 5), (88.6, NOW - 1), False, LOG, NOW)
-    assert g["fuel"] == {"source": "sensor", "pct": 61, "litres": None, "reserve_pct": None}
-    assert g["coolant"] == {"source": "sensor", "c": 89}
+    assert g["fuel"] == {"source": "sensor", "pct": 61, "litres": None, "reserve_pct": None,
+                         "amber_pct": 27.0}
+    assert g["coolant"] == {"source": "sensor", "c": 89, "zones": ZONES}
 
 
 def test_simulation_marks_demo():
@@ -29,7 +33,8 @@ def test_simulation_marks_demo():
 def test_stale_sensor_falls_back_to_estimate():
     g = _a1_gauges((80, NOW - A1_FUEL_FRESH_S - 1),
                    (90, NOW - A1_COOLANT_FRESH_S - 1), False, LOG, NOW)
-    assert g["fuel"] == {"source": "estimate", "pct": 50, "litres": 29.0, "reserve_pct": None}
+    assert g["fuel"] == {"source": "estimate", "pct": 50, "litres": 29.0, "reserve_pct": None,
+                         "amber_pct": 27.0}
     assert g["coolant"]["source"] == "none"
 
 
@@ -63,7 +68,7 @@ def test_payload_has_a1_gauges():
     assert data["a1_gauges"]["coolant"]["source"] == "none"
     bus.publish("obd.coolant_temp", 91.2)
     data = viewer._get_dashboard_data()
-    assert data["a1_gauges"]["coolant"] == {"source": "sensor", "c": 91}
+    assert data["a1_gauges"]["coolant"] == {"source": "sensor", "c": 91, "zones": ZONES}
 
 
 # ── A5 / A7: data.live (web_viewer._live_metrics) ──────────────────────────
@@ -136,6 +141,78 @@ def test_viewer_reserve_from_config():
                                              "fuel_sender.reserve_litres": 8}.get(k, d)
     viewer = WebViewer(host="127.0.0.1", port=5099, event_bus=EventBus(), config=cfg)
     assert round(viewer._reserve_pct(), 1) == 12.7
+
+
+# ── colour zones (config a1_gauges.*, web_viewer.a1_gauge_zones) ────────────
+
+def _cfg(values):
+    from unittest.mock import MagicMock
+    cfg = MagicMock()
+    cfg.platform = "x86"
+    cfg.get.side_effect = lambda k, d=None: values.get(k, d)
+    return cfg
+
+
+def test_zones_from_shipped_config():
+    """The thresholds shipped in config/bcm_config.yaml are read and valid."""
+    from pathlib import Path
+
+    import yaml
+
+    from src.dashboard.web_viewer import a1_gauge_zones
+    raw = yaml.safe_load((Path(__file__).parent.parent / "config" / "bcm_config.yaml").read_text())
+    block = raw["a1_gauges"]
+    flat = {f"a1_gauges.{grp}.{k}": v for grp, sub in block.items() for k, v in sub.items()}
+    z = a1_gauge_zones(_cfg(flat))
+    assert z == {"fuel_amber_margin_pct": 12.0, "coolant_cold_below_c": 60.0,
+                 "coolant_warming_below_c": 80.0, "coolant_warn_above_c": 100.0,
+                 "coolant_hot_above_c": 105.0}
+
+
+def test_zones_custom_and_partial():
+    from src.dashboard.web_viewer import A1_ZONE_DEFAULTS, a1_gauge_zones
+    assert a1_gauge_zones(None) == A1_ZONE_DEFAULTS
+    assert a1_gauge_zones(_cfg({})) == A1_ZONE_DEFAULTS
+    z = a1_gauge_zones(_cfg({"a1_gauges.coolant.warn_above_c": 103,
+                             "a1_gauges.coolant.hot_above_c": 108}))
+    assert z["coolant_warn_above_c"] == 103.0 and z["coolant_hot_above_c"] == 108.0
+    assert z["coolant_cold_below_c"] == 60.0, "unset keys keep the default"
+
+
+def test_zones_garbage_gives_all_defaults():
+    from src.dashboard.web_viewer import A1_ZONE_DEFAULTS, a1_gauge_zones
+    bad = [{"a1_gauges.fuel.amber_margin_pct": True},
+           {"a1_gauges.fuel.amber_margin_pct": "12"},
+           {"a1_gauges.fuel.amber_margin_pct": 55},
+           {"a1_gauges.fuel.amber_margin_pct": float("nan")},
+           {"a1_gauges.coolant.hot_above_c": 200},
+           # not increasing: warn above hot
+           {"a1_gauges.coolant.warn_above_c": 110, "a1_gauges.coolant.hot_above_c": 105},
+           {"a1_gauges.coolant.cold_below_c": 80},
+           # one valid key next to a bad one: still all defaults
+           {"a1_gauges.coolant.warn_above_c": 98, "a1_gauges.fuel.amber_margin_pct": -1}]
+    for values in bad:
+        assert a1_gauge_zones(_cfg(values)) == A1_ZONE_DEFAULTS, values
+
+
+def test_payload_zones_and_amber():
+    from src.dashboard.web_viewer import a1_gauge_zones
+    z = a1_gauge_zones(_cfg({"a1_gauges.fuel.amber_margin_pct": 10,
+                             "a1_gauges.coolant.warn_above_c": 95}))
+    g = _a1_gauges(None, (90, NOW), False, LOG, NOW, reserve_pct=100 * 8 / 63, zones=z)
+    assert g["fuel"]["amber_pct"] == 22.7, "reserve 12.7 % + 10 points"
+    assert g["coolant"]["zones"] == {"cold": 60.0, "warming": 80.0, "warn": 95.0, "hot": 105.0}
+
+
+def test_viewer_zones_from_config():
+    from src.core.event_bus import EventBus
+    from src.dashboard.web_viewer import WebViewer
+    cfg = _cfg({"fuel_sender.tank_capacity_litres": 63, "fuel_sender.reserve_litres": 8,
+                "a1_gauges.fuel.amber_margin_pct": 12, "a1_gauges.coolant.hot_above_c": 110})
+    viewer = WebViewer(host="127.0.0.1", port=5099, event_bus=EventBus(), config=cfg)
+    data = viewer._get_dashboard_data()
+    assert data["a1_gauges"]["fuel"]["amber_pct"] == 24.7
+    assert data["a1_gauges"]["coolant"]["zones"]["hot"] == 110.0
 
 
 # ── top bar outside temperature (web_viewer._ext_temp) ─────────────────────

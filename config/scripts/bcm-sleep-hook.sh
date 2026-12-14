@@ -85,7 +85,7 @@ case "$1/$2" in
         if systemctl is-active --quiet bcm-ignition-watcher.service \
            && ! systemctl is-active --quiet bcm-headunit.service; then
             systemctl start bcm-headunit.service 2>/dev/null
-            logger -t bcm-sleep "post-resume: restarted bcm-headunit"
+            logger -p daemon.warning -t bcm-sleep "Restart BCM: post-resume (S3 wake) - bcm-headunit was not running"
         fi
 
         # NOTE: the wake splash is NOT replayed here. On x86 the X server

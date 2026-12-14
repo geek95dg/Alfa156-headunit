@@ -1263,6 +1263,17 @@ class BluetoothManager:
         self._dial_lock = threading.Lock()
         self._dial_busy = False
 
+        # AVRCP now-playing state (A1 card). Written by the D-Bus signal
+        # thread, the poll in _monitor_loop and the post-command re-reads,
+        # so compare-and-publish runs under one lock.
+        self._media_lock = threading.Lock()
+        self._media_track: dict = {}
+        self._media_status: str = "stopped"
+        self._media_position: int = 0
+        # BlueZ path of the MediaPlayer1 we follow (commands go here first).
+        self._media_player_path: Optional[str] = None
+        self._media_poll_last = 0.0
+
         # Optional explicit adapter override from config — pin a specific
         # USB BT dongle MAC if auto-detect picks the wrong one.
         try:
@@ -2079,6 +2090,8 @@ class BluetoothManager:
                     _reconnect_attempts = 0
                     _last_device_addr = None
                     _disconnect_strikes = 0
+                    # Fallback for lost/missing AVRCP Track signals.
+                    self._maybe_poll_media_player()
 
             elif (self._available and not self._connected_device
                   and _last_device_addr and _reconnect_attempts < _max_reconnect
@@ -2738,6 +2751,170 @@ class BluetoothManager:
             log.debug("oFono EmergencyNumbers refresh failed", exc_info=True)
 
     # --- AVRCP media metadata ---
+    #
+    # Track info for the A1 now-playing card comes ONLY from BlueZ
+    # org.bluez.MediaPlayer1 (Track / Status / Position). Three paths feed
+    # it, all through _apply_media_props():
+    #   1. PropertiesChanged signals (D-Bus monitor thread) — instant;
+    #   2. a re-read ~0.8 s and ~2 s after every play/pause/next/previous
+    #      we send (the media keys kept working while the title froze: the
+    #      commands are direct method calls, the title depends on signals);
+    #   3. a slow poll from _monitor_loop (bluetooth.avrcp_poll_s, default
+    #      5 s, 0 = off) in case signals are lost or delayed in the shared
+    #      GLib context.
+
+    _AVRCP_REFRESH_DELAYS_S = (0.8, 2.0)
+    _AVRCP_POLL_DEFAULT_S = 5.0
+
+    @staticmethod
+    def _track_dict_from_props(track) -> dict:
+        return {
+            "title": str(track.get("Title", "")),
+            "artist": str(track.get("Artist", "")),
+            "album": str(track.get("Album", "")),
+            "duration": int(track.get("Duration", 0)),
+            "track_number": int(track.get("TrackNumber", 0)),
+        }
+
+    def _publish_media_track(self, track_info: dict) -> None:
+        self._media_track = track_info
+        self._event_bus.publish("bt.media.track", track_info)
+        self._event_bus.publish("bt.media_title", track_info.get("title", ""))
+        self._event_bus.publish("bt.media_artist", track_info.get("artist", ""))
+        self._event_bus.publish("bt.media_album", track_info.get("album", ""))
+        self._event_bus.publish("bt.media_duration", track_info.get("duration", 0))
+
+    def _publish_media_status(self, status: str) -> None:
+        self._media_status = status
+        self._event_bus.publish("bt.media.status", status)
+        self._event_bus.publish("bt.media_playing", status == "playing")
+
+    def _publish_media_position(self, position: int) -> None:
+        self._media_position = position
+        self._event_bus.publish("bt.media.position", position)
+        self._event_bus.publish("bt.media_position", position)
+
+    def _apply_media_props(self, props, only_changes: bool = True) -> bool:
+        """Publish MediaPlayer1 ``Track``/``Status``/``Position`` from *props*.
+
+        ``only_changes`` (poll and re-read paths): skip values equal to what
+        was last published, so a 5 s poll does not spam the event bus.
+        Returns True when the track changed.
+        """
+        track_changed = False
+        with self._media_lock:
+            if "Track" in props:
+                info = self._track_dict_from_props(props["Track"])
+                if not only_changes or info != self._media_track:
+                    track_changed = info != self._media_track
+                    self._publish_media_track(info)
+            if "Status" in props:
+                status = str(props["Status"]).lower()
+                if not only_changes or status != self._media_status:
+                    self._publish_media_status(status)
+            if "Position" in props:
+                position = int(props["Position"])
+                if not only_changes or position != self._media_position:
+                    self._publish_media_position(position)
+        return track_changed
+
+    def _device_dbus_fragment(self) -> Optional[str]:
+        """``/dev_AA_BB_..`` of the connected phone, None when unknown."""
+        dev = self._connected_device
+        addr = (dev or {}).get("address") if isinstance(dev, dict) else None
+        if not addr:
+            return None
+        return "/dev_" + str(addr).upper().replace(":", "_")
+
+    def _media_path_is_ours(self, path: Optional[str]) -> bool:
+        """A MediaPlayer1 path belongs to the connected phone (or we cannot tell)."""
+        frag = self._device_dbus_fragment()
+        if not frag or not path:
+            return True
+        return frag in str(path)
+
+    def _select_media_player(self, objects: dict):
+        """Pick the MediaPlayer1 to follow from a GetManagedObjects() result.
+
+        Order: the player the connected phone's ``MediaControl1.Player``
+        names; the one we followed before; any player of the connected phone;
+        any player at all (no connected device known). Returns
+        ``(path, props)`` or ``(None, None)``.
+        """
+        players = {str(p): ifaces["org.bluez.MediaPlayer1"]
+                   for p, ifaces in objects.items()
+                   if "org.bluez.MediaPlayer1" in ifaces}
+        if not players:
+            return None, None
+        frag = self._device_dbus_fragment()
+        ours = {p: v for p, v in players.items() if not frag or frag in p}
+        if frag:
+            for p, ifaces in objects.items():
+                mc = ifaces.get("org.bluez.MediaControl1")
+                if mc and str(p).endswith(frag):
+                    named = str(mc.get("Player", "") or "")
+                    if named in ours:
+                        return named, ours[named]
+        if self._media_player_path in ours:
+            return self._media_player_path, ours[self._media_player_path]
+        pool = ours or players
+        path = sorted(pool)[0]
+        return path, pool[path]
+
+    def _refresh_media_from_bus(self, reason: str = "poll") -> None:
+        """Read the followed MediaPlayer1 once and publish what changed.
+
+        Never raises (runs on the monitor thread and on timer threads).
+        """
+        if not HAS_DBUS:
+            return
+        try:
+            import dbus
+            bus = dbus.SystemBus()
+            om = dbus.Interface(
+                bus.get_object("org.bluez", "/"),
+                "org.freedesktop.DBus.ObjectManager",
+            )
+            path, props = self._select_media_player(om.GetManagedObjects(timeout=5.0))
+            if path is None:
+                return
+            self._media_player_path = path
+            if self._apply_media_props(props):
+                info = self._media_track
+                log.info("BT AVRCP track (%s): %s - %s",
+                         reason, info.get("artist", ""), info.get("title", ""))
+        except Exception:
+            log.debug("BT AVRCP refresh (%s) failed", reason, exc_info=True)
+
+    def _media_poll_interval(self) -> float:
+        """``bluetooth.avrcp_poll_s`` in seconds; 0 turns the poll off."""
+        try:
+            value = self._config.get("bluetooth.avrcp_poll_s",
+                                     self._AVRCP_POLL_DEFAULT_S)
+            value = float(self._AVRCP_POLL_DEFAULT_S if value is None else value)
+        except (TypeError, ValueError):
+            return self._AVRCP_POLL_DEFAULT_S
+        return max(0.0, value)
+
+    def _maybe_poll_media_player(self) -> None:
+        """Rate-limited poll of the track (called each _monitor_loop tick
+        while a phone is connected)."""
+        interval = self._media_poll_interval()
+        if interval <= 0 or not HAS_DBUS:
+            return
+        now = time.monotonic()
+        if now - self._media_poll_last < interval:
+            return
+        self._media_poll_last = now
+        self._refresh_media_from_bus("poll")
+
+    def _schedule_media_refresh(self) -> None:
+        """Re-read the track shortly after a transport command we sent."""
+        for delay in self._AVRCP_REFRESH_DELAYS_S:
+            timer = threading.Timer(delay, self._refresh_media_from_bus,
+                                    args=("command",))
+            timer.daemon = True
+            timer.start()
 
     def _start_media_monitor(self) -> None:
         """Start monitoring AVRCP media metadata via D-Bus.
@@ -2751,7 +2928,7 @@ class BluetoothManager:
             (flat keys read by web_viewer.py — without these the A1
             now-playing card never receives anything)
 
-        Also seeds the topics from any MediaPlayer1 that already exists
+        Also seeds the topics from the MediaPlayer1 that already exists
         when the monitor starts. ``PropertiesChanged`` only fires on
         deltas, so a phone that's already streaming when BCM connects
         would otherwise leave the card empty until the next track.
@@ -2760,57 +2937,8 @@ class BluetoothManager:
             log.debug("D-Bus not available — AVRCP media monitor disabled")
             return
 
-        def _publish_track(track_info: dict) -> None:
-            self._media_track = track_info
-            self._event_bus.publish("bt.media.track", track_info)
-            self._event_bus.publish("bt.media_title", track_info.get("title", ""))
-            self._event_bus.publish("bt.media_artist", track_info.get("artist", ""))
-            self._event_bus.publish("bt.media_album", track_info.get("album", ""))
-            self._event_bus.publish("bt.media_duration",
-                                    track_info.get("duration", 0))
-
-        def _publish_status(status: str) -> None:
-            self._media_status = status
-            self._event_bus.publish("bt.media.status", status)
-            self._event_bus.publish("bt.media_playing", status == "playing")
-
-        def _publish_position(position: int) -> None:
-            self._media_position = position
-            self._event_bus.publish("bt.media.position", position)
-            self._event_bus.publish("bt.media_position", position)
-
-        def _track_dict_from_props(track) -> dict:
-            return {
-                "title": str(track.get("Title", "")),
-                "artist": str(track.get("Artist", "")),
-                "album": str(track.get("Album", "")),
-                "duration": int(track.get("Duration", 0)),
-                "track_number": int(track.get("TrackNumber", 0)),
-            }
-
-        def _seed_from_existing(bus) -> None:
-            """Read existing MediaPlayer1 objects so the card fills on connect."""
-            try:
-                om = dbus.Interface(
-                    bus.get_object("org.bluez", "/"),
-                    "org.freedesktop.DBus.ObjectManager",
-                )
-                objects = om.GetManagedObjects(timeout=5.0)
-            except Exception:
-                return
-            for _path, ifaces in objects.items():
-                mp = ifaces.get("org.bluez.MediaPlayer1")
-                if not mp:
-                    continue
-                if "Track" in mp:
-                    info = _track_dict_from_props(mp["Track"])
-                    _publish_track(info)
-                    log.info("BT AVRCP seeded: %s - %s",
-                             info["artist"], info["title"])
-                if "Status" in mp:
-                    _publish_status(str(mp["Status"]).lower())
-                if "Position" in mp:
-                    _publish_position(int(mp["Position"]))
+        def _seed() -> None:
+            self._refresh_media_from_bus("seed")
 
         def _media_monitor():
             try:
@@ -2825,20 +2953,23 @@ class BluetoothManager:
                                            path=None):
                     if interface != "org.bluez.MediaPlayer1":
                         return
-
-                    if "Track" in changed:
-                        info = _track_dict_from_props(changed["Track"])
-                        _publish_track(info)
-                        log.info("BT AVRCP track: %s - %s",
-                                 info["artist"], info["title"])
-
-                    if "Status" in changed:
-                        status = str(changed["Status"]).lower()
-                        _publish_status(status)
-                        log.debug("BT AVRCP status: %s", status)
-
-                    if "Position" in changed:
-                        _publish_position(int(changed["Position"]))
+                    # Another device's player (e.g. a second phone still
+                    # linked) must not overwrite the connected phone's track.
+                    if not self._media_path_is_ours(path):
+                        return
+                    try:
+                        if "Track" in changed and path:
+                            # The player that reports a new track is the one
+                            # in use: send the media keys there too.
+                            self._media_player_path = str(path)
+                        self._apply_media_props(changed, only_changes=False)
+                        if "Track" in changed:
+                            info = self._media_track
+                            log.info("BT AVRCP track: %s - %s",
+                                     info.get("artist", ""), info.get("title", ""))
+                    except Exception:
+                        # A malformed signal must not kill the GLib thread.
+                        log.debug("BT AVRCP signal handler failed", exc_info=True)
 
                 bus.add_signal_receiver(
                     _on_properties_changed,
@@ -2851,10 +2982,7 @@ class BluetoothManager:
                 # have to wait for the next Track delta.
                 def _on_interfaces_added(_path, ifaces):
                     if "org.bluez.MediaPlayer1" in ifaces:
-                        try:
-                            _seed_from_existing(bus)
-                        except Exception:
-                            pass
+                        _seed()
 
                 bus.add_signal_receiver(
                     _on_interfaces_added,
@@ -2862,17 +2990,18 @@ class BluetoothManager:
                     signal_name="InterfacesAdded",
                 )
 
-                _seed_from_existing(bus)
+                _seed()
                 log.info("BT AVRCP media monitor started (D-Bus)")
 
                 loop = GLib.MainLoop()
                 loop.run()
+                log.warning("BT AVRCP media monitor loop ended — track info "
+                            "only via polling")
             except Exception:
-                log.debug("BT AVRCP media monitor failed (non-critical)")
-
-        self._media_track: dict = {}
-        self._media_status: str = "stopped"
-        self._media_position: int = 0
+                # Was DEBUG: a dead monitor went unnoticed while the media
+                # keys (direct method calls) kept working.
+                log.warning("BT AVRCP media monitor failed — track info only "
+                            "via polling", exc_info=True)
 
         t = threading.Thread(target=_media_monitor, daemon=True,
                              name="bt-avrcp-monitor")
@@ -2898,8 +3027,11 @@ class BluetoothManager:
         """Send an AVRCP transport command to the connected phone.
 
         Drives the phone's media player over the BlueZ
-        ``org.bluez.MediaPlayer1`` interface. ``playpause`` resolves to
-        Play or Pause from the last status we saw on the AVRCP monitor.
+        ``org.bluez.MediaPlayer1`` interface (the player chosen by
+        _select_media_player). ``playpause`` resolves to Play or Pause from
+        the last status we saw. After a successful command the track is
+        re-read twice (see _schedule_media_refresh) so the A1 title follows
+        the skip even when no PropertiesChanged signal arrives.
         """
         if not HAS_DBUS:
             log.debug("AVRCP control unavailable — dbus-python missing")
@@ -2921,20 +3053,22 @@ class BluetoothManager:
             )
             # timeout= caps each call so a wedged BlueZ can't hang this
             # thread (dbus-python blocks indefinitely without it).
-            for path, ifaces in om.GetManagedObjects(timeout=5.0).items():
-                if "org.bluez.MediaPlayer1" not in ifaces:
-                    continue
-                player = dbus.Interface(
-                    bus.get_object("org.bluez", path),
-                    "org.bluez.MediaPlayer1",
-                )
-                getattr(player, method)(timeout=5.0)
-                log.info("AVRCP %s → %s", method, path)
+            path, _props = self._select_media_player(om.GetManagedObjects(timeout=5.0))
+            if path is None:
+                log.warning("AVRCP %s: no MediaPlayer1 found — is a phone "
+                            "connected and an app in the foreground?", method)
                 return
-            log.warning("AVRCP %s: no MediaPlayer1 found — is a phone "
-                        "connected and an app in the foreground?", method)
+            player = dbus.Interface(
+                bus.get_object("org.bluez", path),
+                "org.bluez.MediaPlayer1",
+            )
+            getattr(player, method)(timeout=5.0)
+            self._media_player_path = path
+            log.info("AVRCP %s → %s", method, path)
         except Exception as e:
             log.warning("AVRCP %s failed: %s", method, e)
+            return
+        self._schedule_media_refresh()
 
     @property
     def media_track(self) -> dict:

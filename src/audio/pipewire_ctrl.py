@@ -413,9 +413,13 @@ def _eq_nodes(gains: list[float], nodes: list[str], links: list[str]) -> None:
     for side in ("L", "R"):
         for i, freq in enumerate(EQ_FREQUENCIES):
             gain = gains[i] if i < len(gains) else 0.0
+            # Peaks Q 1.4 (one octave), the two shelves Q 0.7071 (S = 1, no
+            # overshoot) — the same values dsp.eq_filters models for the
+            # headroom, so the preamp is computed for exactly this curve.
+            q = dsp.EQ_PEAK_Q if _eq_label(i) == "bq_peaking" else dsp.EQ_SHELF_Q
             nodes.append(
                 f'          {{ type = builtin name = eq{side}_{i + 1} label = {_eq_label(i)} '
-                f'control = {{ "Freq" = {float(freq)} "Q" = 1.4 '
+                f'control = {{ "Freq" = {float(freq)} "Q" = {q} '
                 f'"Gain" = {clamp_float(gain, -24.0, 24.0, 0.0)} }} }}'
             )
             if i > 0:
@@ -2026,7 +2030,7 @@ class PipeWireController:
         only) = bus + rear shelf (matrix) + rear HPF."""
         d = self._dsp
         eq = self._effective_gains(EQ_PRESETS.get(self._current_eq, [0] * EQ_BANDS))
-        stereo = dsp.eq_filters(eq, EQ_FREQUENCIES, 1.4) + [
+        stereo = dsp.eq_filters(eq, EQ_FREQUENCIES) + [
             ("lowshelf", dsp.FX_LOW_FREQ_HZ, dsp.FX_SHELF_Q, effects["low_db"]),
             ("peaking", dsp.FX_MID_FREQ_HZ, dsp.FX_MID_Q, effects["mid_db"]),
             ("highshelf", dsp.FX_HIGH_FREQ_HZ, dsp.FX_SHELF_Q, effects["high_db"]),

@@ -132,8 +132,8 @@ class TestFilterChainQuad:
 
     def test_band_gains_in_both_chains(self):
         conf = _build_filter_chain_conf([5, 0, 0, 0, 0, 0, 0, 0, 0, -3], None, channels=4)
-        assert conf.count('"Freq" = 31.0 "Q" = 1.4 "Gain" = 5.0') == 2
-        assert conf.count('"Freq" = 16000.0 "Q" = 1.4 "Gain" = -3.0') == 2
+        assert conf.count('"Freq" = 31.0 "Q" = 0.7071 "Gain" = 5.0') == 2
+        assert conf.count('"Freq" = 16000.0 "Q" = 0.7071 "Gain" = -3.0') == 2
 
     def test_unsafe_target_is_refused(self):
         conf = _build_filter_chain_conf([0] * 10, 'evil" } ]', channels=4)

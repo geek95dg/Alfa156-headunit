@@ -9,8 +9,13 @@
  * is flowing again ("Flask working"). It fires:
  *
  *   • on page load (any bootup where Chromium actually (re)launches), and
- *   • on every WebSocket reconnect that follows a real gap (wake-from-sleep
- *     — the socket dies during S3 and reconnects on resume).
+ *   • when the WebSocket reconnects to a DIFFERENT backend process
+ *     (`_server_instance` in the data changed): BCM really was started
+ *     again, e.g. on wake from S3 (stopped before suspend, started on
+ *     resume). A reconnect to the SAME process (a short socket drop) does
+ *     not replay it any more — that used to look exactly like a BCM
+ *     restart. Only a backend that does not send `_server_instance` yet
+ *     falls back to the old rule (gap longer than RECONNECT_GAP_MS).
  *
  * No time-of-day / "12h" gating — it shows on every boot and every wake.
  */
@@ -27,6 +32,7 @@ const Splash = (() => {
     let _maxTimer = null;
     let _downSince = 0;
     let _gotDataSinceShow = false;
+    let _instance = null;            // backend process id last seen
 
     function _build() {
         const wrap = document.createElement("div");
@@ -84,11 +90,21 @@ const Splash = (() => {
         show();
         if (typeof DataStore !== "undefined") {
             DataStore.subscribe("*", _onData);
+            // DataStore notifies a key only when its value changes, so this
+            // fires exactly when the kiosk is talking to a new BCM process.
+            DataStore.subscribe("_server_instance", (id) => {
+                if (_instance !== null && id && id !== _instance) show();
+                if (id) _instance = id;
+            });
             DataStore.subscribe("_connection", (up) => {
                 if (!up) {
-                    _downSince = Date.now();
-                } else if (_downSince && Date.now() - _downSince > RECONNECT_GAP_MS) {
-                    // Reconnected after a real gap == woke from sleep.
+                    // Every failed retry fires this again: keep the FIRST
+                    // drop, so the gap is the whole outage.
+                    if (!_downSince) _downSince = Date.now();
+                } else if (_instance === null && _downSince
+                           && Date.now() - _downSince > RECONNECT_GAP_MS) {
+                    // Old backend without _server_instance: a real gap
+                    // is the only hint of a sleep/restart.
                     _downSince = 0;
                     show();
                 } else {

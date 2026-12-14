@@ -1536,7 +1536,21 @@ wejście L/P → przedwzmacniacz (zapas + głośność źródła)
   poziomu (zamiast przesterowania). Przy podgłaśnianiu preamp idzie od
   razu (bez czekania), przy ściszaniu z małym opóźnieniem.
   `GET /api/audio/dsp` → `status.headroom_db`, `status.attenuation_db`,
-  `status.preamp_db`.
+  `status.preamp_db`. Preamp to jedno płaskie wzmocnienie przed
+  korektorem: **nigdy nie zmienia kształtu krzywej**, tylko jej poziom
+  (pasmo +5 dB zawsze jest 5 dB nad resztą). Blisko maksimum gałki
+  korektor nie może jednak grać głośniej niż „płasko” bez przesterowania,
+  więc tam zamiast podbijać ścisza resztę — pod „Preamp (auto)” pojawia
+  się wtedy „blisko max: korektor ścisza resztę”. Pełną wagę ma słyszalna
+  część charakterystyki (do 16 kHz); powyżej 16 kHz podbicie liczy się
+  pomniejszone o 6 dB (w muzyce jest tam dużo mniej energii), a półki
+  korektora (31 Hz, 16 kHz) mają kształt bez przerzutu (Q 0,7071), więc
+  preamp nie zabiera poziomu za podbicia, których nikt nie słyszy. Dla
+  presetów JVC (także z efektami na maksimum) nic powyżej 16 kHz nie
+  zostaje pominięte poza ≤ 1,5 dB; duże własne podbicie pasma 16 kHz
+  (np. +12 dB) jest liczone ponownie. Pełnej skali ton testowy powyżej
+  16 kHz z dużym podbiciem sopranów może jednak przesterować przy
+  gałce blisko maksimum.
 * **Koszt CPU:** 62 węzły w kwadro z matrycą (42 filtry biquad, 12
   mikserów, 6 linii opóźniających, 2 odwracacze) — ok. 10 mln mnożeń na
   sekundę, poniżej 1 % jednego rdzenia (szacunek; sprawdź `pw-top`).
@@ -1651,6 +1665,44 @@ rozmowy telefonicznej przesunięcie = 0 dB (rozmowa też idzie przez
 Plus (+1..+6 dB) dla źródeł, które grają za cicho, działa tylko tak
 daleko, jak pozwala zapas: przy niższej głośności w pełni, blisko maksimum
 gałki (szczególnie z podbiciami) preamp go znosi — nic nie przesteruje.
+
+#### Korektor w aucie — jak sprawdzić, że działa
+
+Presety (`src/audio/dsp.py`, `JVC_PRESETS`) są dobrane pod to auto: bas
+w pasmach 62 / 125 Hz (pasmo 31 Hz i tak wycina filtr 50 Hz i drzwi go
+nie zagrają), każdy preset zmienia coś w zakresie 80 Hz – 8 kHz o co
+najmniej 3 dB, bez szerokich cięć 500 Hz – 1 kHz, które brzmią jak
+„ciszej”, a nie „inaczej”. Testy (`tests/test_audio_dsp.py`,
+`TestGraphResponse`) liczą charakterystykę **wygenerowanego** grafu wzorami
+filtrów PipeWire i sprawdzają m.in., że +10 dB przy 62 Hz daje +10 dB
+względem 1 kHz, a preamp przy 100 % nie zmienia kształtu krzywej.
+
+W aucie (tylko odczyt, jako użytkownik kiosku, nic nie zmienia):
+
+1. **Czy preamp ścisza przy Twojej głośności?** Na ekranie Audio patrz na
+   „Preamp (auto)” przy przełączaniu Płasko → Jazz → Hard rock albo:
+   `curl -s http://127.0.0.1:5002/api/audio/dsp | python3 -m json.tool | grep -E 'peak_db|attenuation_db|preamp_db'`.
+   `attenuation_db` > 0 = głośność jest blisko maksimum i korektor ścisza
+   resztę zamiast podbijać (kształt zostaje, poziom spada).
+2. **Czy muzyka idzie przez korektor?** `wpctl status` — `bcm_eq_sink`
+   ma być domyślnym wyjściem (gwiazdka), a strumień Android Auto
+   (autoapp / „QtPulseAudio…”) i `bluez_input…` mają wisieć pod
+   `bcm_eq_sink`, nie bezpośrednio pod `alsa_output.usb-…`. Pomocniczo:
+   `pw-link -l | grep -B1 -A3 -i -E 'autoapp|qt|bluez_input'` oraz
+   `pw-dump | grep -n '"target.object"'` (czy jakiś strumień nie jest
+   przypięty na sztywno do karty). Jeśli AA gra prosto do karty, żadna
+   zmiana korektora nie będzie słyszalna — wtedy daj znać (do poprawki
+   w routingu).
+3. **Czy wartości dochodzą do grafu?** Ustaw w „Użytkownika” +10 dB przy
+   62 Hz i sprawdź:
+   `pw-cli enum-params $(wpctl status --name | awk '/bcm_eq_sink/{gsub(/[^0-9]/,"",$1);print $1; exit}') Props | grep -A1 -E '"eqL_2:Gain"'`
+   — powinno być `10.0`.
+4. **Logi:** `journalctl -u bcm-headunit --since -1h | grep -E 'EQ live update failed|EQ filter-chain started|Default sink ->'`
+   — częste „EQ live update failed” albo powtarzające się „started” =
+   graf się restartuje.
+5. **Odsłuch:** przy ok. 40 % głośności ustaw w „Użytkownika” +10 dB przy
+   125 Hz i −10 dB przy 4 kHz — dźwięk ma zrobić się wyraźnie dudniący
+   i stłumiony. Jeśli nic się nie zmienia, dźwięk omija korektor (pkt 2).
 
 #### API
 

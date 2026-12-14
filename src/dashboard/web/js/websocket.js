@@ -10,6 +10,13 @@ const DataStore = (() => {
     let _inputWs = null;
     let _reconnectDelay = 1000;
     let _connected = false;
+    // Diagnostics for a DISCONNECTED drop: the close code/reason and when it
+    // went down, reported to the backend journal (/api/log) on the first frame
+    // after the reconnect, with whether the backend is the SAME process
+    // (_server_instance unchanged: a socket drop) or a NEW one (BCM really
+    // restarted).  journalctl -t bcm-headunit | grep 'WS /ws drop'
+    let _drop = null;           // {code, reason, clean, at}, set on close
+    let _serverInstance = null; // last _server_instance seen
     // HTTP fallback for AA touches (see sendAATouch): one request at a time,
     // in order, and never more than a handful queued.
     const AA_HTTP_MAX_PENDING = 8;
@@ -30,6 +37,9 @@ const DataStore = (() => {
         _dataWs.onmessage = (e) => {
             try {
                 const newData = JSON.parse(e.data);
+                if (newData._server_instance !== undefined) {
+                    _reportDrop(newData._server_instance);
+                }
                 const changed = [];
                 for (const [key, val] of Object.entries(newData)) {
                     if (_data[key] !== val) {
@@ -48,7 +58,15 @@ const DataStore = (() => {
             }
         };
 
-        _dataWs.onclose = () => {
+        _dataWs.onclose = (ev) => {
+            if (_connected && !_drop) {
+                _drop = {
+                    code: ev && ev.code !== undefined ? ev.code : "?",
+                    reason: (ev && ev.reason) || "",
+                    clean: ev && ev.wasClean !== undefined ? ev.wasClean : "?",
+                    at: Date.now(),
+                };
+            }
             _connected = false;
             document.body.classList.add("ws-disconnected");
             _notify("_connection", false);
@@ -59,6 +77,30 @@ const DataStore = (() => {
         _dataWs.onerror = () => {
             _dataWs.close();
         };
+    }
+
+    function _reportDrop(instance) {
+        const prev = _serverInstance;
+        _serverInstance = instance;
+        if (!_drop) return;
+        const d = _drop;
+        _drop = null;
+        const downS = ((Date.now() - d.at) / 1000).toFixed(1);
+        const same = prev === null || prev === instance;
+        const msg = `WS /ws drop: code=${d.code} clean=${d.clean}` +
+            (d.reason ? ` reason=${String(d.reason).slice(0, 120)}` : "") +
+            ` down ${downS} s, backend ` +
+            (same ? "same process (socket drop, no BCM restart)"
+                  : `NEW process (${prev} -> ${instance}: BCM restarted)`);
+        try {
+            if (typeof fetch === "function") {
+                fetch("/api/log", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ level: "warn", message: msg }),
+                }).catch(() => {});
+            }
+        } catch (e) { /* diagnostics only */ }
     }
 
     function connectInput() {

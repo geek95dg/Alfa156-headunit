@@ -296,6 +296,189 @@ class TestEffectCurves:
 
 # ── preamp headroom ────────────────────────────────────────────────────────
 
+class TestGraphResponse:
+    """The frequency response of the graph the controller RENDERS.
+
+    The rendered config is parsed (_parse), and the graph is walked from
+    the left input to the front-left output port with the PipeWire 1.4
+    biquad formulas (dsp._biquad), the mixer gains (preamp, matrix,
+    channel gains) and the inverters — no model of what the code is
+    supposed to do, only of the builtin plugins. This is what the owner
+    hears (owner's report: "EQ changes make no audible difference, the
+    sound only gets quieter")."""
+
+    FREQS = (62.0, 80.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0)
+
+    @staticmethod
+    def _walk(conf, out_port="g_fl:Out"):
+        """{freq: dB} at ``out_port`` for a signal on the LEFT input only."""
+        nodes, links, inputs, _ = _parse(conf)
+        into = {}
+        for o, i in links:
+            into.setdefault(i, []).append(o)
+        left, right = inputs[0], inputs[1]
+
+        def response(freq):
+            z1 = complex(math.cos(-2 * math.pi * freq / dsp.HEADROOM_FS),
+                         math.sin(-2 * math.pi * freq / dsp.HEADROOM_FS))
+            z2 = z1 * z1
+            memo = {}
+
+            def at_input(port):
+                if port == left:
+                    return 1.0 + 0j
+                if port == right:
+                    return 0j
+                return sum((node_out(o.split(":")[0]) for o in into.get(port, [])), 0j)
+
+            def node_out(name):
+                if name in memo:
+                    return memo[name]
+                label, ctl, _cfg = nodes[name]
+                if label == "mixer":
+                    h = sum((ctl.get(f"Gain {k}", 1.0) * at_input(f"{name}:In {k}")
+                             for k in range(1, 9)), 0j)
+                elif label == "invert":
+                    h = -at_input(f"{name}:In")
+                elif label == "delay":
+                    h = at_input(f"{name}:In")          # magnitude only
+                else:
+                    kind = label[3:]                    # bq_peaking -> peaking
+                    b0, b1, b2, a1, a2 = dsp._biquad(kind, ctl["Freq"], ctl["Q"],
+                                                     ctl.get("Gain", 0.0))
+                    h = at_input(f"{name}:In") * (b0 + b1 * z1 + b2 * z2) / (1 + a1 * z1 + a2 * z2)
+                memo[name] = h
+                return h
+
+            return 20 * math.log10(max(abs(node_out(out_port.split(":")[0])), 1e-9))
+
+        return {f: response(f) for f in TestGraphResponse.FREQS}
+
+    @staticmethod
+    def _render(monkeypatch, preset, volume, custom=None, **extra):
+        cfg = {"audio.channels": 4, "audio.eq_preset": preset}
+        cfg.update({f"audio.{k}": v for k, v in extra.items()})
+        c, _ = _controller(monkeypatch, Cfg(cfg))
+        if custom is not None:
+            EQ_PRESETS["custom"] = list(custom)      # restored by _restore_presets
+        c._current_eq = preset
+        c._user_volume = volume
+        gains = c._effective_gains(EQ_PRESETS[preset])
+        values = dict(c._dsp_params(quad=True, matrix=True))
+        conf = _build_filter_chain_conf(gains, None, channels=4,
+                                        channel_gains=c.channel_gains(),
+                                        rear=c._rear_params(), dsp_values=values)
+        return c, conf
+
+    def test_band_gains_shape_the_response(self, monkeypatch):
+        # +10 dB at 62 Hz, -10 dB at 4 kHz, no HPF, normal volume: the
+        # output is exactly that curve (relative to 1 kHz and absolute).
+        _, conf = self._render(monkeypatch, "custom", 45, [0, 10, 0, 0, 0, 0, 0, -10, 0, 0],
+                               hpf_front_hz=0, hpf_rear_hz=0)
+        r = self._walk(conf)
+        assert r[1000.0] == pytest.approx(0.0, abs=0.5)
+        assert r[62.0] - r[1000.0] == pytest.approx(10.0, abs=0.6)
+        assert r[4000.0] - r[1000.0] == pytest.approx(-10.0, abs=0.6)
+        assert abs(r[500.0]) < 1.0 and abs(r[250.0]) < 1.0
+        # A cut alone needs no preamp: nothing else changes.
+        _, conf = self._render(monkeypatch, "custom", 100, [0, 0, 0, 0, 0, 0, 0, -10, 0, 0],
+                               hpf_front_hz=0, hpf_rear_hz=0)
+        r = self._walk(conf)
+        assert r[1000.0] == pytest.approx(0.0, abs=0.5)
+        assert r[4000.0] == pytest.approx(-10.0, abs=0.6)
+
+    def test_car_hpf_keeps_the_62hz_band(self, monkeypatch):
+        # The car's 50 Hz / 12 dB high-pass costs the 62 Hz band ~1.5 dB.
+        _, conf = self._render(monkeypatch, "custom", 45, [0, 10, 0, 0, 0, 0, 0, 0, 0, 0],
+                               hpf_front_hz=50, hpf_front_slope=12)
+        r = self._walk(conf)
+        assert r[62.0] - r[1000.0] > 8.0
+
+    @pytest.mark.parametrize("preset", ["jazz", "hard_rock", "drive_3"])
+    def test_preamp_never_changes_the_shape(self, monkeypatch, preset):
+        # Near full volume the anti-clip preamp lowers the level, but the
+        # curve (every band relative to 1 kHz) is the same as at 30 %.
+        c, low = self._render(monkeypatch, preset, 30)
+        assert c.dsp_status["attenuation_db"] == 0.0
+        c, high = self._render(monkeypatch, preset, 100)
+        att = c.dsp_status["attenuation_db"]
+        assert att > 0.0
+        lo, hi = self._walk(low), self._walk(high)
+        for f in self.FREQS:
+            assert hi[f] - hi[1000.0] == pytest.approx(lo[f] - lo[1000.0], abs=0.05), f
+            assert hi[f] == pytest.approx(lo[f] - att, abs=0.05), f
+
+    @pytest.mark.parametrize("preset", [n for n in dsp.JVC_PRESETS if n != "flat"])
+    def test_presets_are_audible(self, monkeypatch, preset):
+        # With the car's 50 Hz high-pass, every preset moves some point of
+        # 80 Hz - 8 kHz by at least 3 dB from flat (the old set: 1.7-3.8,
+        # most of its boosts at 31 Hz / 16 kHz where nothing is heard).
+        car = {"hpf_front_hz": 50, "hpf_front_slope": 12}
+        _, flat = self._render(monkeypatch, "flat", 45, **car)
+        _, conf = self._render(monkeypatch, preset, 45, **car)
+        f0, p = self._walk(flat), self._walk(conf)
+        dev = [p[f] - f0[f] for f in self.FREQS if 80.0 <= f <= 8000.0]
+        assert max(abs(d) for d in dev) >= 3.0, (preset, dev)
+        assert dsp.JVC_PRESETS[preset][0] == 0, "31 Hz is below the HPF"
+
+    @pytest.mark.parametrize("preset", [n for n in dsp.JVC_PRESETS if n != "flat"])
+    def test_preamp_only_takes_what_is_boosted(self, monkeypatch, preset):
+        # At 100 % the preamp takes away the audible boost and no more: the
+        # loudest band of the curve still reaches ~0 dB (full scale).
+        c, conf = self._render(monkeypatch, preset, 100, hpf_front_hz=50, hpf_front_slope=12)
+        r = self._walk(conf)
+        assert max(r.values()) >= -dsp.HEADROOM_STEP_DB - 0.6, (preset, r)
+        assert max(r.values()) <= 1e-6
+
+    def test_headroom_ignores_inaudible_shelf_top(self):
+        # A +6 dB 16 kHz shelf reaches ~+5.5 dB only far above 16 kHz; with
+        # the air allowance there the headroom counts what it does up to
+        # 16 kHz (~+3 dB).
+        peak = dsp.chain_peak_db(dsp.eq_filters([0] * 9 + [6], pc.EQ_FREQUENCIES), [])
+        assert 2.5 < peak < 3.5
+        assert dsp.HEADROOM_F_MAX_HZ == 16000.0
+        assert max(dsp._GRID) == pytest.approx(20000.0)
+
+    def test_large_custom_treble_boost_is_counted(self):
+        # +12 dB at 16 kHz: +6 dB at 16 kHz, ~+11.3 dB at 20 kHz. Ignoring
+        # 16-20 kHz entirely counted only 6 dB; now the part above 16 kHz
+        # counts minus the air allowance, so the uncounted gain is bounded.
+        eq = dsp.eq_filters([0] * 9 + [12], pc.EQ_FREQUENCIES)
+        peak = dsp.chain_peak_db(eq, [])
+        true_peak = max(dsp._response_db(eq, f) for f in dsp._GRID)
+        assert true_peak > 11.0
+        assert peak >= true_peak - dsp.HEADROOM_AIR_ALLOWANCE_DB - 1e-9
+        assert peak > 5.0
+
+    @pytest.mark.parametrize("preset", [n for n in dsp.JVC_PRESETS if n != "flat"])
+    def test_air_allowance_bounds_uncounted_gain_of_presets(self, preset):
+        # Every JVC preset, with the bass and treble effects at their caps:
+        # the gain above 16 kHz that the full-weight grid does not see is
+        # small (<= 1.5 dB) — far inside the allowance, so the allowance
+        # never costs a preset any level, and what it leaves uncounted for
+        # the presets is bounded.
+        eq = dsp.eq_filters(dsp.JVC_PRESETS[preset], pc.EQ_FREQUENCIES)
+        fx = [("lowshelf", dsp.FX_LOW_FREQ_HZ, dsp.FX_SHELF_Q, dsp.FX_LOW_MAX_DB),
+              ("highshelf", dsp.FX_HIGH_FREQ_HZ, dsp.FX_SHELF_Q, dsp.FX_HIGH_MAX_DB)]
+        for chain in (eq, eq + fx):
+            audible = max(dsp._response_db(chain, f) for f in dsp._GRID
+                          if f <= dsp.HEADROOM_F_MAX_HZ + 1e-6)
+            air = max(dsp._response_db(chain, f) for f in dsp._GRID
+                      if f > dsp.HEADROOM_F_MAX_HZ + 1e-6)
+            assert air - audible <= 1.5, (preset, air, audible)
+            assert dsp.chain_peak_db(chain, []) == pytest.approx(max(audible, 0.0)), preset
+
+    def test_rendered_q_matches_the_model(self, monkeypatch):
+        _, conf = self._render(monkeypatch, "jazz", 45)
+        nodes = _parse(conf)[0]
+        model = dsp.eq_filters([0] * 10, pc.EQ_FREQUENCIES)
+        for i, (_kind, freq, q, _g) in enumerate(model):
+            label, ctl, _ = nodes[f"eqL_{i + 1}"]
+            assert ctl["Freq"] == freq and ctl["Q"] == pytest.approx(q), label
+        assert nodes["eqL_1"][0] == "bq_lowshelf" and nodes["eqL_1"][1]["Q"] == 0.7071
+        assert nodes["eqL_5"][1]["Q"] == 1.4
+
+
 class TestHeadroom:
     def test_single_filters(self):
         assert dsp._response_db([("peaking", 1000.0, 1.4, 6.0)], 1000.0) == pytest.approx(6.0)
@@ -321,10 +504,15 @@ class TestHeadroom:
         assert dsp.headroom_db(peak) == 0.0
 
     def test_shelf_overshoot_is_counted(self):
-        # A Q 1.4 shelf (the EQ's 31 Hz band) overshoots on the other side
-        # of its corner: a -6 dB cut has a real bump of ~+1.4 dB above it.
-        peak = dsp.chain_peak_db(dsp.eq_filters([-6] + [0] * 9, pc.EQ_FREQUENCIES, 1.4), [])
+        # A Q 1.4 shelf overshoots on the other side of its corner: a -6 dB
+        # cut has a real bump of ~+1.4 dB above it, and it is counted.
+        peak = dsp.chain_peak_db(dsp.eq_filters([-6] + [0] * 9, pc.EQ_FREQUENCIES,
+                                                shelf_q=1.4), [])
         assert 1.0 < peak < 2.0 and dsp.headroom_db(peak) == 1.5
+        # The EQ's own shelves are S = 1 (Q 0.7071): no bump, no headroom.
+        assert dsp.EQ_SHELF_Q == dsp.FX_SHELF_Q == 0.7071
+        peak = dsp.chain_peak_db(dsp.eq_filters([-6] + [0] * 9, pc.EQ_FREQUENCIES), [])
+        assert dsp.headroom_db(peak) == 0.0
 
     def test_front_stages_count(self):
         bus = dsp.eq_filters([0] * 10, pc.EQ_FREQUENCIES, 1.4)
@@ -406,6 +594,7 @@ class TestHeadroom:
         peak = dsp.chain_peak_db(stereo, front, dsp.space_overshoot_db("large"),
                                  rear=dsp.hpf_filters(0, 12))
         assert peak > 24.0
+        assert peak == pytest.approx(28.6, abs=0.3) and peak < dsp.HEADROOM_MAX_DB
         assert dsp.headroom_db(peak) >= peak
         assert dsp.preamp_attenuation_db(peak, 100, 6) >= peak + 6.0
 

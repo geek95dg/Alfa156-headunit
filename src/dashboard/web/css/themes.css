@@ -188,6 +188,54 @@ header [data-bind="bar_left"], header [data-bind="bar_right"] { max-width: 34vw;
 .a1-gauge .a1-gauge-track { width: calc(22px * var(--ui-k, 1)) !important; border-radius: calc(11px * var(--ui-k, 1)) !important; }
 .a1-gauge .a1-gauge-label, .a1-gauge .a1-gauge-note { font-size: calc(9px * var(--ui-k, 1)) !important; }
 .a1-gauge .a1-gauge-val { font-size: calc(15px * var(--ui-k, 1)) !important; }
+/* The note box is a fixed two lines (9px x 1.1 line-height, scaled like its
+   font): the bar's track takes the remaining height, so a note that changes
+   length (no data / estimate / reserve / overheating) must never move the
+   fill or the ticks or let the two bars stop lining up. */
+.a1-gauge .a1-gauge-note {
+    line-height: 1.1 !important;
+    height: calc(9px * 1.1 * 2 * var(--ui-k, 1)) !important;
+    min-height: 0 !important;
+    overflow: hidden;
+    flex-shrink: 0;
+}
+/* The icon is recoloured from JS (style.color), which re-serialises its
+   style attribute, so the [style*="font-size:20px"] rule below would stop
+   matching: size it by class instead. */
+.a1-gauge .a1-gauge-icon { font-size: calc(23px * var(--ui-k, 1)) !important; }
+
+/* A1 bar colours by level (screens/main.js _gauges: data-level and
+   var(--gauge-<level>) / var(--gauge-<level>-text)). Discrete zones read at
+   a glance; the fill eases between them (.6 s transition). Dark themes
+   (heritage, autodelta) use the bright colours for text too; the light
+   "modern" theme overrides the text tokens with darker shades (contrast
+   >= 4.5:1 on its light background). Auto-brightness is a black overlay
+   over everything, so night needs no separate palette. */
+:root, body {
+    --gauge-bad: #ef4444;       --gauge-bad-text: #ef4444;
+    --gauge-warn: #f59e0b;      --gauge-warn-text: #f59e0b;
+    --gauge-ok: #22c55e;        --gauge-ok-text: #22c55e;
+    --gauge-warming: #22d3ee;   --gauge-warming-text: #22d3ee;
+    --gauge-cold: #3b82f6;      --gauge-cold-text: #60a5fa;
+}
+body[data-theme="modern"] {
+    --gauge-bad-text: #991b1b;
+    --gauge-warn-text: #92400e;
+    --gauge-ok-text: #166534;
+    --gauge-warming-text: #155e75;
+    --gauge-cold-text: #1d4ed8;
+}
+/* Critical (fuel below the reserve, overheating) is never colour-only: the
+   icon pulses (opacity/scale only — no layout shift) and the note says it. */
+@keyframes a1-gauge-pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.35; transform: scale(1.15); }
+}
+.a1-gauge[data-level="bad"] .a1-gauge-icon { animation: a1-gauge-pulse 1.2s ease-in-out infinite; }
+.a1-gauge[data-level="bad"] .a1-gauge-note { font-weight: 700; }
+@media (prefers-reduced-motion: reduce) {
+    .a1-gauge[data-level="bad"] .a1-gauge-icon { animation: none; }
+}
 
 /* ---- ON-SCREEN KEYBOARD (components/keyboard.js) ----
  * Sized in px from the window height by oskLayout() in keyboard.js, which

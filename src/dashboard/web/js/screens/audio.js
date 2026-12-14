@@ -1450,6 +1450,19 @@ const AudioScreen = (() => {
         return `${_t("dsp_preamp_auto", "Preamp (auto)")}: ${att > 0 ? "−" + _dec(att) : "0"} dB`;
     }
 
+    /** The short line under the preamp value. With a non-zero preamp the
+     *  volume is near the top: the EQ cannot be louder than flat there
+     *  without clipping, so its boosts turn into "the rest gets quieter" —
+     *  said plainly, so a preset that seems to only lower the level is
+     *  not mistaken for a broken EQ. */
+    function _preampHint(dsp) {
+        const s = dsp && dsp.status;
+        if (s && s.attenuation_db > 0) {
+            return _t("dsp_preamp_hint_active", "blisko max: korektor ścisza resztę");
+        }
+        return _t("dsp_preamp_hint_short", "auto, chroni przed przesterem");
+    }
+
     function _railHtml(st, tab) {
         const tabs = AudioSettings.TABS.map(name => {
             const [key, dflt, icon] = TAB_META[name];
@@ -1466,7 +1479,7 @@ const AudioScreen = (() => {
                      style="display:flex;flex-direction:column;gap:8px">${tabs}</div>
                 <p data-dsp-preamp title="${_esc(_t("dsp_preamp", "Zapas przed przesterowaniem"))} — ${_esc(_t("dsp_preamp_hint", "Liczone automatycznie z ustawień i głośności — nic nie przesteruje"))}"
                    style="font-size:12px;margin:2px 2px 0;color:var(--text-dim);display:${pre ? "block" : "none"}">${_esc(pre)}</p>
-                <p data-dsp-preamp-hint style="font-size:11px;margin:0 2px;color:var(--text-dim);display:${pre && _dspLive(st.dsp) ? "block" : "none"}">${_esc(_t("dsp_preamp_hint_short", "auto, chroni przed przesterem"))}</p>
+                <p data-dsp-preamp-hint style="font-size:11px;margin:0 2px;color:var(--text-dim);display:${pre && _dspLive(st.dsp) ? "block" : "none"}">${_esc(_preampHint(st.dsp))}</p>
                 <p data-audio-error role="alert" style="display:${AudioSettings.message() ? "block" : "none"};font-size:14px;font-weight:800;margin:0;color:#ef4444">${_esc(AudioSettings.message())}</p>
                 <button type="button" class="audio-btn" data-audio-nav="settings" style="font-size:14px;width:100%">← ${_esc(_t("back_to_dash", "Wróć"))}</button>
             </div>`;
@@ -1864,7 +1877,10 @@ const AudioScreen = (() => {
             if (pre.style) pre.style.display = preText ? "block" : "none";
         }
         const preHint = root.querySelector("[data-dsp-preamp-hint]");
-        if (preHint && preHint.style) preHint.style.display = preText && _dspLive(dsp) ? "block" : "none";
+        if (preHint) {
+            preHint.textContent = _preampHint(dsp);
+            if (preHint.style) preHint.style.display = preText && _dspLive(dsp) ? "block" : "none";
+        }
         const now = root.querySelector("[data-fx-now]");
         if (now) now.textContent = _fxNow(dsp);
         // One note per tab with DSP controls (Efekty, Scena, Zwrotnica,
