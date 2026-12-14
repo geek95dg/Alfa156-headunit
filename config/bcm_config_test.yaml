@@ -1179,6 +1179,10 @@ multimedia:
 bluetooth:
   enabled: true
   preferred_adapter: ''
+  # Odczyt bieżącego utworu (AVRCP) co tyle sekund, gdy telefon jest
+  # połączony — zapas na wypadek, gdy sygnały zmiany utworu z BlueZ
+  # nie dotrą (tytuł na A1 stałby w miejscu). 0 = wyłączone.
+  avrcp_poll_s: 5
   # Ile sekund po połączeniu telefonu odczekać przed pobraniem kontaktów
   # (PBAP = sesja OBEX po RFCOMM). W tym czasie Android Auto wymienia po
   # RFCOMM dane Wi-Fi Direct — tyle samo co network.phone_tether.settle_sec.

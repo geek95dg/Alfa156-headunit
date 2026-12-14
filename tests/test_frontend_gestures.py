@@ -183,6 +183,10 @@
 * a1_gauges_browser_smoke.js: the same bars at 1024x600 in headless
   Chromium in all three themes — on screen beside the media card without
   covering it, no horizontal scroll, fill in proportion. Skipped without
+  playwright;
+* a1_track_browser_smoke.js: the A1 now-playing card at 1024x600 and
+  1540x720 in all three themes follows two different bt_media_title /
+  bt_media_artist payloads, one #media-title, stays on A1. Skipped without
   playwright.
 """
 
@@ -676,6 +680,19 @@ def test_a1_gauges_in_chromium():
     """A1 side bars at 1024x600: beside the media card, readable, no
     horizontal scroll, grey without a source (see the harness)."""
     res = subprocess.run([NODE, str(JS / "a1_gauges_browser_smoke.js")],
+                         capture_output=True, text=True, timeout=120)
+    out = res.stdout.strip()
+    if res.returncode == 0 and out.startswith("SKIP:"):
+        pytest.skip(out[5:].strip())
+    assert res.returncode == 0, res.stderr or res.stdout
+    assert out.endswith("ok"), out
+
+
+@pytest.mark.timeout(150)
+def test_a1_track_in_chromium():
+    """A1 now-playing card follows the current track (title and artist) at
+    1024x600 and 1540x720 in all themes (see the harness)."""
+    res = subprocess.run([NODE, str(JS / "a1_track_browser_smoke.js")],
                          capture_output=True, text=True, timeout=120)
     out = res.stdout.strip()
     if res.returncode == 0 and out.startswith("SKIP:"):
