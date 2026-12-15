@@ -22,6 +22,7 @@ plugin probe goes through the ``_find_limiter`` seam / an ``exists`` stub.
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import threading
@@ -37,6 +38,7 @@ from src.audio import pipewire_ctrl as pc
 from src.audio.pipewire_ctrl import _build_filter_chain_conf
 from src.audio.volume import VolumeController
 from src.core.event_bus import EventBus
+from tests import test_audio_dsp as dsp_tests
 from tests import test_audio_quad as quad_tests
 from tests.test_audio_dsp import AMBIENCE_60, _controller, _live, _parse
 from tests.test_audio_quad import (  # noqa: F401  (_restore_presets: autouse fixture)
@@ -116,11 +118,11 @@ class TestModeValue:
         jvc = ast.output_profile(Cfg(), "jvc_aux")
         assert jvc == {"channels": 2, "hw_volume": 100, "hpf_front_hz": 0, "hpf_front_slope": 12,
                        "startup_volume": 55, "startup_volume_max": 70, "fader": False,
-                       "dta": False, "volume_ref_offset_db": -12.0}
+                       "dta": False, "volume_ref_offset_db": -12.0, "eq_headroom_db": 0.0}
         tda = ast.output_profile(Cfg(), "tda")
         assert tda == {"channels": 4, "hw_volume": 100, "hpf_front_hz": 50, "hpf_front_slope": 12,
                        "startup_volume": 25, "startup_volume_max": 45, "fader": True,
-                       "dta": True, "volume_ref_offset_db": 0.0}
+                       "dta": True, "volume_ref_offset_db": 0.0, "eq_headroom_db": 0.0}
         assert ast.output_profile(Cfg(), "evil") == tda
         # A copy: callers may not change the built-in table.
         jvc["channels"] = 4
@@ -137,6 +139,12 @@ class TestModeValue:
         assert p["channels"] == 2 and p["hpf_front_slope"] == 12 and p["fader"] is False
         assert p["volume_ref_offset_db"] == 0.0          # clamped to -24..0
         assert "evil" not in p
+        # The EQ reserve (opt-in, built-in 0): clamped to 0..12, garbage
+        # keeps the built-in value.
+        for raw, want in ((6, 6.0), (3, 3.0), (40, 12.0), (-5, 0.0), ("six", 0.0), (True, 0.0),
+                          (float("nan"), 0.0)):
+            cfg = Cfg({"audio.output_profiles.jvc_aux": {"eq_headroom_db": raw}})
+            assert ast.output_profile(cfg, "jvc_aux")["eq_headroom_db"] == want, raw
         assert ast.output_profile(Cfg({"audio.output_profiles.tda": "x"}), "tda") == \
             ast.OUTPUT_PROFILES["tda"]
 
@@ -706,6 +714,388 @@ class TestLimiterFallback:
         c._eq_running_limiter = c._wanted_limiter()
         assert c.set_dsp(loudness=1) is True
         assert len(restarts) == 2 and any(a[0] == "pw-cli" for a in calls)
+
+
+# ── EQ headroom reserve (owner: "in JVC mode the EQ is not audible") ────────
+
+def _reserve_cfg(db=6, **extra):
+    """JVC mode with the optional EQ reserve turned on (local.yaml)."""
+    return _jvc_cfg(**{"audio.output_profiles.jvc_aux": {"eq_headroom_db": db}}, **extra)
+
+
+class TestEqReserve:
+    """The optional fixed EQ reserve (dsp.py "EQ headroom reserve"; off by
+    default, ``audio.output_profiles.<mode>.eq_headroom_db``).
+
+    BCM runs at 60-100 % in the JVC mode; with the volume-aware preamp alone
+    a boost near the top of the knob is paid for by turning the REST down.
+    The reserve keeps the level steady — it does NOT change the tilt (bass
+    against mids), which is the band gain either way
+    (test_reserve_moves_the_level_not_the_tilt). These walk the graph the
+    controller renders, like TestGraphResponse."""
+
+    def _render(self, monkeypatch, cfg, volume, gains, limiter=False):
+        c, _ = _controller(monkeypatch, cfg)
+        c._find_limiter = lambda: PLUGIN
+        pc.EQ_PRESETS["custom"] = list(gains)       # restored by _restore_presets
+        c._current_eq = "custom"
+        c._user_volume = volume
+        quad = c._wanted_channels() == 4
+        values = dict(c._dsp_params(quad=quad, matrix=False, limiter=limiter))
+        conf = _build_filter_chain_conf(c._effective_gains(gains), None,
+                                        channels=4 if quad else 2,
+                                        channel_gains=c.channel_gains(), dsp_values=values,
+                                        limiter=PLUGIN if limiter else None)
+        return c, dsp_tests.TestGraphResponse._walk(conf)
+
+    def test_formula(self):
+        # Flat and cuts: exactly the reserve, at every volume (a cut is
+        # never "compensated" upward, the reference never moves).
+        for vol in (0, 30, 80, 100):
+            assert dsp.preamp_attenuation_db(0.0, vol, 0.0, 4.0, 6.0) == 6.0
+            assert dsp.preamp_attenuation_db(-10.0, vol, 0.0, 4.0, 6.0) == 6.0
+        # A boost up to reserve + drive costs nothing even at 100 % ...
+        assert dsp.preamp_attenuation_db(10.0, 100, 0.0, 4.0, 6.0) == 6.0
+        assert dsp.preamp_attenuation_db(6.0, 100, 0.0, 0.0, 6.0) == 6.0
+        # ... beyond it the old rule takes the rest (no clipping).
+        assert dsp.preamp_attenuation_db(12.0, 100, 0.0, 4.0, 6.0) == 8.0
+        assert dsp.preamp_attenuation_db(12.0, 100, 0.0, 0.0, 6.0) == 12.0
+        # 0 = exactly the old behaviour; garbage = 0, clamped to 0..12.
+        for peak, vol in ((5.0, 100), (9.0, 80), (0.0, 50)):
+            assert dsp.preamp_attenuation_db(peak, vol, 0.0, 4.0, 0.0) == \
+                dsp.preamp_attenuation_db(peak, vol, 0.0, 4.0)
+        for bad in ("6", True, None, float("nan"), -3):
+            assert dsp.valid_eq_reserve(bad) == 0.0, bad
+        assert dsp.valid_eq_reserve(40) == dsp.EQ_RESERVE_MAX_DB
+        assert dsp.preamp_gain(dsp.preamp_attenuation_db(32.0, 100, 6, 0.0, 12.0), 6) > 0.0
+
+    def test_default_is_off(self, monkeypatch):
+        # Built-in profiles: no reserve, the flat JVC reference is 0 dB.
+        c, r0 = self._render(monkeypatch, _jvc_cfg(), 100, [0] * 10)
+        assert c.dsp_status["reserve_db"] == 0.0
+        assert r0[1000.0] == pytest.approx(0.0, abs=0.1)
+
+    def test_reserve_moves_the_level_not_the_tilt(self, monkeypatch):
+        # The review's point, kept as a test: the preamp acts on the whole
+        # band, so what a boost does to bass-vs-mids is the same with and
+        # without the reserve, at every JVC volume. Only the level moves.
+        boost = [0, 12, 12, 0, 0, 0, 0, 0, 0, 0]
+        for vol in (55, 80, 100):
+            tilts, mids = [], []
+            for cfg in (_jvc_cfg(), _reserve_cfg()):
+                _, r = self._render(monkeypatch, cfg, vol, boost)
+                tilts.append(r[62.0] - r[1000.0])
+                mids.append(r[1000.0])
+            assert tilts[0] == pytest.approx(tilts[1], abs=0.05), vol
+            assert tilts[0] > 10.0, vol
+            # ... only the level moves, and only where the volume-aware
+            # rule did not already take more than the reserve (low in the
+            # JVC range; at 80-100 % a +12 boost costs the same either way).
+            if vol == 55:
+                assert mids[1] < mids[0] - 0.5, mids
+            else:
+                assert mids[1] == pytest.approx(mids[0], abs=0.05), (vol, mids)
+
+    def test_jvc_boost_is_a_real_boost_at_full_volume(self, monkeypatch):
+        flat = [0] * 10
+        boost = [0, 6, 0, 0, 0, 0, 0, 0, 0, 0]
+        for limiter in (False, True):
+            c, r0 = self._render(monkeypatch, _reserve_cfg(), 100, flat, limiter)
+            _, r1 = self._render(monkeypatch, _reserve_cfg(), 100, boost, limiter)
+            # The bass really gets ~6 dB louder, 1 kHz does not move: the
+            # EQ is heard as a CHANGE, not as "everything else quieter".
+            assert r1[62.0] - r0[62.0] == pytest.approx(6.0, abs=0.6), limiter
+            assert r1[1000.0] - r0[1000.0] == pytest.approx(0.0, abs=0.1), limiter
+            assert r0[1000.0] == pytest.approx(-6.0, abs=0.1)     # the reserve
+            assert c.dsp_status["reserve_db"] == 6.0
+
+    def test_jvc_cut_is_never_compensated_upward(self, monkeypatch):
+        _, r0 = self._render(monkeypatch, _reserve_cfg(), 100, [0] * 10)
+        _, r1 = self._render(monkeypatch, _reserve_cfg(), 100, [0, 0, 0, 0, 0, 0, 0, -10, 0, 0])
+        # Far from the cut nothing moves (the preamp stays at the reserve).
+        assert r1[250.0] == pytest.approx(r0[250.0], abs=0.1)
+        assert r1[4000.0] - r0[4000.0] == pytest.approx(-10.0, abs=0.6)
+
+    def test_jvc_never_clips(self, monkeypatch):
+        # Beyond reserve + drive the preamp still pays: the peak at the
+        # limiter input stays within its drive, without it within 0 dBFS.
+        big = [0, 12, 12, 0, 0, 0, 0, 0, 0, 0]
+        for cfg in (_jvc_cfg(), _reserve_cfg()):
+            for limiter, allowed in ((False, 0.0), (True, dsp.LIMITER_DRIVE_DB)):
+                _, r = self._render(monkeypatch, cfg, 100, big, limiter)
+                assert max(r.values()) <= allowed + 0.05, (limiter, r)
+
+    def test_tda_keeps_the_old_preamp(self, monkeypatch):
+        # TDA (BCM = the last volume stage): no reserve, exactly as before.
+        tda = Cfg(dict(TDA_FLAT, **{"audio.output_mode": "tda", "audio.hpf_front_hz": 0,
+                                    "audio.hpf_rear_hz": 0}))
+        c, r0 = self._render(monkeypatch, tda, 100, [0] * 10)
+        assert r0[1000.0] == pytest.approx(0.0, abs=0.1)
+        assert c.dsp_status["reserve_db"] == 0.0 and c.dsp_status["attenuation_db"] == 0.0
+
+    def test_reserve_needs_the_dsp_stages(self, monkeypatch):
+        c, _ = _controller(monkeypatch, _reserve_cfg(**{"audio.dsp_enabled": False}))
+        assert c._eq_reserve_db() == 0.0
+        c2, _ = _controller(monkeypatch, _reserve_cfg(3))
+        assert c2._eq_reserve_db() == 3.0
+
+    def test_live_eq_change_keeps_the_preamp(self, monkeypatch):
+        # A slider move in the JVC mode at 100 %: the live update sends the
+        # band gain and the SAME preamp as for flat (-6 dB = 0.501).
+        # With the limiter (drive 4) the old rule sent -2 dB for the boost
+        # and 0 dB for flat: the level of everything moved with the curve.
+        c, calls, restarts, _, _ = _live(monkeypatch, _reserve_cfg(**{"audio.limiter": "auto"}),
+                                         matrix=False)
+        c._find_limiter = lambda: PLUGIN
+        c._eq_running_channels = 2
+        c._eq_running_limiter = True
+        c._user_volume = 100
+        calls.clear()
+        assert c.set_custom_gains([0] * 10) is True
+        assert c.set_custom_gains([0, 6, 0, 0, 0, 0, 0, 0, 0, 0]) is True
+        pods = [a[4] for a in calls if a[0] == "pw-cli"]
+        assert len(pods) == 2 and not restarts
+        assert re.search(r'"eqL_2:Gain" 6\.000000', pods[1])
+        for pod in pods:
+            assert re.search(r'"pre_l:Gain 1" 0\.501187', pod), pod
+
+
+# ── routing: does the music go through the EQ? ──────────────────────────────
+
+def _node(oid, name, cls, **props):
+    return {"id": oid, "type": "PipeWire:Interface:Node",
+            "info": {"props": dict({"node.name": name, "media.class": cls}, **props)}}
+
+
+def _link(oid, out_id, in_id):
+    return {"id": oid, "type": "PipeWire:Interface:Link",
+            "info": {"output-node-id": out_id, "input-node-id": in_id}}
+
+
+def _default_meta(name):
+    return {"id": 30, "type": "PipeWire:Interface:Metadata",
+            "props": {"metadata.name": "default"},
+            "metadata": [{"subject": 0, "key": "default.audio.sink", "type": "Spa:String:JSON",
+                          "value": {"name": name}}]}
+
+
+HW = "alsa_output.usb-Card-00.analog-surround-40"
+
+
+class TestRouting:
+    def _graph(self, default=pc.EQ_SINK_NAME, extra=()):
+        # The EQ output stream has the LOWER id (ids are recycled): a
+        # substring match would find it first.
+        return [_default_meta(default),
+                _node(40, "bcm_eq_sink_output", "Stream/Output/Audio"),
+                _node(41, pc.EQ_SINK_NAME, "Audio/Sink"),
+                _node(50, HW, "Audio/Sink"),
+                _link(60, 40, 50)] + list(extra)
+
+    def test_sink_node_id_is_exact(self):
+        g = self._graph()
+        assert pc.sink_node_id(g, pc.EQ_SINK_NAME) == "41"
+        assert pc.sink_node_id(g, "bcm_eq") is None
+        assert pc.sink_node_id(g, "bcm_eq_sink_output") is None      # a stream, not a sink
+        assert pc.default_sink_name(g) == pc.EQ_SINK_NAME
+        assert pc.default_sink_name(self._graph(default=HW)) == HW
+        assert pc.default_sink_name([]) is None
+        meta = _default_meta("x")
+        meta["metadata"][0]["value"] = '{"name": "json-text"}'
+        assert pc.default_sink_name([meta]) == "json-text"
+
+    def test_set_default_uses_the_sink_not_the_output_stream(self, monkeypatch):
+        calls = []
+        dump = json.dumps(self._graph())
+
+        def run(argv, timeout):
+            calls.append(list(argv))
+            return (0, dump, "") if argv == ["pw-dump"] else (0, "", "")
+
+        c, _ = quad_tests._ctrl(monkeypatch, Cfg({"audio.channels": 2}), runner=run)
+        assert c._set_default_sink_by_name(pc.EQ_SINK_NAME) is True
+        assert ["wpctl", "set-default", "41"] in calls
+        assert ["wpctl", "set-default", "40"] not in calls
+
+    def test_wpctl_fallback_matches_the_whole_name(self, monkeypatch):
+        # pw-dump unavailable: `wpctl status --name` with the output stream
+        # listed first (the old substring match picked id 40 and wpctl
+        # refused it — the EQ child was then torn down: no EQ at all).
+        status = ("Audio\n ├─ Filters:\n │    - filter-chain-1-2\n"
+                  " │      40. bcm_eq_sink_output   [Stream/Output/Audio]\n"
+                  " │  *   41. bcm_eq_sink          [Audio/Sink]\n")
+        calls = []
+
+        def run(argv, timeout):
+            calls.append(list(argv))
+            if argv == ["pw-dump"]:
+                return (1, "", "no")
+            if argv == ["wpctl", "status", "--name"]:
+                return (0, status, "")
+            return (0, "", "")
+
+        c, _ = quad_tests._ctrl(monkeypatch, Cfg({"audio.channels": 2}), runner=run)
+        assert c._set_default_sink_by_name(pc.EQ_SINK_NAME) is True
+        assert ["wpctl", "set-default", "41"] in calls
+        assert not any(a[:2] == ["wpctl", "set-default"] and a[2] == "40" for a in calls)
+        assert c._set_default_sink_by_name("bcm_eq") is False
+
+    def test_bypass_streams(self):
+        extra = [
+            _node(70, "bluez_input.AA_BB.2", "Stream/Output/Audio"), _link(71, 70, 50),
+            _node(72, "autoapp", "Stream/Output/Audio"), _link(73, 72, 41),       # via the EQ
+            _node(74, "bcm_voice", "Stream/Output/Audio"), _link(75, 74, 50),     # the voice
+            _node(76, "bluez_output.AA_BB.0", "Stream/Output/Audio",
+                  **{"api.bluez5.profile": "headset-audio-gateway"}), _link(77, 76, 50),
+            _node(78, "call", "Stream/Output/Audio", **{"media.role": "Phone"}), _link(79, 78, 50),
+            _node(80, "x y<b>", "Stream/Output/Audio",
+                  **{"application.name": "Qt <app>"}), _link(81, 80, 50),
+        ]
+        g = self._graph(extra=extra)
+        assert pc.eq_bypass_streams(g, [HW]) == ["Qt app", "bluez_input.AA_BB.2"]
+        assert pc.eq_bypass_streams(g, []) == []
+        assert pc.eq_bypass_streams(g, ["bcm_aec_ref"]) == []
+
+    def test_check_routing(self, monkeypatch, caplog):
+        state = {"dump": self._graph(default=HW, extra=[
+            _node(70, "autoapp", "Stream/Output/Audio"), _link(71, 70, 50)])}
+        calls = []
+
+        def run(argv, timeout):
+            calls.append(list(argv))
+            return (0, json.dumps(state["dump"]), "") if argv == ["pw-dump"] else (0, "", "")
+
+        c, _ = quad_tests._ctrl(monkeypatch, Cfg({"audio.channels": 2}), runner=run)
+        c._hw_sink = HW
+        c._eq_proc = AliveProc()
+        with caplog.at_level(logging.WARNING, logger=pc.log.name):
+            c._check_routing()
+        # The default is put back on the EQ sink, the bypass is reported.
+        assert ["wpctl", "set-default", "41"] in calls
+        assert c.dsp_status["eq_bypass"] == ["autoapp"]
+        assert sum("EQ bypassed" in r.getMessage() for r in caplog.records) == 1
+        with caplog.at_level(logging.WARNING, logger=pc.log.name):
+            c._check_routing()                  # the same set: one warning only
+        assert sum("EQ bypassed" in r.getMessage() for r in caplog.records) == 1
+        state["dump"] = self._graph()
+        calls.clear()
+        c._check_routing()
+        assert c.dsp_status["eq_bypass"] == [] and not any(a[0] == "wpctl" for a in calls)
+        # No EQ child: nothing to check, nothing reported.
+        c._eq_bypass = ["x"]
+        c._eq_proc = None
+        c._check_routing()
+        assert c._eq_bypass == []
+
+    # The phone's A2DP input is a device node (Audio/Source), not a stream:
+    # the review's case — linked to the card (and maybe to the EQ sink too,
+    # the dry copy then masks the EQ).
+    BT = "bluez_input.00_00_00_00_00_00.2"
+
+    def _bt(self, *targets, profile="a2dp-source", name=None):
+        out = [_node(90, name or self.BT, "Audio/Source", **{"api.bluez5.profile": profile})]
+        for i, t in enumerate(targets):
+            out += [_link(91 + 2 * i, 90, t), _link(92 + 2 * i, 90, t)]   # FL + FR
+        return out
+
+    def test_bypass_reports_the_bt_source(self):
+        # Card only, and card + EQ sink: both bypass (the dry copy).
+        for targets in ((50,), (50, 41)):
+            g = self._graph(extra=self._bt(*targets))
+            assert pc.eq_bypass_streams(g, [HW]) == [self.BT], targets
+        # Only into the EQ sink: fine.
+        assert pc.eq_bypass_streams(self._graph(extra=self._bt(41)), [HW]) == []
+        # SCO (call audio) and a non-bluez source (a mic) never count.
+        assert pc.eq_bypass_streams(self._graph(extra=self._bt(
+            50, profile="headset-audio-gateway")), [HW]) == []
+        assert pc.eq_bypass_streams(self._graph(extra=[
+            _node(90, "alsa_input.usb-Mic", "Audio/Source"), _link(91, 90, 50)]), [HW]) == []
+        links = pc.bt_direct_links(self._graph(extra=self._bt(50, 41)), [HW])
+        assert links == [{"link_id": "91", "source": self.BT, "via_eq": True},
+                         {"link_id": "92", "source": self.BT, "via_eq": True}]
+        assert [x["via_eq"] for x in pc.bt_direct_links(
+            self._graph(extra=self._bt(50)), [HW])] == [False, False]
+
+    def _routing_ctrl(self, monkeypatch, state):
+        calls = []
+
+        def run(argv, timeout):
+            calls.append(list(argv))
+            if argv == ["pw-dump"]:
+                return 0, json.dumps(state["dump"]), ""
+            if argv[:2] == ["pw-link", "-d"]:
+                state["dump"] = [o for o in state["dump"] if str(o.get("id")) != argv[2]]
+            return 0, "", ""
+
+        c, _ = quad_tests._ctrl(monkeypatch, Cfg({"audio.channels": 2}), runner=run)
+        c._hw_sink = HW
+        c._eq_proc = AliveProc()
+        made = []
+        c._routing_timer_factory = lambda d, fn: made.append(fn.__name__) or mock.Mock()
+        return c, calls, made
+
+    def test_check_routing_removes_the_dry_bt_copy(self, monkeypatch, caplog):
+        state = {"dump": self._graph(extra=self._bt(50, 41))}
+        c, calls, made = self._routing_ctrl(monkeypatch, state)
+        with caplog.at_level(logging.WARNING, logger=pc.log.name):
+            c._check_routing()
+        # Both direct port links removed by id; the EQ links untouched.
+        assert [a for a in calls if a[:2] == ["pw-link", "-d"]] == \
+            [["pw-link", "-d", "91"], ["pw-link", "-d", "92"]]
+        assert c.dsp_status["eq_bypass"] == []           # judged after the fix
+        assert any("EQ bypass removed" in r.getMessage() for r in caplog.records)
+        assert not made                                  # nothing re-linked: no follow-up
+
+    def test_check_routing_links_into_the_eq_before_unlinking(self, monkeypatch):
+        # Only the direct link: removing it first would silence the phone.
+        state = {"dump": self._graph(extra=self._bt(50))}
+        c, calls, made = self._routing_ctrl(monkeypatch, state)
+        c._check_routing()
+        assert not any(a[:2] == ["pw-link", "-d"] for a in calls)
+        assert ["pw-link", f"{self.BT}:output_FL", f"{pc.EQ_SINK_NAME}:playback_FL"] in calls
+        assert c.dsp_status["eq_bypass"] == [self.BT]
+        assert made == ["_recheck_routing"]              # one follow-up
+        # The follow-up: the EQ link exists now -> the dry link goes.
+        state["dump"] = self._graph(extra=self._bt(50, 41))
+        calls.clear()
+        c._recheck_routing()
+        assert [a for a in calls if a[:2] == ["pw-link", "-d"]] == \
+            [["pw-link", "-d", "91"], ["pw-link", "-d", "92"]]
+        assert c.dsp_status["eq_bypass"] == []
+        # A follow-up whose EQ link still failed only reports: no new
+        # link, no further check (no loop).
+        state["dump"] = self._graph(extra=self._bt(50))
+        calls.clear()
+        made.clear()
+        c._recheck_routing()
+        assert not any(a[0] == "pw-link" for a in calls) and not made
+        assert c.dsp_status["eq_bypass"] == [self.BT]
+
+    def test_check_routing_leaves_sco_and_streams_alone(self, monkeypatch):
+        state = {"dump": self._graph(extra=self._bt(50, 41, profile="headset-audio-gateway") + [
+            _node(70, "autoapp", "Stream/Output/Audio"), _link(71, 70, 50)])}
+        c, calls, made = self._routing_ctrl(monkeypatch, state)
+        c._check_routing()
+        assert not any(a[0] == "pw-link" for a in calls) and not made
+        assert c.dsp_status["eq_bypass"] == ["autoapp"]
+
+    def test_route_schedules_the_check(self, monkeypatch, tmp_path):
+        c, _ = _start(monkeypatch, tmp_path, _jvc_cfg())
+        scheduled = threading.Event()
+        monkeypatch.setattr(c, "_schedule_routing_check",
+                            lambda delay=None: scheduled.set())
+        c._apply_eq_dsp([0] * 10)
+        assert scheduled.wait(5)
+        c._stopping = True
+        # A2DP starting / AA connecting check too (their streams appear then).
+        c2, _ = _controller(monkeypatch, _jvc_cfg())
+        made = []
+        c2._routing_timer_factory = lambda d, fn: made.append((d, fn.__name__)) or \
+            mock.Mock()
+        c2._on_bt_media_playing("bt.media_playing", True, 0.0)
+        c2._on_openauto_status("multimedia.openauto_status", "connected", 0.0)
+        c2._on_bt_media_playing("bt.media_playing", False, 0.0)
+        assert made == [(pc.ROUTING_CHECK_DELAY_S, "_check_routing")] * 2
 
 
 # ── web API ─────────────────────────────────────────────────────────────────

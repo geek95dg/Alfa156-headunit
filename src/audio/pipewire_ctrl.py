@@ -183,6 +183,10 @@ DYNAMIC_DELAY_S = 0.3
 #: not while it turns. The preamp does not wait for this when the volume
 #: rises (see _schedule_preamp_now).
 DYNAMIC_MAX_WAIT_S = 3.0
+#: Delay of the routing check (_check_routing) after the EQ sink became
+#: the default / the phone was attached: WirePlumber moves the streams to
+#: the new default within a moment, an A2DP stream may take a second more.
+ROUTING_CHECK_DELAY_S = 4.0
 #: A DSP graph that died at start is retried once with the DSP (a one-off
 #: hiccup such as the USB card dropping out), the DSP_MAX_FAILS-th death
 #: drops the DSP stages for the run (same layout, plain graph).
@@ -1024,6 +1028,160 @@ def _call_route(objects: list[dict]) -> dict[str, Any]:
     }
 
 
+def sink_node_id(objects: list[dict], name: str) -> Optional[str]:
+    """Id of the ``Audio/Sink`` node whose node.name is EXACTLY ``name``.
+
+    Exact on purpose: the EQ child also has ``bcm_eq_sink_output`` (a
+    Stream/Output/Audio). A substring match on ``wpctl status`` output could
+    pick that stream's id first (the order of a link group's nodes is not
+    guaranteed); ``wpctl set-default`` then refuses it (not a device node),
+    the routing step gives up, tears the EQ child down and sends everything
+    straight to the card — "the EQ does nothing"."""
+    for obj in objects:
+        if not str(obj.get("type", "")).endswith("Interface:Node"):
+            continue
+        oid = obj.get("id")
+        if isinstance(oid, bool) or not isinstance(oid, int) or oid < 0:
+            continue
+        props = _obj_props(obj)
+        if props.get("node.name") == name and props.get("media.class") == "Audio/Sink":
+            return str(oid)
+    return None
+
+
+def default_sink_name(objects: list[dict]) -> Optional[str]:
+    """``default.audio.sink`` (what WirePlumber really uses, not only what
+    was configured) from the "default" metadata of a pw-dump; None when
+    the dump has no such entry."""
+    for obj in objects:
+        if not str(obj.get("type", "")).endswith("Interface:Metadata"):
+            continue
+        # pw-dump prints a Metadata object's props at the top level (not
+        # under "info" like a node's).
+        props = obj.get("props") if isinstance(obj.get("props"), dict) else _obj_props(obj)
+        if props.get("metadata.name") != "default":
+            continue
+        entries = obj.get("metadata")
+        if not isinstance(entries, list):
+            continue
+        for entry in entries:
+            if not isinstance(entry, dict) or entry.get("key") != "default.audio.sink":
+                continue
+            value = entry.get("value")
+            if isinstance(value, str):
+                try:
+                    value = json.loads(value)
+                except ValueError:
+                    value = None
+            if isinstance(value, dict) and isinstance(value.get("name"), str):
+                return value["name"]
+    return None
+
+
+#: Longest list of bypassing streams reported (log, API).
+EQ_BYPASS_MAX = 8
+_BYPASS_LABEL_RE = re.compile(r"[^A-Za-z0-9 _.:@()+-]")
+
+
+def _dump_graph(objects: list[dict]) -> tuple[dict[int, dict], list[tuple[int, int, int]]]:
+    """Nodes ``{id: props}`` and links ``[(link_id, out_node, in_node)]``
+    of a pw-dump (one entry per port link: a stereo pair is two links)."""
+    nodes: dict[int, dict] = {}
+    links: list[tuple[int, int, int]] = []
+    for obj in objects:
+        otype = str(obj.get("type", ""))
+        oid = obj.get("id")
+        if isinstance(oid, bool) or not isinstance(oid, int):
+            continue
+        if otype.endswith("Interface:Node"):
+            nodes[oid] = _obj_props(obj)
+        elif otype.endswith("Interface:Link"):
+            info = obj.get("info") or {}
+            out_id, in_id = info.get("output-node-id"), info.get("input-node-id")
+            if (isinstance(out_id, int) and isinstance(in_id, int)
+                    and not isinstance(out_id, bool) and not isinstance(in_id, bool)):
+                links.append((oid, out_id, in_id))
+    return nodes, links
+
+
+def _is_bt_music_source(props: dict) -> bool:
+    """The phone's A2DP input (``bluez_input.*``, an ``Audio/Source``):
+    BCM links it into the EQ sink itself (_link_bt_sources). SCO (call
+    audio) never counts — WirePlumber routes the call."""
+    name = props.get("node.name")
+    return (props.get("media.class") == "Audio/Source" and isinstance(name, str)
+            and name.startswith(BT_SOURCE_PREFIX) and _is_a2dp_node(props)
+            and not _is_sco_node(props))
+
+
+def eq_bypass_streams(objects: list[dict], direct_sinks: Any) -> list[str]:
+    """Music that plays STRAIGHT into ``direct_sinks`` (the hardware sink,
+    or the echo canceller's reference sink while it is the EQ's target)
+    instead of into ``bcm_eq_sink`` — the EQ, the effects, the preamp and
+    the volume slider do not apply to it.
+
+    Two kinds: application streams (``Stream/Output/Audio``: Android Auto,
+    a player) and the phone's A2DP input (``bluez_input.*``, an
+    ``Audio/Source`` — a device node, linked by BCM or, during an EQ
+    restart, possibly by the session policy). The A2DP input linked to the
+    card AND to the EQ sink counts too: the dry copy on the card masks the
+    EQ ("I move the sliders and nothing changes").
+
+    Left out: BCM's own nodes (``bcm_*``: the EQ output, the AEC playback,
+    the voice), the spoken announcements, phone calls (SCO, media.role
+    Phone / Communication — WirePlumber routes those itself). Labels are
+    node.name (application.name when the name is odd), sanitised, sorted,
+    at most EQ_BYPASS_MAX."""
+    names = {n for n in (direct_sinks or ()) if isinstance(n, str) and n}
+    if not names:
+        return []
+    nodes, links = _dump_graph(objects)
+    targets = {oid for oid, p in nodes.items() if p.get("node.name") in names}
+    found: set[str] = set()
+    for _link_id, out_id, in_id in links:
+        if in_id not in targets:
+            continue
+        props = nodes.get(out_id)
+        if not props:
+            continue
+        if props.get("media.class") != "Stream/Output/Audio" and not _is_bt_music_source(props):
+            continue
+        name = props.get("node.name")
+        name = name if isinstance(name, str) else ""
+        if name.startswith(_INTERNAL_NODE_PREFIX) or _is_voice_node(props) or _is_sco_node(props):
+            continue
+        role = props.get("media.role")
+        if isinstance(role, str) and role.lower() in _NO_DUCK_ROLES:
+            continue
+        label = name if _NODE_NAME_RE.match(name) else str(props.get("application.name") or "?")
+        found.add(_BYPASS_LABEL_RE.sub("", label)[:48] or "?")
+    return sorted(found)[:EQ_BYPASS_MAX]
+
+
+def bt_direct_links(objects: list[dict], direct_sinks: Any) -> list[dict[str, Any]]:
+    """Links from the phone's A2DP input straight into ``direct_sinks``.
+
+    ``[{"link_id": "123", "source": "bluez_input…", "via_eq": bool}]`` —
+    ``via_eq``: the same source is ALSO linked into ``bcm_eq_sink`` (then
+    the direct link is a pure dry copy and can go without a gap)."""
+    names = {n for n in (direct_sinks or ()) if isinstance(n, str) and n}
+    if not names:
+        return []
+    nodes, links = _dump_graph(objects)
+    targets = {oid for oid, p in nodes.items() if p.get("node.name") in names}
+    eq_ids = {oid for oid, p in nodes.items()
+              if p.get("node.name") == EQ_SINK_NAME and p.get("media.class") == "Audio/Sink"}
+    via_eq = {out_id for _lid, out_id, in_id in links if in_id in eq_ids}
+    found = []
+    for link_id, out_id, in_id in links:
+        props = nodes.get(out_id)
+        if in_id not in targets or not props or not _is_bt_music_source(props):
+            continue
+        found.append({"link_id": str(link_id), "source": str(props.get("node.name")),
+                      "via_eq": out_id in via_eq})
+    return found
+
+
 def _as_channels(value: Any) -> int:
     """``audio.channels`` of a pw-dump node as an int (0 = unknown)."""
     if isinstance(value, bool):
@@ -1203,6 +1361,12 @@ class PipeWireController:
         # set by the mic router while echo cancellation is running (the
         # canceller needs to hear what the speakers play). None = hw sink.
         self._eq_target_override: Optional[str] = None
+        # Music streams found playing straight into the card instead of the
+        # EQ sink (_check_routing; status.eq_bypass for the Audio screen).
+        self._eq_bypass: list[str] = []
+        # Its own timer seam: the DSP timers (_timer_factory) are counted
+        # and fired one by one in the tests.
+        self._routing_timer_factory = threading.Timer
         # Set once _configure_output() has finished (sink chosen, unmuted,
         # levelled, EQ started). The mic router waits for it before it
         # switches a card profile, which recreates the sink under a new id.
@@ -1667,6 +1831,7 @@ class PipeWireController:
                 for src in sources:
                     self._link_stereo(src["name"], target)
                     self._pin_bt_input_unity(src)
+                self._schedule_routing_check()
                 return
             time.sleep(BT_ATTACH_DELAY)
         log.debug("No %s* source appeared — phone may not be streaming yet",
@@ -2439,7 +2604,9 @@ class PipeWireController:
 
         ``limiter`` (None = :meth:`_limiter_in_graph`): with the limiter in
         the graph the preamp leaves the drive (dsp.LIMITER_DRIVE_DB or
-        audio.limiter_drive_db) to it."""
+        audio.limiter_drive_db) to it. The output profile's fixed EQ
+        reserve (``eq_headroom_db``, :meth:`_eq_reserve_db`) is part of
+        ``attenuation_db`` and reported as ``reserve_db``."""
         d = self._dsp
         eq = self._effective_gains(EQ_PRESETS.get(self._current_eq, [0] * EQ_BANDS))
         stereo = dsp.eq_filters(eq, EQ_FREQUENCIES) + [
@@ -2465,10 +2632,21 @@ class PipeWireController:
         if limiter is None:
             limiter = self._limiter_in_graph()
         drive = self._limiter_drive if limiter else 0.0
+        reserve = self._eq_reserve_db()
         return {"peak_db": peak, "headroom_db": dsp.headroom_db(peak),
-                "adjust_db": adjust, "drive_db": drive,
+                "adjust_db": adjust, "drive_db": drive, "reserve_db": reserve,
                 "attenuation_db": dsp.preamp_attenuation_db(
-                    peak, self._fallback_volume(), adjust, drive)}
+                    peak, self._fallback_volume(), adjust, drive, reserve)}
+
+    def _eq_reserve_db(self) -> float:
+        """The output profile's fixed EQ headroom reserve (dB; 0 in both
+        built-in profiles, opt-in via local.yaml — see "EQ headroom
+        reserve" in src/audio/dsp.py: it moves the level, not the tilt). Only with
+        the DSP stages: the reserve lives in their preamp node, the plain
+        graph has none (0 then, nothing to report)."""
+        if not self._dsp_active():
+            return 0.0
+        return dsp.valid_eq_reserve(self._profile.get("eq_headroom_db", 0.0))
 
     def _settings_peak_db(self) -> float:
         """Chain peak of the current settings (cheap enough for the knob
@@ -2758,6 +2936,9 @@ class PipeWireController:
                         # input was linked to the old child's sink.
                         self._attach_bt_after_route = False
                         self.attach_bt_audio()
+                    # Streams that stayed on the card while the EQ sink was
+                    # away (the restart window) would bypass the EQ: check.
+                    self._schedule_routing_check()
                     return
             if self._stopping or gen != self._eq_gen:
                 return
@@ -2891,20 +3072,159 @@ class PipeWireController:
             self.set_mute(True)
 
     def _set_default_sink_by_name(self, name: str) -> bool:
-        """Find a sink id by node name in `wpctl status` and set default."""
-        rc, out, _ = _run_cmd(["wpctl", "status", "--name"])
-        if rc != 0:
-            rc, out, _ = _run_cmd(["wpctl", "status"])
+        """Make the ``Audio/Sink`` called EXACTLY ``name`` the default.
+
+        The id comes from pw-dump (exact node.name AND media.class, see
+        :func:`sink_node_id`); ``wpctl status --name`` is only the fallback
+        when pw-dump does not answer, and there too the name must be a whole
+        token — ``bcm_eq_sink`` must never match ``bcm_eq_sink_output``.
+        """
+        sink_id = None
+        rc, out, _ = _run_cmd(["pw-dump"], timeout=3.0)
+        objects = _pw_dump_objects(out) if rc == 0 else []
+        if objects:
+            sink_id = sink_node_id(objects, name)
+        else:
+            rc, out, _ = _run_cmd(["wpctl", "status", "--name"])
             if rc != 0:
                 return False
-        for line in out.splitlines():
-            if name in line:
-                for tok in line.replace("*", " ").split():
-                    if tok.rstrip(".").isdigit():
-                        sink_id = tok.rstrip(".")
-                        rc2, _, _ = _run_cmd(["wpctl", "set-default", sink_id])
-                        return rc2 == 0
-        return False
+            for line in out.splitlines():
+                toks = line.replace("*", " ").replace("│", " ").split()
+                if name not in toks:
+                    continue
+                pos = toks.index(name)
+                if pos > 0 and toks[pos - 1].endswith(".") and toks[pos - 1][:-1].isdigit():
+                    sink_id = toks[pos - 1][:-1]
+                    break
+        if sink_id is None or not _NODE_ID_RE.match(sink_id):
+            return False
+        rc2, _, _ = _run_cmd(["wpctl", "set-default", sink_id])
+        return rc2 == 0
+
+    # ------------------------------------------------------------------
+    # Routing check: does the music really go through the EQ?
+    # ------------------------------------------------------------------
+
+    def _schedule_routing_check(self, delay: Optional[float] = None,
+                                relink: bool = True) -> None:
+        """Check the routing once, ``delay`` s from now (timer thread).
+
+        Called after the EQ sink became the default, after the phone's A2DP
+        input was attached and when Android Auto connects — the moments a
+        stream may end up linked straight to the card. Cheap: one pw-dump."""
+        if not (self._available and self._eq_dsp_enabled) or self._stopping:
+            return
+        delay = ROUTING_CHECK_DELAY_S if delay is None else delay
+        try:
+            timer = self._routing_timer_factory(
+                delay, self._check_routing if relink else self._recheck_routing)
+            timer.daemon = True
+            timer.start()
+        except Exception:
+            log.debug("Routing check not scheduled", exc_info=True)
+
+    def _check_routing(self, relink: bool = True) -> None:
+        """Is ``bcm_eq_sink`` the default, and does no music stream play
+        straight into the card? Never raises (timer thread).
+
+        * The default sink is not the EQ sink while the EQ child runs
+          (something else made another sink the default): put it back —
+          the same step the routing after a start does — and say so.
+        * Streams linked straight to the hardware sink (or to the echo
+          canceller's reference sink, the EQ's target while AEC runs):
+          one WARNING per new set, kept for GET /api/audio/dsp
+          (``status.eq_bypass``) — the EQ, effects and volume do not apply
+          to them. Not moved by force: a stream pinned to the card (e.g. an
+          app started with an explicit device) is a configuration matter.
+        * The phone's A2DP input (``bluez_input.*``) linked straight to the
+          card: BCM owns that linking (_link_bt_sources), so the dry link
+          is removed (:meth:`_fix_bt_direct_links`). ``relink`` False = the
+          one follow-up check: it still removes a dry copy whose EQ link
+          now exists, but links nothing new (no loop of re-checks).
+        """
+        try:
+            if self._stopping or not self._eq_child_alive():
+                self._eq_bypass = []
+                return
+            rc, out, _ = _run_cmd(["pw-dump"], timeout=8.0)
+            if rc != 0:
+                return
+            objects = _pw_dump_objects(out)
+            if not objects:
+                return
+            default = default_sink_name(objects)
+            if (default is not None and default != EQ_SINK_NAME
+                    and sink_node_id(objects, EQ_SINK_NAME) is not None):
+                log.warning("Default sink is %s, not %s — music would skip the EQ; "
+                            "making %s the default again", default, EQ_SINK_NAME,
+                            EQ_SINK_NAME)
+                self._set_default_sink_by_name(EQ_SINK_NAME)
+            direct = [n for n in (self._hw_sink, self._eq_target_override) if n]
+            if self._fix_bt_direct_links(objects, direct, relink):
+                # Links changed: judge the graph as it is now.
+                rc, out, _ = _run_cmd(["pw-dump"], timeout=8.0)
+                fresh = _pw_dump_objects(out) if rc == 0 else []
+                objects = fresh or objects
+            bypass = eq_bypass_streams(objects, direct)
+            if bypass and bypass != self._eq_bypass:
+                log.warning(
+                    "EQ bypassed: %s play(s) straight into %s, not into %s — the "
+                    "EQ, effects and BCM volume do not reach it. Check `pw-link -l` "
+                    "and `pw-dump | grep -n target.object` (docs § 14.3).",
+                    ", ".join(bypass), " / ".join(direct), EQ_SINK_NAME)
+            elif not bypass and self._eq_bypass:
+                log.info("EQ routing OK again: no stream bypasses %s", EQ_SINK_NAME)
+            self._eq_bypass = bypass
+        except Exception:
+            log.debug("Routing check failed", exc_info=True)
+
+    def _recheck_routing(self) -> None:
+        """The one follow-up check after a re-link (links nothing new)."""
+        self._check_routing(relink=False)
+
+    def _fix_bt_direct_links(self, objects: list[dict], direct: list[str],
+                             relink: bool) -> bool:
+        """Remove the phone's A2DP input -> card links (a dry copy past the
+        EQ). Returns True when a link was changed.
+
+        Happens when the session policy linked ``bluez_input.*`` to the card
+        while the EQ sink was away (EQ child restart on a mode switch) and
+        _link_bt_sources then added the EQ link next to it: the phone plays
+        twice, once dry — the EQ seems to do nothing.
+
+        * The source is ALSO linked into ``bcm_eq_sink``: the direct link is
+          removed (``pw-link -d <link id>``; the id is a pw-dump integer,
+          checked again). No gap: the EQ path keeps playing.
+        * Only the direct link: link it into the EQ sink first and leave
+          the direct one to a single follow-up check — removing it before
+          the EQ link exists would silence the phone.
+        Only while the EQ sink exists (the caller checked the child is
+        alive); never touches SCO, application streams or BCM's own nodes.
+        """
+        if sink_node_id(objects, EQ_SINK_NAME) is None:
+            return False
+        changed = False
+        relinked: set[str] = set()
+        for link in bt_direct_links(objects, direct):
+            src, link_id = link["source"], link["link_id"]
+            if not _NODE_NAME_RE.match(src) or not _NODE_ID_RE.match(link_id):
+                continue
+            if link["via_eq"]:
+                rc, _, err = _run_cmd(["pw-link", "-d", link_id])
+                if rc == 0:
+                    changed = True
+                    log.warning("EQ bypass removed: %s was linked straight into the "
+                                "card next to %s (link %s, a dry copy that masks "
+                                "the EQ)", src, EQ_SINK_NAME, link_id)
+                else:
+                    log.debug("pw-link -d %s: %s", link_id, err.strip())
+            elif relink and src not in relinked:
+                relinked.add(src)
+                self._link_stereo(src, EQ_SINK_NAME)
+                changed = True
+        if relinked:
+            self._schedule_routing_check(relink=False)
+        return changed
 
     def _stop_eq_dsp(self) -> None:
         if self._eq_proc is None:
@@ -3118,9 +3438,15 @@ class PipeWireController:
             "vol_link_amount": round(fx["vol_link_amount"], 3),
             "peak_db": round(head["peak_db"], 2),
             # headroom_db: what the settings need at full scale;
-            # attenuation_db: what the preamp takes away at this volume.
+            # attenuation_db: what the preamp takes away at this volume,
+            # reserve_db (the profile's fixed EQ reserve) included — the
+            # part above the reserve is what the EQ costs at this volume.
             "headroom_db": head["headroom_db"],
             "attenuation_db": head["attenuation_db"],
+            "reserve_db": head["reserve_db"],
+            # Music streams playing straight into the card (the EQ does not
+            # reach them), from the last routing check; [] = none seen.
+            "eq_bypass": list(self._eq_bypass),
             "source": self.active_source,
             "source_adjust_db": adjust,
             "call_active": self._call_busy,
@@ -3221,12 +3547,18 @@ class PipeWireController:
         if connected != self._aa_connected:
             self._aa_connected = connected
             self._schedule_preamp_now()
+            if connected:
+                # AA's audio stream appears now: is it on the EQ sink?
+                self._schedule_routing_check()
 
     def _on_bt_media_playing(self, topic: str, value: Any, timestamp: float) -> None:
         playing = value is True
         if playing != self._bt_playing:
             self._bt_playing = playing
             self._schedule_preamp_now()
+            if playing:
+                # The phone's A2DP stream plays: is it on the EQ sink?
+                self._schedule_routing_check()
 
     def _seed_source_state(self) -> None:
         """Take the source state from the bus's last values: the audio
