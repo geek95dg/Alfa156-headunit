@@ -39,6 +39,9 @@ log = get_logger("gps_tracker")
 GPX_NS = "http://www.topografix.com/GPX/1/1"
 #: list_trips() limit bounds (the web route clamps to the same range).
 MAX_LIST_LIMIT = 500
+#: trips_between() reads at most this many trips (≈ a year of daily
+#: driving split at every longer stop; the frequent routes look at fewer).
+MAX_RANGE_TRIPS = 5000
 #: How often the no-fix check runs.
 TICK_SEC = 10.0
 #: SQLite waits this long for a lock instead of failing at once.
@@ -149,6 +152,14 @@ class GPSTracker:
         # distance_between (fuel log) looks points up by time.
         self._db.execute(
             "CREATE INDEX IF NOT EXISTS idx_tracks_ts ON tracks(ts)")
+        # trips_between (A3 day view / frequent routes) reads the first and
+        # last point of every trip: with (trip_id, ts) that is one index
+        # seek per end instead of sorting each trip's points.
+        self._db.execute(
+            "CREATE INDEX IF NOT EXISTS idx_tracks_trip_ts ON tracks(trip_id, ts)")
+        # Day view: trips by start time.
+        self._db.execute(
+            "CREATE INDEX IF NOT EXISTS idx_trips_start ON trips(start_ts)")
         self._db.commit()
         row = self._db.execute("SELECT MAX(id) FROM trips").fetchone()
         self._trip_id = (row[0] or 0) + 1
@@ -408,6 +419,79 @@ class GPSTracker:
             row = self._db.execute(self._TRIP_SELECT + " WHERE id=?",
                                    (int(trip_id),)).fetchone()
         return self._trip_row(row) if row else None
+
+    def _end_point(self, trip_id: int, last: bool) -> Optional[tuple]:
+        """(lat, lon) of the first / last point of a trip, or None."""
+        order = "DESC" if last else "ASC"
+        row = self._db.execute(
+            "SELECT lat, lon FROM tracks WHERE trip_id=? AND lat IS NOT NULL"
+            f" AND lon IS NOT NULL ORDER BY ts {order}, id {order} LIMIT 1",
+            (trip_id,)).fetchone()
+        if row is None:
+            return None
+        lat, lon = _finite(row[0]), _finite(row[1])
+        if lat is None or lon is None or abs(lat) > 90 or abs(lon) > 180:
+            return None
+        return (lat, lon)
+
+    def trips_between(self, start_ts: Any, end_ts: Any,
+                      limit: int = MAX_RANGE_TRIPS) -> list:
+        """Trips that STARTED in ``[start_ts, end_ts)``, oldest first, with
+        their first and last GPS point — for the A3 day view and the
+        frequent routes (src/trip/trip_history.py).
+
+        Keys: ``trip_id, start_ts, end_ts, distance_km, max_speed, start,
+        end, open``; ``start``/``end`` are ``(lat, lon)`` or None (a trip
+        without points). The trip still being recorded has no ``end_ts`` /
+        ``distance_km`` in the table yet: it gets its last point's time and
+        the distance so far, with ``open`` True. At most ``limit`` (clamped
+        to 1..MAX_RANGE_TRIPS) of the NEWEST trips in the range are read.
+        """
+        lo, hi = _finite(start_ts), _finite(end_ts)
+        if lo is None or hi is None or hi <= lo:
+            return []
+        try:
+            limit = min(max(int(limit), 1), MAX_RANGE_TRIPS)
+        except (TypeError, ValueError, OverflowError):
+            limit = MAX_RANGE_TRIPS
+        out = []
+        with self._lock:
+            if self._db is None:
+                return []
+            rows = self._db.execute(
+                "SELECT id, start_ts, end_ts, distance_km, max_speed FROM trips"
+                " WHERE start_ts >= ? AND start_ts < ? ORDER BY start_ts DESC, id DESC"
+                " LIMIT ?", (lo, hi, limit)).fetchall()
+            for trip_id, t0, t1, dist, vmax in reversed(rows):
+                is_open = t1 is None
+                if is_open:
+                    stats = self._compute_stats(trip_id)
+                    last = self._db.execute(
+                        "SELECT MAX(ts) FROM tracks WHERE trip_id=?", (trip_id,)).fetchone()[0]
+                    t1 = last if last is not None else t0
+                    dist = stats.get("distance_km", 0.0)
+                    vmax = stats.get("max_speed", 0.0)
+                out.append({"trip_id": trip_id, "start_ts": _finite(t0), "end_ts": _finite(t1),
+                            "distance_km": _finite(dist), "max_speed": _finite(vmax),
+                            "start": self._end_point(trip_id, False),
+                            "end": self._end_point(trip_id, True), "open": is_open})
+        return out
+
+    def neighbour_starts(self, start_ts: Any, end_ts: Any) -> tuple:
+        """(start of the newest trip before ``start_ts``, start of the oldest
+        trip at or after ``end_ts``) — either None — for the day view's
+        ‹ › buttons (they jump over days without trips)."""
+        lo, hi = _finite(start_ts), _finite(end_ts)
+        if lo is None or hi is None:
+            return (None, None)
+        with self._lock:
+            if self._db is None:
+                return (None, None)
+            before = self._db.execute(
+                "SELECT MAX(start_ts) FROM trips WHERE start_ts < ?", (lo,)).fetchone()[0]
+            after = self._db.execute(
+                "SELECT MIN(start_ts) FROM trips WHERE start_ts >= ?", (hi,)).fetchone()[0]
+        return (_finite(before), _finite(after))
 
     def export_gpx(self, trip_id):
         """Export a trip as a GPX 1.1 document (string).
