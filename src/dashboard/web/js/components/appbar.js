@@ -46,7 +46,12 @@ const AppBar = (() => {
         // 56-logical-px (~64px) appbar without forcing a layout reflow.
         const cls = "appbar-logo h-16 w-auto object-contain -my-2";
         const style = `${filterStyle} mix-blend-mode: screen;`;
-        return `<img src="/assets/alfa_logo.png" alt="Alfa Romeo" class="${cls}" style="${style}" onerror="this.parentElement.innerHTML='<span class=\\'text-base font-bold\\'>AR</span>';">`;
+        // The overhang is clipped by the wrapper (h-full + overflow-hidden):
+        // mix-blend-mode only blends inside the appbar's stacking context
+        // (the <header> is a z-50 flex item), so the part of the black PNG
+        // background hanging below the bar was NOT blended away — on the
+        // light "modern" content it showed as a black strip under the logo.
+        return `<span class="appbar-logo-clip h-14 flex items-center overflow-hidden"><img src="/assets/alfa_logo.png" alt="Alfa Romeo" class="${cls}" style="${style}" onerror="this.parentElement.innerHTML='<span class=\\'text-base font-bold\\'>AR</span>';"></span>`;
     }
 
     function render(theme, data) {

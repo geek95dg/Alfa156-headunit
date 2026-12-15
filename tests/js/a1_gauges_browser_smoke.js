@@ -296,6 +296,22 @@ async function run(browser, theme, shotDir, W, H) {
         if (shotDir) await page.screenshot({ path: path.join(shotDir, `a1_${theme}_${W}x${H}_${name}.png`) });
     };
 
+    // Appbar logo: its black PNG background must not hang below the bar
+    // (it showed as a black strip under the logo on the light modern theme).
+    const logo = await page.evaluate(() => {
+        const clip = document.querySelector(".appbar-logo-clip");
+        const bar = clip && clip.closest("header");
+        if (!clip || !bar) return null;
+        const c = clip.getBoundingClientRect(), b = bar.getBoundingClientRect();
+        return { bottom: c.bottom, barBottom: b.bottom,
+                 overflow: getComputedStyle(clip).overflow };
+    });
+    if (!logo) fail(`${tag}: appbar logo wrapper missing`);
+    if (logo.overflow !== "hidden") fail(`${tag}: logo wrapper does not clip (${logo.overflow})`);
+    if (logo.bottom > logo.barBottom + 0.5) {
+        fail(`${tag}: logo hangs below the appbar (${logo.bottom} > ${logo.barBottom})`);
+    }
+
     // Old-style payload: fuel_level 50 default, no a1_gauges → no data.
     await push(page, { fuel_level: 50, coolant_temp: 0 });
     await page.waitForTimeout(150);
