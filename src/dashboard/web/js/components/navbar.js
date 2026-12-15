@@ -4,7 +4,11 @@
  */
 
 const NavBar = (() => {
-    // Order as before the quick-start trim: Phone sits next to Android Auto.
+    // One entry per A-screen, keyed by id. The ORDER shown is App's screen
+    // order (display.screen_order, default: phone right after Android
+    // Auto) — the same one the swipe / pull-down cycle walks, so the bar and
+    // the gestures never disagree. This list's own order is only the
+    // fallback when App has none (node tests).
     // A screen whose module is off still opens and says so itself.
     const NAV_ITEMS = [
         { icon: "home", screen: "a1", tip: "Dashboard" },
@@ -17,16 +21,44 @@ const NavBar = (() => {
         { icon: "speed", screen: "a7", tip: "Performance" },
     ];
 
-    function render(theme, activeScreen) {
-        const activeIdx = NAV_ITEMS.findIndex(n => n.screen === activeScreen);
-
-        if (theme === "heritage") return _render(activeIdx, "bg-zinc-950 border-zinc-800", "text-red-500", "text-zinc-500", "bg-red-950/30");
-        if (theme === "modern") return _render(activeIdx, "bg-black border-zinc-800", "text-red-500", "text-zinc-400", "bg-red-600/20");
-        if (theme === "autodelta") return _render(activeIdx, "bg-zinc-950 border-zinc-800", "text-red-500", "text-zinc-500", "bg-red-950/30");
-        return _render(activeIdx, "bg-zinc-950 border-zinc-800", "text-red-500", "text-zinc-500", "bg-red-950/30");
+    /** NAV_ITEMS in App's screen order (unknown ids skipped, any item App
+     *  does not list kept at the end). */
+    function orderedItems() {
+        const order = (typeof App !== "undefined" && App && App.getScreenOrder)
+            ? App.getScreenOrder() : null;
+        if (!Array.isArray(order)) return NAV_ITEMS.slice();
+        const out = [];
+        for (const id of order) {
+            const item = NAV_ITEMS.find((n) => n.screen === id);
+            if (item && !out.includes(item)) out.push(item);
+        }
+        for (const item of NAV_ITEMS) if (!out.includes(item)) out.push(item);
+        return out;
     }
 
-    function _render(activeIdx, barCls, activeColor, inactiveColor, activeBg) {
+    /** Tooltip: "A3: TELEFON" (position-numbered i18n title), else the
+     *  English tip. Escaped — it goes into an attribute. */
+    function _tip(item) {
+        let tip = item.tip;
+        if (typeof App !== "undefined" && App && App.screenTitle) {
+            try { tip = App.screenTitle(item.screen) || tip; } catch (e) { /* keep the tip */ }
+        }
+        return String(tip).replace(/[&<>"']/g, (c) => ({
+            "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+        })[c]);
+    }
+
+    function render(theme, activeScreen) {
+        const items = orderedItems();
+        const activeIdx = items.findIndex(n => n.screen === activeScreen);
+
+        if (theme === "heritage") return _render(items, activeIdx, "bg-zinc-950 border-zinc-800", "text-red-500", "text-zinc-500", "bg-red-950/30");
+        if (theme === "modern") return _render(items, activeIdx, "bg-black border-zinc-800", "text-red-500", "text-zinc-400", "bg-red-600/20");
+        if (theme === "autodelta") return _render(items, activeIdx, "bg-zinc-950 border-zinc-800", "text-red-500", "text-zinc-500", "bg-red-950/30");
+        return _render(items, activeIdx, "bg-zinc-950 border-zinc-800", "text-red-500", "text-zinc-500", "bg-red-950/30");
+    }
+
+    function _render(navItems, activeIdx, barCls, activeColor, inactiveColor, activeBg) {
         const data = DataStore.getAll();
         const aaAvailable = data.aa_available || data.aa_status === "running" || data.aa_status === "connected";
         const btAvailable = data.bt_available || data.bt_connected;
@@ -37,7 +69,7 @@ const NavBar = (() => {
         // the root font-size bump from themes.css applies), and the
         // icon size goes 26 → 30 px so the SVG visual matches the
         // larger hit-box without overcrowding.
-        const items = NAV_ITEMS.map((item, i) => {
+        const items = navItems.map((item, i) => {
             const isActive = i === activeIdx;
             // Dim items that require unavailable features
             const isDisabled = (item.requiresAA && !aaAvailable) || (item.requiresBT && !btAvailable);
@@ -45,18 +77,18 @@ const NavBar = (() => {
 
             if (isDisabled && !isActive) {
                 return `<div class="flex items-center justify-center text-zinc-500 w-14 h-14 cursor-pointer opacity-50 transition-all"
-                         title="${item.tip} (unavailable)" onclick="App.navigateTo('${item.screen}')">
+                         title="${_tip(item)} (unavailable)" data-nav-screen="${item.screen}" onclick="App.navigateTo('${item.screen}')">
                     <span class="material-symbols-outlined" style="font-size:30px;">${item.icon}</span>
                 </div>`;
             }
             if (isActive) {
                 return `<div class="flex items-center justify-center ${activeBg} ${activeColor} rounded-xl w-14 h-14 cursor-pointer transition-all"
-                         title="${item.tip}" onclick="App.navigateTo('${item.screen}')">
+                         title="${_tip(item)}" data-nav-screen="${item.screen}" onclick="App.navigateTo('${item.screen}')">
                     <span class="material-symbols-outlined" style="font-size:30px;${iconStyle}">${item.icon}</span>
                 </div>`;
             }
             return `<div class="flex items-center justify-center ${inactiveColor} w-14 h-14 cursor-pointer hover:text-zinc-300 transition-all"
-                     title="${item.tip}" onclick="App.navigateTo('${item.screen}')">
+                     title="${_tip(item)}" data-nav-screen="${item.screen}" onclick="App.navigateTo('${item.screen}')">
                 <span class="material-symbols-outlined" style="font-size:30px;">${item.icon}</span>
             </div>`;
         }).join("");
@@ -79,5 +111,5 @@ const NavBar = (() => {
         </nav>`;
     }
 
-    return { render };
+    return { render, orderedItems };
 })();

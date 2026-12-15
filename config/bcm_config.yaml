@@ -260,6 +260,16 @@ display:
   # Pomaga wykrywaniu z /sys/class/drm wybrać ekran, gdy podłączone są dwa
   # o podobnym rozmiarze; puste = sam wybierz (pomija mały 1280x480).
   main_output: ''
+  # Kolejność ekranów A przy przesuwaniu (pociągnięcie z góry, strzałki,
+  # dźwigienka) i na dolnym pasku. Identyfikatory zostają te same (a8 to
+  # zawsze telefon: API, ostatni ekran, przełączanie przy rozmowie);
+  # numer „An:” w tytule ekranu idzie za pozycją, więc telefon na trzecim
+  # miejscu to „A3: TELEFON”. Nieznane id są pomijane, brakujące dopisywane
+  # na końcu (src/dashboard/screen_order.py). Własną kolejność wpisz
+  # w config/local.yaml, np. display: {screen_order: [a1, a2, a3, a8]}.
+  #   a1 główny, a2 Android Auto, a8 telefon, a3 podróż, a4 pogoda,
+  #   a5 serwis, a6 nagrania DVR, a7 performance
+  screen_order: [a1, a2, a8, a3, a4, a5, a6, a7]
   dashboard:
     # Bez width/height: rozmiar jest wykrywany (wyżej). Jawne
     # width/height (local.yaml) = stary sposób, zob. profile.
@@ -489,15 +499,21 @@ audio:
   # — w trybie JVC BCM gra ok. 12 dB wyżej przy tej samej głośności w aucie
   # (szacunek, dostrój na ucho). Gdy wejście AUX JVC przesterowuje przy
   # BCM 100 % i płaskim korektorze: jvc_aux.hw_volume: 85 (ok. -4 dB).
+  # eq_headroom_db (0..12, domyślnie 0 = wyłączone): opcjonalny stały zapas
+  # na podbicia korektora. Przy gałce blisko max podbicie nie ścisza wtedy
+  # reszty, ale NIE zmienia tego, co korektor robi z brzmieniem (różnica bas /
+  # środek jest ta sama), a całe wyjście jest o tyle dB cichsze — to samo co
+  # gałka BCM o tyle niżej. Np. jvc_aux: {eq_headroom_db: 6} w local.yaml
+  # (JVC wtedy ok. 6 dB głośniej, § 14.4).
   # Zmiana profilu (np. w config/local.yaml) działa od następnego startu BCM
   # także w aktywnym trybie — dla wartości, których w nim nie zmieniałeś.
   output_profiles:
     jvc_aux: {channels: 2, hw_volume: 100, hpf_front_hz: 0, hpf_front_slope: 12,
               startup_volume: 55, startup_volume_max: 70,
-              fader: false, dta: false, volume_ref_offset_db: -12}
+              fader: false, dta: false, volume_ref_offset_db: -12, eq_headroom_db: 0}
     tda: {channels: 4, hw_volume: 100, hpf_front_hz: 50, hpf_front_slope: 12,
           startup_volume: 25, startup_volume_max: 45,
-          fader: true, dta: true, volume_ref_offset_db: 0}
+          fader: true, dta: true, volume_ref_offset_db: 0, eq_headroom_db: 0}
   # Sink sprzętowy trzymamy na maksimum, a użytkownik reguluje głośność na
   # sinku EQ. Inaczej regulacja działa na jednym, a cichy jest drugi.
   # Z output_mode ustawia je profil trybu (§ 14.4).

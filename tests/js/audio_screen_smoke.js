@@ -1158,6 +1158,48 @@ const flush = () => new Promise(r => setImmediate(r));
         // (tabState has a 3.5 dB preamp: the "EQ lowers the rest" hint;
         // the idle one is checked at the tabs above.)
         assert.ok(h.includes("korektor ścisza resztę"), "short preamp hint");
+        // JVC (AUX): the fixed EQ reserve is not "near max" — only what
+        // the preamp takes beyond it is; garbage reserve / bypass lists
+        // are dropped.
+        {
+            const sj = tabState();
+            sj.dsp.status = Audio.validStatus(Object.assign(dspBody().status,
+                { attenuation_db: 6, reserve_db: 6 }));
+            h = draw(sj).html;
+            assert.ok(h.includes("Preamp (auto): −6,0 dB"), h);
+            assert.ok(h.includes("stały zapas na korektor (tryb JVC)"), "reserve hint");
+            assert.ok(!h.includes("korektor ścisza resztę"), "the reserve is not near max");
+            sj.dsp.status = Audio.validStatus(Object.assign(dspBody().status,
+                { attenuation_db: 8, reserve_db: 6 }));
+            assert.ok(draw(sj).html.includes("korektor ścisza resztę"), "beyond the reserve");
+            assert.ok(/data-eq-bypass role="alert" style="[^"]*display:none/.test(h), "no bypass: hidden");
+            const bad = Audio.validStatus({ reserve_db: 99, eq_bypass: ["<b>x</b>", 5, "autoapp", "a".repeat(60)] });
+            assert.strictEqual(bad.reserve_db, 12);
+            assert.deepStrictEqual(Array.from(bad.eq_bypass), ["autoapp"]);
+            assert.deepStrictEqual(Array.from(Audio.validStatus({}).eq_bypass), []);
+            // Music straight into the card: ONE short line in the rail
+            // (label + count, never wraps; it takes the preamp hint's
+            // place so the rail does not grow), the names on the
+            // Głośność card. In place too.
+            sj.dsp.status = Audio.validStatus(Object.assign(dspBody().status,
+                { eq_bypass: ["bluez_input.AA_BB.2", "autoapp"] }));
+            const cj = draw(sj);
+            assert.ok(/data-eq-bypass role="alert" style="[^"]*white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block[^"]*">Korektor pominięty \(2\)</.test(cj.html), cj.html);
+            assert.ok(/data-dsp-preamp-hint style="[^"]*display:none/.test(cj.html), "hint gives way");
+            assert.ok(!/data-eq-bypass role="alert"[^>]*>[^<]*bluez_input/.test(cj.html), "no names in the rail");
+            assert.ok(/data-eq-bypass-detail role="status" style="[^"]*display:block[^"]*">Korektor pominięty: bluez_input\.AA_BB\.2, autoapp</.test(cj.html), cj.html);
+            const rj = cj.firstElementChild;
+            sj.dsp.status = Audio.validStatus(dspBody().status);
+            screen.refreshStatus();
+            assert.strictEqual(rj.querySelector("[data-eq-bypass]").style.display, "none");
+            assert.strictEqual(rj.querySelector("[data-eq-bypass-detail]").style.display, "none");
+            assert.strictEqual(rj.querySelector("[data-dsp-preamp-hint]").style.display, "block");
+            sj.dsp.status = Audio.validStatus(Object.assign(dspBody().status, { eq_bypass: ["autoapp"] }));
+            screen.refreshStatus();
+            assert.strictEqual(rj.querySelector("[data-eq-bypass]").textContent, "Korektor pominięty (1)");
+            assert.strictEqual(rj.querySelector("[data-eq-bypass-detail]").textContent, "Korektor pominięty: autoapp");
+            assert.strictEqual(rj.querySelector("[data-dsp-preamp-hint]").style.display, "none");
+        }
         // English: the effect frequencies with the English separator.
         ctx.App.t = (key, fallback) => (key === "decimal_sep" ? "." : fallback || key);
         h = draw(tabState()).html;

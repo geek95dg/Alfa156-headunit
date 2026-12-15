@@ -31,6 +31,8 @@ App.registerScreen("a3", (() => {
         else container.innerHTML = _renderHeritage(data);
         _fuelKey = null;
         _refreshFuelPanel(data);
+        _bindHistory();
+        if (_tab !== "fuel") _loadHistory();
         _renderTravelPlanOverlay(data);
     }
 
@@ -42,6 +44,7 @@ App.registerScreen("a3", (() => {
         _updateEl("trip-range", _fmt(data.estimated_range, 0));
         _updateEl("trip-instant", _fmt(data.instant_consumption, 1));
         _refreshFuelPanel(data);
+        _refreshHistory();
         _refreshTravelPlan(data);
         _refreshTraffic(data);
     }
@@ -240,9 +243,15 @@ App.registerScreen("a3", (() => {
             </div>`;
     }
 
+    /** The right panel's body: the refuel panel (tab "fuel") and the trip
+     *  history panel (tabs "day" / "frequent") — both always in the DOM,
+     *  only one shown, so the refuel panel keeps its own refresh logic. */
     function _fuelPanelSlot(data, theme) {
-        return `<div data-fuel-panel style="flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:6px;">
-                    ${_fuelPanelHtml(data.fuel_log, theme)}</div>`;
+        const hist = _tab !== "fuel";
+        return `<div data-fuel-panel style="flex:1;min-height:0;overflow-y:auto;display:${hist ? "none" : "flex"};flex-direction:column;gap:6px;">
+                    ${_fuelPanelHtml(data.fuel_log, theme)}</div>
+                <div data-trips-panel data-trips-view="${_esc(_tab)}" style="flex:1;min-height:0;overflow-y:auto;display:${hist ? "flex" : "none"};flex-direction:column;gap:6px;">
+                    ${hist ? _historyHtml(theme) : ""}</div>`;
     }
 
     function _refreshFuelPanel(data) {
@@ -268,6 +277,300 @@ App.registerScreen("a3", (() => {
                 _confirmDelete(Number(btn.dataset.fuelId), btn.dataset.fuelLitres || "");
             }
         });
+    }
+
+    // --- Trip history: the "Dzień" / "Najczęstsze" tabs -------------------
+    // GET /api/trips/day?date=YYYY-MM-DD and /api/trips/frequent
+    // (src/trip/trip_history.py): the route logger's trips merged into
+    // journeys, place letters instead of coordinates, fuel ESTIMATED from the
+    // refuel log (no OBD) — so every fuel number carries "≈". The chosen tab
+    // is a per-viewer convenience in localStorage; the data is always the
+    // server's.
+
+    const TABS = ["fuel", "day", "frequent"];
+    const DATE_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
+    // A day can gain a trip at any moment (the car is driving); the
+    // frequent routes change at most once a trip.
+    const DAY_REFRESH_MS = 60000;
+    const FREQ_REFRESH_MS = 300000;
+    let _tab = "fuel";
+    try {
+        const saved = localStorage.getItem("bcm.tripTab");
+        if (TABS.indexOf(saved) >= 0) _tab = saved;
+    } catch (e) {}
+    let _dayDate = null;                              // picked with ‹ ›; null = today
+    const _hist = { day: null, frequent: null };      // last good replies
+    const _histErr = { day: null, frequent: null };   // error code of the last try
+    let _histLoading = false;
+    let _histSeq = 0;
+    let _histAt = 0;
+    let _histKey = null;
+
+    /** Pixel size that follows the interface scale (themes.css --ui-k). */
+    function _k(px) { return `calc(${px}px * var(--ui-k, 1))`; }
+
+    function _tabButtons(theme) {
+        const c = _pal(theme);
+        const btn = (id, label) => {
+            const on = _tab === id;
+            return `<button type="button" data-trip-tab="${id}" aria-pressed="${on}"
+                        style="min-height:${_k(34)};padding:0 ${_k(10)};border-radius:8px;border:1px solid ${on ? c.accent : c.border};background:${on ? c.accent : c.tile};color:${on ? c.onAccent : c.dim};font-size:${_k(12)};font-weight:800;text-transform:uppercase;letter-spacing:0.5px;white-space:nowrap;cursor:pointer;">${_esc(label)}</button>`;
+        };
+        return btn("fuel", _tr("fuel_title", "Tankowania"))
+            + btn("day", _tr("trips_tab_day", "Dzień"))
+            + btn("frequent", _tr("trips_tab_frequent", "Najczęstsze"));
+    }
+
+    /** The tab row that replaced the panel's "Tankowania" title. */
+    function _tabsHtml(theme) {
+        return `<div data-trip-tabs role="tablist" style="display:flex;gap:4px;min-width:0;">${_tabButtons(theme)}</div>`;
+    }
+
+    function _bindHistory() {
+        _histKey = null;
+        const tabs = document.querySelector("[data-trip-tabs]");
+        if (tabs && tabs.dataset && tabs.dataset.bound !== "1") {
+            tabs.dataset.bound = "1";
+            tabs.addEventListener("click", (e) => {
+                const b = e.target && e.target.closest ? e.target.closest("[data-trip-tab]") : null;
+                if (b) _setTab(b.dataset.tripTab);
+            });
+        }
+        const panel = document.querySelector("[data-trips-panel]");
+        if (panel && panel.dataset && panel.dataset.bound !== "1") {
+            panel.dataset.bound = "1";
+            panel.addEventListener("click", (e) => {
+                const b = e.target && e.target.closest ? e.target.closest("[data-trip-day]") : null;
+                if (!b || b.disabled) return;
+                const d = b.dataset.tripDay;     // a date the server sent, or "today"
+                _dayDate = (d !== "today" && DATE_RE.test(d)) ? d : null;
+                _loadHistory();
+            });
+        }
+    }
+
+    function _setTab(tab) {
+        if (TABS.indexOf(tab) < 0 || tab === _tab) return;
+        _tab = tab;
+        try { localStorage.setItem("bcm.tripTab", tab); } catch (e) {}
+        const tabs = document.querySelector("[data-trip-tabs]");
+        if (tabs) tabs.innerHTML = _tabButtons(_theme());
+        const fuel = document.querySelector("[data-fuel-panel]");
+        const panel = document.querySelector("[data-trips-panel]");
+        if (fuel) fuel.style.display = tab === "fuel" ? "flex" : "none";
+        if (panel) {
+            panel.style.display = tab === "fuel" ? "none" : "flex";
+            panel.dataset.tripsView = tab;
+        }
+        _histKey = null;
+        if (tab !== "fuel") _loadHistory();
+    }
+
+    /** Does the stored reply belong to what the tab shows now? */
+    function _histMatches() {
+        if (_tab === "frequent") return !!_hist.frequent;
+        const d = _hist.day;
+        if (!d) return false;
+        return _dayDate === null ? d.date === d.today : d.date === _dayDate;
+    }
+
+    async function _loadHistory() {
+        const view = _tab;
+        if (view === "fuel") return;
+        const seq = ++_histSeq;
+        const url = view === "day"
+            ? "/api/trips/day" + (_dayDate ? "?date=" + encodeURIComponent(_dayDate) : "")
+            : "/api/trips/frequent";
+        _histLoading = true;
+        _histAt = Date.now();
+        _refreshHistory();
+        let body = null;
+        let err = null;
+        try {
+            const r = await fetch(url, { cache: "no-store" });
+            body = await r.json().catch(() => null);
+            if (!r.ok || !body || body.ok !== true) {
+                err = (body && typeof body.error === "string") ? body.error : "http";
+                body = null;
+            }
+        } catch (e) {
+            err = "network";
+        }
+        if (seq !== _histSeq) return;          // a newer request (tab / day) wins
+        _histLoading = false;
+        _histAt = Date.now();
+        if (body) _hist[view] = body;
+        _histErr[view] = err;
+        _refreshHistory();
+    }
+
+    /** From update(): refetch when the shown view is old, redraw on change. */
+    function _refreshHistory() {
+        if (_tab === "fuel") return;
+        const panel = document.querySelector("[data-trips-panel]");
+        if (!panel) return;
+        const every = _tab === "day" ? DAY_REFRESH_MS : FREQ_REFRESH_MS;
+        if (!_histLoading && Date.now() - _histAt > every) {
+            _loadHistory();
+            return;
+        }
+        const key = JSON.stringify([_tab, _dayDate, _hist[_tab], _histErr[_tab],
+                                    _histLoading && !_histMatches(), _theme()]);
+        if (key === _histKey) return;
+        _histKey = key;
+        panel.innerHTML = _historyHtml(_theme());
+    }
+
+    function _p2(n) { return String(n).padStart(2, "0"); }
+
+    function _hhmm(ts) {
+        if (typeof ts !== "number" || !isFinite(ts)) return "—";
+        const d = new Date(ts * 1000);
+        return `${_p2(d.getHours())}:${_p2(d.getMinutes())}`;
+    }
+
+    function _dur(s) {
+        if (typeof s !== "number" || !isFinite(s) || s < 0) return "—";
+        const m = Math.round(s / 60);
+        return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${_p2(m % 60)} min`;
+    }
+
+    /** "home" / "A".."Z" from the server → a name; anything else "—". */
+    function _place(label) {
+        if (label === "home") return _tr("trips_place_home", "Dom");
+        if (typeof label === "string" && /^[A-Z]$/.test(label)) {
+            return _tr("trips_place", "Miejsce {x}").replace("{x}", label);
+        }
+        return "—";
+    }
+
+    function _dayLabel(date, today) {
+        if (!DATE_RE.test(date || "")) return "—";
+        if (date === today) return _tr("trips_today", "Dziś");
+        const [y, m, d] = date.split("-").map(Number);
+        const dt = new Date(y, m - 1, d);
+        if (DATE_RE.test(today || "")) {
+            const [ty, tm, td] = today.split("-").map(Number);
+            const yest = new Date(ty, tm - 1, td - 1);
+            if (dt.getTime() === yest.getTime()) return _tr("trips_yesterday", "Wczoraj");
+        }
+        const wd = _tr("trips_weekdays", "nd,pn,wt,śr,cz,pt,sb").split(",")[dt.getDay()] || "";
+        return `${wd} ${_p2(d)}.${_p2(m)}.${y}`;
+    }
+
+    function _fuelNote(src) {
+        if (src === "interval") return _tr("trips_fuel_note_interval", "≈ szacunek ze spalania między tankowaniami z tego okresu (brak OBD)");
+        if (src === "avg") return _tr("trips_fuel_note_avg", "≈ szacunek ze średniego spalania z dziennika tankowań (brak OBD)");
+        if (src === "manual") return _tr("trips_fuel_note_manual", "≈ szacunek ze spalania wpisanego ręcznie (brak OBD)");
+        if (src === "mixed") return _tr("trips_fuel_note_mixed", "≈ szacunek ze spalania z dziennika tankowań (brak OBD)");
+        return _tr("trips_fuel_note_none", "spalanie: brak danych — wpisuj tankowania („Zatankowano”)");
+    }
+
+    function _approx(v, digits) {
+        const s = _fmt(v, digits);
+        return s === "—" ? s : "≈" + s;
+    }
+
+    function _historyHtml(theme) {
+        const c = _pal(theme);
+        const view = _tab;
+        const err = _histErr[view];
+        const d = _hist[view];
+        const msg = (text, state, color) => `<div data-trips-state="${state}" style="font-size:${_k(13)};color:${color || c.dim};padding:8px 2px;">${_esc(text)}</div>`;
+        if (err === "not_running") return msg(_tr("trips_err_off", "Zapis tras wyłączony (Ustawienia → Moduły → tracking)"), "off");
+        if ((_histLoading && !_histMatches()) || (!d && !err)) {
+            return msg(_tr("trips_loading", "Wczytywanie…"), "loading");
+        }
+        if (!d) return msg(_tr("trips_err_load", "Nie udało się wczytać przejazdów"), "error", c.warn);
+        const body = view === "day" ? _dayHtml(d, c) : _freqHtml(d, c);
+        return body + (err ? msg(_tr("trips_err_load", "Nie udało się wczytać przejazdów"), "stale", c.warn) : "");
+    }
+
+    function _dayHtml(d, c) {
+        const navBtn = (target, label, aria) => {
+            const ok = target === "today" || DATE_RE.test(target || "");
+            return `<button type="button" data-trip-day="${ok ? _esc(target) : ""}" ${ok ? "" : "disabled"} aria-label="${_esc(aria)}"
+                        style="min-width:${_k(48)};min-height:${_k(44)};padding:0 ${_k(8)};border-radius:10px;border:1px solid ${c.border};background:${c.tile};color:${ok ? c.text : c.border};font-size:${_k(label.length > 1 ? 13 : 24)};font-weight:800;line-height:1;cursor:${ok ? "pointer" : "default"};">${_esc(label)}</button>`;
+        };
+        const isToday = d.date === d.today;
+        const t = (d.totals && typeof d.totals === "object") ? d.totals : {};
+        const tile = (label, value, unit, attr) => `
+            <div ${attr} style="flex:1;min-width:0;background:${c.tile};border:1px solid ${c.border};border-radius:8px;padding:${_k(4)} ${_k(6)};">
+                <div style="font-size:${_k(9)};color:${c.dim};text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${_esc(label)}</div>
+                <div style="font-size:${_k(16)};font-weight:800;color:${c.text};white-space:nowrap;">${_esc(value)} <span style="font-size:${_k(9)};color:${c.dim};">${_esc(unit)}</span></div>
+            </div>`;
+        const tiles = [
+            tile(_tr("trips_count", "przejazdy"), _fmt(t.trips, 0), "", "data-trips-total-count"),
+            tile(_tr("trips_km", "dystans"), _fmt(t.distance_km, 1), "km", "data-trips-total-km"),
+            tile(_tr("trips_drive_time", "czas jazdy"), _dur(t.drive_s), "", "data-trips-total-time"),
+            tile(_tr("trips_fuel", "paliwo (szac.)"), _approx(t.fuel_l, 1), "l", "data-trips-total-fuel"),
+            tile(_tr("trips_l100", "spalanie (szac.)"), _approx(t.l100, 1), "l/100", "data-trips-total-l100"),
+        ].join("");
+        const trips = Array.isArray(d.trips) ? d.trips : [];
+        const rows = trips.map((r, i) => {
+            const route = r.gps === false ? _tr("trips_no_gps", "bez GPS")
+                : `${_place(r.from)} → ${_place(r.to)}`;
+            const end = r.ongoing === true ? "…" : _hhmm(r.end_ts);
+            const cons = typeof r.l100 === "number" ? `${_approx(r.l100, 1)} l/100`
+                : (typeof r.fuel_l === "number" ? `${_approx(r.fuel_l, 2)} l` : "");
+            return `<div data-trips-row="${i}" style="display:flex;gap:${_k(8)};align-items:center;font-size:${_k(12)};color:${c.text};padding:${_k(5)} 0;border-top:1px solid ${c.border};">
+                        <span style="min-width:${_k(92)};color:${c.dim};white-space:nowrap;">${_esc(_hhmm(r.start_ts))}–${_esc(end)}</span>
+                        <span style="flex:1;min-width:0;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${_esc(route)}${r.ongoing === true ? ` <span data-trips-ongoing style="font-size:${_k(10)};color:${c.accent};font-weight:800;">${_esc(_tr("trips_ongoing", "w trakcie"))}</span>` : ""}</span>
+                        <span style="min-width:${_k(64)};text-align:right;font-weight:700;white-space:nowrap;">${_esc(_fmt(r.distance_km, 1))} km</span>
+                        <span style="min-width:${_k(64)};text-align:right;color:${c.dim};white-space:nowrap;">${_esc(_dur(r.drive_s))}</span>
+                        <span style="min-width:${_k(78)};text-align:right;color:${c.dim};white-space:nowrap;">${_esc(cons)}</span>
+                    </div>`;
+        }).join("");
+        const empty = trips.length ? "" : `<div data-trips-empty style="font-size:${_k(13)};color:${c.dim};padding:8px 2px;">${_esc(_tr("trips_empty_day", "Brak zapisanych przejazdów tego dnia. Trasy zapisują się, gdy jest pozycja GPS (telefon w aucie)."))}</div>`;
+        const note = trips.length ? `<div data-trips-fuel-note style="font-size:${_k(10)};color:${c.dim};">${_esc(_fuelNote(t.fuel_source))}</div>` : "";
+        return `
+            <div data-trips-day="${_esc(DATE_RE.test(d.date || "") ? d.date : "")}" style="display:flex;align-items:center;gap:${_k(6)};">
+                ${navBtn(d.prev_date, "‹", _tr("trips_prev", "Poprzedni dzień z przejazdami"))}
+                <div data-trips-day-label style="flex:1;min-width:0;text-align:center;font-size:${_k(16)};font-weight:800;color:${c.text};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${_esc(_dayLabel(d.date, d.today))}</div>
+                ${isToday ? "" : navBtn("today", _tr("trips_today", "Dziś"), _tr("trips_today", "Dziś"))}
+                ${navBtn(d.next_date, "›", _tr("trips_next", "Następny dzień z przejazdami"))}
+            </div>
+            <div style="display:flex;gap:${_k(6)};">${tiles}</div>
+            ${note}
+            <div data-trips-list style="display:flex;flex-direction:column;">${rows}</div>
+            ${empty}`;
+    }
+
+    function _freqHtml(d, c) {
+        const routes = Array.isArray(d.routes) ? d.routes : [];
+        const days = typeof d.days === "number" ? d.days : 180;
+        const rows = routes.map((r, i) => {
+            const usual = typeof r.usual_departure_min === "number"
+                ? _tr("trips_freq_usual", "zwykle {hhmm}").replace("{hhmm}",
+                    `${_p2(Math.floor(r.usual_departure_min / 60) % 24)}:${_p2(r.usual_departure_min % 60)}`)
+                : "";
+            const parts = [
+                _tr("trips_freq_avg", "śr. {km} km · {time}").replace("{km}", _fmt(r.avg_km, 1))
+                    .replace("{time}", _dur(r.avg_drive_s)),
+                typeof r.avg_l100 === "number" ? `${_approx(r.avg_l100, 1)} l/100` : "",
+                usual,
+            ].filter(Boolean).join(" · ");
+            return `<div data-trips-route="${i}" style="padding:${_k(6)} 0;border-top:1px solid ${c.border};">
+                        <div style="display:flex;align-items:baseline;gap:${_k(8)};">
+                            <span style="flex:1;min-width:0;font-size:${_k(15)};font-weight:800;color:${c.text};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${_esc(_place(r.from))} → ${_esc(_place(r.to))}</span>
+                            <span data-trips-route-count style="font-size:${_k(16)};font-weight:800;color:${c.accent};white-space:nowrap;">×${_esc(_fmt(r.count, 0))}</span>
+                        </div>
+                        <div style="font-size:${_k(11)};color:${c.dim};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${_esc(parts)}</div>
+                    </div>`;
+        }).join("");
+        const notes = [];
+        if (typeof d.no_gps === "number" && d.no_gps > 0) {
+            notes.push(_tr("trips_freq_no_gps", "pominięte bez GPS: {n}").replace("{n}", String(d.no_gps)));
+        }
+        if (typeof d.loops === "number" && d.loops > 0) {
+            notes.push(_tr("trips_freq_loops", "pętle (powrót w to samo miejsce): {n}").replace("{n}", String(d.loops)));
+        }
+        if (routes.length) notes.push(_tr("trips_places_note", "Dom = gdzie auto najczęściej nocuje; A, B… = miejsca wg liczby wizyt"));
+        return `
+            <div data-trips-freq-title style="font-size:${_k(11)};font-weight:800;color:${c.dim};text-transform:uppercase;letter-spacing:0.5px;">${_esc(_tr("trips_freq_title", "Najczęstsze trasy · ostatnie {days} dni").replace("{days}", String(days)))}</div>
+            <div data-trips-routes style="display:flex;flex-direction:column;">${rows}</div>
+            ${routes.length ? "" : `<div data-trips-empty style="font-size:${_k(13)};color:${c.dim};padding:8px 2px;">${_esc(_tr("trips_freq_empty", "Brak powtarzających się tras — trasa pojawi się tu po 2 przejazdach z GPS między tymi samymi miejscami."))}</div>`}
+            ${notes.map((n) => `<div data-trips-note style="font-size:${_k(10)};color:${c.dim};">${_esc(n)}</div>`).join("")}`;
     }
 
     function _say(msg) {
@@ -1321,7 +1624,7 @@ App.registerScreen("a3", (() => {
                     <div class="flex justify-between items-center mb-2 gap-2">
                         <div class="flex items-center gap-2 min-w-0">
                             <span class="tp-toggle-anchor"></span>
-                            <span class="text-[10px] text-zinc-500 font-bold uppercase tracking-wider truncate">${t("fuel_title", "Tankowania")}</span>
+                            ${_tabsHtml("heritage")}
                         </div>
                         <div class="flex items-center gap-2">
                             <span class="text-[9px] text-zinc-600">Now:</span>
@@ -1386,10 +1689,7 @@ App.registerScreen("a3", (() => {
                     <div class="flex justify-between items-center mb-2 gap-2">
                         <div class="flex items-center gap-2 min-w-0">
                             <span class="tp-toggle-anchor"></span>
-                            <span class="text-[10px] font-bold text-slate-800 flex items-center gap-1 truncate">
-                                <span class="material-symbols-outlined text-[#005596]" style="font-size:16px;">monitoring</span>
-                                ${t("fuel_title", "Tankowania")}
-                            </span>
+                            ${_tabsHtml("modern")}
                         </div>
                         <span class="text-[9px] text-slate-500">Now: <span id="trip-instant" class="font-bold text-slate-700">${instantCons}</span></span>
                     </div>
@@ -1437,7 +1737,7 @@ App.registerScreen("a3", (() => {
                     <div class="flex-1 bg-zinc-900/50 rounded-xl border border-zinc-800 p-3 flex flex-col">
                         <div class="flex items-center gap-2 mb-1 min-w-0">
                             <span class="tp-toggle-anchor"></span>
-                            <span class="text-[9px] text-zinc-500 font-bold uppercase tracking-wider truncate">${t("fuel_title", "Tankowania")}</span>
+                            ${_tabsHtml("autodelta")}
                         </div>
                         <div class="flex-1" style="display:flex;flex-direction:column;min-height:0;">
                             ${_fuelPanelSlot(data, "autodelta")}

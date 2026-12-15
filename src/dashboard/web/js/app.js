@@ -6,17 +6,53 @@ const App = (() => {
     const SCREENS = ["init", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "settings"];
     // All eight A-screens are in the navbar and in the pull-down cycle
     // (the quick-start build hid A5-A8; the owner wants them back).
+    // NAV_SCREENS is the SET of their ids (membership: last-screen restore,
+    // call return-to); the ORDER they are walked in is _navOrder below.
     const NAV_SCREENS = ["a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8"]; // screens with navbar
+    // Swipe / pull-down / NavBar order. The ids never change (APIs, the
+    // saved last screen, the call auto-navigation and the docs use them):
+    // only the position does. Phone (a8) sits right after Android Auto —
+    // the owner found it wrong as the LAST screen of the cycle. Overridden
+    // by display.screen_order from GET /api/config (validated server side
+    // in src/dashboard/screen_order.py, and again here). Keep in step with
+    // screen_order.DEFAULT_ORDER.
+    const DEFAULT_NAV_ORDER = ["a1", "a2", "a8", "a3", "a4", "a5", "a6", "a7"];
+    let _navOrder = DEFAULT_NAV_ORDER.slice();
+
+    /** Pure: `value` (from /api/config) as a full order of the A-screen
+     *  ids — known ids only, first occurrence wins, the missing ones
+     *  appended in the default order, so no screen can get lost. */
+    function normalizeScreenOrder(value) {
+        const out = [];
+        if (Array.isArray(value)) {
+            for (const v of value.slice(0, 64)) {
+                const id = typeof v === "string" ? v.trim().toLowerCase() : "";
+                if (NAV_SCREENS.includes(id) && !out.includes(id)) out.push(id);
+            }
+        }
+        for (const id of DEFAULT_NAV_ORDER) if (!out.includes(id)) out.push(id);
+        return out;
+    }
+
+    // The only themes there are (themes.css; web_viewer _CONFIG_THEMES).
+    const THEMES = ["heritage", "modern", "autodelta"];
 
     let _currentScreen = "init";
     let _currentTheme = "heritage";
+    // A theme tapped here, until the data push (ui_theme) reports it too:
+    // the push already in flight still carries the old one and must not
+    // switch the kiosk back. Given up after THEME_PENDING_MS (a refused or
+    // lost POST — then the server's theme is the truth again).
+    const THEME_PENDING_MS = 5000;
+    let _themePending = null;
+    let _themePendingUntil = 0;
     let _config = {};
     let _i18n = {};
     // Fallback English strings (used when backend i18n not available)
     const _fallbackStrings = {
         "screen.a1": "MAIN", "screen.a2": "ANDROID AUTO", "screen.a3": "TRIP",
         "screen.a4": "WEATHER", "screen.a5": "SERVICE", "screen.a6": "DVR", "screen.a7": "PERFORMANCE",
-        "screen.settings": "SETTINGS",
+        "screen.a8": "PHONE", "screen.settings": "SETTINGS",
         "android_auto": "Android Auto", "connect_aa": "Connect Android Auto",
         "dvr": "DVR Recordings", "dvr_export": "Export to USB", "dvr_front": "Front", "dvr_rear": "Rear",
         "performance_title": "Performance", "boost": "Boost", "timer_0_100": "0-100 km/h",
@@ -51,10 +87,29 @@ const App = (() => {
         try {
             const res = await fetch("/api/config");
             _config = await res.json();
-            _currentTheme = _config.theme || "heritage";
+            if (!_config || typeof _config !== "object") _config = {};
+            _currentTheme = THEMES.includes(_config.theme) ? _config.theme : "heritage";
         } catch (e) {
             _config = { theme: "heritage", language: "pl", speed_unit: "km/h", temp_unit: "C" };
         }
+        _navOrder = normalizeScreenOrder(_config.screen_order);
+    }
+
+    /** Translation: loaded i18n, then the English fallback, then `fallback`. */
+    function _t(key, fallback) {
+        return _i18n[key] || _fallbackStrings[key] || fallback || key;
+    }
+
+    /** Title of an A-screen with its CURRENT position: the i18n titles
+     *  carry a fixed "A<n>: " (i18n.py "A8: TELEFON"); it is stripped here
+     *  and the position in _navOrder put in front, so with the phone third
+     *  it reads "A3: TELEFON" without touching every translation. Screens
+     *  outside the cycle (Settings) get the bare title. */
+    function screenTitle(id) {
+        const raw = String(_t("screen." + id, String(id).toUpperCase()));
+        const name = raw.replace(/^\s*A\d+\s*:\s*/i, "");
+        const pos = _navOrder.indexOf(id);
+        return pos >= 0 ? `A${pos + 1}: ${name}` : name;
     }
 
     /** Main screen size → the server (POST /api/display/viewport,
@@ -120,7 +175,11 @@ const App = (() => {
 
     /** Apply theme to body */
     function applyTheme(theme) {
+        if (!THEMES.includes(theme)) theme = "heritage";
         _currentTheme = theme;
+        // Settings highlights the tile of App.getTheme(); keep the config
+        // copy in step too, for anything else that reads getConfig().theme.
+        _config.theme = theme;
         document.body.setAttribute("data-theme", theme);
         // Remove old theme classes
         document.body.classList.remove("theme-heritage", "theme-modern", "theme-autodelta");
@@ -173,9 +232,9 @@ const App = (() => {
         _saveLastScreen(screen);
     }
 
-    /** Get nav index for current screen */
+    /** Get nav index for current screen (its position in the cycle) */
     function getNavIndex() {
-        return NAV_SCREENS.indexOf(_currentScreen);
+        return _navOrder.indexOf(_currentScreen);
     }
 
     /** Is `el` a field the user types into (text input, textarea,
@@ -559,26 +618,26 @@ const App = (() => {
         }
     }
     function navPrev() {
-        const idx = NAV_SCREENS.indexOf(_currentScreen);
+        const idx = _navOrder.indexOf(_currentScreen);
         if (idx > 0) {
-            navigateTo(NAV_SCREENS[idx - 1]);
+            navigateTo(_navOrder[idx - 1]);
         }
     }
 
     function navNext() {
-        const idx = NAV_SCREENS.indexOf(_currentScreen);
-        if (idx >= 0 && idx < NAV_SCREENS.length - 1) {
-            navigateTo(NAV_SCREENS[idx + 1]);
+        const idx = _navOrder.indexOf(_currentScreen);
+        if (idx >= 0 && idx < _navOrder.length - 1) {
+            navigateTo(_navOrder[idx + 1]);
         }
     }
 
-    /** Pull-down target: the next A-screen, wrapping A8 → A1. From a screen
-     *  outside the cycle (Settings, Audio, init…) go back to the last
-     *  A-screen the user was on, else A1. */
+    /** Pull-down target: the next A-screen in _navOrder, wrapping the last
+     *  one → A1. From a screen outside the cycle (Settings, Audio, init…)
+     *  go back to the last A-screen the user was on, else A1. */
     function navCycleNext() {
-        const idx = NAV_SCREENS.indexOf(_currentScreen);
+        const idx = _navOrder.indexOf(_currentScreen);
         if (idx >= 0) {
-            navigateTo(NAV_SCREENS[(idx + 1) % NAV_SCREENS.length]);
+            navigateTo(_navOrder[(idx + 1) % _navOrder.length]);
         } else {
             navigateTo(_loadLastScreen() || "a1");
         }
@@ -611,7 +670,9 @@ const App = (() => {
     // therefore followed here, on every screen.
     const CALL_STATES = ["idle", "incoming", "ringing", "active"];
     // Never pulled to A8 from these: A8 shows the overlay itself, and on A2
-    // Android Auto projects its own call UI.
+    // Android Auto projects its own call UI. Screen IDS, not positions: "a8"
+    // is the phone screen wherever display.screen_order puts it (by default
+    // third, "A3: TELEFON" on screen), so none of this depends on the order.
     const CALL_NAV_SKIP = ["a8", "a2"];
     let _lastCallState = null;   // last bt_call_state seen from the backend
     let _lastCallKey = null;     // state + caller info, to spot news only
@@ -711,6 +772,32 @@ const App = (() => {
         WakeBanner.sync(data ? data.remote_session : null);
     }
 
+    // --- Theme from the server (data.ui_theme, web_viewer _ui_theme) ---
+    // GET /api/config is read once at page load, so a theme changed from
+    // another client never reached the kiosk (nor its Settings highlight).
+    // The push carries the saved theme; follow it, except while our own
+    // tap is still on its way to the server (_themePending).
+    function _syncTheme(data) {
+        const v = data ? data.ui_theme : undefined;
+        if (!THEMES.includes(v)) return;
+        if (_themePending) {
+            if (v !== _themePending && Date.now() < _themePendingUntil) return;
+            _themePending = null;
+        }
+        if (v === _currentTheme) return;
+        applyTheme(v);
+        if (typeof document !== "undefined" && isTextEntry(document.activeElement)) {
+            // Someone is typing (Settings Wi-Fi password, A3 search…): a
+            // re-render would wipe it. The colours follow body[data-theme]
+            // already; only the Settings tiles need a nudge.
+            if (typeof Settings !== "undefined" && Settings && Settings.syncThemeTiles) {
+                Settings.syncThemeTiles(v);
+            }
+        } else if (_currentScreen !== "init") {
+            navigateTo(_currentScreen);
+        }
+    }
+
     /** Update current screen with new data */
     function onDataUpdate(data) {
         // The crash window first: it must appear even if a screen's update()
@@ -720,6 +807,7 @@ const App = (() => {
         try { _syncWakeBanner(data); } catch (e) { /* never break the data loop */ }
         // Calls first: may switch to A8, whose update() then sees fresh state.
         try { _syncCallState(data); } catch (e) { /* never break the data loop */ }
+        try { _syncTheme(data); } catch (e) { /* never break the data loop */ }
         // A renderer bug (e.g. the A1 spectrum canvas) must not skip what
         // follows: the reverse-camera overlay and the toasts are safety UI.
         try {
@@ -777,6 +865,7 @@ const App = (() => {
                 navigateTo(_currentScreen);
             }
         }
+        // applyTheme() whitelists the value itself.
         if (value.theme && value.theme !== _currentTheme) {
             applyTheme(value.theme);
             navigateTo(_currentScreen);
@@ -812,8 +901,17 @@ const App = (() => {
 
         /** Get translation string — checks loaded i18n, then fallback, then key */
         t(key, fallback) {
-            return _i18n[key] || _fallbackStrings[key] || fallback || key;
+            return _t(key, fallback);
         },
+
+        /** A-screen ids in swipe / NavBar order (a copy). */
+        getScreenOrder() { return _navOrder.slice(); },
+
+        /** "A<position>: <title>" for an A-screen (see screenTitle). */
+        screenTitle,
+
+        /** Pure screen-order rule (exported for the node test). */
+        normalizeScreenOrder,
 
         /** Get current language */
         getLang() { return _config.language || "pl"; },
@@ -869,7 +967,10 @@ const App = (() => {
 
         /** Set theme and notify backend */
         async setTheme(theme) {
+            if (!THEMES.includes(theme)) return;
             applyTheme(theme);
+            _themePending = theme;
+            _themePendingUntil = Date.now() + THEME_PENDING_MS;
             navigateTo(_currentScreen);
             try {
                 await fetch("/api/config", {

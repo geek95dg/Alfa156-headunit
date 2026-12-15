@@ -765,9 +765,14 @@ HEADROOM_STEP_DB = 0.5
 #: its anti-phase worst case) is about 28.6 dB (checked by the tests), so
 #: 32 dB covers every combination.
 HEADROOM_MAX_DB = 32.0
+#: Largest fixed EQ headroom reserve of an output profile
+#: (``audio.output_profiles.<mode>.eq_headroom_db``, see "EQ headroom
+#: reserve" below).
+EQ_RESERVE_MAX_DB = 12.0
 #: Largest preamp attenuation: the settings headroom plus the largest
-#: positive per-source adjust that it may have to cancel.
-PREAMP_MAX_ATTEN_DB = HEADROOM_MAX_DB + float(VOLUME_ADJUST_MAX_DB)
+#: positive per-source adjust that it may have to cancel, plus the largest
+#: fixed reserve.
+PREAMP_MAX_ATTEN_DB = HEADROOM_MAX_DB + float(VOLUME_ADJUST_MAX_DB) + EQ_RESERVE_MAX_DB
 #: Resolution of the volume-dependent attenuation (rounded UP): small enough
 #: that turning up never makes it audibly quieter, coarse enough not to
 #: re-send float noise.
@@ -905,8 +910,17 @@ def headroom_db(peak_db: float) -> float:
     return min(HEADROOM_MAX_DB, steps * HEADROOM_STEP_DB)
 
 
+def valid_eq_reserve(value: Any) -> float:
+    """``eq_headroom_db`` of an output profile clamped to
+    0..EQ_RESERVE_MAX_DB; 0 for garbage (bool, strings, NaN) — garbage
+    never makes the car quieter."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0.0
+    return max(0.0, min(EQ_RESERVE_MAX_DB, _finite(value, 0.0)))
+
+
 def preamp_attenuation_db(peak_db: Any, volume_pct: Any, adjust_db: Any = 0.0,
-                          drive_db: Any = 0.0) -> float:
+                          drive_db: Any = 0.0, reserve_db: Any = 0.0) -> float:
     """Attenuation (dB, ≥ 0) the preamp needs so nothing exceeds 0 dBFS.
 
     The signal entering the graph is at ``volume_db(volume) + adjust``
@@ -919,15 +933,25 @@ def preamp_attenuation_db(peak_db: Any, volume_pct: Any, adjust_db: Any = 0.0,
     of the boost through on purpose — the limiter catches those peaks at
     LIMITER_CEILING_DB instead of the whole signal being turned down. 0 =
     without the limiter, exactly the old behaviour.
+
+    ``reserve_db`` (0..EQ_RESERVE_MAX_DB, the output profile's
+    ``eq_headroom_db``, see "EQ headroom reserve" below): a FIXED part of
+    the attenuation, the same for every EQ curve and every volume. Boosts
+    up to ``reserve + drive`` are then never paid for by turning the rest
+    down, even at full volume; only what goes beyond is (the old rule on
+    top of the reserve). 0 = exactly the old behaviour. A cut never lowers
+    the attenuation below the reserve, so a cut is never "compensated"
+    upward either.
     """
     adj = max(float(VOLUME_ADJUST_MIN_DB),
               min(float(VOLUME_ADJUST_MAX_DB), _finite(adjust_db, 0.0)))
     drive = max(0.0, min(LIMITER_DRIVE_MAX_DB, _finite(drive_db, 0.0)))
-    need = headroom_db(peak_db) + volume_db(volume_pct) + adj - drive
+    reserve = valid_eq_reserve(reserve_db)
+    need = headroom_db(peak_db) + volume_db(volume_pct) + adj - drive - reserve
     if need <= 1e-6:
-        return 0.0
+        return reserve
     steps = math.ceil(need / PREAMP_STEP_DB - 1e-6)
-    return min(PREAMP_MAX_ATTEN_DB, steps * PREAMP_STEP_DB)
+    return min(PREAMP_MAX_ATTEN_DB, reserve + steps * PREAMP_STEP_DB)
 
 
 # ── peak limiter ────────────────────────────────────────────────────────────
@@ -967,6 +991,35 @@ def valid_limiter_drive(value: Any) -> float:
     v = _finite(value, LIMITER_DRIVE_DB)
     return max(0.0, min(LIMITER_DRIVE_MAX_DB, v))
 
+
+# ── EQ headroom reserve (output profile ``eq_headroom_db``) ─────────────────
+#
+# OPTIONAL, off by default in every profile (0 dB). What it does and — as
+# important — what it does NOT do:
+#
+# * The preamp and the limiter both act on the whole band, so the TILT a
+#   band creates (bass against mids) is always the band gain, with or
+#   without a reserve. The reserve cannot make an "inaudible" EQ audible;
+#   an EQ that changes nothing is a routing matter (music reaching the
+#   card past bcm_eq_sink, or the phone playing to the JVC over its own
+#   Bluetooth) — see PipeWireController._check_routing and docs § 14.3.
+# * What it changes is the overall LEVEL when a curve changes. Without it,
+#   near the top of the knob (JVC mode runs BCM at 60-100 %), a boost is
+#   paid for by turning everything down: +6 dB at 62 Hz at 100 % = the bass
+#   ~+3 dB, 1 kHz ~-2.6 dB (with the limiter, a kick-heavy master) — the
+#   same ~6 dB tilt, but heard as "the EQ makes it quieter". A fixed
+#   reserve keeps the flat reference ``reserve`` dB lower so boosts up to
+#   reserve + limiter drive leave the rest where it is, and the limiter
+#   works less hard on the boosted bass.
+#
+# Cost: the whole output is ``reserve`` dB quieter (the JVC is then set
+# that much higher, its hiss / an alternator whine come that much closer
+# to the music). It is exactly the same as running BCM's knob ``reserve``
+# dB lower, so it is a loudness-compensation preference, not a fix — hence
+# 0 by default; ``audio.output_profiles.jvc_aux.eq_headroom_db: 6`` in
+# config/local.yaml turns it on (docs § 14.4). Clipping safety is the same
+# either way: beyond the reserve the volume-aware rule and the limiter
+# take over.
 
 #: Preamp gain range (linear): the mixer allows 0..10; +6 dB is the largest
 #: per-source boost (VOLUME_ADJUST_MAX_DB).

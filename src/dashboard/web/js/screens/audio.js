@@ -339,6 +339,13 @@ const AudioSettings = {
             effects_db: { low: num(fx.low, -30, 30), mid: num(fx.mid, -30, 30), high: num(fx.high, -30, 30) },
             headroom_db: num(raw.headroom_db, 0, 60),
             attenuation_db: num(raw.attenuation_db, 0, 60),
+            // The output profile's fixed EQ reserve (part of attenuation_db).
+            reserve_db: num(raw.reserve_db, 0, 12),
+            // Streams playing straight into the card (the EQ cannot reach
+            // them): plain short labels only, at most 8 — shown as text.
+            eq_bypass: Array.isArray(raw.eq_bypass)
+                ? raw.eq_bypass.filter(n => typeof n === "string" && /^[A-Za-z0-9 _.:@()+-]{1,48}$/.test(n)).slice(0, 8)
+                : [],
             source: AudioSettings._choice(raw.source, AudioSettings.DSP.sources, null),
             call_active: raw.call_active === true,
             limiter: AudioSettings.validLimiter(raw.limiter),
@@ -1522,7 +1529,8 @@ const AudioScreen = (() => {
                 <p style="font-size:14px;font-weight:700;margin:6px 0 0;color:var(--text-mid);flex:0 0 auto">${_esc(_t("limiter", "Limiter"))}</p>
                 <div style="flex:1;min-width:0">${_seg("limiter", dsp.limiter, _limiterOpt, !_dspLive(dsp))}</div>
             </div>
-            <p data-limiter-status style="${HINT};display:${limText ? "block" : "none"}">${_esc(limText)}</p>` : "";
+            <p data-limiter-status style="${HINT};display:${limText ? "block" : "none"}">${_esc(limText)}</p>
+            <p data-eq-bypass-detail role="status" style="${HINT};font-weight:700;color:var(--gauge-warn-text,#f59e0b);overflow-wrap:anywhere;display:${_bypassDetail(dsp) ? "block" : "none"}">${_esc(_bypassDetail(dsp))}</p>` : "";
         // While the confirmation is open it takes the place of the
         // description and the limiter (the card does not grow).
         return `<div role="group" aria-label="${_esc(_t("output_mode_title", "Tryb pracy wyjścia"))}" style="display:flex;gap:8px">
@@ -1659,11 +1667,45 @@ const AudioScreen = (() => {
      *  not mistaken for a broken EQ. */
     function _preampHint(dsp) {
         const s = dsp && dsp.status;
-        if (s && s.attenuation_db > 0) {
+        // The fixed EQ reserve of the JVC (AUX) profile is NOT "near max":
+        // only what the preamp takes away beyond it lowers the rest.
+        const reserve = s && s.reserve_db > 0 ? s.reserve_db : 0;
+        if (s && s.attenuation_db > reserve + 0.05) {
             return _t("dsp_preamp_hint_active", "blisko max: korektor ścisza resztę");
         }
+        if (reserve > 0) return _t("dsp_preamp_hint_reserve", "stały zapas na korektor (tryb JVC)");
         if (_limiterLive(dsp)) return _t("dsp_preamp_hint_limiter", "auto; szczyty łapie limiter");
         return _t("dsp_preamp_hint_short", "auto, chroni przed przesterem");
+    }
+
+    /** Music playing straight into the card (the EQ cannot change it):
+     *  the stream names, [] = routing OK / not known. */
+    function _bypassList(dsp) {
+        const list = dsp && dsp.status && dsp.status.eq_bypass;
+        return Array.isArray(list) ? list : [];
+    }
+
+    /** The rail's warning: ONE short line, label + count ("Korektor
+     *  pominięty (2)"). The rail has no room for more (the 7" one not even
+     *  for the mode / limiter lines) — the names are on the Głośność card
+     *  (_bypassDetail). "" = no warning. */
+    function _bypassText(dsp) {
+        const n = _bypassList(dsp).length;
+        return n ? `${_t("dsp_eq_bypass", "Korektor pominięty")} (${n})` : "";
+    }
+
+    /** The Głośność card's line with the stream names (scrolls with the
+     *  card, so it may wrap). */
+    function _bypassDetail(dsp) {
+        const list = _bypassList(dsp);
+        return list.length ? `${_t("dsp_eq_bypass", "Korektor pominięty")}: ${list.join(", ")}` : "";
+    }
+
+    /** The rail's preamp hint: with the preamp shown and the effect stages
+     *  live — but not while the EQ-bypass warning is up: that one takes
+     *  its place, so the rail (no room on either screen) never grows. */
+    function _hintShown(dsp) {
+        return !!_preampText(dsp) && _dspLive(dsp) && !_bypassText(dsp);
     }
 
     /** The limiter is (to be) in the graph: wanted, plugin found, the
@@ -1708,9 +1750,10 @@ const AudioScreen = (() => {
                      style="display:flex;flex-direction:column;gap:8px">${tabs}</div>
                 <p data-dsp-preamp title="${_esc(_t("dsp_preamp", "Zapas przed przesterowaniem"))} — ${_esc(_t("dsp_preamp_hint", "Liczone automatycznie z ustawień i głośności — nic nie przesteruje"))}"
                    style="font-size:12px;margin:2px 2px 0;color:var(--text-dim);display:${pre ? "block" : "none"}">${_esc(pre)}</p>
-                <p data-dsp-preamp-hint style="font-size:11px;margin:0 2px;color:var(--text-dim);display:${pre && _dspLive(st.dsp) ? "block" : "none"}">${_esc(_preampHint(st.dsp))}</p>
+                <p data-dsp-preamp-hint style="font-size:11px;margin:0 2px;color:var(--text-dim);display:${_hintShown(st.dsp) ? "block" : "none"}">${_esc(_preampHint(st.dsp))}</p>
                 <p data-output-mode-line style="font-size:11px;margin:0 2px;color:var(--text-dim);display:${_compact() ? "none" : "block"}">${_esc(_outputLine(st))}</p>
                 <p data-limiter-line style="font-size:11px;margin:0 2px;color:var(--text-dim);display:${lim ? "block" : "none"}">${_esc(lim)}</p>
+                <p data-eq-bypass role="alert" style="font-size:11px;font-weight:700;margin:0 2px;color:var(--gauge-warn-text,#f59e0b);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:${_bypassText(st.dsp) ? "block" : "none"}">${_esc(_bypassText(st.dsp))}</p>
                 <p data-audio-error role="alert" style="display:${AudioSettings.message() ? "block" : "none"};font-size:14px;font-weight:800;margin:0;color:#ef4444">${_esc(AudioSettings.message())}</p>
                 <button type="button" class="audio-btn" data-audio-nav="settings" style="font-size:14px;width:100%">← ${_esc(_t("back_to_dash", "Wróć"))}</button>
             </div>`;
@@ -2141,7 +2184,19 @@ const AudioScreen = (() => {
         const preHint = root.querySelector("[data-dsp-preamp-hint]");
         if (preHint) {
             preHint.textContent = _preampHint(dsp);
-            if (preHint.style) preHint.style.display = preText && _dspLive(dsp) ? "block" : "none";
+            if (preHint.style) preHint.style.display = _hintShown(dsp) ? "block" : "none";
+        }
+        const bypass = root.querySelector("[data-eq-bypass]");
+        if (bypass) {
+            const bypassText = _bypassText(dsp);
+            bypass.textContent = bypassText;
+            if (bypass.style) bypass.style.display = bypassText ? "block" : "none";
+        }
+        const bypassDetail = root.querySelector("[data-eq-bypass-detail]");
+        if (bypassDetail) {
+            const detail = _bypassDetail(dsp);
+            bypassDetail.textContent = detail;
+            if (bypassDetail.style) bypassDetail.style.display = detail ? "block" : "none";
         }
         const limText = _limiterText(dsp);
         const limLine = root.querySelector("[data-limiter-line]");

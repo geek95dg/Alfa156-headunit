@@ -1744,7 +1744,16 @@ W aucie (tylko odczyt, jako użytkownik kiosku, nic nie zmienia):
    `curl -s http://127.0.0.1:5002/api/audio/dsp | python3 -m json.tool | grep -E 'peak_db|attenuation_db|preamp_db'`.
    `attenuation_db` > 0 = głośność jest blisko maksimum i korektor ścisza
    resztę zamiast podbijać (kształt zostaje, poziom spada).
-2. **Czy muzyka idzie przez korektor?** `wpctl status` — `bcm_eq_sink`
+2. **Czy muzyka idzie przez korektor?** BCM sprawdza to sam po każdym
+   starcie grafu, po podłączeniu telefonu, starcie muzyki z BT i AA:
+   strumień grający prosto do karty = w logu `EQ bypassed: …`, na pasku
+   Audio „Korektor pominięty (n)”, nazwy strumieni na karcie „Głośność”;
+   gdy domyślnym wyjściem nie jest `bcm_eq_sink`, BCM przywraca je
+   (`Default sink is …`). Wejście telefonu (`bluez_input…`) podpięte
+   prosto do karty BCM odpina samo (`EQ bypass removed: …`) — to była
+   „sucha” kopia grająca obok korektora, przez którą zmiany korektora
+   było słabo albo wcale słychać. Ręcznie:
+   `wpctl status` — `bcm_eq_sink`
    ma być domyślnym wyjściem (gwiazdka), a strumień Android Auto
    (autoapp / „QtPulseAudio…”) i `bluez_input…` mają wisieć pod
    `bcm_eq_sink`, nie bezpośrednio pod `alsa_output.usb-…`. Pomocniczo:
@@ -1755,21 +1764,34 @@ W aucie (tylko odczyt, jako użytkownik kiosku, nic nie zmienia):
    w routingu).
 3. **Czy wartości dochodzą do grafu?** Ustaw w „Użytkownika” +10 dB przy
    62 Hz i sprawdź:
-   `pw-cli enum-params $(wpctl status --name | awk '/bcm_eq_sink/{gsub(/[^0-9]/,"",$1);print $1; exit}') Props | grep -A1 -E '"eqL_2:Gain"'`
+   `pw-cli enum-params $(pw-dump | python3 -c 'import json,sys; print(next(o["id"] for o in json.load(sys.stdin) if (o.get("info") or {}).get("props",{}).get("node.name")=="bcm_eq_sink"))') Props | grep -A1 -E '"eqL_2:Gain"'`
+   (dokładnie `bcm_eq_sink` — nie `bcm_eq_sink_output`)
    — powinno być `10.0`.
-4. **Logi:** `journalctl -u bcm-headunit --since -1h | grep -E 'EQ live update failed|EQ filter-chain started|Default sink ->'`
+4. **Logi:** `journalctl -u bcm-headunit --since -1h | grep -E 'EQ live update failed|EQ filter-chain started|Default sink|EQ bypassed|did not appear'`
    — częste „EQ live update failed” albo powtarzające się „started” =
    graf się restartuje.
 5. **Odsłuch:** przy ok. 40 % głośności ustaw w „Użytkownika” +10 dB przy
    125 Hz i −10 dB przy 4 kHz — dźwięk ma zrobić się wyraźnie dudniący
    i stłumiony. Jeśli nic się nie zmienia, dźwięk omija korektor (pkt 2).
+6. **Tryb JVC — czy telefon nie gra do JVC po jego własnym Bluetooth?**
+   Gdy telefon jest sparowany także z JVC, muzyka może iść telefon → JVC
+   (BT), a nie telefon → BCM → AUX; wtedy korektor BCM nic nie zmienia,
+   bo dźwięk w ogóle przez BCM nie przechodzi. Sprawdź na wyświetlaczu
+   JVC źródło (ma być AUX, nie BT AUDIO) i w telefonie, do czego jest
+   podłączone audio multimedialne. Przy grającej muzyce z BT w trybie JVC
+   zapisz `pw-link -l` i `wpctl status` — raz od razu, raz po przełączeniu
+   trybu TDA → JVC — i porównaj, czy `bluez_input…` wisi tylko pod
+   `bcm_eq_sink`.
 
 #### API
 
 * `GET /api/audio/dsp` — ustawienia, `status` (co DSP robi teraz:
-  `effects_db`, `headroom_db`, `attenuation_db`, `preamp_db`, `source`,
-  `call_active`, `dta_delay_ms`, `space_available`, `reason`, `limiter`,
-  `output_mode`) i `choices` (dozwolone wartości).
+  `effects_db`, `headroom_db`, `attenuation_db` (razem ze stałym zapasem),
+  `reserve_db` (stały zapas na korektor trybu, § 14.4), `preamp_db`,
+  `source`, `call_active`, `dta_delay_ms`, `space_available`, `reason`,
+  `limiter`, `output_mode`, `eq_bypass` — strumienie grające prosto do
+  karty, z ostatniego sprawdzenia routingu) i `choices` (dozwolone
+  wartości).
 * `POST /api/audio/dsp` — dowolny podzbiór kluczy z tabeli plus
   `dta_reset`; tabele DTA i `volume_adjust` można podać częściowo
   (`{"dta_distances": {"driver": {"fl": 80}}}`). Wszystko jest
@@ -1867,6 +1889,7 @@ Dwa układy toru:
 | DTA w BCM | wyłączone (JVC gra jeden kanał L/P na przód i tył) | tak |
 | filtr tyłu, „Przestrzeń”, poszerzenie | czekają (brak tylnego wyjścia) | tak |
 | loudness / korekcja z głośnością | odniesienie −12 dB (`volume_ref_offset_db`) | 0 dB |
+| stały zapas na korektor (`eq_headroom_db`, opcja) | 0 dB | 0 dB |
 | korektor, bas / środek / sopran, efekty, balans, głośność źródeł, limiter | wspólne | wspólne |
 
 Profil trybu (`audio.output_profiles.<tryb>` w `config/bcm_config.yaml`)
@@ -1894,6 +1917,31 @@ robią to same). Pierwszy start z tą wersją: dotychczasowe płaskie klucze
 (układ TDA) idą do `output_mode_store.tda`, tryb = `jvc_aux` (w logu
 `Audio output mode: tda -> jvc_aux (first start with output modes …)`).
 Brak klucza `output_mode` = zachowanie sprzed trybów (jak TDA).
+
+#### Zapas na korektor (`eq_headroom_db`, opcja — domyślnie wyłączona)
+
+Preamp (§ 14.3) chroni przed przesterem: blisko maksimum gałki podbicie
+korektora jest „opłacane” ściszeniem całości. W trybie JVC BCM gra wysoko
+(60–100 %), więc np. przy 100 % +6 dB przy 62 Hz daje ok. +3 dB basu
+i −2,6 dB reszty (z limiterem). **Różnica bas / środek (ok. 6 dB) jest
+taka sama jak bez preampu** — korektor zmienia brzmienie, tylko całość
+robi się trochę ciszej.
+
+`eq_headroom_db` (0..12) to stały zapas: preamp zawsze ścisza o tyle dB,
+więc podbicia do zapas + 4 dB (`limiter_drive_db`) nie ściszają reszty
+przy żadnej głośności, a limiter mniej pracuje na basie. Ale to **nie
+zmienia tego, co korektor robi z dźwiękiem**, a całe wyjście jest o tyle
+dB cichsze — dokładnie tak, jakby gałka BCM stała o tyle niżej (JVC trzeba
+podkręcić, jego szum i ewentualny pisk alternatora są wtedy bliżej
+muzyki). Dlatego domyślnie 0 w obu trybach. Jeśli wolisz stały poziom
+przy zmianach krzywej: `audio.output_profiles.jvc_aux.eq_headroom_db: 6`
+w `config/local.yaml` — na pasku Audio pojawi się wtedy „Preamp (auto):
+−6 dB — stały zapas na korektor (tryb JVC)”, a „blisko max: korektor
+ścisza resztę” dopiero powyżej zapasu.
+
+**Korektor „nic nie zmienia”** to nie sprawa zapasu, tylko routingu:
+muzyka omija `bcm_eq_sink` albo telefon gra do JVC po jego własnym BT —
+§ 14.3, „W aucie”, pkt 2 i 6.
 
 #### Gniazda SB1560
 
@@ -1931,7 +1979,8 @@ pomiń.
 #### Kalibracja (raz)
 
 1. BCM w trybie JVC, preset „Płasko”, efekty wyłączone, głośność BCM
-   80 %. Głośny, dobrze zmasterowany utwór.
+   80 %. Głośny, dobrze zmasterowany utwór. (Z włączonym zapasem na
+   korektor, np. 6 dB, JVC stoi o tyle wyżej — to normalne.)
 2. Głośność JVC na normalne słuchanie — zwykle podobnie jak przy BT prosto
    do JVC (ok. 15–22). Trzeba więcej niż ok. 30 → podnieś AUX VOL ADJUST
    (do maksimum), potem sprawdź `hw_volume: 100` i pokrętło karty.

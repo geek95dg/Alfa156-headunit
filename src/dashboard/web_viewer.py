@@ -52,6 +52,7 @@ from src.safety import crash_sms as _crash_sms
 from src.safety import parking_guard as _parking_guard
 from src.sensors import phone_sensors as _phone_sensors
 from src.trip import fuel_log as _fuel_log
+from src.trip import trip_history as _trip_history
 from src.vehicle import coolant_gauge as _coolant_gauge
 from src.vehicle import fuel_sender as _fuel_sender
 from src.network._proc import clean_error
@@ -59,6 +60,7 @@ from src.audio import voice_announce as _voice
 from src.audio import tts as _tts
 from src.weather.weather import valid_coords
 from src.dashboard import ui_scale as _ui_scale
+from src.dashboard import screen_order as _screen_order
 from src.core import display_profile as _display_profile
 from src.core import knob_panel as _knob_panel
 
@@ -186,6 +188,17 @@ _AA_FALLBACK_CANVAS = (1024, 600)
 # (web/js/screens/settings.js) and settings_screen.py.
 _CONFIG_THEMES = ("heritage", "modern", "autodelta")
 _CONFIG_SPEED_UNITS = ("km/h", "mph")
+
+
+def _ui_theme(cfg: Any) -> str:
+    """The kiosk theme in effect (``display.dashboard.theme``), whitelisted:
+    a hand-edited local.yaml with a typo gives "heritage", never a string
+    that ends up in a CSS class / data-theme on the page."""
+    try:
+        value = cfg.get("display.dashboard.theme", "heritage") if cfg is not None else None
+    except Exception:
+        value = None
+    return value if value in _CONFIG_THEMES else "heritage"
 _CONFIG_TEMP_UNITS = ("C", "F")
 
 # request key → config dot-path, in the order they are applied
@@ -2360,6 +2373,9 @@ _READONLY_ENDPOINTS = frozenset({
     "api_phone_history", "api_phone_status", "api_trip_route", "api_debug_weather",
     "api_tracking_trips", "api_tracking_trip_gpx", "trips_page", "ws_data_handler",
     "api_fuel_log", "api_display_get",
+    # A3 day view / frequent routes: the same trips as api_tracking_trips,
+    # with place letters instead of coordinates (never on the tracking list).
+    "api_trips_day", "api_trips_frequent",
 })
 #: GET views deliberately kept OFF the readonly allow-list (documentation,
 #: and the test that every GET view is classified): /ws/input injects keys
@@ -3104,6 +3120,11 @@ class WebViewer:
             # its "turn the knob" hint only when it is there. Changes when
             # the Pro Micro answers VER? or the first panel key is pressed.
             "knob_panel": self._knob_panel_present(),
+            # The theme saved in the config (whitelisted). The kiosk follows
+            # it (app.js _syncTheme), so a theme changed from another client
+            # (a phone on the AP, a second tab) also moves the kiosk and its
+            # Settings highlight — GET /api/config is read only at page load.
+            "ui_theme": _ui_theme(self._config),
             "lte_connected": _val("lte.connected", False),
             # src/network/lte.py publishes lte.signal (0-5 bars); the old
             # lte.signal_strength key was never published, so this was 0.
@@ -3945,7 +3966,7 @@ class WebViewer:
             if cfg is None:
                 return jsonify({})
             return jsonify({
-                "theme": cfg.get("display.dashboard.theme", "heritage"),
+                "theme": _ui_theme(cfg),
                 "language": cfg.get("language", "pl"),
                 "speed_unit": cfg.get("units.speed", "km/h"),
                 "temp_unit": cfg.get("units.temperature", "C"),
@@ -3958,6 +3979,10 @@ class WebViewer:
                                               "right"),
                 "voice_enabled": cfg.get("voice_announce.enabled", True) is not False,
                 "ui_scale": _ui_scale.ui_scale_from_config(cfg),
+                # Order of the A-screens in the swipe cycle and the NavBar
+                # (display.screen_order, validated: known ids only, every
+                # missing one appended — src/dashboard/screen_order.py).
+                "screen_order": _screen_order.screen_order_from_config(cfg),
                 # A2: fit mode + the part of the AA canvas to show (crop).
                 "aa_view": viewer._aa_view_now(),
                 # Settings → "Obraz Android Auto" (saved values + whether AA
@@ -7044,6 +7069,47 @@ class WebViewer:
             resp.headers["X-Content-Type-Options"] = "nosniff"
             resp.headers["Cache-Control"] = "no-store"
             return resp
+
+        # --- A3 trip history: day view + frequent routes (src/trip/trip_history.py) ---
+
+        def _history_fuel():
+            """(refuels, stats) of the refuel log for the fuel estimate, or None."""
+            fuel = _fuel_log.get_fuel_log(viewer._event_bus)
+            if fuel is None:
+                return None
+            # The FULL stats, not the bus copy of fuel.stats: publish_stats
+            # strips the per-interval map ("intervals"), and without it every
+            # journey would fall back to the lifetime average. The GPS
+            # distance cost is paid at most once per CACHE_TTL_S, because
+            # TripHistory._index caches the basis (and calls this outside
+            # the tracker lock, which fuel.stats() takes itself).
+            return fuel.list_refuels(_fuel_log.MAX_LIST_LIMIT), fuel.stats()
+
+        history = _trip_history.TripHistory(viewer._tracker, _history_fuel)
+
+        def _history_reply(compute):
+            try:
+                out = compute()
+            except Exception:
+                log.exception("Trip history failed")
+                return jsonify({"ok": False, "error": "db_unavailable"}), 503
+            if out is None:
+                return jsonify({"ok": False, "error": "not_running"}), 503
+            resp = jsonify({"ok": True, **out})
+            resp.headers["Cache-Control"] = "no-store"
+            return resp
+
+        @app.route("/api/trips/day")
+        def api_trips_day():
+            # ?date=YYYY-MM-DD (strict, 2000-01-01..today); none = today.
+            day, error = _trip_history.parse_day(request.args.get("date"), history.today())
+            if error:
+                return jsonify({"ok": False, "error": error}), 400
+            return _history_reply(lambda: history.day(day))
+
+        @app.route("/api/trips/frequent")
+        def api_trips_frequent():
+            return _history_reply(history.frequent)
 
         @app.route("/trips")
         def trips_page():

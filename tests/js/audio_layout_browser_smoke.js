@@ -40,6 +40,11 @@
 // A second fixture runs the JVC (AUX) mode (stereo, fader / DTA / rear HPF
 // masked with notes): 1540x720 at 1.0 and 1.4, 1024x600 at 1.0; the Scena
 // fader note shown.
+// The "Korektor pominięty" warning (status.eq_bypass) on both screens, with
+// one entry and with the most the backend sends (8 long names): ONE line in
+// the rail (label + count, in the preamp hint's place — the rail must not
+// grow: the error line, the tabs and the Back button stay in view), the
+// names on the Głośność card.
 "use strict";
 
 const fs = require("fs");
@@ -108,7 +113,7 @@ const AUDIO_JVC = Object.assign({}, AUDIO, {
 });
 
 // GET /api/audio/dsp as web_viewer sends it (widest values: 610 cm, -8 dB).
-const DSP = {
+const DSP0 = {
     loudness: 2, bass_boost: 5, vol_link: true, sound_response: 3, sound_lift: "middle",
     space_enhance: "medium", hpf_front_hz: 250, hpf_front_slope: 24, hpf_rear_hz: 0,
     hpf_rear_slope: 12, dta_position: "driver", dta_car: "alfa156_sedan",
@@ -142,6 +147,15 @@ const DSP = {
     },
 };
 
+// The same with music bypassing the EQ (pipewire_ctrl.EQ_BYPASS_MAX = 8,
+// labels up to 48 characters).
+const BYPASS_ONE = ["bluez_input.00_00_00_00_00_00.2"];
+const BYPASS_MAX = Array.from({ length: 8 }, (_, i) =>
+    `bluez_input.00_00_00_00_00_0${i}.a2dp-source-long-name`.slice(0, 48));
+function dspWith(bypass) {
+    return Object.assign({}, DSP0, { status: Object.assign({}, DSP0.status, { eq_bypass: bypass || [] }) });
+}
+
 function fail(msg) { throw new Error(msg); }
 
 function stubWebSocket() {
@@ -155,7 +169,7 @@ function stubWebSocket() {
     };
 }
 
-async function open(browser, theme, errors, lang, audio, modePosts) {
+async function open(browser, theme, errors, lang, audio, modePosts, DSP) {
     const ctx = await browser.newContext({ viewport: { width: W, height: H } });
     const page = await ctx.newPage();
     page.on("pageerror", (e) => errors.push(e.message));
@@ -244,15 +258,33 @@ function measure(tab) {
             const el = document.querySelector(sel);
             return el ? { ...box(el), text: el.textContent.trim() } : null;
         }),
+        bypass: (() => {
+            const el = document.querySelector("[data-eq-bypass]");
+            const hint = document.querySelector("[data-dsp-preamp-hint]");
+            const back = document.querySelector('[data-audio-nav="settings"]');
+            const lh = parseFloat(getComputedStyle(el).lineHeight) || parseFloat(getComputedStyle(el).fontSize) * 1.5;
+            // The hint's own height (shown for a moment when hidden): the
+            // warning must not be taller than the line it replaces.
+            const hintShown = hint.getBoundingClientRect().height > 0;
+            const was = hint.style.display;
+            hint.style.display = "block";
+            const hintH = hint.getBoundingClientRect().height;
+            hint.style.display = was;
+            return { ...box(el), text: el.textContent.trim(), lineH: lh, hintShown, hintH,
+                     cut: el.scrollWidth > el.clientWidth + 1,
+                     backB: back.getBoundingClientRect().bottom };
+        })(),
     };
 }
 
-async function run(browser, theme, scale, lang, mode) {
+async function run(browser, theme, scale, lang, mode, bypass) {
     const errors = [];
     const modePosts = [];
     const T = STR[lang];
     const jvc = mode === "jvc_aux";
-    const { ctx, page } = await open(browser, theme, errors, lang, jvc ? AUDIO_JVC : AUDIO, modePosts);
+    bypass = bypass || [];
+    const { ctx, page } = await open(browser, theme, errors, lang, jvc ? AUDIO_JVC : AUDIO, modePosts,
+                                     dspWith(bypass));
     await page.evaluate((s) => { if (window.BCMRootFont) window.BCMRootFont.setScale(s); }, scale);
     await page.evaluate(() => App.navigateTo("audio"));
     await page.waitForSelector('[data-audio-panel="eq"]');
@@ -262,7 +294,7 @@ async function run(browser, theme, scale, lang, mode) {
         const e = document.querySelector("[data-audio-error]");
         return e && e.style.display === "block";
     }, null, { timeout: 3000 });
-    const tag0 = `${W}x${H} ${theme} ui_scale ${scale} ${lang}${jvc ? " jvc_aux" : ""}`;
+    const tag0 = `${W}x${H} ${theme} ui_scale ${scale} ${lang}${jvc ? " jvc_aux" : ""}${bypass.length ? ` bypass ${bypass.length}` : ""}`;
     for (const tab of TABS) {
         const tag = `${tag0} tab ${tab}`;
         await page.click(`[data-audio-tab="${tab}"]`);
@@ -281,6 +313,24 @@ async function run(browser, theme, scale, lang, mode) {
             fail(`${tag}: error line out of view ${JSON.stringify(g.error)} (visible ${g.main.t}..${bottom})`);
         }
         if (g.tabsBottom > bottom + 1) fail(`${tag}: tabs under the nav bar (${g.tabsBottom} > ${bottom})`);
+        // The EQ-bypass warning: one line, label + count, inside the rail,
+        // in the preamp hint's place.
+        const bp = g.bypass;
+        if (bypass.length) {
+            const want = `${T.dsp_eq_bypass} (${bypass.length})`;
+            if (bp.h <= 0 || bp.text !== want) fail(`${tag}: bypass line "${bp.text}" (${bp.h} px), want "${want}"`);
+            if (bp.h > bp.lineH * 1.5) fail(`${tag}: bypass line wraps (${bp.h} px, line ${bp.lineH})`);
+            if (bp.cut) fail(`${tag}: bypass line cut by the ellipsis ("${bp.text}")`);
+            if (bp.l < g.rail.l - 0.5 || bp.r > g.rail.r + 0.5 || bp.t < g.rail.t - 0.5 || bp.b > g.rail.b + 0.5) {
+                fail(`${tag}: bypass line outside the rail ${JSON.stringify(bp)} / ${JSON.stringify(g.rail)}`);
+            }
+            if (bp.hintShown) fail(`${tag}: preamp hint shown next to the bypass line`);
+            // In the hint's place and not taller: the rail (Back button,
+            // error line) sits no lower than without the warning.
+            if (bp.h > bp.hintH + 0.5) fail(`${tag}: bypass line (${bp.h} px) taller than the hint it replaces (${bp.hintH} px)`);
+        } else if (bp.h > 0) {
+            fail(`${tag}: bypass line without a bypass`);
+        }
         const pre = `${T.dsp_preamp_auto}: −3${T.decimal_sep}5 dB`;
         if (g.preamp !== pre) fail(`${tag}: preamp text "${g.preamp}", want "${pre}"`);
         // Rail lines: the output mode and the limiter, inside the rail
@@ -372,6 +422,20 @@ async function run(browser, theme, scale, lang, mode) {
                 return el && el.getBoundingClientRect().height > 0 ? el.textContent.trim() : "";
             });
             if (status !== T.limiter_missing) fail(`${tag}: limiter status on the card "${status}"`);
+            // The stream names: on the Głośność card, all of them, inside it.
+            const det = await page.evaluate(() => {
+                const el = document.querySelector("[data-eq-bypass-detail]");
+                const card = document.querySelector('[data-audio-panel="volume"]').getBoundingClientRect();
+                const b = el.getBoundingClientRect();
+                return { text: el.textContent.trim(), h: b.height, inside: b.left >= card.left - 0.5 && b.right <= card.right + 0.5 };
+            });
+            if (bypass.length) {
+                if (det.h <= 0 || !det.inside || !bypass.every((n) => det.text.includes(n))) {
+                    fail(`${tag}: bypass names on the card ${JSON.stringify(det)}`);
+                }
+            } else if (det.h > 0) {
+                fail(`${tag}: bypass names without a bypass`);
+            }
             const other = jvc ? "tda" : "jvc_aux";
             await page.click(`[data-output-mode="${other}"]`);
             const conf = await page.evaluate(() => getComputedStyle(document.querySelector("[data-output-mode-confirm]")).display);
@@ -445,17 +509,17 @@ async function run(browser, theme, scale, lang, mode) {
         for (const theme of ["heritage", "modern", "autodelta"]) await run(browser, theme, 1, "pl");
         if (FITS) {
             await run(browser, "heritage", 1.4, "pl");
-            await run(browser, "modern", 1, "en");
+            await run(browser, "modern", 1, "en", "tda", BYPASS_ONE);
             await run(browser, "autodelta", 1.4, "en");
-            await run(browser, "modern", 1, "pl", "jvc_aux");
-            await run(browser, "heritage", 1.4, "pl", "jvc_aux");
+            await run(browser, "modern", 1, "pl", "jvc_aux", BYPASS_MAX);
+            await run(browser, "heritage", 1.4, "pl", "jvc_aux", BYPASS_ONE);
         } else {
             // 7": 1.0 is its profile default, 1.1 the 10.1" one (an owner
             // who picked it in Settings), 1.25 the largest step that fits.
             await run(browser, "heritage", 1.1, "pl");
-            await run(browser, "modern", 1, "en");
-            await run(browser, "autodelta", 1.25, "en");
-            await run(browser, "modern", 1, "pl", "jvc_aux");
+            await run(browser, "modern", 1, "en", "tda", BYPASS_ONE);
+            await run(browser, "autodelta", 1.25, "en", "tda", BYPASS_MAX);
+            await run(browser, "modern", 1, "pl", "jvc_aux", BYPASS_MAX);
         }
     } finally {
         await browser.close();

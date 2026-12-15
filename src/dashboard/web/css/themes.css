@@ -476,6 +476,46 @@ body {
     overflow: hidden;
 }
 
+/* ---- Kiosk: no browser chrome under the finger ----
+ * A long press on the touchscreen used to bring up Chromium's own UI "in
+ * random places": the context menu, text selection handles + magnifier,
+ * the iOS-style touch callout, an image / link picked up as a drag ghost,
+ * pinch / double-tap zoom and the overscroll "back" arrow. CSS half of the
+ * fix; components/kiosk_guard.js cancels contextmenu / selectstart /
+ * dragstart, and the kiosk's Chromium flags (setup-x86.sh) do the rest.
+ *
+ * touch-action: pan-x pan-y = scrolling only — no pinch zoom, no
+ * double-tap zoom. It is intersected with each element's own value, so the
+ * elements that need every touch for themselves (touch-action:none: the AA
+ * overlay, the audio sliders, the hold-to-confirm buttons, Leaflet's map)
+ * keep it, and the scrolling lists (.content-area, .bcm-scroll-y) still pan.
+ * Touch events reach the page exactly as before: the edge swipes in app.js
+ * are untouched. */
+html, body {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: pan-x pan-y;
+    overscroll-behavior: none;
+}
+img, svg, video, canvas, a {
+    -webkit-user-drag: none;
+    -webkit-touch-callout: none;
+}
+/* Typing still needs a cursor and a selection (the on-screen keyboard
+ * edits these fields): text fields stay selectable. */
+input, textarea, [contenteditable]:not([contenteditable="false"]) {
+    -webkit-user-select: text;
+    user-select: text;
+}
+/* …but not the non-text inputs (sliders, checkboxes, buttons). */
+input[type="range"], input[type="checkbox"], input[type="radio"],
+input[type="button"], input[type="submit"], input[type="reset"] {
+    -webkit-user-select: none;
+    user-select: none;
+}
+
 /* Disconnected indicator */
 body.ws-disconnected::after {
     content: "DISCONNECTED";

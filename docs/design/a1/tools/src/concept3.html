@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A1 koncepcja 3: Plansza kafelków</title>
+<style>
+/*@include common.css*/
+/* Concept 3 "Plansza": a fixed grid of tiles, one fact per tile, every
+   tile a shortcut to the screen that owns the fact. The range tile is the
+   only filled one: it is the number you look for most.
+   v2: theme tokens everywhere (the range tile is the theme's primary
+   colour), the coolant bar uses the real --gauge-* zones, every tile shows
+   only data the backend has (see PROPOZYCJE.md "Źródła danych"). */
+.c3 { height: 100%; padding: calc(14px * var(--k)); display: grid; gap: calc(12px * var(--k));
+  grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(3, 1fr); }
+body.wide .c3 { grid-template-columns: repeat(5, 1fr); padding: calc(14px * var(--k)) calc(20px * var(--k)); }
+.t { background: var(--card); border: 1.5px solid var(--border); border-radius: calc(16px * var(--k)); min-width: 0; min-height: 0;
+  padding: calc(12px * var(--k)) calc(14px * var(--k)); display: flex; flex-direction: column; justify-content: space-between; position: relative; overflow: hidden; }
+.t .h { display: flex; align-items: center; gap: calc(6px * var(--k)); font-size: calc(14px * var(--k)); color: var(--mid); font-weight: 600; }
+.t .h .ms { font-size: calc(20px * var(--k)); color: var(--primary); }
+.t .v { font-size: calc(34px * var(--k)); font-weight: 700; line-height: 1; letter-spacing: -.01em; }
+.t .v small { font-size: calc(16px * var(--k)); color: var(--mid); font-weight: 600; margin-left: calc(3px * var(--k)); }
+.t .s { font-size: calc(14px * var(--k)); color: var(--mid); }
+/* Range tile. */
+.fuel { grid-column: 1 / span 2; grid-row: 1 / span 2; background: var(--hero-bg) !important; border-color: var(--hero-bg) !important; color: var(--hero-fg); }
+.fuel .h, .fuel .s { color: var(--hero-mid); } .fuel .h .ms { color: var(--hero-fg); }
+.fuel .hero { font-size: calc(92px * var(--k)); font-weight: 700; line-height: .9; letter-spacing: -.03em; }
+.fuel .hero small { font-size: calc(30px * var(--k)); font-weight: 600; margin-left: calc(6px * var(--k)); color: var(--hero-mid); letter-spacing: 0; }
+.seg { display: flex; gap: calc(4px * var(--k)); height: calc(22px * var(--k)); }
+.seg i { flex: 1; border-radius: calc(4px * var(--k)); background: color-mix(in srgb, var(--hero-fg) 18%, transparent); }
+.seg i.on { background: var(--hero-fg); } .seg i.res { box-shadow: inset 0 calc(-5px * var(--k)) 0 var(--g-bad); }
+.row { display: flex; justify-content: space-between; align-items: flex-end; gap: calc(8px * var(--k)); }
+.pill { min-height: calc(48px * var(--k)); padding: 0 calc(16px * var(--k)); border-radius: 999px; display: inline-flex; align-items: center; gap: calc(6px * var(--k));
+  background: color-mix(in srgb, var(--hero-fg) 12%, transparent); border: 1.5px solid color-mix(in srgb, var(--hero-fg) 45%, transparent); font-size: calc(15px * var(--k)); font-weight: 600; white-space: nowrap; }
+.pill .ms { font-size: calc(20px * var(--k)); }
+/* Media tile. */
+.media { grid-column: 3 / span 2; flex-direction: row !important; align-items: center; gap: calc(12px * var(--k)); }
+body.wide .media { grid-column: 3 / span 3; }
+.media .art { flex: 0 0 auto; height: 100%; aspect-ratio: 1; border-radius: calc(10px * var(--k));
+  background: radial-gradient(circle at 70% 30%, #fbbf24 0, transparent 40%), linear-gradient(135deg, #1e3a8a, #0e7490 60%, #f97316); }
+.media .meta { flex: 1; min-width: 0; }
+.media .tt { font-size: calc(19px * var(--k)); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.media .ar { font-size: calc(14px * var(--k)); color: var(--mid); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.media .bar { height: calc(5px * var(--k)); background: var(--progress-bg); border-radius: 4px; margin-top: calc(10px * var(--k)); position: relative; }
+.media .bar i { position: absolute; inset: 0 62% 0 0; background: var(--progress-fill); border-radius: 4px; }
+.mb { flex: 0 0 auto; width: calc(52px * var(--k)); height: calc(52px * var(--k)); border-radius: 50%; display: grid; place-items: center; }
+.mb .ms { font-size: calc(32px * var(--k)); }
+.mb.play { background: var(--brand); color: var(--on-brand); }
+/* Coolant mini scale. */
+.scale { position: relative; height: calc(10px * var(--k)); border-radius: 6px; overflow: hidden; display: flex; }
+.scale span { height: 100%; }
+.scale + .mk { position: relative; height: 0; }
+.mk b { position: absolute; top: calc(-16px * var(--k)); width: calc(4px * var(--k)); height: calc(22px * var(--k)); margin-left: calc(-2px * var(--k)); background: var(--text); border-radius: 2px; }
+.ice { background: var(--ice-bg) !important; border-color: var(--ice-border) !important; }
+.ice .h, .ice .h .ms, .ice .s { color: var(--ice-txt); }
+</style></head>
+<body data-theme="modern">
+<div class="screen" id="root"></div>
+<script>
+//@include common.js
+const wide = document.body.classList.contains("wide");
+const segs = Array.from({ length: 10 }, (_, i) => `<i class="${i < 6 ? "on" : ""} ${i === 0 ? "res" : ""}"></i>`).join("");
+const pos = (c) => (100 * (c - 50) / 80).toFixed(1);
+document.getElementById("root").innerHTML = appbar() + `
+<main class="content"><div class="c3">
+  <section class="t fuel">
+    <div class="h"><span class="ms">local_gas_station</span>Zasięg</div>
+    <div><div class="hero">${CAR.fuel.range}<small>km</small></div>
+      <div class="s" style="margin-top:calc(8px*var(--k));font-size:calc(15px*var(--k))">${CAR.fuel.pct} % · ${CAR.fuel.litres} l · do rezerwy 500 km</div></div>
+    <div class="seg">${segs}</div>
+    <div class="row"><span class="s">rezerwa od 8 l</span><span class="pill"><span class="ms">add</span>Tankowanie</span></div>
+  </section>
+  <section class="t media">
+    <div class="art"></div>
+    <div class="meta"><div class="tt">Nocna Autostrada</div><div class="ar">Zespół Testowy</div><div class="bar"><i></i></div></div>
+    <div class="mb play"><span class="ms fill">pause</span></div><div class="mb"><span class="ms">skip_next</span></div>
+  </section>
+  <section class="t">
+    <div class="h"><span class="ms">thermostat</span>Silnik</div>
+    <div class="v">88<small>°C</small></div>
+    <div><div class="scale">${[[12.5, "cold"], [25, "warming"], [25, "ok"], [6.25, "warn"], [31.25, "bad"]].map(([w, z]) =>
+        `<span style="width:${w}%;background:var(--g-${z});opacity:${z === "ok" ? 1 : "var(--zone-off)"}"></span>`).join("")}</div>
+      <div class="mk"><b style="left:${pos(88)}%"></b></div></div>
+  </section>
+  <section class="t ice">
+    <div class="h"><span class="ms">ac_unit</span>Na zewnątrz</div>
+    <div class="v">2<small>°C</small></div>
+    <div class="s">Możliwa gołoledź</div>
+  </section>
+  <section class="t"><div class="h"><span class="ms">speed</span>Spalanie</div>
+    <div class="v">6,2<small>l/100</small></div><div class="s">z 12 tankowań</div></section>
+  <section class="t">
+    <div class="h"><span class="ms">battery_charging_full</span>Akumulator</div>
+    <div class="v">14,1<small>V</small></div><div class="s">Ładowanie w normie</div>
+  </section>
+  <section class="t">
+    <div class="h"><span class="ms">route</span>Dziś</div>
+    <div class="v">47<small>km</small></div><div class="s">3 trasy, 58 min</div>
+  </section>
+  <section class="t">
+    <div class="h"><span class="ms">rainy_snow</span>Pogoda</div>
+    <div class="v">3<small>°C</small></div><div class="s">Deszcz ze śniegiem od 23:00</div>
+  </section>
+  ${wide ? `<section class="t"><div class="h"><span class="ms">smartphone</span>Telefon</div>
+    <div class="v">78<small>%</small></div><div class="s">bateria, sygnał 4/4</div></section>
+  <section class="t"><div class="h"><span class="ms">traffic</span>Utrudnienia</div>
+    <div class="v" style="font-size:calc(24px*var(--k))">brak</div><div class="s">na trasie</div></section>` : ""}
+</div></main>`;
+</script>
+</body></html>

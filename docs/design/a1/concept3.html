@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A1 koncepcja 3: Plansza kafelków</title>
+<style>
+/* Shared mockup base: the app's real fonts and theme tokens (copied verbatim
+   from src/dashboard/web/css/themes.css, see the comment on each block), and
+   the app's scale rule k = min(W/1024, H/600), so the 7" panel is k = 1 and
+   1540x720 is k = 1.2. ?k=1.15 forces the k the app uses with Settings →
+   Motyw → "Skala interfejsu" 115 % (themes.css --ui-k).
+   Legibility rule checked by tools/render.js on every render: no text under
+   13 px (secondary labels 14 px), contrast >= 4.5:1 (3:1 only for large
+   text), touch targets >= 48 px. --dim is for decoration only. */
+/* NOTE: the app ships a STATIC Public Sans Regular but declares it as weight 300-900,
+   so Chromium never synthesises bold: every font-bold in the app renders Regular.
+   Here it is declared as 400 so bold is synthesised, which is only a stand-in:
+   a real 700 from the variable Public Sans looks better (see PROPOZYCJE.md). */
+@font-face { font-family: 'Public Sans'; font-weight: 400;
+  src: url(../../../src/dashboard/web/assets/fonts/public-sans-latin.ttf) format('truetype');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+20AC, U+2122, U+2212; }
+@font-face { font-family: 'Public Sans'; font-weight: 400;
+  src: url(../../../src/dashboard/web/assets/fonts/public-sans-latin-ext.ttf) format('truetype');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F; }
+@font-face { font-family: 'Material Symbols Outlined'; font-weight: 100 700; font-display: block;
+  src: url(../../../src/dashboard/web/assets/fonts/material-symbols-latin.ttf) format('truetype'); }
+.ms { font-family: 'Material Symbols Outlined'; font-weight: normal; font-style: normal; line-height: 1;
+  display: inline-block; white-space: nowrap; direction: ltr; -webkit-font-smoothing: antialiased;
+  font-size: calc(24px * var(--k)); }
+.ms.fill { font-variation-settings: 'FILL' 1; }
+
+:root { --k: 1; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 100%; height: 100%; overflow: hidden; }
+body { font-family: 'Public Sans', sans-serif; font-variant-numeric: tabular-nums;
+  background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased; }
+
+/* Gauge zones: themes.css --gauge-* / --gauge-*-text, verbatim. The stroke
+   colours are the same in every theme; only the light "modern" theme
+   darkens the TEXT tokens (contrast on its light background). */
+body { --g-bad: #ef4444; --g-warn: #f59e0b; --g-ok: #22c55e; --g-warming: #22d3ee; --g-cold: #3b82f6;
+  --g-bad-txt: #ef4444; --g-warn-txt: #f59e0b; --g-ok-txt: #22c55e; --g-warming-txt: #22d3ee; --g-cold-txt: #60a5fa;
+  /* Inactive zones on the rim: dimmed, but still readable as colour. */
+  --zone-off: .3;
+  /* Fuel reserve warning button: white on #b91c1c is 6.5:1 (#ef4444 is only 3.8:1). */
+  --danger-btn: #b91c1c; --danger-btn-text: #ffffff;
+  /* Odometer-style window on the dials: dark in every theme, like the LCD. */
+  --odo-bg: #000000; --odo-border: #3f3f46; --odo-text: #fbbf24; }
+body[data-theme="modern"] { --g-bad-txt: #991b1b; --g-warn-txt: #92400e; --g-ok-txt: #166534;
+  --g-warming-txt: #155e75; --g-cold-txt: #1d4ed8; --zone-off: .5; --odo-bg: #0f172a; --odo-border: #334155; }
+
+/* Theme blocks: --color-primary, --card-bg, --card-border, --text-*,
+   --progress-bg/-fill, --appbar-*, --brand-color and the .bcm-vol thumb
+   colour from themes.css. --card-2 and the alert/ice/hero tokens are
+   mockup-only (new elements), picked to pass the contrast check. */
+body[data-theme="heritage"] {
+  --bg: #000000; --card: #18181b; --card-a: #18181b; --card-b: #0e0e10; --card-2: #0d0d0f; --border: #27272a;
+  --text: #f4f4f5; --mid: #a1a1aa; --dim: #71717a; --primary: #f59e0b; --accent: #ec5b13;
+  --brand: #dc2626; --on-brand: #ffffff; --on-primary: #000000;
+  --progress-bg: #27272a; --progress-fill: #f59e0b; --vol-thumb: #ef4444; --track: #27272a;
+  --spec-top: #f59e0b; --spec-bottom: #d97706;
+  --appbar: #000000; --appbar-border: #27272a; --appbar-time: #a1a1aa; --appbar-temp: #71717a;
+  --numeral: #f4f4f5; --needle: #ec5b13; --face: #050505;
+  --alert-a: #2a0b0b; --alert-b: #120606; --alert-kind: #fca5a5; --alert-big: #ffffff; --alert-txt: #fecaca;
+  --ice-bg: #0b1626; --ice-border: #3b82f6; --ice-txt: #93c5fd;
+  --hero-bg: #f59e0b; --hero-fg: #000000; --hero-mid: #422006;
+}
+body[data-theme="modern"] {
+  --bg: #dde3eb; --card: #f6f8fb; --card-a: #f6f8fb; --card-b: #eef2f7; --card-2: #e7ecf2; --border: #94a3b8;
+  --text: #0f172a; --mid: #475569; --dim: #64748b; --primary: #005596; --accent: #ef4444;
+  --brand: #dc2626; --on-brand: #ffffff; --on-primary: #ffffff;
+  --progress-bg: #cbd5e1; --progress-fill: #3b82f6; --vol-thumb: #2563eb; --track: #cbd5e1;
+  --spec-top: #3b82f6; --spec-bottom: #1d4ed8;
+  --appbar: #000000; --appbar-border: #27272a; --appbar-time: #ffffff; --appbar-temp: #ffffff;
+  --numeral: #0f172a; --needle: #dc2626; --face: #f6f8fb;
+  --alert-a: #fef2f2; --alert-b: #fee2e2; --alert-kind: #991b1b; --alert-big: #7f1d1d; --alert-txt: #7f1d1d;
+  --ice-bg: #e0ecff; --ice-border: #3b82f6; --ice-txt: #1d4ed8;
+  --hero-bg: #005596; --hero-fg: #f8fafc; --hero-mid: #dbe7f3;
+}
+body[data-theme="autodelta"] {
+  --bg: #000000; --card: #111113; --card-a: #111113; --card-b: #0a0a0a; --card-2: #0a0a0a; --border: #27272a;
+  --text: #ffffff; --mid: #a1a1aa; --dim: #71717a; --primary: #FF5F00; --accent: #ec5b13;
+  --brand: #b91c1c; --on-brand: #ffffff; --on-primary: #000000;
+  --progress-bg: #222222; --progress-fill: #FF5F00; --vol-thumb: #FF5F00; --track: #222222;
+  --spec-top: #FF5F00; --spec-bottom: #ec5b13;
+  --appbar: #111111; --appbar-border: #222222; --appbar-time: #ffffff; --appbar-temp: #FF5F00;
+  --numeral: #FF5F00; --needle: #ffffff; --face: #070707;
+  --alert-a: #2a0b0b; --alert-b: #120606; --alert-kind: #fca5a5; --alert-big: #ffffff; --alert-txt: #fecaca;
+  --ice-bg: #0b1626; --ice-border: #3b82f6; --ice-txt: #93c5fd;
+  --hero-bg: #FF5F00; --hero-fg: #000000; --hero-mid: #431407;
+}
+
+/* ---- App bar: the app's own (components/appbar.js render()): time + date
+   + phone cluster left, logo centre, weather-alert icon, outside temp, BT,
+   equalizer, settings and restart icons right; zinc-600 icons in every
+   theme. Only the logo is a placeholder. ---- */
+.screen { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.appbar { height: calc(56px * var(--k)); flex: 0 0 auto; display: flex; align-items: center;
+  padding: 0 calc(16px * var(--k)); background: var(--appbar); border-bottom: 1px solid var(--appbar-border); }
+.appbar .side { flex: 1 1 0; display: flex; align-items: center; gap: calc(8px * var(--k)); }
+.appbar .side.r { justify-content: flex-end; gap: calc(16px * var(--k)); }
+.appbar .time { font-size: calc(17px * var(--k)); font-weight: 700; color: var(--appbar-time); }
+.appbar .date { font-size: calc(12.75px * var(--k)); font-weight: 700; color: #52525b; text-transform: uppercase; }
+.appbar .ph { display: inline-flex; align-items: center; gap: calc(4px * var(--k)); margin-left: calc(4px * var(--k));
+  color: #52525b; font-size: calc(12.75px * var(--k)); font-weight: 700; }
+.appbar .ph .ms { font-size: calc(18px * var(--k)); }
+.appbar .ms.i { font-size: calc(28px * var(--k)); color: #52525b; }
+.appbar .ext { font-size: calc(17px * var(--k)); font-weight: 700; color: var(--appbar-temp); }
+/* Logo placeholder only (no brand marks in mockups). */
+.logo-ph { width: calc(40px * var(--k)); height: calc(40px * var(--k)); border-radius: 50%;
+  border: 1.5px dashed #52525b; color: #71717a; display: grid; place-items: center;
+  font-size: calc(9px * var(--k)); letter-spacing: .04em; }
+.content { position: relative; flex: 1 1 auto; min-height: 0; }
+
+/* Degraded-value tag ("szac.", "przybl."): same wording as the app's i18n. */
+.tag { display: inline-block; font-size: calc(13px * var(--k)); font-weight: 700; color: var(--mid);
+  border: 1px solid var(--border); border-radius: 999px; padding: 0 calc(6px * var(--k)); margin-left: calc(6px * var(--k)); vertical-align: middle; }
+
+/* Concept 3 "Plansza": a fixed grid of tiles, one fact per tile, every
+   tile a shortcut to the screen that owns the fact. The range tile is the
+   only filled one: it is the number you look for most.
+   v2: theme tokens everywhere (the range tile is the theme's primary
+   colour), the coolant bar uses the real --gauge-* zones, every tile shows
+   only data the backend has (see PROPOZYCJE.md "Źródła danych"). */
+.c3 { height: 100%; padding: calc(14px * var(--k)); display: grid; gap: calc(12px * var(--k));
+  grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(3, 1fr); }
+body.wide .c3 { grid-template-columns: repeat(5, 1fr); padding: calc(14px * var(--k)) calc(20px * var(--k)); }
+.t { background: var(--card); border: 1.5px solid var(--border); border-radius: calc(16px * var(--k)); min-width: 0; min-height: 0;
+  padding: calc(12px * var(--k)) calc(14px * var(--k)); display: flex; flex-direction: column; justify-content: space-between; position: relative; overflow: hidden; }
+.t .h { display: flex; align-items: center; gap: calc(6px * var(--k)); font-size: calc(14px * var(--k)); color: var(--mid); font-weight: 600; }
+.t .h .ms { font-size: calc(20px * var(--k)); color: var(--primary); }
+.t .v { font-size: calc(34px * var(--k)); font-weight: 700; line-height: 1; letter-spacing: -.01em; }
+.t .v small { font-size: calc(16px * var(--k)); color: var(--mid); font-weight: 600; margin-left: calc(3px * var(--k)); }
+.t .s { font-size: calc(14px * var(--k)); color: var(--mid); }
+/* Range tile. */
+.fuel { grid-column: 1 / span 2; grid-row: 1 / span 2; background: var(--hero-bg) !important; border-color: var(--hero-bg) !important; color: var(--hero-fg); }
+.fuel .h, .fuel .s { color: var(--hero-mid); } .fuel .h .ms { color: var(--hero-fg); }
+.fuel .hero { font-size: calc(92px * var(--k)); font-weight: 700; line-height: .9; letter-spacing: -.03em; }
+.fuel .hero small { font-size: calc(30px * var(--k)); font-weight: 600; margin-left: calc(6px * var(--k)); color: var(--hero-mid); letter-spacing: 0; }
+.seg { display: flex; gap: calc(4px * var(--k)); height: calc(22px * var(--k)); }
+.seg i { flex: 1; border-radius: calc(4px * var(--k)); background: color-mix(in srgb, var(--hero-fg) 18%, transparent); }
+.seg i.on { background: var(--hero-fg); } .seg i.res { box-shadow: inset 0 calc(-5px * var(--k)) 0 var(--g-bad); }
+.row { display: flex; justify-content: space-between; align-items: flex-end; gap: calc(8px * var(--k)); }
+.pill { min-height: calc(48px * var(--k)); padding: 0 calc(16px * var(--k)); border-radius: 999px; display: inline-flex; align-items: center; gap: calc(6px * var(--k));
+  background: color-mix(in srgb, var(--hero-fg) 12%, transparent); border: 1.5px solid color-mix(in srgb, var(--hero-fg) 45%, transparent); font-size: calc(15px * var(--k)); font-weight: 600; white-space: nowrap; }
+.pill .ms { font-size: calc(20px * var(--k)); }
+/* Media tile. */
+.media { grid-column: 3 / span 2; flex-direction: row !important; align-items: center; gap: calc(12px * var(--k)); }
+body.wide .media { grid-column: 3 / span 3; }
+.media .art { flex: 0 0 auto; height: 100%; aspect-ratio: 1; border-radius: calc(10px * var(--k));
+  background: radial-gradient(circle at 70% 30%, #fbbf24 0, transparent 40%), linear-gradient(135deg, #1e3a8a, #0e7490 60%, #f97316); }
+.media .meta { flex: 1; min-width: 0; }
+.media .tt { font-size: calc(19px * var(--k)); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.media .ar { font-size: calc(14px * var(--k)); color: var(--mid); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.media .bar { height: calc(5px * var(--k)); background: var(--progress-bg); border-radius: 4px; margin-top: calc(10px * var(--k)); position: relative; }
+.media .bar i { position: absolute; inset: 0 62% 0 0; background: var(--progress-fill); border-radius: 4px; }
+.mb { flex: 0 0 auto; width: calc(52px * var(--k)); height: calc(52px * var(--k)); border-radius: 50%; display: grid; place-items: center; }
+.mb .ms { font-size: calc(32px * var(--k)); }
+.mb.play { background: var(--brand); color: var(--on-brand); }
+/* Coolant mini scale. */
+.scale { position: relative; height: calc(10px * var(--k)); border-radius: 6px; overflow: hidden; display: flex; }
+.scale span { height: 100%; }
+.scale + .mk { position: relative; height: 0; }
+.mk b { position: absolute; top: calc(-16px * var(--k)); width: calc(4px * var(--k)); height: calc(22px * var(--k)); margin-left: calc(-2px * var(--k)); background: var(--text); border-radius: 2px; }
+.ice { background: var(--ice-bg) !important; border-color: var(--ice-border) !important; }
+.ice .h, .ice .h .ms, .ice .s { color: var(--ice-txt); }
+</style></head>
+<body data-theme="modern">
+<div class="screen" id="root"></div>
+<script>
+// Shared mockup helpers: theme / state / language / scale from the query
+// string, the app bar, one consistent set of fake car data, and the
+// "cannocchiale" dial (deep cowled tube with a chrome ring, like the Alfa
+// Romeo 156 cluster) as inline SVG.
+//   ?theme=heritage|modern|autodelta
+//   ?state=normal|estimate|stale|nodata|alert   (degraded fuel/coolant states)
+//   ?lang=pl|en                                  (EN overflow check)
+//   ?k=1.15                                      (Settings "Skala interfejsu" 115 %)
+const Q = new URLSearchParams(location.search);
+const THEME = Q.get("theme") || document.body.dataset.theme || "heritage";
+const STATE = Q.get("state") || "normal";
+const LANG = Q.get("lang") === "en" ? "en" : "pl";
+document.body.dataset.theme = THEME;
+document.body.dataset.state = STATE;
+document.documentElement.lang = LANG;
+function setK() {
+  // Same rule as the app's #bcm-adaptive-rem: 1.0 on 1024x600, 1.2 on 1540x720;
+  // the UI-scale setting multiplies it (themes.css --ui-k).
+  const ui = parseFloat(Q.get("k") || "1");
+  const k = Math.min(innerWidth / 1024, innerHeight / 600) * (ui > 0.5 && ui < 2 ? ui : 1);
+  document.documentElement.style.setProperty("--k", k.toFixed(3));
+  document.body.classList.toggle("wide", innerWidth / innerHeight >= 2);
+}
+setK();
+
+// Strings: the existing app keys (src/dashboard/i18n.py) where one exists,
+// marked "new" where the concept needs a new key (listed in PROPOZYCJE.md).
+const STR = {
+  a1_fuel: ["Paliwo", "Fuel"], a1_coolant: ["Silnik", "Engine"],
+  a1_no_data: ["brak danych", "no data"], a1_estimate: ["szac.", "est."],
+  a1_approx: ["przybl.", "approx."], a1_fuel_stale: ["wpisz licznik", "enter odometer"],
+  a1_range: ["zasięg", "range"],
+  // new keys
+  a1_coolant_ok: ["w normie", "normal"], a1_in_tank: ["w baku", "in tank"],
+  a1_avg_l100: ["średnio", "average"], a1_battery: ["akumulator", "battery"],
+  a1_today: ["dziś", "today"], a1_range_km: ["km zasięgu", "km range"],
+  a1_icing: ["możliwa gołoledź", "possible ice"], a1_service: ["do serwisu", "to service"],
+  a1_music_phone: ["Muzyka z telefonu", "Music from phone"],
+  a1_reserve_title: ["Rezerwa paliwa", "Fuel reserve"],
+  a1_reserve_line: ["Rezerwa — zatankuj wkrótce", "Reserve — refuel soon"],
+  a1_hide: ["Ukryj", "Hide"], a1_refuel: ["Tankowanie", "Refuel"], a1_warning: ["Ostrzeżenie", "Warning"],
+  a1_when_stopped: ["na postoju", "when stopped"],
+};
+const L = (k) => (STR[k] || [k, k])[LANG === "en" ? 1 : 0];
+const NUM = (s) => (LANG === "en" ? String(s).replace(",", ".") : String(s));
+
+// One consistent fake data set, computed like the backend does
+// (web_viewer.py a1_fuel_range: range to EMPTY = litres / l100 * 100,
+// rounded to 10 km; tank 63 l, reserve 8 l, consumption 6.2 l/100):
+//   62 % = 39 l → 630 km (to the reserve: 31 l → 500 km)
+//   11 % =  7 l → 110 km (below the 8 l reserve: fuel_log.in_reserve)
+const CAR = (() => {
+  const fuel = { pct: 62, litres: 39, range: 630, src: "sensor" };
+  const coolant = { c: 88, src: "sensor" };
+  if (STATE === "estimate") Object.assign(fuel, { src: "estimate" }), Object.assign(coolant, { src: "gauge", approx: true });
+  if (STATE === "stale") Object.assign(fuel, { src: "stale", pct: null, litres: null, range: null });
+  if (STATE === "nodata") Object.assign(fuel, { src: "none", pct: null, litres: null, range: null }),
+    Object.assign(coolant, { src: "none", c: null });
+  if (STATE === "alert") Object.assign(fuel, { pct: 11, litres: 7, range: 110 });
+  return { fuel, coolant, l100: "6,2", volts: "14,1", today: 47, ext: 2 };
+})();
+
+const DEGREE = "°";
+function appbar() {
+  // components/appbar.js render(): phone cluster (signal, battery %) shows
+  // while a phone is connected; the weather-alert icon (icing → ac_unit,
+  // severity "info" #38bdf8) only when modules.weather_alerts has one.
+  return `<header class="appbar">
+    <div class="side"><span class="time">21:49</span><span class="date">${LANG === "en" ? "TUE DEC 15" : "WT 15 GRU"}</span>
+      <span class="ph"><span class="ms">signal_cellular_alt</span><span class="ms">battery_5_bar</span>78%</span></div>
+    <div class="logo-ph">LOGO</div>
+    <div class="side r">
+      <span class="ms fill" style="font-size:calc(22px*var(--k));color:#38bdf8">ac_unit</span>
+      <span class="ext">${CAR.ext}${DEGREE}C</span>
+      <span class="ms fill" style="font-size:calc(19px*var(--k));color:#22c55e">bluetooth</span>
+      <span class="ms i">equalizer</span><span class="ms i">settings</span><span class="ms i" style="font-size:calc(26px*var(--k))">restart_alt</span>
+    </div></header>`;
+}
+
+// ---- Cannocchiale dial -------------------------------------------------
+// viewBox 0..200; 240° sweep from 150° (lower left) to 390° (lower right);
+// the free bottom sector holds the readout, like the LCD window on a real
+// cluster. Colours come from the theme tokens (CSS variables).
+const RAD = Math.PI / 180;
+const A0 = 150, SWEEP = 240;
+const pt = (r, a) => [100 + r * Math.cos(a * RAD), 100 + r * Math.sin(a * RAD)];
+const f = (n) => Math.round(n * 10) / 10;
+function arc(r, a, b) {
+  const [x0, y0] = pt(r, a), [x1, y1] = pt(r, b);
+  return `M${f(x0)} ${f(y0)} A${r} ${r} 0 ${b - a > 180 ? 1 : 0} 1 ${f(x1)} ${f(y1)}`;
+}
+
+// Coolant has NO "90" numeral on purpose: the needle parks at ~88-92 °C
+// for the whole drive, i.e. at the top of the sweep, and would cross a
+// numeral there all the time. The 90 major tick stays; the readout window
+// carries the exact number anyway.
+const DIAL_KINDS = {
+  fuel: { min: 0, max: 100, marks: [[0, "0"], [50, "½"], [100, "1"]], minor: 8,
+          zones: [[0, 13, "bad"], [13, 25, "warn"], [25, 100, "ok"]], icon: "local_gas_station" },
+  coolant: { min: 50, max: 130, marks: [[50, "50"], [130, "130"]], minor: 8,
+             zones: [[50, 60, "cold"], [60, 80, "warming"], [80, 100, "ok"], [100, 105, "warn"], [105, 130, "bad"]],
+             icon: "thermostat" },
+};
+function levelOf(kind, v) {
+  for (const [a, b, z] of DIAL_KINDS[kind].zones) if (v >= a && v < b) return z;
+  return DIAL_KINDS[kind].zones.slice(-1)[0][2];
+}
+
+// The readout of one dial for the current CAR state (fuel / coolant),
+// with the app's degraded states: estimate "~ szac.", stale "?", none "—".
+function readout(kind) {
+  if (kind === "fuel") {
+    const F = CAR.fuel;
+    if (F.src === "none") return { value: null, big: "—", unit: "", sub: L("a1_no_data"), lvl: null };
+    if (F.src === "stale") return { value: null, big: "?", unit: "", sub: L("a1_fuel_stale"), lvl: "warn" };
+    const approx = F.src === "estimate";
+    return { value: F.pct, big: (approx ? "~" : "") + F.range, unit: " km", lvl: levelOf("fuel", F.pct),
+             sub: approx ? `${F.pct} % · ${L("a1_estimate")}` : `${F.pct} % · ${F.litres} l`, approx };
+  }
+  const C = CAR.coolant;
+  if (C.src === "none") return { value: null, big: "—", unit: "", sub: L("a1_no_data"), lvl: null };
+  return { value: C.c, big: (C.approx ? "~" : "") + C.c, unit: DEGREE + "C", lvl: levelOf("coolant", C.c),
+           sub: C.approx ? L("a1_approx") : L("a1_coolant_ok"), approx: C.approx };
+}
+
+function dial(kind, opts) {
+  const o = opts || {};
+  const K = DIAL_KINDS[kind];
+  const R = readout(kind);
+  const id = kind + (o.id || "");
+  const fr = (x) => (x - K.min) / (K.max - K.min);
+  const ang = (x) => A0 + fr(x) * SWEEP;
+  const lvl = R.lvl;
+  let s = `<svg class="dial" data-kind="${kind}" viewBox="-12 -16 224 228" aria-hidden="true">
+  <defs>
+    <linearGradient id="chrome-${id}" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="var(--chrome-a)"/><stop offset=".35" stop-color="var(--chrome-b)"/>
+      <stop offset=".55" stop-color="var(--chrome-c)"/><stop offset="1" stop-color="var(--chrome-d)"/></linearGradient>
+    <radialGradient id="face-${id}" cx=".5" cy=".62" r=".62">
+      <stop offset="0" stop-color="var(--face-hi)"/><stop offset=".78" stop-color="var(--face)"/>
+      <stop offset="1" stop-color="var(--face-lo)"/></radialGradient>
+    <linearGradient id="cowl-${id}" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" style="stop-color:var(--cowl);stop-opacity:var(--cowl-op)"/><stop offset=".42" style="stop-color:var(--cowl);stop-opacity:0"/></linearGradient>
+    <linearGradient id="hood-${id}" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="var(--hood-a)"/><stop offset="1" stop-color="var(--hood-b)"/></linearGradient>
+    <pattern id="carbon-${id}" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="6" height="6" fill="#0b0b0c"/><rect width="3" height="3" fill="#1a1a1c"/><rect x="3" y="3" width="3" height="3" fill="#151517"/></pattern>
+  </defs>`;
+  // Hood (the visor over the tube): a crescent above the ring.
+  s += `<path d="M${f(pt(110, 196)[0])} ${f(pt(110, 196)[1])} A110 110 0 0 1 ${f(pt(110, 344)[0])} ${f(pt(110, 344)[1])}
+        L${f(pt(97, 352)[0])} ${f(pt(97, 352)[1])} A97 97 0 0 0 ${f(pt(97, 188)[0])} ${f(pt(97, 188)[1])} Z" fill="url(#hood-${id})"/>`;
+  // Chrome ring + deep face.
+  s += `<circle cx="100" cy="100" r="96" fill="none" stroke="url(#chrome-${id})" stroke-width="7"/>`;
+  s += `<circle cx="100" cy="100" r="92.5" fill="url(#face-${id})"/>`;
+  s += `<circle cx="100" cy="100" r="92.5" fill="url(#carbon-${id})" style="opacity:var(--carbon, 0)"/>`;
+  s += `<circle cx="100" cy="100" r="92.5" fill="url(#cowl-${id})"/>`;
+  // Zone band on the rim: the active zone lit, the rest dimmed (all dimmed
+  // without data, so no colour suggests a reading).
+  for (const [a, b, z] of K.zones) {
+    s += `<path d="${arc(84, ang(a) + 0.6, ang(b) - 0.6)}" fill="none" stroke-width="5"
+          style="stroke:var(--g-${z});stroke-opacity:${z === lvl && R.value !== null ? 1 : "var(--zone-off)"}"/>`;
+  }
+  // Ticks (class tk: render.js checks that no text touches them).
+  const n = K.minor;
+  for (let i = 0; i <= n; i++) {
+    const a = A0 + (i / n) * SWEEP, major = i % (n / 2) === 0;
+    const [x0, y0] = pt(79, a), [x1, y1] = pt(major ? 67 : 72, a);
+    s += `<line class="tk" x1="${f(x0)}" y1="${f(y0)}" x2="${f(x1)}" y2="${f(y1)}" style="stroke:var(--numeral)"
+          stroke-width="${major ? 3 : 1.4}" stroke-linecap="round" opacity="${major ? 1 : .7}"/>`;
+  }
+  // Numerals at r=50, the two end ones 8° in from the end ticks so the
+  // text never sits on a tick.
+  for (const [x, label] of K.marks) {
+    let a = ang(x);
+    if (x === K.min) a += 8; else if (x === K.max) a -= 8;
+    const [lx, ly] = pt(50, a);
+    s += `<text x="${f(lx)}" y="${f(ly + 5.3)}" text-anchor="middle" font-size="15" font-weight="500"
+          style="fill:var(--numeral)" font-family="Public Sans">${label}</text>`;
+  }
+  // Readout window in the free lower sector.
+  const big = R.big;
+  s += `<text x="100" y="161" text-anchor="middle" font-family="Public Sans"
+        font-size="${o.compact ? 25 : 29}" font-weight="700" style="fill:var(--text)">${big}${R.unit ? `<tspan font-size="13" font-weight="600" dx="2" style="fill:var(--mid)">${R.unit}</tspan>` : ""}</text>`;
+  s += `<text x="100" y="178" text-anchor="middle" font-family="Public Sans" font-size="11" font-weight="600"
+        style="fill:${lvl ? `var(--g-${lvl}-txt)` : "var(--mid)"}">${R.sub}</text>`;
+  // Needle (tapered, theme colour). Without a value it is parked at the
+  // stop and greyed out, like a cluster with the ignition off.
+  const a = R.value === null ? A0 - 14 : ang(R.value);
+  const nfill = R.value === null ? "var(--dim)" : "var(--needle)";
+  s += `<g transform="rotate(${f(a)} 100 100)" opacity="${R.value === null ? .55 : 1}">
+     <path data-seg="86,100,178,100" d="M86 97.6 L178 99.3 L178 100.7 L86 102.4 Z" style="fill:${nfill}"/>
+     <path d="M86 97.6 L178 99.3 L178 100.7 L86 102.4 Z" style="fill:${nfill}" opacity=".35" filter="blur(1.6px)"/></g>`;
+  s += `<circle cx="100" cy="100" r="10" style="fill:var(--hub);stroke:url(#chrome-${id})" stroke-width="2.4"/>`;
+  s += `<foreignObject x="86" y="112" width="28" height="24"><div xmlns="http://www.w3.org/1999/xhtml"
+        style="text-align:center;font:18px 'Material Symbols Outlined';color:var(--dim);line-height:24px">${K.icon}</div></foreignObject>`;
+  return s + `</svg>`;
+}
+
+const wide = document.body.classList.contains("wide");
+const segs = Array.from({ length: 10 }, (_, i) => `<i class="${i < 6 ? "on" : ""} ${i === 0 ? "res" : ""}"></i>`).join("");
+const pos = (c) => (100 * (c - 50) / 80).toFixed(1);
+document.getElementById("root").innerHTML = appbar() + `
+<main class="content"><div class="c3">
+  <section class="t fuel">
+    <div class="h"><span class="ms">local_gas_station</span>Zasięg</div>
+    <div><div class="hero">${CAR.fuel.range}<small>km</small></div>
+      <div class="s" style="margin-top:calc(8px*var(--k));font-size:calc(15px*var(--k))">${CAR.fuel.pct} % · ${CAR.fuel.litres} l · do rezerwy 500 km</div></div>
+    <div class="seg">${segs}</div>
+    <div class="row"><span class="s">rezerwa od 8 l</span><span class="pill"><span class="ms">add</span>Tankowanie</span></div>
+  </section>
+  <section class="t media">
+    <div class="art"></div>
+    <div class="meta"><div class="tt">Nocna Autostrada</div><div class="ar">Zespół Testowy</div><div class="bar"><i></i></div></div>
+    <div class="mb play"><span class="ms fill">pause</span></div><div class="mb"><span class="ms">skip_next</span></div>
+  </section>
+  <section class="t">
+    <div class="h"><span class="ms">thermostat</span>Silnik</div>
+    <div class="v">88<small>°C</small></div>
+    <div><div class="scale">${[[12.5, "cold"], [25, "warming"], [25, "ok"], [6.25, "warn"], [31.25, "bad"]].map(([w, z]) =>
+        `<span style="width:${w}%;background:var(--g-${z});opacity:${z === "ok" ? 1 : "var(--zone-off)"}"></span>`).join("")}</div>
+      <div class="mk"><b style="left:${pos(88)}%"></b></div></div>
+  </section>
+  <section class="t ice">
+    <div class="h"><span class="ms">ac_unit</span>Na zewnątrz</div>
+    <div class="v">2<small>°C</small></div>
+    <div class="s">Możliwa gołoledź</div>
+  </section>
+  <section class="t"><div class="h"><span class="ms">speed</span>Spalanie</div>
+    <div class="v">6,2<small>l/100</small></div><div class="s">z 12 tankowań</div></section>
+  <section class="t">
+    <div class="h"><span class="ms">battery_charging_full</span>Akumulator</div>
+    <div class="v">14,1<small>V</small></div><div class="s">Ładowanie w normie</div>
+  </section>
+  <section class="t">
+    <div class="h"><span class="ms">route</span>Dziś</div>
+    <div class="v">47<small>km</small></div><div class="s">3 trasy, 58 min</div>
+  </section>
+  <section class="t">
+    <div class="h"><span class="ms">rainy_snow</span>Pogoda</div>
+    <div class="v">3<small>°C</small></div><div class="s">Deszcz ze śniegiem od 23:00</div>
+  </section>
+  ${wide ? `<section class="t"><div class="h"><span class="ms">smartphone</span>Telefon</div>
+    <div class="v">78<small>%</small></div><div class="s">bateria, sygnał 4/4</div></section>
+  <section class="t"><div class="h"><span class="ms">traffic</span>Utrudnienia</div>
+    <div class="v" style="font-size:calc(24px*var(--k))">brak</div><div class="s">na trasie</div></section>` : ""}
+</div></main>`;
+</script>
+</body></html>

@@ -93,12 +93,17 @@ done
 
 rm -rf /tmp/bcm-chromium-main /tmp/bcm-chromium-small
 
-# Main display — BCM dashboard
+# Main display — BCM dashboard (the touchscreen). Touch flags: no pinch
+# zoom, no overscroll back/forward, no long-press drag & drop. The page
+# itself blocks the context menu / text selection on a long press
+# (components/kiosk_guard.js + themes.css). Chromium keeps only the LAST
+# --disable-features, so every feature goes into the one flag.
 chromium --app=http://localhost:5002 \
     --window-size=${MAIN_W},${MAIN_H} --window-position=0,0 \
     --noerrdialogs --disable-infobars \
-    --disable-features=TranslateUI --no-first-run \
+    --disable-features=TranslateUI,TouchpadOverscrollHistoryNavigation --no-first-run \
     --disable-session-crashed-bubble \
+    --disable-pinch --overscroll-history-navigation=0 --disable-touch-drag-drop \
     --user-data-dir=/tmp/bcm-chromium-main &
 
 # Small display

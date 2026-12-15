@@ -168,6 +168,10 @@
 * trip_fuel_browser_smoke.js: the "Zatankowano" form in headless Chromium at
   1024x600 — fields above the on-screen keyboard, "," key, "Do pełna"
   default, odometer confirmation, POST body. Skipped without playwright.
+* trip_history_browser_smoke.js: the A3 "Dzień" / "Najczęstsze" tabs at
+  1024x600 and 1540x720 (ui_scale 1.0 / 1.2 / 1.4) in all three themes —
+  rows inside the panel, ‹ / "Dziś" requests, "≈" on estimated fuel, server
+  labels never rendered as HTML, module off. Skipped without playwright.
 * weather_alerts_smoke.js: A4 forecast rows from data.weather_forecast in
   all three themes (no values made up from the current temperature), the
   warning strip (escaped, most severe first, updated in place) and the
@@ -193,7 +197,19 @@
 * a1_track_browser_smoke.js: the A1 now-playing card at 1024x600 and
   1540x720 in all three themes follows two different bt_media_title /
   bt_media_artist payloads, one #media-title, stays on A1. Skipped without
-  playwright.
+  playwright;
+* app_order_theme_smoke.js: app.js + components/navbar.js — the A-screen
+  order from /api/config (display.screen_order: normalised, drives the
+  pull-down, the arrows and the NavBar), "A<position>:" titles, and the
+  theme kept in step (a tap updates getTheme() and getConfig().theme; the
+  data push ui_theme from another client is applied, a pending tap is not
+  undone by a stale push, a focused field is not wiped);
+* kiosk_ui_browser_smoke.js: the dashboard in headless Chromium at 1024x600
+  — the Settings theme tile of the active theme highlighted after a tap,
+  re-entry, reload and a server push; no Chromium context menu / selection /
+  image drag on a long press (synthetic events, the CSS, a real CDP long
+  touch) while the pull-down, swipe-up NavBar and taps still work; the
+  NavBar in the screen order. Skipped without playwright.
 """
 
 import json
@@ -463,6 +479,19 @@ def test_refuel_form_in_chromium():
     assert out.endswith("ok"), out
 
 
+@pytest.mark.timeout(200)
+def test_trip_history_in_chromium():
+    """A3 trip history tabs (day view with ‹ › and frequent routes) at
+    1024x600 and 1540x720 in every theme (see the harness)."""
+    res = subprocess.run([NODE, str(JS / "trip_history_browser_smoke.js")],
+                         capture_output=True, text=True, timeout=180)
+    out = res.stdout.strip()
+    if res.returncode == 0 and out.startswith("SKIP:"):
+        pytest.skip(out[5:].strip())
+    assert res.returncode == 0, res.stderr or res.stdout
+    assert out.endswith("ok"), out
+
+
 @pytest.mark.timeout(150)
 def test_weather_alerts_in_chromium():
     """modules.weather_alerts: the A4 strip and the top-bar icon at 1024x600
@@ -551,7 +580,8 @@ def test_call112_in_chromium():
                                      "settings_traccar_smoke.js",
                                      "a1_gauges_smoke.js", "live_screens_smoke.js",
                                      "audio_screen_smoke.js", "knob_focus_smoke.js",
-                                     "splash_reconnect_smoke.js"])
+                                     "splash_reconnect_smoke.js",
+                                     "app_order_theme_smoke.js"])
 def test_screen_harness(harness):
     res = subprocess.run([NODE, str(JS / harness)], capture_output=True, text=True,
                          timeout=60)
@@ -914,3 +944,71 @@ def test_wake_banner_layering_and_wiring():
     edge = int(re.search(r"const EDGE_PX = (\d+);", gestures).group(1))
     assert bottom >= 56 + 12 and bottom > edge, (bottom, edge)
     assert ".stopPropagation(" not in banner
+
+
+@pytest.mark.timeout(150)
+def test_kiosk_ui_in_chromium():
+    """Theme tile highlight, no Chromium long-press UI, the NavBar order
+    (see the harness)."""
+    res = subprocess.run([NODE, str(JS / "kiosk_ui_browser_smoke.js")],
+                         capture_output=True, text=True, timeout=120)
+    out = res.stdout.strip()
+    if res.returncode == 0 and out.startswith("SKIP:"):
+        pytest.skip(out[5:].strip())
+    assert res.returncode == 0, res.stderr or res.stdout
+    assert out.endswith("ok"), out
+
+
+def test_kiosk_guard_wiring_and_css():
+    """The long-press guard loads before everything else, blocks in the
+    capture phase and never touches the touch / pointer events the app's
+    own gestures use; themes.css carries the CSS half."""
+    html = (ROOT / "src/dashboard/web/index.html").read_text(encoding="utf-8")
+    guard_at = html.index("components/kiosk_guard.js")
+    assert guard_at < html.index("/js/websocket.js") < html.index("/js/app.js")
+    guard = (ROOT / "src/dashboard/web/js/components/kiosk_guard.js").read_text(encoding="utf-8")
+    for needle in ('"contextmenu"', '"selectstart"', '"dragstart"', "capture: true"):
+        assert needle in guard, needle
+    for forbidden in ("touchstart", "touchmove", "pointerdown", "stopPropagation"):
+        assert forbidden not in guard.split("*/", 1)[1], forbidden
+    css = (ROOT / "src/dashboard/web/css/themes.css").read_text(encoding="utf-8")
+    block = css[css.index("Kiosk: no browser chrome"):]
+    for needle in ("-webkit-touch-callout: none;", "user-select: none;",
+                   "touch-action: pan-x pan-y;", "overscroll-behavior: none;",
+                   "-webkit-user-drag: none;", "user-select: text;"):
+        assert needle in block, needle
+
+
+def _main_chromium_command(text: str) -> str:
+    """The main-screen Chromium command (port 5002) of a launcher, joined
+    over its backslash-continued lines."""
+    start = text.index("chromium --")
+    while "5002" not in text[start:text.index("\n", text.index("&", start))]:
+        start = text.index("chromium --", start + 1)
+    end = text.index(" &", start)
+    return text[start:end].replace("\\\n", " ")
+
+
+@pytest.mark.parametrize("launcher", ["config/scripts/setup-x86.sh",
+                                      "config/scripts/xinitrc-x86-dual",
+                                      "config/scripts/xinitrc-x86-single"])
+def test_kiosk_chromium_touch_flags(launcher):
+    """The touchscreen kiosk's Chromium: no pinch zoom, no overscroll
+    history navigation, no long-press drag & drop — and ONE
+    --disable-features (Chromium keeps only the last one)."""
+    cmd = _main_chromium_command((ROOT / launcher).read_text(encoding="utf-8"))
+    for flag in ("--disable-pinch", "--overscroll-history-navigation=0",
+                 "--disable-touch-drag-drop"):
+        assert flag in cmd, (launcher, flag)
+    features = re.findall(r"--disable-features=(\S+)", cmd)
+    assert len(features) == 1, features
+    assert set(features[0].split(",")) >= {"TranslateUI", "TouchpadOverscrollHistoryNavigation"}
+
+
+def test_kiosk_service_touch_flags():
+    unit = (ROOT / "config/systemd/bcm-kiosk.service").read_text(encoding="utf-8")
+    for flag in ("--disable-pinch", "--overscroll-history-navigation=0",
+                 "--disable-touch-drag-drop"):
+        assert flag in unit, flag
+    assert len(re.findall(r"--disable-features=", unit)) == 1
+    assert "TouchpadOverscrollHistoryNavigation" in unit
