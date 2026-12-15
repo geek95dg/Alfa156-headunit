@@ -106,6 +106,9 @@
          hold-to-confirm 112 / "Rozłącz" buttons) must precede
          crash_modal.js; dim_overlay.js (window.DimOverlay, the software
          dimming of modules.auto_brightness) precedes app.js too. -->
+    <!-- kiosk_guard.js first: no Chromium context menu / selection /
+         image drag on a long press, from the first touch on. -->
+    <script defer src="/js/components/kiosk_guard.js"></script>
     <script defer src="/js/websocket.js"></script>
     <script defer src="/js/components/splash.js"></script>
     <script defer src="/js/components/gestures.js"></script>

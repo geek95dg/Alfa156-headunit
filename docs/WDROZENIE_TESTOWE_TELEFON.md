@@ -872,7 +872,16 @@ sudo journalctl -u bcm-headunit -b | grep -E 'ENABLED|NOT STARTED'
 ### 9.2 Ekran i Android Auto
 
 - [ ] Zegar w pasku tyka bez dotykania ekranu.
-- [ ] Przeciągnięcie z górnej krawędzi w dół zmienia ekran A1→A2→A3→A4→A1.
+- [ ] Przeciągnięcie z górnej krawędzi w dół zmienia ekran po kolei: główny →
+      Android Auto → **telefon** → podróż → pogoda → serwis → DVR →
+      performance → główny (8 ekranów; telefon to „A3: TELEFON”, wewnętrzne
+      id dalej `a8`; kolejność: `display.screen_order` w `config/local.yaml`).
+      Dolny pasek ikon ma tę samą kolejność.
+- [ ] Długie przytrzymanie palca (tekst, obrazek, pusty obszar) nie otwiera
+      menu Chromium, nie zaznacza tekstu i nie „podnosi” obrazka; dwa palce
+      nie powiększają strony.
+- [ ] Ustawienia → Motyw: podświetla się kafelek wybranego motywu (także po
+      wyjściu z Ustawień, po F5 i po zmianie motywu z telefonu w sieci AP).
 - [ ] Na AA przewijanie listy i przeciąganie mapy działa.
 - [ ] Po „Restartuj AA” (ekran A2 albo Ustawienia) obraz AA wraca sam,
       bez odświeżania strony (F5).

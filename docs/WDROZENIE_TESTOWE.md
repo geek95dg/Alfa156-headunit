@@ -2217,6 +2217,11 @@ Na etapie testów wystarczy Chromium ręcznie:
 chromium --app=http://localhost:5002 --window-size=1024,600 --start-fullscreen
 ```
 
+(Na dotyku dodaj `--disable-pinch --overscroll-history-navigation=0
+--disable-touch-drag-drop`, tak jak `~/.xinitrc` z `setup-x86.sh` — bez
+nich dwa palce powiększają stronę. Menu kontekstowe i zaznaczanie przy
+długim przytrzymaniu blokuje sama strona.)
+
 Pełny kiosk z autologinem, splashem i usługami systemd zostaw na wersję
 docelową — §7–§8 [`WDROZENIE_M910Q.md`](WDROZENIE_M910Q.md).
 

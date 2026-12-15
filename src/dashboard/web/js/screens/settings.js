@@ -3353,7 +3353,11 @@ const Settings = {
         if (type === "speed") body.speed_unit = value;
         else if (type === "temp") body.temp_unit = value;
         try {
-            await fetch("/api/config", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify(body) });
+            const res = await fetch("/api/config", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify(body) });
+            // The unit tiles are highlighted from App.getConfig(), read once
+            // at page load: keep it in step with what the server accepted,
+            // or the old tile stays highlighted (the theme tile bug).
+            if (res && res.ok) Object.assign(App.getConfig(), body);
             App.navigateTo("settings");
         } catch (e) {}
     },
@@ -3818,6 +3822,8 @@ App.registerScreen("settings", (() => {
 
     function render(container, theme, data) {
         const config = App.getConfig();
+        // The theme really applied (see _themeBtn) — not config.theme.
+        const activeTheme = typeof App.getTheme === "function" ? App.getTheme() : theme;
         const t = App.t.bind(App);
         _tetherKey = _tetherKeyOf(data);
         _gpsKey = _gpsKeyOf(data);
@@ -3886,9 +3892,9 @@ App.registerScreen("settings", (() => {
                         <div class="rounded-xl p-3" style="background:var(--card-bg);border:1px solid var(--card-border)">
                             <p class="text-[10px] font-bold uppercase tracking-wider mb-2" style="color:var(--text-dim)">${t("theme")}</p>
                             <div class="flex gap-2">
-                                ${_themeBtn("heritage", "Heritage", config.theme)}
-                                ${_themeBtn("modern", "Modern", config.theme)}
-                                ${_themeBtn("autodelta", "Autodelta", config.theme)}
+                                ${_themeBtn("heritage", "Heritage", activeTheme)}
+                                ${_themeBtn("modern", "Modern", activeTheme)}
+                                ${_themeBtn("autodelta", "Autodelta", activeTheme)}
                             </div>
                             <!-- Skala interfejsu (display.dashboard.ui_scale):
                                  applied live by App.setUiScale, saved to
@@ -4329,13 +4335,31 @@ App.registerScreen("settings", (() => {
         </button>`;
     }
 
-    function _themeBtn(v, label, current) {
-        const isActive = v === current;
-        const style = isActive
+    // The active tile follows App.getTheme() — the theme really applied to
+    // <body> — not App.getConfig().theme: that one was read once from
+    // /api/config at page load and App.setTheme() never touched it, so the
+    // tile of the boot theme ("heritage" in the car) stayed highlighted
+    // after every tap. v is one of the three constants above.
+    function _themeBtnStyle(isActive) {
+        return isActive
             ? `background:var(--color-primary);color:#fff;border:1px solid var(--color-primary)`
             : `background:var(--card-bg);color:var(--text-mid);border:1px solid var(--card-border)`;
-        return `<button class="px-3 py-2 rounded-lg text-xs font-bold hover:opacity-80" style="${style}" onclick="App.setTheme('${v}')">${label}</button>`;
     }
+    function _themeBtn(v, label, current) {
+        const isActive = v === current;
+        return `<button type="button" class="px-3 py-2 rounded-lg text-xs font-bold hover:opacity-80" style="${_themeBtnStyle(isActive)}" data-theme-btn="${v}" aria-pressed="${isActive}" onclick="App.setTheme('${v}')">${label}</button>`;
+    }
+    /** Re-highlight the theme tiles in place (no re-render) — used by App
+     *  when the theme changes from elsewhere while a text field here has
+     *  focus (a re-render would wipe e.g. a half-typed Wi-Fi password). */
+    Settings.syncThemeTiles = function (current) {
+        if (typeof document === "undefined" || !document.querySelectorAll) return;
+        document.querySelectorAll("[data-theme-btn]").forEach((b) => {
+            const isActive = b.getAttribute("data-theme-btn") === current;
+            b.setAttribute("style", _themeBtnStyle(isActive));
+            b.setAttribute("aria-pressed", String(isActive));
+        });
+    };
     // Settings → Motyw → "Skala interfejsu" steps (src/dashboard/ui_scale.py
     // UI_SCALE_PRESETS); the server accepts any value 0.8..1.5.
     const UI_SCALE_STEPS = [0.9, 1.0, 1.1, 1.25, 1.4];

@@ -14,10 +14,12 @@ for i in $(seq 1 90); do
 done
 
 rm -rf /tmp/bcm-chromium-main
+# Touch: no pinch zoom, no overscroll navigation, no long-press drag & drop
+# (one --disable-features: Chromium keeps only the last one).
 chromium --kiosk --noerrdialogs --disable-infobars \
-    --disable-features=TranslateUI --no-first-run --fast \
+    --disable-features=TranslateUI,TouchpadOverscrollHistoryNavigation --no-first-run --fast \
     --disable-session-crashed-bubble --disable-translate \
-    --disable-pinch --overscroll-history-navigation=0 \
+    --disable-pinch --overscroll-history-navigation=0 --disable-touch-drag-drop \
     --user-data-dir=/tmp/bcm-chromium-main \
     http://localhost:5002 &
 

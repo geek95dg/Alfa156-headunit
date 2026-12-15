@@ -90,10 +90,40 @@ function touch(target, x0, y0, x1, y1, dtMs) {
     await App.init();
     assert.strictEqual(App.getCurrentScreen(), "a1");
 
-    // navCycleNext: A1 → A2 → … → A8 → A1 (all eight A-screens)
+    // navCycleNext walks all eight A-screens with the phone (a8) right
+    // after Android Auto (a2) — it used to be the LAST screen — and wraps.
+    assert.deepStrictEqual(Array.from(App.getScreenOrder()), ["a1", "a2", "a8", "a3", "a4", "a5", "a6", "a7"]);
     const seq = [];
     for (let i = 0; i < 8; i++) { App.navCycleNext(); seq.push(App.getCurrentScreen()); }
-    assert.deepStrictEqual(seq, ["a2", "a3", "a4", "a5", "a6", "a7", "a8", "a1"]);
+    assert.deepStrictEqual(seq, ["a2", "a8", "a3", "a4", "a5", "a6", "a7", "a1"]);
+    // Arrow keys / navNext / navPrev follow the same order, no wrap.
+    App.navigateTo("a2"); App.navNext();
+    assert.strictEqual(App.getCurrentScreen(), "a8");
+    assert.strictEqual(App.getNavIndex(), 2);
+    App.navNext();
+    assert.strictEqual(App.getCurrentScreen(), "a3");
+    App.navPrev(); App.navPrev();
+    assert.strictEqual(App.getCurrentScreen(), "a2");
+    App.navigateTo("a7"); App.navNext();
+    assert.strictEqual(App.getCurrentScreen(), "a7");
+    App.navigateTo("a1"); App.navPrev();
+    assert.strictEqual(App.getCurrentScreen(), "a1");
+
+    // Titles: the fixed "A<n>: " of the i18n title is replaced by the
+    // position — the phone is "A3", trip "A4", Settings has no number.
+    assert.strictEqual(App.screenTitle("a8"), "A3: PHONE");
+    assert.strictEqual(App.screenTitle("a3"), "A4: TRIP");
+    assert.strictEqual(App.screenTitle("a1"), "A1: MAIN");
+    assert.strictEqual(App.screenTitle("a7"), "A8: PERFORMANCE");
+    assert.strictEqual(App.screenTitle("settings"), "SETTINGS");
+
+    // The pure order rule: known ids only, first wins, missing appended.
+    const N = (v) => Array.from(App.normalizeScreenOrder(v));
+    assert.deepStrictEqual(N(["a3", "A1", "x", 5, null, "a3", " a2 "]),
+                           ["a3", "a1", "a2", "a8", "a4", "a5", "a6", "a7"]);
+    assert.deepStrictEqual(N("a1,a2"), ["a1", "a2", "a8", "a3", "a4", "a5", "a6", "a7"]);
+    assert.deepStrictEqual(N(undefined), ["a1", "a2", "a8", "a3", "a4", "a5", "a6", "a7"]);
+    assert.strictEqual(N(new Array(1000).fill("a5"))[0], "a5");
 
     // From Settings: back to the last A-screen
     App.navigateTo("a3");
