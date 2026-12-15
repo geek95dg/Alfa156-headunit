@@ -24,13 +24,23 @@
  *              A-pillar tweeters, "Przywróć preset 156" with confirmation;
  *   Zwrotnica  high-pass filter front / rear: frequency and slope;
  *   Głośność   volume at start (mode, value, cap), the VOL+/VOL- step,
+ *              the output mode (JVC (AUX) / wzmacniacz TDA, with a
+ *              confirmation — the EQ restarts) and the limiter selector,
  *              the volume adjust of each source (the playing one marked)
  *              and the reboot button.
+ *
+ * Output mode (GET /api/audio/eq "output_mode", docs § 14.4): in "jvc_aux"
+ * the JVC head unit behind the AUX input has the fader and plays one L/R
+ * line on front and rear, so the fader, the time alignment and the rear
+ * high-pass are shown (values kept for TDA) but disabled, each with a note;
+ * the graph is stereo (no rear section). A switch posts /api/audio/
+ * output_mode through the write queue and reloads the whole state.
  *
  * The rail also carries the automatic preamp value ("Preamp (auto): −3,5
  * dB" — the anti-clipping attenuation, read-only, from GET /api/audio/dsp
  * status; re-read after changes and volume changes; with a short on-screen
- * explanation, no tooltip) and the error line — both visible on every tab.
+ * explanation, no tooltip), the output mode and the peak limiter's state
+ * (read-only lines) and the error line — all visible on every tab.
  * When the effect stages are not in the running graph (audio.dsp_enabled
  * false, or the last-resort fallback) the rail says "Preamp: brak", the
  * "effects now" line is empty, and every tab with DSP controls (Efekty,
@@ -123,6 +133,11 @@ const AudioSettings = {
 
     EQ_URL: "/api/audio/eq",
     DSP_URL: "/api/audio/dsp",
+    OUTPUT_URL: "/api/audio/output_mode",
+    /** Output modes (audio_state.OUTPUT_MODES) and the limiter's "why not"
+     *  words (pipewire_ctrl._limiter_status); everything else is refused. */
+    OUTPUT_MODES: ["jvc_aux", "tda"],
+    LIMITER_REASONS: ["", "off", "missing_plugin", "failed", "no_dsp"],
 
     /** Client whitelists of the JVC-style settings (mirror src/audio/dsp.py).
      *  The server's "choices" are intersected with these, never used as
@@ -144,6 +159,8 @@ const AudioSettings = {
         adjust: [-15, 6],
         // The listening positions that carry a distance / level table.
         tables: ["driver", "passenger", "front_all"],
+        // Peak limiter (audio_state.LIMITER_MODES).
+        limiter: ["auto", "off"],
     },
     /** Discrete settings: key -> the DSP list it is checked against. */
     DISCRETE: {
@@ -152,6 +169,7 @@ const AudioSettings = {
         space_enhance: "space_enhance", hpf_front_hz: "hpf_hz",
         hpf_front_slope: "hpf_slope", hpf_rear_hz: "hpf_hz",
         hpf_rear_slope: "hpf_slope", dta_position: "dta_position",
+        limiter: "limiter",
     },
     /** rear_reason / dsp reason words the screen knows. */
     REASONS: ["", "disabled", "dsp_failed"],
@@ -193,6 +211,7 @@ const AudioSettings = {
                         const res = await fetch(AudioSettings.EQ_URL);
                         const st = await res.json();
                         if (st && typeof st === "object" && !Array.isArray(st)) {
+                            st.output_mode = AudioSettings.validOutputMode(st.output_mode);
                             st.dsp = await AudioSettings._fetchDsp();
                             AudioSettings._state = st;
                         }
@@ -274,6 +293,33 @@ const AudioSettings = {
         return out;
     },
 
+    /** GET /api/audio/eq "output_mode", re-validated. Missing / garbage =
+     *  the legacy TDA layout with everything in BCM (fader, DTA on). */
+    validOutputMode(raw) {
+        const r = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+        const mode = AudioSettings._choice(r.mode, AudioSettings.OUTPUT_MODES, "tda");
+        return {
+            mode,
+            modes: AudioSettings.OUTPUT_MODES.slice(),
+            fader: r.fader !== false,
+            dta: r.dta !== false,
+            channels: r.channels === 4 ? 4 : (r.channels === 2 ? 2 : (mode === "jvc_aux" ? 2 : 4)),
+            volume_cap: AudioSettings._clampInt(r.volume_cap, 0, 100, 25),
+        };
+    },
+
+    /** The limiter part of the DSP status, re-validated; null when absent
+     *  (an older backend: no limiter line). */
+    validLimiter(raw) {
+        if (!raw || typeof raw !== "object") return null;
+        return {
+            mode: AudioSettings._choice(raw.mode, AudioSettings.DSP.limiter, "off"),
+            available: raw.available === true,
+            active: raw.active === true,
+            reason: AudioSettings._choice(raw.reason, AudioSettings.LIMITER_REASONS, "off"),
+        };
+    },
+
     /** The DSP status (computed values), re-validated; null when absent. */
     validStatus(raw) {
         if (!raw || typeof raw !== "object") return null;
@@ -289,6 +335,7 @@ const AudioSettings = {
             attenuation_db: num(raw.attenuation_db, 0, 60),
             source: AudioSettings._choice(raw.source, AudioSettings.DSP.sources, null),
             call_active: raw.call_active === true,
+            limiter: AudioSettings.validLimiter(raw.limiter),
         };
     },
 
@@ -319,6 +366,7 @@ const AudioSettings = {
             hpf_rear_hz: c(r.hpf_rear_hz, D.hpf_hz, 0),
             hpf_rear_slope: c(r.hpf_rear_slope, D.hpf_slope, 12),
             dta_position: c(r.dta_position, D.dta_position, "off"),
+            limiter: c(r.limiter, D.limiter, "off"),
             dta_distances: AudioSettings._table(r.dta_distances, D.dist[0], D.dist[1], 0),
             dta_gains: AudioSettings._table(r.dta_gains, D.gain[0], D.gain[1], 0),
             volume_adjust: volumeAdjust,
@@ -375,10 +423,11 @@ const AudioSettings = {
     // ── requests ──────────────────────────────────────────────────────
 
     /** Queue a POST behind every earlier one (in order). `url` is one of
-     *  EQ_URL / DSP_URL (anything else is refused). Resolves to true on
-     *  success, like _doRequest. */
+     *  EQ_URL / DSP_URL / OUTPUT_URL (anything else means EQ_URL). Resolves
+     *  to true on success, like _doRequest. */
     _request(data, url) {
-        const target = url === AudioSettings.DSP_URL ? AudioSettings.DSP_URL : AudioSettings.EQ_URL;
+        const known = [AudioSettings.DSP_URL, AudioSettings.OUTPUT_URL];
+        const target = known.indexOf(url) !== -1 ? url : AudioSettings.EQ_URL;
         const p = AudioSettings._chain.then(() => AudioSettings._doRequest(data, target));
         AudioSettings._chain = p.catch(() => {});
         return p;
@@ -734,6 +783,45 @@ const AudioSettings = {
         return ok;
     },
 
+    // ── output mode (JVC (AUX) / TDA, /api/audio/output_mode) ─────────
+
+    /** Switch the output mode (after the confirmation). Through the write
+     *  queue like every change; the knob is released first (the slider it
+     *  drove may not exist in the other layout). On success the cached
+     *  state is dropped and everything is loaded and drawn again (channels,
+     *  startup values, the HPF front, the DSP status all change); on a
+     *  failure the old state stays drawn and the rail says so. */
+    async setOutputMode(mode) {
+        if (AudioSettings.OUTPUT_MODES.indexOf(mode) === -1) return false;
+        const st = AudioSettings._state;
+        if (!st) return false;
+        if (typeof KnobFocus !== "undefined" && KnobFocus && KnobFocus.current && KnobFocus.current()) {
+            KnobFocus.release("output mode");
+        }
+        const ok = await AudioSettings._request({ mode }, AudioSettings.OUTPUT_URL);
+        if (!ok) {
+            AudioSettings._error = AudioSettings._t("output_mode_failed", "Nie udało się przełączyć trybu");
+            AudioSettings._showError();
+            return false;
+        }
+        if (AudioSettings._state !== st) return true;   // left / redrawn meanwhile
+        await AudioSettings._reload();
+        return true;
+    },
+
+    /** Re-read everything (the output mode changed: channel layout, HPF,
+     *  startup volume, masks) and redraw. A failed reload keeps the old
+     *  state on screen (never a blank one). */
+    async _reload() {
+        const st = AudioSettings._state;
+        if (!st) return;
+        AudioSettings._state = null;
+        AudioSettings._confirmed = null;
+        await AudioSettings.load();
+        if (!AudioSettings._state) AudioSettings._state = st;
+        AudioSettings._rerender();
+    },
+
     setTab(name) {
         if (AudioSettings.TABS.indexOf(name) === -1) return;
         AudioSettings._tab = name;
@@ -814,6 +902,35 @@ const AudioScreen = (() => {
     function _quad(st) {
         const ch = (st && st.channels && typeof st.channels === "object") ? st.channels : {};
         return ch.active === 4;
+    }
+
+    // ── output mode (JVC (AUX) / TDA) ─────────────────────────────────
+
+    /** The output mode block (validated in load(); a state drawn without
+     *  one — an old backend, a test fixture — is the legacy TDA layout). */
+    function _outMode(st) {
+        return st && st.output_mode && typeof st.output_mode === "object"
+            ? st.output_mode : AudioSettings.validOutputMode(null);
+    }
+    function _jvc(st) { return _outMode(st).mode === "jvc_aux"; }
+    /** Fader / time alignment left to the JVC (masked in BCM, values kept). */
+    function _faderMasked(st) { return _outMode(st).fader === false; }
+    function _dtaMasked(st) { return _outMode(st).dta === false; }
+    function _modeLabel(m) {
+        return m === "jvc_aux" ? _t("output_mode_jvc_aux", "JVC (AUX)") : _t("output_mode_tda", "Wzmacniacz TDA");
+    }
+    function _modeDesc(m) {
+        return m === "jvc_aux"
+            ? _t("output_mode_desc_jvc_aux", "Stereo z przedniego gniazda karty do AUX radia JVC; fader, tył i DTA w JVC")
+            : _t("output_mode_desc_tda", "4 kanały (przód + tył) prosto do wzmacniacza; fader, tył i DTA w BCM");
+    }
+    /** The rail line "Wyjście: JVC (AUX)" / "Wyjście: wzmacniacz TDA" (a
+     *  capitalised word starts lower-case in the middle of the line; an
+     *  acronym such as "JVC" / "TDA amplifier" stays as it is). */
+    function _outputLine(st) {
+        const label = _modeLabel(_outMode(st).mode);
+        const mid = /^[A-ZĄĆĘŁŃÓŚŹŻ][a-ząćęłńóśźż]/.test(label) ? label[0].toLowerCase() + label.slice(1) : label;
+        return `${_t("output_mode_line", "Wyjście")}: ${mid}`;
     }
 
     // ── pieces ────────────────────────────────────────────────────────
@@ -1202,9 +1319,10 @@ const AudioScreen = (() => {
     /** One speaker line: name + computed delay, distance (cm) and level (dB)
      *  as two knob rows (pill between − and +, no slider: the knob and the
      *  buttons are the precise way; the range is 0..610 cm). */
-    function _dtaRow(dsp, sp, delays) {
+    function _dtaRow(dsp, sp, delays, masked) {
         const pos = AudioSettings.dtaTablePos(dsp);
-        const off = _dtaOff(dsp);
+        // Off, or masked by the output mode (values still shown, dimmed).
+        const off = _dtaOff(dsp) || masked === true;
         const dis = off ? " disabled" : "";
         const name = _t(`dta_speaker_${sp}`, sp.toUpperCase());
         const dist = dsp.dta_distances[pos][sp];
@@ -1241,11 +1359,17 @@ const AudioScreen = (() => {
         if (!dsp) return `<p style="${HINT};font-size:15px">${_esc(_dspNote(dsp))}</p>`;
         const delays = AudioSettings.dtaDelaysMs(dsp.dta_distances[AudioSettings.dtaTablePos(dsp)]);
         const posLabel = v => _t(`dta_position_${v}`, v);
-        const off = _dtaOff(dsp);
+        // JVC (AUX) mode: the JVC copies one L/R line to front AND rear, so
+        // per-speaker delays cannot be right — everything shown, disabled.
+        const masked = _dtaMasked(st);
+        const off = _dtaOff(dsp) || masked;
+        const hint = masked
+            ? `<p data-dta-note role="note" style="${HINT};font-size:13px;color:#f59e0b">${_esc(_t("dta_off_jvc", "Tryb JVC (AUX): wyrównanie czasowe wyłączone — JVC gra jeden kanał L/P na przód i tył"))}</p>`
+            : `<p data-dta-hint style="${HINT}">${_esc(_dtaNote(dsp, _quad(st)))}</p>`;
         return `<div data-audio-dta>
                 ${_dspNoteHtml(dsp)}
-                ${_seg("dta_position", dsp.dta_position, posLabel, false, 4)}
-                <p data-dta-hint style="${HINT}">${_esc(_dtaNote(dsp, _quad(st)))}</p>
+                ${_seg("dta_position", dsp.dta_position, posLabel, masked, 4)}
+                ${hint}
                 <div style="display:flex;gap:12px;align-items:flex-start;margin-top:4px">
                     ${_carSvg(dsp)}
                     <div style="flex:1;min-width:0">
@@ -1254,7 +1378,7 @@ const AudioScreen = (() => {
                             <span style="flex:1;text-align:center">${_esc(_t("dta_distance", "Odległość"))}</span>
                             <span style="flex:1;text-align:center">${_esc(_t("dta_gain", "Poziom"))}</span>
                         </div>
-                        ${D.speakers.map(sp => _dtaRow(dsp, sp, delays)).join("")}
+                        ${D.speakers.map(sp => _dtaRow(dsp, sp, delays, masked)).join("")}
                     </div>
                 </div>
                 <div style="display:flex;align-items:center;gap:10px;margin-top:10px">
@@ -1273,7 +1397,9 @@ const AudioScreen = (() => {
     }
 
     function _stagePanel(st, quad, ch) {
-        const faderNote = quad ? "" : (ch.quad_failed === true
+        // JVC (AUX): the fader lives on the JVC (masked in BCM, value kept).
+        const masked = _faderMasked(st);
+        const faderNote = masked ? _t("fader_in_jvc", "Fader ustaw w JVC") : quad ? "" : (ch.quad_failed === true
             ? _t("quad_failed", "Graf 4-kanałowy nie wstał — gra stereo")
             : _t("fader_needs_quad", "Fader przód/tył działa tylko przy 4 kanałach"));
         const cols = _compact() ? "minmax(0,1fr)" : "minmax(0,470px) minmax(0,1fr)";
@@ -1281,7 +1407,7 @@ const AudioScreen = (() => {
                 <section data-audio-channels-card style="${CARD}">
                     <p style="${TITLE}">${_esc(_t("fader", "Fader"))} / ${_esc(_t("balance", "Balans"))}</p>
                     ${_channelsHtml(st)}
-                    ${_cRow("fader", _t("fader", "Fader"), _t("fader_axis", "Tył ↔ Przód"), st.fader, -10, 10, !quad, { fmt: _fader })}
+                    ${_cRow("fader", _t("fader", "Fader"), _t("fader_axis", "Tył ↔ Przód"), st.fader, -10, 10, !quad || masked, { fmt: _fader })}
                     ${faderNote ? `<p data-fader-note style="${HINT}">${_esc(faderNote)}</p>` : ""}
                     ${_cRow("balance", _t("balance", "Balans"), _t("balance_axis", "Lewo ↔ Prawo"), st.balance, -10, 10, false, { fmt: _balance })}
                     ${quad ? _rearHtml(st, ch) : ""}
@@ -1301,21 +1427,26 @@ const AudioScreen = (() => {
     function _xoverPanel(st, quad) {
         const dsp = st.dsp;
         if (!dsp) return `<p style="${HINT};font-size:15px">${_esc(_dspNote(dsp))}</p>`;
-        const pair = (p, title, note) => `<section data-hpf="${p}" style="${CARD}">
+        // JVC (AUX): the card's rear jack is not used — the rear filter is
+        // kept for TDA but disabled; the front one gets the JVC trade-off.
+        const jvc = _jvc(st);
+        const pair = (p, title, note, off) => `<section data-hpf="${p}" style="${CARD}" aria-disabled="${off ? "true" : "false"}">
                 <p style="${TITLE}">${_esc(title)}</p>
-                ${note ? `<p style="${HINT};margin:0 0 4px">${_esc(note)}</p>` : ""}
+                ${note ? `<p data-hpf-note="${p}" style="${HINT};margin:0 0 4px">${_esc(note)}</p>` : ""}
                 <p style="font-size:14px;font-weight:700;margin:8px 0 0;color:var(--text-mid)">${_esc(_t("hpf_freq", "Częstotliwość"))}</p>
-                ${_seg(`hpf_${p}_hz`, dsp[`hpf_${p}_hz`], _hpfLabel, false, 5)}
+                ${_seg(`hpf_${p}_hz`, dsp[`hpf_${p}_hz`], _hpfLabel, off, 5)}
                 <p style="font-size:14px;font-weight:700;margin:12px 0 0;color:var(--text-mid)">${_esc(_t("hpf_slope", "Nachylenie"))}</p>
-                ${_seg(`hpf_${p}_slope`, dsp[`hpf_${p}_slope`], _slopeLabel, dsp[`hpf_${p}_hz`] === 0, 2)}
+                ${_seg(`hpf_${p}_slope`, dsp[`hpf_${p}_slope`], _slopeLabel, off || dsp[`hpf_${p}_hz`] === 0, 2)}
             </section>`;
         // The slope only matters with a filter: greyed out at "Wył.".
         return `${_dspNoteHtml(dsp)}
             <p style="${HINT};font-size:14px;margin:0 0 10px">${_esc(_t("xover_hint", "Odcina najniższy bas, którego głośniki w drzwiach bez subwoofera i tak nie zagrają — mniej stuków boczków. W 156: 50–70 Hz, 12 dB/okt."))}</p>
             <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start">
-                ${pair("front", _t("hpf_front", "Filtr górnoprzepustowy — przód"), "")}
+                ${pair("front", _t("hpf_front", "Filtr górnoprzepustowy — przód"),
+                       jvc ? _t("hpf_front_jvc_hint", "Wył. = pełne pasmo do JVC (HPF w JVC też Wył.). 40–50 Hz: mniej stuków drzwi i przesteru wzmacniacza JVC przy głośnym graniu") : "", false)}
                 ${pair("rear", _t("hpf_rear", "Filtr górnoprzepustowy — tył"),
-                       quad ? "" : _t("hpf_rear_stereo", "Tył gra tylko przy 4 kanałach — ustawienie zostanie zapisane"))}
+                       jvc ? _t("hpf_rear_jvc", "Tryb JVC (AUX): brak osobnego wyjścia tylnego — ustawienie zapisane dla TDA")
+                           : quad ? "" : _t("hpf_rear_stereo", "Tył gra tylko przy 4 kanałach — ustawienie zostanie zapisane"), jvc)}
             </div>`;
     }
 
@@ -1339,7 +1470,45 @@ const AudioScreen = (() => {
                 ${_hRow("startup_volume_max", _t("startup_volume_cap", "Limit (tryb ostatnia)"), "", st.startup_volume_max, 0, 100, false,
                         { fmt: _pct, center: false, dflt: 45 })}
             </div>
-            <p data-startup-hint style="${HINT};margin-top:6px">${_esc(hint)}</p>`;
+            <p data-startup-hint style="${HINT};margin-top:6px">${_esc(hint)}</p>
+            ${_jvc(st) ? `<p data-volume-jvc-hint style="${HINT};margin-top:4px">${_esc(_t("volume_jvc_hint", "JVC ustaw raz (§ 14.4), potem głośność tylko z BCM — zwykle ok. 80 %"))}</p>` : ""}`;
+    }
+
+    function _limiterOpt(v) {
+        return v === "auto" ? _t("limiter_auto", "Auto") : _t("limiter_off_opt", "Wył.");
+    }
+
+    /** "Tryb pracy wyjścia": the two modes (44 px+, aria-pressed), what the
+     *  active one does, the confirmation (hidden until a tap on the other
+     *  mode: the EQ restarts, a short dropout) and the limiter selector
+     *  (/api/audio/dsp, disabled while the effect stages are not live). */
+    function _outputModeHtml(st) {
+        const om = _outMode(st);
+        const btn = m => {
+            const on = m === om.mode;
+            return `<button type="button" class="audio-btn${on ? " is-active" : ""}" data-output-mode="${m}"
+                    aria-pressed="${on ? "true" : "false"}" style="flex:1;min-width:0;font-size:15px;padding:0 8px;min-height:48px;white-space:nowrap">${_esc(_modeLabel(m))}</button>`;
+        };
+        const dsp = st.dsp;
+        const limText = _limiterText(dsp);
+        const limiter = dsp ? `<div style="display:flex;align-items:center;gap:8px;margin-top:4px">
+                <p style="font-size:14px;font-weight:700;margin:6px 0 0;color:var(--text-mid);flex:0 0 auto">${_esc(_t("limiter", "Limiter"))}</p>
+                <div style="flex:1;min-width:0">${_seg("limiter", dsp.limiter, _limiterOpt, !_dspLive(dsp))}</div>
+            </div>
+            <p data-limiter-status style="${HINT};display:${limText ? "block" : "none"}">${_esc(limText)}</p>` : "";
+        // While the confirmation is open it takes the place of the
+        // description and the limiter (the card does not grow).
+        return `<div role="group" aria-label="${_esc(_t("output_mode_title", "Tryb pracy wyjścia"))}" style="display:flex;gap:8px">
+                ${AudioSettings.OUTPUT_MODES.map(btn).join("")}</div>
+            <div data-output-mode-body>
+                <p data-output-mode-desc style="${HINT}">${_esc(_modeDesc(om.mode))}</p>
+                ${limiter}
+            </div>
+            <div data-output-mode-confirm role="alertdialog" style="display:none;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px;padding:8px 10px;border-radius:12px;border:1px solid var(--color-primary)">
+                <p style="flex:1 1 100%;font-size:13px;margin:0;color:var(--text-mid)">${_esc(_t("output_mode_confirm", "Przełączyć tryb? Dźwięk zniknie na chwilę, głośność nie będzie wyższa niż startowa"))}</p>
+                <button type="button" class="audio-btn" data-output-mode-yes style="flex:1;font-size:15px;padding:0 12px;background:var(--color-primary);color:#fff;border-color:var(--color-primary)">${_esc(_t("output_mode_switch", "Przełącz"))}</button>
+                <button type="button" class="audio-btn" data-output-mode-no style="flex:1;font-size:15px;padding:0 12px">${_esc(_t("output_mode_cancel", "Anuluj"))}</button>
+            </div>`;
     }
 
     /** Polish plural of "krok" for a count (1 krok, 2-4 kroki, 5+ kroków;
@@ -1421,11 +1590,17 @@ const AudioScreen = (() => {
                         ${_esc(_t("system_reboot", "Restart komputera"))}
                     </button>
                 </div>
+                ${compact ? "" : `<div style="display:flex;flex-direction:column;gap:14px;min-width:0">`}
                 <section style="${CARD}${compact ? ";grid-column:1 / -1" : ""}">
                     <p style="${TITLE}">${_esc(_t("volume_adjust", "Głośność źródła"))}</p>
                     <p style="${HINT};margin:0">${_esc(_t("volume_adjust_hint", "Wyrównuje ciche i głośne źródła; lepiej ściszać — minus nigdy nie przesteruje"))}</p>
                     ${_adjustHtml(st)}
                 </section>
+                <section data-output-mode-card style="${CARD}${compact ? ";grid-column:1 / -1" : ""}">
+                    <p style="${TITLE}">${_esc(_t("output_mode_title", "Tryb pracy wyjścia"))}</p>
+                    ${_outputModeHtml(st)}
+                </section>
+                ${compact ? "" : "</div>"}
             </div>`;
     }
 
@@ -1460,7 +1635,31 @@ const AudioScreen = (() => {
         if (s && s.attenuation_db > 0) {
             return _t("dsp_preamp_hint_active", "blisko max: korektor ścisza resztę");
         }
+        if (_limiterLive(dsp)) return _t("dsp_preamp_hint_limiter", "auto; szczyty łapie limiter");
         return _t("dsp_preamp_hint_short", "auto, chroni przed przesterem");
+    }
+
+    /** The limiter is (to be) in the graph: wanted, plugin found, the
+     *  effect stages live. */
+    function _limiterLive(dsp) {
+        const l = dsp && dsp.status && dsp.status.limiter;
+        return !!l && l.reason === "" && _dspLive(dsp);
+    }
+
+    /** The rail's limiter line ("" = no line: an older backend). */
+    function _limiterText(dsp) {
+        const l = dsp && dsp.status && dsp.status.limiter;
+        if (!l) return "";
+        if (l.reason === "" && !_dspLive(dsp)) return _t("limiter_no_dsp", "Limiter: brak (efekty wyłączone)");
+        const texts = {
+            "": ["limiter_active", "Limiter: aktywny, sufit −1 dBFS"],
+            off: ["limiter_off", "Limiter: wyłączony"],
+            missing_plugin: ["limiter_missing", "Limiter: brak wtyczki (swh-plugins)"],
+            failed: ["limiter_failed", "Limiter: nie wstał — gra bez niego"],
+            no_dsp: ["limiter_no_dsp", "Limiter: brak (efekty wyłączone)"],
+        };
+        const [k, d] = texts[l.reason] || texts.off;
+        return _t(k, d);
     }
 
     function _railHtml(st, tab) {
@@ -1473,6 +1672,9 @@ const AudioScreen = (() => {
                     <span class="material-symbols-outlined" style="font-size:24px;">${icon}</span>${_esc(_t(key, dflt))}</button>`;
         }).join("");
         const pre = _preampText(st.dsp);
+        // 7": no room in the rail — the mode is on the Głośność card and the
+        // limiter state under its selector there.
+        const lim = _compact() ? "" : _limiterText(st.dsp);
         const railW = _compact() ? 150 : 190;
         return `<div data-audio-rail style="flex:0 0 ${railW}px;width:${railW}px;position:sticky;top:0;display:flex;flex-direction:column;gap:8px">
                 <div role="tablist" aria-orientation="vertical" aria-label="${_esc(_t("audio_tabs", "Ustawienia dźwięku"))}"
@@ -1480,6 +1682,8 @@ const AudioScreen = (() => {
                 <p data-dsp-preamp title="${_esc(_t("dsp_preamp", "Zapas przed przesterowaniem"))} — ${_esc(_t("dsp_preamp_hint", "Liczone automatycznie z ustawień i głośności — nic nie przesteruje"))}"
                    style="font-size:12px;margin:2px 2px 0;color:var(--text-dim);display:${pre ? "block" : "none"}">${_esc(pre)}</p>
                 <p data-dsp-preamp-hint style="font-size:11px;margin:0 2px;color:var(--text-dim);display:${pre && _dspLive(st.dsp) ? "block" : "none"}">${_esc(_preampHint(st.dsp))}</p>
+                <p data-output-mode-line style="font-size:11px;margin:0 2px;color:var(--text-dim);display:${_compact() ? "none" : "block"}">${_esc(_outputLine(st))}</p>
+                <p data-limiter-line style="font-size:11px;margin:0 2px;color:var(--text-dim);display:${lim ? "block" : "none"}">${_esc(lim)}</p>
                 <p data-audio-error role="alert" style="display:${AudioSettings.message() ? "block" : "none"};font-size:14px;font-weight:800;margin:0;color:#ef4444">${_esc(AudioSettings.message())}</p>
                 <button type="button" class="audio-btn" data-audio-nav="settings" style="font-size:14px;width:100%">← ${_esc(_t("back_to_dash", "Wróć"))}</button>
             </div>`;
@@ -1557,7 +1761,7 @@ const AudioScreen = (() => {
             bass: tone("bass", _t("bass", "Bas"), -12, 12, AudioSettings.setBass, false, _db),
             mid: tone("mid", _t("mid", "Środek"), -9, 9, AudioSettings.setMid, false, _midDb),
             treble: tone("treble", _t("treble", "Sopran"), -12, 12, AudioSettings.setTreble, false, _db),
-            fader: tone("fader", _t("fader", "Fader"), -10, 10, AudioSettings.setFader, !quad, _fader),
+            fader: tone("fader", _t("fader", "Fader"), -10, 10, AudioSettings.setFader, !quad || _faderMasked(st), _fader),
             balance: tone("balance", _t("balance", "Balans"), -10, 10, AudioSettings.setBalance, false, _balance),
         };
         // Volume at start / its cap: 1 % a detent, saved through the API
@@ -1593,7 +1797,7 @@ const AudioScreen = (() => {
         if (st.dsp) {
             // The getters read st.dsp at call time (a DTA reset refills it).
             const dsp = () => st.dsp;
-            const off = _dtaOff(st.dsp);
+            const off = _dtaOff(st.dsp) || _dtaMasked(st);
             const pos = () => AudioSettings.dtaTablePos(st.dsp);
             for (const sp of D.speakers) {
                 const name = _t(`dta_speaker_${sp}`, sp.toUpperCase());
@@ -1658,6 +1862,21 @@ const AudioScreen = (() => {
                 if (value !== undefined) AudioSettings.setChoice(key, value);
                 return;
             }
+            // Output mode: a tap on the other mode asks first (Przełącz /
+            // Anuluj); the confirmation names no mode, the tapped one is kept.
+            if (_attr(e.target, "data-output-mode-yes", root)) {
+                const m = _pendingMode;
+                _modeConfirm(null);
+                if (m) AudioSettings.setOutputMode(m);
+                return;
+            }
+            if (_attr(e.target, "data-output-mode-no", root)) { _modeConfirm(null); return; }
+            const om = _attr(e.target, "data-output-mode", root);
+            if (om) {
+                const m = AudioSettings.OUTPUT_MODES.indexOf(om.value) !== -1 ? om.value : null;
+                _modeConfirm(m && m !== _outMode(st).mode ? m : null);
+                return;
+            }
             if (_attr(e.target, "data-dta-reset-yes", root)) { _confirm(false); AudioSettings.dtaReset(); return; }
             if (_attr(e.target, "data-dta-reset-no", root)) { _confirm(false); return; }
             const rs = _attr(e.target, "data-dta-reset", root);
@@ -1704,6 +1923,19 @@ const AudioScreen = (() => {
         if (row && row.style) row.style.opacity = off ? ".45" : "";
     }
 
+    // The mode the output-mode confirmation would switch to (null = closed).
+    let _pendingMode = null;
+
+    /** Show the output-mode confirmation for `mode`, or hide it (null). */
+    function _modeConfirm(mode) {
+        _pendingMode = mode;
+        const root = AudioSettings._root();
+        const box = root && root.querySelector ? root.querySelector("[data-output-mode-confirm]") : null;
+        if (box && box.style) box.style.display = mode ? "flex" : "none";
+        const body = root && root.querySelector ? root.querySelector("[data-output-mode-body]") : null;
+        if (body && body.style) body.style.display = mode ? "none" : "block";
+    }
+
     /** Show / hide the DTA reset confirmation (no timer: it stays until
      *  answered, a tab switch or a redraw). */
     function _confirm(show) {
@@ -1727,6 +1959,7 @@ const AudioScreen = (() => {
             if (p && p.style) p.style.display = t === name ? "block" : "none";
         }
         _confirm(false);
+        _modeConfirm(null);
         // A slider on the hidden tab must not keep the knob.
         if (typeof KnobFocus !== "undefined" && KnobFocus && KnobFocus.current && KnobFocus.current()) {
             KnobFocus.release("tab");
@@ -1813,16 +2046,18 @@ const AudioScreen = (() => {
                 _pressed(root.querySelector(`[data-dsp-opt="${key}:${String(v)}"]`), v === dsp[key]);
             }
         }
-        // HPF "Wył.": the slope does nothing (both biquads parked).
+        // HPF "Wył.": the slope does nothing (both biquads parked). JVC
+        // (AUX): the rear filter stays disabled (no rear output).
+        const jvc = _jvc(st);
         for (const p of ["front", "rear"]) {
             for (const v of AudioSettings.options(`hpf_${p}_slope`)) {
                 const b = root.querySelector(`[data-dsp-opt="hpf_${p}_slope:${String(v)}"]`);
-                if (b) b.disabled = dsp[`hpf_${p}_hz`] === 0;
+                if (b) b.disabled = dsp[`hpf_${p}_hz`] === 0 || (p === "rear" && jvc);
             }
         }
         const driven = all ? null : _driven();
         const pos = AudioSettings.dtaTablePos(dsp);
-        const off = _dtaOff(dsp);
+        const off = _dtaOff(dsp) || _dtaMasked(st);
         for (const sp of D.speakers) {
             for (const [kind, table, fmt] of [["dist", "dta_distances", _cm], ["gain", "dta_gains", _gainDb]]) {
                 const t = `dta_${kind}_${sp}`;
@@ -1881,6 +2116,18 @@ const AudioScreen = (() => {
             preHint.textContent = _preampHint(dsp);
             if (preHint.style) preHint.style.display = preText && _dspLive(dsp) ? "block" : "none";
         }
+        const limText = _limiterText(dsp);
+        const limLine = root.querySelector("[data-limiter-line]");
+        if (limLine) {
+            const railText = _compact() ? "" : limText;
+            limLine.textContent = railText;
+            if (limLine.style) limLine.style.display = railText ? "block" : "none";
+        }
+        const limStatus = root.querySelector("[data-limiter-status]");
+        if (limStatus) {
+            limStatus.textContent = limText;
+            if (limStatus.style) limStatus.style.display = limText ? "block" : "none";
+        }
         const now = root.querySelector("[data-fx-now]");
         if (now) now.textContent = _fxNow(dsp);
         // One note per tab with DSP controls (Efekty, Scena, Zwrotnica,
@@ -1891,6 +2138,11 @@ const AudioScreen = (() => {
             if (note.style) note.style.display = noteText ? "block" : "none";
         }
         if (dsp) {
+            // The limiter selector needs the effect stages in the graph.
+            for (const v of AudioSettings.options("limiter")) {
+                const b = root.querySelector(`[data-dsp-opt="limiter:${v}"]`);
+                if (b) b.disabled = !_dspLive(dsp);
+            }
             const spaceOff = _spaceOff(dsp);
             for (const v of AudioSettings.options("space_enhance")) {
                 const b = root.querySelector(`[data-dsp-opt="space_enhance:${v}"]`);
@@ -1918,6 +2170,7 @@ const AudioScreen = (() => {
     // audio_source / audio_volume): each is applied once when it CHANGES,
     // so a payload tick never fights the slider under the finger.
     let _seenChannels = null;
+    let _seenMode = null;
     let _seenRear = null;
     let _seenSource;
     let _seenVolume;
@@ -1938,6 +2191,14 @@ const AudioScreen = (() => {
             if (hint) hint.textContent = _knobHintText();
         }
         const raw = data.audio_channels;
+        if (raw && typeof raw === "object" && AudioSettings.OUTPUT_MODES.indexOf(raw.output_mode) !== -1
+            && raw.output_mode !== _outMode(st).mode && raw.output_mode !== _seenMode) {
+            // Another client (or the API) switched the output mode: the
+            // layout, filters and masks all change — reload once.
+            _seenMode = raw.output_mode;
+            AudioSettings._reload();
+            return;
+        }
         if (raw && typeof raw === "object") {
             const next = {
                 active: raw.active === 4 ? 4 : 2,

@@ -1924,10 +1924,12 @@ def _audio_channels_summary(value: Any) -> Optional[dict]:
     """``audio.channels`` (PipeWireController.channels_info, published when
     the EQ graph starts or stops) → payload ``audio_channels``: only what the
     Audio screen reads in place — ``active`` (2/4), ``quad_failed``, ``rear_matrix``
-    (True / False / None = not known yet) and a whitelisted ``rear_reason``.
+    (True / False / None = not known yet), a whitelisted ``rear_reason`` and
+    the ``output_mode`` (audio_state.OUTPUT_MODES, anything else = "tda").
     None = never published (no PipeWire controller)."""
     if not isinstance(value, dict):
         return None
+    from src.audio import audio_state as _as
     matrix = value.get("rear_matrix")
     reason = value.get("rear_reason")
     return {
@@ -1936,6 +1938,7 @@ def _audio_channels_summary(value: Any) -> Optional[dict]:
         "rear_matrix": matrix if isinstance(matrix, bool) else None,
         "rear_reason": reason if isinstance(reason, str) and reason in _AUDIO_REAR_REASONS
         else "",
+        "output_mode": _as.valid_output_mode(value.get("output_mode"), _as.LEGACY_MODE),
     }
 
 
@@ -4256,6 +4259,30 @@ class WebViewer:
         def _as_volume(v):
             return v if isinstance(v, int) and not isinstance(v, bool) else None
 
+        def _audio_output_mode(pw) -> dict:
+            """The output mode block of GET /api/audio/eq (validated): the
+            active mode, the choices, what its profile leaves to BCM (fader,
+            time alignment), the channel layout it configures and the volume
+            a switch to it would be capped at — of the active mode here
+            (the UI shows the other mode's cap from a reload after a switch).
+            Legacy (no audio.output_mode) and no controller: "tda", all on."""
+            from src.audio import audio_state as _as
+            cfg = viewer._config
+            mode = _as.valid_output_mode(getattr(pw, "output_mode", None), _as.LEGACY_MODE) \
+                if pw else _as.LEGACY_MODE
+            prof = getattr(pw, "output_profile", None) if pw else None
+            if not isinstance(prof, dict):
+                prof = _as.output_profile(cfg, mode)
+            try:
+                cap = _as.mode_values(cfg, mode)["startup_volume"]
+            except Exception:
+                cap = _as.OUTPUT_PROFILES[mode]["startup_volume"]
+            return {"mode": mode, "modes": list(_as.OUTPUT_MODES),
+                    "fader": prof.get("fader") is not False,
+                    "dta": prof.get("dta") is not False,
+                    "channels": 4 if prof.get("channels") == 4 else 2,
+                    "volume_cap": _as.clamp_int(cap, 0, 100, 25)}
+
         @app.route("/api/audio/eq", methods=["GET"])
         def api_audio_eq_get():
             from src.audio import dsp as _dsp
@@ -4288,6 +4315,7 @@ class WebViewer:
                 "channels": channels if isinstance(channels, dict) else
                 {"configured": 2, "active": 2, "quad_failed": False, "card_profile": ""},
                 "volume": _as_volume(getattr(vol, "volume", None)) if vol else None,
+                "output_mode": _audio_output_mode(pw),
             }
             body.update(_audio_rear_settings(pw))
             body.update(_audio_startup_settings())
@@ -4448,6 +4476,7 @@ class WebViewer:
                 "dta_gain_db": [_dsp.DTA_GAIN_MIN_DB, _dsp.DTA_GAIN_MAX_DB],
                 "volume_adjust_db": [_dsp.VOLUME_ADJUST_MIN_DB, _dsp.VOLUME_ADJUST_MAX_DB],
                 "volume_adjust_sources": list(_dsp.VOLUME_ADJUST_SOURCES),
+                "limiter": ["auto", "off"],
             }
 
         @app.route("/api/audio/dsp", methods=["GET"])
@@ -4491,6 +4520,44 @@ class WebViewer:
             if reset:
                 ok = pw.dta_reset() and ok
             return jsonify({"ok": bool(ok)})
+
+        # --- Output mode: JVC (AUX) / TDA (src/audio/audio_state.py, § 14.4) ---
+
+        @app.route("/api/audio/output_mode", methods=["POST"])
+        def api_audio_output_mode_set():
+            """Switch the output mode live: ``{"mode": "jvc_aux" | "tda"}``.
+
+            The volume controller does it (it clamps the volume to the new
+            mode's start volume first — never louder after a switch); the
+            PipeWire controller alone is the fallback. The EQ child restarts
+            (a short dropout); the change is saved at once."""
+            from src.audio import audio_state as _as
+            data, err = _audio_body()
+            if err:
+                return err
+            mode = _as.valid_output_mode(data.get("mode"))
+            if mode is None:
+                return jsonify({"ok": False, "error": "invalid", "fields": ["mode"]}), 400
+            vol = _get_audio_internal("volume")
+            pw = _get_audio_ctrl()
+            switch = getattr(vol, "switch_output_mode", None) if vol else None
+            if callable(switch):
+                res = switch(mode)
+            elif pw is not None and callable(getattr(pw, "set_output_mode", None)):
+                before = getattr(pw, "output_mode", None)
+                ok = bool(pw.set_output_mode(mode))
+                res = {"mode": getattr(pw, "output_mode", mode) if ok else before,
+                       "changed": ok and before != mode,
+                       "volume": _as_volume(getattr(vol, "volume", None)) if vol else None,
+                       "persisted": bool(getattr(pw, "output_mode_persisted", True))}
+            else:
+                return jsonify({"ok": False, "error": "audio not available"}), 503
+            res = res if isinstance(res, dict) else {}
+            active = _as.valid_output_mode(res.get("mode"), _as.LEGACY_MODE)
+            return jsonify({"ok": active == mode, "mode": active,
+                            "changed": res.get("changed") is True,
+                            "volume": _as_volume(res.get("volume")),
+                            "persisted": res.get("persisted") is not False})
 
         @app.route("/api/audio/volume", methods=["POST"])
         def api_audio_volume_set():

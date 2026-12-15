@@ -30,7 +30,14 @@
 //  - Scena: the reset confirmation opens in place and fits; the car diagram
 //    is drawn;
 //  - a tap on a knob row's value pill focuses it (outline class);
+//  - the rail's "Wyjście: …" and limiter lines inside the rail (10.1"; the
+//    7" rail has no room for them: the limiter state on the Głośność card);
+//  - Głośność: the output-mode confirmation (a tap on the other mode)
+//    opens in place and fits, Anuluj closes it without a POST;
 //  - no page errors.
+// A second fixture runs the JVC (AUX) mode (stereo, fader / DTA / rear HPF
+// masked with notes): 1540x720 at 1.0 and 1.4, 1024x600 at 1.0; the Scena
+// fader note shown.
 "use strict";
 
 const fs = require("fs");
@@ -88,7 +95,15 @@ const AUDIO = {
     channels: { configured: 4, active: 4, quad_failed: false, rear_matrix: true, rear_reason: "" },
     startup_volume: 25, startup_volume_mode: "last", startup_volume_max: 45, volume: 30,
     rear_mode: "ambience", rear_width: 60, rear_delay_ms: 10,
+    output_mode: { mode: "tda", modes: ["jvc_aux", "tda"], fader: true, dta: true, channels: 4, volume_cap: 25 },
 };
+
+// The same in JVC (AUX) mode: stereo, fader / DTA left to the JVC.
+const AUDIO_JVC = Object.assign({}, AUDIO, {
+    channels: { configured: 2, active: 2, quad_failed: false, rear_matrix: null, rear_reason: "" },
+    startup_volume: 55, startup_volume_max: 70,
+    output_mode: { mode: "jvc_aux", modes: ["jvc_aux", "tda"], fader: false, dta: false, channels: 2, volume_cap: 55 },
+});
 
 // GET /api/audio/dsp as web_viewer sends it (widest values: 610 cm, -8 dB).
 const DSP = {
@@ -111,14 +126,17 @@ const DSP = {
         effects_db: { low: 9, mid: 2, high: 4 }, loudness_amount: 1, vol_link_amount: 0,
         peak_db: 12.3, headroom_db: 12.5, attenuation_db: 3.5, source: "bluetooth",
         source_adjust_db: 6, call_active: false, preamp_db: 2.5,
+        limiter: { mode: "auto", available: false, active: false, reason: "missing_plugin",
+                   ceiling_db: -1, drive_db: 4 },
     },
+    limiter: "auto",
     choices: {
         loudness: [0, 1, 2], bass_boost: [0, 1, 2, 3, 4, 5], sound_response: [0, 1, 2, 3],
         sound_lift: ["off", "low", "middle", "high"], space_enhance: ["off", "small", "medium", "large"],
         hpf_hz: [0, 30, 40, 50, 60, 70, 80, 90, 100, 120, 150, 180, 220, 250], hpf_slope: [12, 24],
         dta_position: ["off", "driver", "passenger", "front_all"], dta_car: ["alfa156_sedan"],
         dta_distance_cm: [0, 610], dta_gain_db: [-8, 0], volume_adjust_db: [-15, 6],
-        volume_adjust_sources: ["android_auto", "bluetooth", "fm_radio"],
+        volume_adjust_sources: ["android_auto", "bluetooth", "fm_radio"], limiter: ["auto", "off"],
     },
 };
 
@@ -135,7 +153,7 @@ function stubWebSocket() {
     };
 }
 
-async function open(browser, theme, errors, lang) {
+async function open(browser, theme, errors, lang, audio, modePosts) {
     const ctx = await browser.newContext({ viewport: { width: W, height: H } });
     const page = await ctx.newPage();
     page.on("pageerror", (e) => errors.push(e.message));
@@ -150,12 +168,16 @@ async function open(browser, theme, errors, lang) {
         if (p === "/api/config" && req.method() === "GET") {
             return json({ theme, language: lang, speed_unit: "km/h", temp_unit: "C" });
         }
-        if (p === "/api/audio/eq" && req.method() === "GET") return json(AUDIO);
+        if (p === "/api/audio/eq" && req.method() === "GET") return json(audio);
         if (p === "/api/audio/dsp" && req.method() === "GET") return json(DSP);
         if (p === "/api/i18n/pl") return json(STR.pl);
         if (p === "/api/i18n/en") return json(STR.en);
         if (p === "/api/audio/eq") return json({ ok: false, error: "unavailable" }, 503);
         if (p === "/api/audio/dsp") return json({ ok: true });
+        if (p === "/api/audio/output_mode") {
+            modePosts.push(req.postData());
+            return json({ ok: true, mode: "tda", changed: true, volume: 25, persisted: true });
+        }
         if (p.startsWith("/api/") || p.startsWith("/bt/") || p.startsWith("/aa/")) {
             return json(p === "/api/boot_mode" ? { boot_mode: "cold" } : {});
         }
@@ -216,13 +238,19 @@ function measure(tab) {
         tabsBottom: Math.max(...[...document.querySelectorAll("[data-audio-tab]")].map((b) => b.getBoundingClientRect().bottom)),
         preamp: document.querySelector("[data-dsp-preamp]").textContent.trim(),
         presetLabels: presetBtns.map((b) => b.textContent.trim()),
+        lines: ["[data-output-mode-line]", "[data-limiter-line]"].map((sel) => {
+            const el = document.querySelector(sel);
+            return el ? { ...box(el), text: el.textContent.trim() } : null;
+        }),
     };
 }
 
-async function run(browser, theme, scale, lang) {
+async function run(browser, theme, scale, lang, mode) {
     const errors = [];
+    const modePosts = [];
     const T = STR[lang];
-    const { ctx, page } = await open(browser, theme, errors, lang);
+    const jvc = mode === "jvc_aux";
+    const { ctx, page } = await open(browser, theme, errors, lang, jvc ? AUDIO_JVC : AUDIO, modePosts);
     await page.evaluate((s) => { if (window.BCMRootFont) window.BCMRootFont.setScale(s); }, scale);
     await page.evaluate(() => App.navigateTo("audio"));
     await page.waitForSelector('[data-audio-panel="eq"]');
@@ -232,7 +260,7 @@ async function run(browser, theme, scale, lang) {
         const e = document.querySelector("[data-audio-error]");
         return e && e.style.display === "block";
     }, null, { timeout: 3000 });
-    const tag0 = `${W}x${H} ${theme} ui_scale ${scale} ${lang}`;
+    const tag0 = `${W}x${H} ${theme} ui_scale ${scale} ${lang}${jvc ? " jvc_aux" : ""}`;
     for (const tab of TABS) {
         const tag = `${tag0} tab ${tab}`;
         await page.click(`[data-audio-tab="${tab}"]`);
@@ -253,6 +281,24 @@ async function run(browser, theme, scale, lang) {
         if (g.tabsBottom > bottom + 1) fail(`${tag}: tabs under the nav bar (${g.tabsBottom} > ${bottom})`);
         const pre = `${T.dsp_preamp_auto}: −3${T.decimal_sep}5 dB`;
         if (g.preamp !== pre) fail(`${tag}: preamp text "${g.preamp}", want "${pre}"`);
+        // Rail lines: the output mode and the limiter, inside the rail
+        // (10.1"; the 7" rail has no room: the Głośność card has both).
+        const [outLine, limLine] = g.lines;
+        if (!FITS) {
+            if (g.lines.some((l) => l && l.h > 0)) fail(`${tag}: rail lines on the 7" screen`);
+        } else {
+            const modeName = jvc ? T.output_mode_jvc_aux : T.output_mode_tda;
+            if (!outLine || !outLine.text.startsWith(T.output_mode_line + ":")
+                || outLine.text.slice(-4).toLowerCase() !== modeName.slice(-4).toLowerCase()) {
+                fail(`${tag}: output line "${outLine && outLine.text}"`);
+            }
+            if (!limLine || limLine.text !== T.limiter_missing) fail(`${tag}: limiter line "${limLine && limLine.text}"`);
+            for (const l of g.lines) {
+                if (l.h <= 0 || l.l < g.rail.l - 0.5 || l.r > g.rail.r + 0.5 || l.t < g.rail.t - 0.5 || l.b > g.rail.b + 0.5) {
+                    fail(`${tag}: rail line outside the rail ${JSON.stringify(l)} / ${JSON.stringify(g.rail)}`);
+                }
+            }
+        }
         if (scale === 1 && FITS) {
             if (g.lowest > g.navTop + 1) fail(`${tag}: controls under the nav bar without scrolling (${g.lowest} > ${g.navTop})`);
         } else {
@@ -288,22 +334,65 @@ async function run(browser, theme, scale, lang) {
         if (tab === "stage") {
             const svg = await page.evaluate(() => { const s = document.querySelector("[data-dta-car]"); const b = s.getBoundingClientRect(); return b.width > 100 && b.height > 150; });
             if (!svg) fail(`${tag}: car diagram missing`);
-            await page.click("[data-dta-reset]");
-            const c = await page.evaluate(measure, tab);
-            const conf = await page.evaluate(() => getComputedStyle(document.querySelector("[data-dta-confirm]")).display);
-            if (conf !== "flex") fail(`${tag}: reset confirmation not shown`);
-            if (c.wide.length || c.small.length || c.clipped.length) {
-                fail(`${tag}: confirmation layout: ${[...c.wide, ...c.small, ...c.clipped].slice(0, 4).join(" | ")}`);
+            // JVC (AUX): DTA masked, the reset disabled — nothing to confirm.
+            if (!jvc) {
+                await page.click("[data-dta-reset]");
+                const c = await page.evaluate(measure, tab);
+                const conf = await page.evaluate(() => getComputedStyle(document.querySelector("[data-dta-confirm]")).display);
+                if (conf !== "flex") fail(`${tag}: reset confirmation not shown`);
+                if (c.wide.length || c.small.length || c.clipped.length) {
+                    fail(`${tag}: confirmation layout: ${[...c.wide, ...c.small, ...c.clipped].slice(0, 4).join(" | ")}`);
+                }
+                if (scale === 1 && FITS && c.lowest > c.navTop + 1) fail(`${tag}: confirmation under the nav bar (${c.lowest})`);
+                if (!FITS) {
+                    // Scrolled to the end, the confirmation's buttons are above the nav bar.
+                    await page.evaluate(() => { const m = document.querySelector("main.content-area"); m.scrollTop = m.scrollHeight; });
+                    const e = await page.evaluate(measure, tab);
+                    if (e.lowest > e.navTop + 1) fail(`${tag}: confirmation under the nav bar even scrolled (${e.lowest})`);
+                    await page.evaluate(() => { document.querySelector("main.content-area").scrollTop = 0; });
+                }
+                await page.click("[data-dta-reset-no]");
+            } else {
+                const off = await page.evaluate(() => document.querySelector("[data-dta-reset]").disabled
+                    && document.querySelector('[data-knob-input="fader"]').disabled);
+                if (!off) fail(`${tag}: DTA reset / fader not disabled`);
+                const note = await page.evaluate((t) => [...document.querySelectorAll('[data-audio-panel="stage"] *')]
+                    .some((el) => el.children.length === 0 && el.textContent.trim() === t
+                          && el.getBoundingClientRect().height > 0), T.fader_in_jvc);
+                if (!note) fail(`${tag}: fader note missing`);
             }
-            if (scale === 1 && FITS && c.lowest > c.navTop + 1) fail(`${tag}: confirmation under the nav bar (${c.lowest})`);
-            if (!FITS) {
-                // Scrolled to the end, the confirmation's buttons are above the nav bar.
+        }
+        if (tab === "volume") {
+            // The output-mode confirmation opens in place, fits, Anuluj
+            // closes it without a POST.
+            const status = await page.evaluate(() => {
+                const el = document.querySelector("[data-limiter-status]");
+                return el && el.getBoundingClientRect().height > 0 ? el.textContent.trim() : "";
+            });
+            if (status !== T.limiter_missing) fail(`${tag}: limiter status on the card "${status}"`);
+            const other = jvc ? "tda" : "jvc_aux";
+            await page.click(`[data-output-mode="${other}"]`);
+            const conf = await page.evaluate(() => getComputedStyle(document.querySelector("[data-output-mode-confirm]")).display);
+            if (conf !== "flex") fail(`${tag}: mode confirmation not shown`);
+            if (FITS && scale === 1) {
+                const c = await page.evaluate(measure, tab);
+                if (c.wide.length || c.small.length || c.clipped.length) {
+                    fail(`${tag}: mode confirmation layout: ${[...c.wide, ...c.small, ...c.clipped].slice(0, 4).join(" | ")}`);
+                }
+                if (c.lowest > c.navTop + 1) fail(`${tag}: mode confirmation under the nav bar (${c.lowest})`);
+            } else {
                 await page.evaluate(() => { const m = document.querySelector("main.content-area"); m.scrollTop = m.scrollHeight; });
                 const e = await page.evaluate(measure, tab);
-                if (e.lowest > e.navTop + 1) fail(`${tag}: confirmation under the nav bar even scrolled (${e.lowest})`);
-                await page.evaluate(() => { document.querySelector("main.content-area").scrollTop = 0; });
+                if (e.wide.length || e.small.length || e.clipped.length) {
+                    fail(`${tag}: mode confirmation layout: ${[...e.wide, ...e.small, ...e.clipped].slice(0, 4).join(" | ")}`);
+                }
+                if (e.lowest > e.navTop + 1) fail(`${tag}: mode confirmation under the nav bar even scrolled (${e.lowest})`);
             }
-            await page.click("[data-dta-reset-no]");
+            await page.click("[data-output-mode-no]");
+            const closed = await page.evaluate(() => getComputedStyle(document.querySelector("[data-output-mode-confirm]")).display);
+            if (closed !== "none") fail(`${tag}: mode confirmation not closed`);
+            if (modePosts.length) fail(`${tag}: POST without confirmation`);
+            await page.evaluate(() => { document.querySelector("main.content-area").scrollTop = 0; });
         }
         if (SHOTS) {
             await page.screenshot({ path: path.join(SHOTS, `audio_${W}x${H}_${theme}_${scale}_${lang}_${tab}.png`) });
@@ -327,12 +416,15 @@ async function run(browser, theme, scale, lang) {
             await run(browser, "heritage", 1.4, "pl");
             await run(browser, "modern", 1, "en");
             await run(browser, "autodelta", 1.4, "en");
+            await run(browser, "modern", 1, "pl", "jvc_aux");
+            await run(browser, "heritage", 1.4, "pl", "jvc_aux");
         } else {
             // 7": 1.0 is its profile default, 1.1 the 10.1" one (an owner
             // who picked it in Settings), 1.25 the largest step that fits.
             await run(browser, "heritage", 1.1, "pl");
             await run(browser, "modern", 1, "en");
             await run(browser, "autodelta", 1.25, "en");
+            await run(browser, "modern", 1, "pl", "jvc_aux");
         }
     } finally {
         await browser.close();
