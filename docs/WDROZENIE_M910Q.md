@@ -1863,6 +1863,10 @@ zachowane**: po przełączeniu wartości poprzedniego trybu, które różnią si
 od jego profilu, trafiają do `audio.output_mode_store.<tryb>`
 w `config/local.yaml` i wracają przy powrocie do tego trybu. Fader i DTA
 w trybie JVC są tylko maskowane (zapisane wartości zostają na TDA).
+Zmiana profilu w `config/local.yaml` działa od następnego startu BCM
+także w aktywnym trybie: wartości, których w tym trybie nie zmieniałeś,
+dostają nową wartość profilu (BCM pamięta, co ustawił profil —
+`audio.output_mode_applied_profile`), własne zmiany zostają.
 Głośność startowa w trybie JVC jest wyższa, bo poziom ma iść z BCM,
 a JVC stoi na stałej głośności (kalibracja niżej); `volume_ref_offset_db`
 przesuwa loudness i korekcję z głośnością tak, żeby przy ok. 80 % w BCM
@@ -1921,7 +1925,9 @@ pomiń.
    (do maksimum), potem sprawdź `hw_volume: 100` i pokrętło karty.
 3. BCM na 100 %: wyraźnie głośniej i czysto. Przesterowanie już przy
    niskiej głośności JVC = przeciążone wejście AUX → w `config/local.yaml`
-   `audio.output_profiles.jvc_aux.hw_volume: 85` (ok. −4 dB) i powtórz.
+   `audio.output_profiles.jvc_aux.hw_volume: 85` (ok. −4 dB), restart BCM
+   i powtórz (w logu `profile audio.output_profiles.jvc_aux changed —
+   applied {'hw_volume': 85}`).
 4. Od teraz głośność JVC stoi; poziom tylko z BCM (pokrętło, kierownica,
    telefon), zwykle 60–90 %.
 
@@ -1946,7 +1952,8 @@ Przy gęstym materiale na 100 % możliwe lekkie „pompowanie” — wtedy
 * Instalacja: `sudo apt-get install swh-plugins` (robią to `setup-x86.sh`
   i `apply-fixes.sh`; bez internetu tylko ostrzeżenie), potem restart BCM.
 * Audio → Głośność → „Limiter”: Auto / Wył. (`audio.limiter`, przez
-  `POST /api/audio/dsp`). W pasku po lewej: „Limiter: aktywny, sufit
+  `POST /api/audio/dsp`). W pasku po lewej (na ekranie 7" — pod
+  przełącznikiem „Limiter” na karcie Głośność): „Limiter: aktywny, sufit
   −1 dBFS”, „brak wtyczki (swh-plugins)”, „wyłączony”, „nie wstał — gra
   bez niego” albo „brak (efekty wyłączone)”.
 * BCM szuka wtyczki przy każdym starcie grafu (`LADSPA_PATH`,

@@ -4262,9 +4262,11 @@ class WebViewer:
         def _audio_output_mode(pw) -> dict:
             """The output mode block of GET /api/audio/eq (validated): the
             active mode, the choices, what its profile leaves to BCM (fader,
-            time alignment), the channel layout it configures and the volume
-            a switch to it would be capped at — of the active mode here
-            (the UI shows the other mode's cap from a reload after a switch).
+            time alignment), the channel layout really configured (the
+            controller's: a legacy config without audio.output_mode, e.g.
+            the stereo bench config, or a channels tweak in the mode) and
+            ``volume_cap`` — the active mode's start volume, the cap a
+            switch back to it gets (the user's value, not the profile's).
             Legacy (no audio.output_mode) and no controller: "tda", all on."""
             from src.audio import audio_state as _as
             cfg = viewer._config
@@ -4273,14 +4275,20 @@ class WebViewer:
             prof = getattr(pw, "output_profile", None) if pw else None
             if not isinstance(prof, dict):
                 prof = _as.output_profile(cfg, mode)
+            channels = prof.get("channels")
+            info = getattr(pw, "channels_info", None) if pw else None
+            if isinstance(info, dict) and info.get("configured") in (2, 4):
+                channels = info["configured"]
             try:
-                cap = _as.mode_values(cfg, mode)["startup_volume"]
+                # The active mode's start volume lives in the flat keys
+                # (its store row is removed on the switch).
+                cap = pw.output_start_volume if pw else _as.default_startup_volume(cfg)
             except Exception:
                 cap = _as.OUTPUT_PROFILES[mode]["startup_volume"]
             return {"mode": mode, "modes": list(_as.OUTPUT_MODES),
                     "fader": prof.get("fader") is not False,
                     "dta": prof.get("dta") is not False,
-                    "channels": 4 if prof.get("channels") == 4 else 2,
+                    "channels": 4 if channels == 4 else 2,
                     "volume_cap": _as.clamp_int(cap, 0, 100, 25)}
 
         @app.route("/api/audio/eq", methods=["GET"])

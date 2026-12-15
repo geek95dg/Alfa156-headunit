@@ -65,7 +65,8 @@ from src.audio.audio_state import (
     BALANCE_MAX, BALANCE_MIN, DEFAULT_REAR_DELAY_MS, DEFAULT_REAR_WIDTH, EQ_BANDS,
     FADER_MAX, FADER_MIN, REAR_DELAY_MAX_MS, REAR_DELAY_MIN_MS, REAR_SHELF_FREQ_HZ,
     REAR_WIDTH_MAX, REAR_WIDTH_MIN, TONE_MAX, TONE_MIN, clamp_float, clamp_int,
-    compute_startup_volume, effective_output_mode, fader_balance_gains,
+    compute_startup_volume, default_startup_volume, effective_output_mode,
+    fader_balance_gains,
     load_dsp_settings, output_mode_changes, output_profile, parse_dsp_changes,
     rear_matrix_params, valid_output_mode, valid_rear_mode, validate_custom_gains,
     write_audio_changes,
@@ -2254,6 +2255,13 @@ class PipeWireController:
     def output_profile(self) -> dict[str, Any]:
         """The active mode's profile (a copy)."""
         return dict(self._profile)
+
+    @property
+    def output_start_volume(self) -> int:
+        """The active mode's start volume as the user has it (the flat
+        ``audio.startup_volume``; the profile value only until changed) —
+        also the cap a switch back to this mode gets."""
+        return default_startup_volume(self._config)
 
     def set_output_mode(self, mode: Any) -> bool:
         """Switch the output mode live; True when ``mode`` is active after it.

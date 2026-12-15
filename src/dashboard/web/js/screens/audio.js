@@ -101,6 +101,11 @@ const AudioSettings = {
     // ran — read again before resolving" (see load()).
     _loadP: null,
     _reloadAgain: false,
+    // The output mode last loaded from the backend, or the one a payload
+    // reload was started for (see AudioScreen.update): a payload naming
+    // another mode reloads once — never a reload per tick while a reload
+    // keeps failing, never a remote switch missed after a local one.
+    _seenMode: null,
     // Last failed change (shown in the rail until the next success).
     _error: "",
     // "Applied but not saved" (persisted:false) — kept apart from _error:
@@ -214,6 +219,7 @@ const AudioSettings = {
                             st.output_mode = AudioSettings.validOutputMode(st.output_mode);
                             st.dsp = await AudioSettings._fetchDsp();
                             AudioSettings._state = st;
+                            AudioSettings._seenMode = st.output_mode.mode;
                         }
                     } catch (e) {
                         console.error("[Audio] Load failed:", e);
@@ -806,7 +812,20 @@ const AudioSettings = {
         }
         if (AudioSettings._state !== st) return true;   // left / redrawn meanwhile
         await AudioSettings._reload();
+        AudioSettings._showModeCard();
         return true;
+    },
+
+    /** After a switch the redraw starts at the top of the tab; on the 7"
+     *  screen the mode card is below the fold (and the rail's "Wyjście"
+     *  line hidden): bring the card with the new mode into view (centred:
+     *  clear of the nav bar overlay at the bottom). */
+    _showModeCard() {
+        const root = AudioSettings._root();
+        const card = root && root.querySelector ? root.querySelector("[data-output-mode-card]") : null;
+        if (card && typeof card.scrollIntoView === "function") {
+            try { card.scrollIntoView({ block: "center" }); } catch (e) { /* cosmetic */ }
+        }
     },
 
     /** Re-read everything (the output mode changed: channel layout, HPF,
@@ -919,16 +938,24 @@ const AudioScreen = (() => {
     function _modeLabel(m) {
         return m === "jvc_aux" ? _t("output_mode_jvc_aux", "JVC (AUX)") : _t("output_mode_tda", "Wzmacniacz TDA");
     }
-    function _modeDesc(m) {
-        return m === "jvc_aux"
-            ? _t("output_mode_desc_jvc_aux", "Stereo z przedniego gniazda karty do AUX radia JVC; fader, tył i DTA w JVC")
+    /** A TDA layout configured as stereo (a legacy config without
+     *  audio.output_mode, e.g. the bench one, or a channels tweak): no
+     *  "4 kanały … do wzmacniacza" — the screen says stereo everywhere. */
+    function _tdaStereo(om) { return om.mode === "tda" && om.channels === 2; }
+    function _modeDesc(om) {
+        if (om.mode === "jvc_aux") {
+            return _t("output_mode_desc_jvc_aux", "Stereo z przedniego gniazda karty do AUX radia JVC; fader, tył i DTA w JVC");
+        }
+        return _tdaStereo(om)
+            ? _t("output_mode_desc_stereo", "Stereo (2 kanały, audio.channels: 2) — fader, tył i DTA działają tylko przy 4 kanałach")
             : _t("output_mode_desc_tda", "4 kanały (przód + tył) prosto do wzmacniacza; fader, tył i DTA w BCM");
     }
     /** The rail line "Wyjście: JVC (AUX)" / "Wyjście: wzmacniacz TDA" (a
      *  capitalised word starts lower-case in the middle of the line; an
      *  acronym such as "JVC" / "TDA amplifier" stays as it is). */
     function _outputLine(st) {
-        const label = _modeLabel(_outMode(st).mode);
+        const om = _outMode(st);
+        const label = _tdaStereo(om) ? _t("output_mode_stereo", "stereo (2 kanały)") : _modeLabel(om.mode);
         const mid = /^[A-ZĄĆĘŁŃÓŚŹŻ][a-ząćęłńóśźż]/.test(label) ? label[0].toLowerCase() + label.slice(1) : label;
         return `${_t("output_mode_line", "Wyjście")}: ${mid}`;
     }
@@ -1501,7 +1528,7 @@ const AudioScreen = (() => {
         return `<div role="group" aria-label="${_esc(_t("output_mode_title", "Tryb pracy wyjścia"))}" style="display:flex;gap:8px">
                 ${AudioSettings.OUTPUT_MODES.map(btn).join("")}</div>
             <div data-output-mode-body>
-                <p data-output-mode-desc style="${HINT}">${_esc(_modeDesc(om.mode))}</p>
+                <p data-output-mode-desc style="${HINT}">${_esc(_modeDesc(om))}</p>
                 ${limiter}
             </div>
             <div data-output-mode-confirm role="alertdialog" style="display:none;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px;padding:8px 10px;border-radius:12px;border:1px solid var(--color-primary)">
@@ -2170,7 +2197,6 @@ const AudioScreen = (() => {
     // audio_source / audio_volume): each is applied once when it CHANGES,
     // so a payload tick never fights the slider under the finger.
     let _seenChannels = null;
-    let _seenMode = null;
     let _seenRear = null;
     let _seenSource;
     let _seenVolume;
@@ -2192,10 +2218,10 @@ const AudioScreen = (() => {
         }
         const raw = data.audio_channels;
         if (raw && typeof raw === "object" && AudioSettings.OUTPUT_MODES.indexOf(raw.output_mode) !== -1
-            && raw.output_mode !== _outMode(st).mode && raw.output_mode !== _seenMode) {
+            && raw.output_mode !== _outMode(st).mode && raw.output_mode !== AudioSettings._seenMode) {
             // Another client (or the API) switched the output mode: the
             // layout, filters and masks all change — reload once.
-            _seenMode = raw.output_mode;
+            AudioSettings._seenMode = raw.output_mode;
             AudioSettings._reload();
             return;
         }

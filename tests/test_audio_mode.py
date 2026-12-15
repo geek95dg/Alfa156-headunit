@@ -201,6 +201,7 @@ class TestModeChanges:
                  "audio.limiter": "auto"}
         ch = ast.output_mode_changes(Cfg(dict(TDA_FLAT, **other)), "tda", "jvc_aux")
         allowed = set(ast.MODE_KEYS) | {"output_mode", "output_mode_applied",
+                                        "output_mode_applied_profile",
                                         "output_mode_store", "master_volume"}
         assert set(ch) <= allowed
         assert "master_volume" not in ch                 # no overlay override
@@ -277,6 +278,62 @@ class TestMigrationWithRealConfig:
         reloaded = _bcm(local)
         assert reloaded.get("audio.channels") == 4 and reloaded.get("audio.startup_volume") == 25
         assert ast.ensure_output_mode_applied(reloaded) is None
+
+    @staticmethod
+    def _edit_local(local, fn):
+        raw = yaml.safe_load(local.read_text())
+        fn(raw["audio"])
+        local.write_text(yaml.safe_dump(raw))
+
+    def test_profile_edit_after_the_migration_reaches_the_flat_keys(self, tmp_path):
+        # Calibration § 14.4 step 3 is done AFTER the first start: the
+        # override in local.yaml must reach the active mode on the restart.
+        local = tmp_path / "local.yaml"
+        ast.ensure_output_mode_applied(_bcm(local))
+        assert yaml.safe_load(local.read_text())["audio"]["output_mode_applied_profile"] == \
+            {k: ast.OUTPUT_PROFILES["jvc_aux"][k] for k in ast.MODE_KEYS}
+        self._edit_local(local, lambda a: a.update(
+            output_profiles={"jvc_aux": {"hw_volume": 85}}))
+        cfg = _bcm(local)
+        assert cfg.get("audio.hw_volume") == 100
+        assert ast.ensure_output_mode_applied(cfg) is None          # no mode change
+        assert cfg.get("audio.hw_volume") == 85
+        reloaded = _bcm(local)
+        assert reloaded.get("audio.hw_volume") == 85
+        assert reloaded.get("audio.output_mode_applied_profile")["hw_volume"] == 85
+        assert ast.output_profile_refresh_changes(reloaded, "jvc_aux") == {}
+        # A switch to TDA does not stash the profile value as a user tweak,
+        # and the way back gives the profile value again.
+        assert ast.write_audio_changes(reloaded, ast.output_mode_changes(
+            reloaded, "jvc_aux", "tda")) is True
+        assert "jvc_aux" not in (reloaded.get("audio.output_mode_store") or {})
+        assert reloaded.get("audio.hw_volume") == 100
+        ast.write_audio_changes(reloaded, ast.output_mode_changes(reloaded, "tda", "jvc_aux"))
+        assert reloaded.get("audio.hw_volume") == 85
+
+    def test_profile_edit_keeps_the_users_own_value(self, tmp_path):
+        local = tmp_path / "local.yaml"
+        ast.ensure_output_mode_applied(_bcm(local))
+        self._edit_local(local, lambda a: a.update(
+            startup_volume=60, output_profiles={"jvc_aux": {"startup_volume": 50,
+                                                            "hw_volume": 85}}))
+        cfg = _bcm(local)
+        ast.ensure_output_mode_applied(cfg)
+        assert cfg.get("audio.startup_volume") == 60                # the user's
+        assert cfg.get("audio.hw_volume") == 85                     # the profile's
+
+    def test_profile_edit_without_a_snapshot_uses_the_builtin(self, tmp_path):
+        # An install migrated before the snapshot existed.
+        local = tmp_path / "local.yaml"
+        ast.ensure_output_mode_applied(_bcm(local))
+        self._edit_local(local, lambda a: (
+            a.pop("output_mode_applied_profile"),
+            a.update(output_profiles={"jvc_aux": {"hw_volume": 85}})))
+        cfg = _bcm(local)
+        ast.ensure_output_mode_applied(cfg)
+        assert cfg.get("audio.hw_volume") == 85
+        assert yaml.safe_load(local.read_text())["audio"][
+            "output_mode_applied_profile"]["hw_volume"] == 85
 
     def test_legacy_config_without_the_key_is_untouched(self, tmp_path):
         base = tmp_path / "base.yaml"
@@ -677,6 +734,19 @@ class TestOutputModeApi:
         assert body["mode"] == "tda" and body["volume"] == 25 and env.vol.volume == 25
         again = env.client.post("/api/audio/output_mode", json={"mode": "tda"}).get_json()
         assert again["ok"] is True and again["changed"] is False
+
+    def test_get_eq_reports_the_configured_layout(self, env, monkeypatch):
+        # A legacy stereo config (the bench one: channels 2, no output_mode)
+        # is not "4 kanały": the controller's configured layout is reported.
+        monkeypatch.setattr(env.pw, "_channels_cfg", 2)
+        body = env.client.get("/api/audio/eq").get_json()
+        assert body["output_mode"]["mode"] == "tda"
+        assert body["output_mode"]["channels"] == body["channels"]["configured"] == 2
+
+    def test_volume_cap_is_the_users_start_volume(self, env):
+        # The active mode's tweak sits in the flat key, not in the store.
+        env.pw._config.data["audio.startup_volume"] = 30
+        assert env.client.get("/api/audio/eq").get_json()["output_mode"]["volume_cap"] == 30
 
     @pytest.mark.parametrize("bad", [{"mode": "evil"}, {}, {"mode": 1}, {"mode": "TDA"}])
     def test_post_rejects_garbage(self, env, bad):

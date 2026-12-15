@@ -33,7 +33,9 @@
 //  - the rail's "Wyjście: …" and limiter lines inside the rail (10.1"; the
 //    7" rail has no room for them: the limiter state on the Głośność card);
 //  - Głośność: the output-mode confirmation (a tap on the other mode)
-//    opens in place and fits, Anuluj closes it without a POST;
+//    opens in place and fits, Anuluj closes it without a POST; at 1.0
+//    Przełącz posts once and after the redraw the mode buttons are in view
+//    (on the 7" screen the card is below the fold);
 //  - no page errors.
 // A second fixture runs the JVC (AUX) mode (stereo, fader / DTA / rear HPF
 // masked with notes): 1540x720 at 1.0 and 1.4, 1024x600 at 1.0; the Scena
@@ -392,6 +394,35 @@ async function run(browser, theme, scale, lang, mode) {
             const closed = await page.evaluate(() => getComputedStyle(document.querySelector("[data-output-mode-confirm]")).display);
             if (closed !== "none") fail(`${tag}: mode confirmation not closed`);
             if (modePosts.length) fail(`${tag}: POST without confirmation`);
+            if (scale === 1) {
+                // Przełącz: after the reload and redraw the mode card (the
+                // only place the new mode shows on the 7" screen) is in view.
+                await page.evaluate(() => {
+                    const m = document.querySelector("main.content-area");
+                    m.scrollTop = 0;
+                    m.dataset.beforeSwitch = "1";
+                });
+                await page.click(`[data-output-mode="${other}"]`);
+                await page.click("[data-output-mode-yes]");
+                // The redraw replaces the content area.
+                await page.waitForFunction(() => {
+                    const m = document.querySelector("main.content-area");
+                    return m && !m.dataset.beforeSwitch;
+                }, null, { timeout: 5000 });
+                if (modePosts.length !== 1) fail(`${tag}: switch posted ${modePosts.length} times`);
+                const v = await page.evaluate(() => {
+                    const main = document.querySelector("main.content-area").getBoundingClientRect();
+                    const nav = document.querySelector(".bcm-navbar");
+                    const navTop = window.innerHeight - (nav ? nav.offsetHeight : 0);
+                    const btn = document.querySelector('[data-output-mode][aria-pressed="true"]');
+                    const r = btn ? btn.getBoundingClientRect() : null;
+                    return r ? { t: r.top, b: r.bottom, top: main.top, bottom: Math.min(main.bottom, navTop) } : null;
+                });
+                if (!v || v.t < v.top - 1 || v.b > v.bottom + 1) {
+                    fail(`${tag}: mode buttons out of view after the switch ${JSON.stringify(v)}`);
+                }
+                modePosts.length = 0;
+            }
             await page.evaluate(() => { document.querySelector("main.content-area").scrollTop = 0; });
         }
         if (SHOTS) {

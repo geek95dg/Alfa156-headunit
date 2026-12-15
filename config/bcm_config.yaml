@@ -489,6 +489,8 @@ audio:
   # — w trybie JVC BCM gra ok. 12 dB wyżej przy tej samej głośności w aucie
   # (szacunek, dostrój na ucho). Gdy wejście AUX JVC przesterowuje przy
   # BCM 100 % i płaskim korektorze: jvc_aux.hw_volume: 85 (ok. -4 dB).
+  # Zmiana profilu (np. w config/local.yaml) działa od następnego startu BCM
+  # także w aktywnym trybie — dla wartości, których w nim nie zmieniałeś.
   output_profiles:
     jvc_aux: {channels: 2, hw_volume: 100, hpf_front_hz: 0, hpf_front_slope: 12,
               startup_volume: 55, startup_volume_max: 70,

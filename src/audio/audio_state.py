@@ -189,7 +189,8 @@ _LEGACY_LAYOUT_KEYS = ("channels", "hw_volume")
 PERSISTED_KEYS = ("eq_preset", "eq_custom_gains", "bass", "treble",
                   "fader", "balance", "last_volume",
                   "rear_mode", "rear_width", "rear_delay_ms", "mid") + DSP_KEYS + (
-                  "output_mode", "output_mode_applied", "output_mode_store",
+                  "output_mode", "output_mode_applied", "output_mode_applied_profile",
+                  "output_mode_store",
                   "channels", "hw_volume", "startup_volume", "startup_volume_max",
                   "master_volume")
 
@@ -676,6 +677,36 @@ def mode_values(config: Any, mode: Any) -> dict[str, Any]:
     return vals
 
 
+def _profile_mode_values(config: Any, mode: Any) -> dict[str, Any]:
+    """The MODE_KEYS part of :func:`output_profile` (what ``mode`` sets now)."""
+    prof = output_profile(config, mode)
+    return {k: prof[k] for k in MODE_KEYS}
+
+
+def applied_profile(config: Any, mode: Any) -> dict[str, Any]:
+    """The MODE_KEYS profile values that were written to the flat keys when
+    ``mode`` last became active (``audio.output_mode_applied_profile``,
+    paired with the ``output_mode_applied`` marker).
+
+    A flat value still equal to it is the profile's, not the user's: a later
+    edit of ``audio.output_profiles.<mode>`` replaces it
+    (:func:`output_profile_refresh_changes`) and a switch does not stash it
+    as a tweak. Without a snapshot for ``mode`` (an install from before the
+    snapshot, the first-start migration) the built-in profile stands in."""
+    mode = valid_output_mode(mode, LEGACY_MODE)
+    out = {k: OUTPUT_PROFILES[mode][k] for k in MODE_KEYS}
+    if valid_output_mode(_cfg_get(config, "audio.output_mode_applied")) != mode:
+        return out
+    raw = _cfg_get(config, "audio.output_mode_applied_profile")
+    if isinstance(raw, dict):
+        for key in MODE_KEYS:
+            if key in raw:
+                v = _repair_mode_value(key, raw[key])
+                if v is not None:
+                    out[key] = v
+    return out
+
+
 def _flat_mode_values(config: Any) -> dict[str, Any]:
     """The active (flat) MODE_KEYS values, repaired; None = absent/garbage.
     The startup volume is the one BCM really starts with (an old overlay
@@ -716,11 +747,14 @@ def output_mode_changes(config: Any, old: Any, new: Any, *,
     if new is None or new == old:
         return {}
     prof_old = output_profile(config, old)
+    snap_old = applied_profile(config, old)
     flat = _flat_mode_values(config)
     stash: dict[str, Any] = {}
     for key in MODE_KEYS:
         value = flat[key]
-        if value is None or value == prof_old[key]:
+        # Equal to the profile now, or to the profile value applied when
+        # ``old`` became active (an override edited since): not the user's.
+        if value is None or value == prof_old[key] or value == snap_old[key]:
             continue
         if legacy_layout and key in _LEGACY_LAYOUT_KEYS:
             log.warning("audio.%s: %s in config/local.yaml predates the output modes — "
@@ -736,7 +770,32 @@ def output_mode_changes(config: Any, old: Any, new: Any, *,
     changes["output_mode_store"] = store
     changes["output_mode"] = new
     changes["output_mode_applied"] = new
+    changes["output_mode_applied_profile"] = _profile_mode_values(config, new)
     if "master_volume" in _overlay_audio(config):
+        changes["master_volume"] = changes["startup_volume"]
+    return changes
+
+
+def output_profile_refresh_changes(config: Any, mode: Any) -> dict[str, Any]:
+    """The ``audio.<key>`` writes that carry an edit of
+    ``audio.output_profiles.<mode>`` (e.g. ``jvc_aux.hw_volume: 85`` in
+    local.yaml, calibration § 14.4) into the ACTIVE mode's flat keys.
+
+    A flat MODE_KEY still equal to the value applied with the mode
+    (:func:`applied_profile`) gets the profile's new value; one the user
+    changed in this mode stays. The snapshot is brought up to date (also
+    written once for an install from before it). {} when nothing changes."""
+    mode = valid_output_mode(mode, LEGACY_MODE)
+    prof = _profile_mode_values(config, mode)
+    snap = applied_profile(config, mode)
+    flat = _flat_mode_values(config)
+    changes: dict[str, Any] = {}
+    for key in MODE_KEYS:
+        if prof[key] != snap[key] and (flat[key] is None or flat[key] == snap[key]):
+            changes[key] = prof[key]
+    if _cfg_get(config, "audio.output_mode_applied_profile") != prof:
+        changes["output_mode_applied_profile"] = prof
+    if "startup_volume" in changes and "master_volume" in _overlay_audio(config):
         changes["master_volume"] = changes["startup_volume"]
     return changes
 
@@ -773,6 +832,10 @@ def ensure_output_mode_applied(config: Any, saver: Any = None) -> Optional[tuple
     configured mode. Returns ``(old, new)`` when it changed something, None
     otherwise (legacy config without the key, or already applied).
 
+    With the mode already applied, an edit of ``audio.output_profiles.<mode>``
+    since then is carried into the flat keys the user has not changed in
+    this mode (:func:`output_profile_refresh_changes`; still None).
+
     Called by start_audio BEFORE the PipeWire controller and the startup
     volume read the flat keys. The marker ``audio.output_mode_applied``
     absent = "tda": every install before this feature ran the TDA-style flat
@@ -786,6 +849,16 @@ def ensure_output_mode_applied(config: Any, saver: Any = None) -> Optional[tuple
     raw_applied = _cfg_get(config, "audio.output_mode_applied")
     applied = valid_output_mode(raw_applied, LEGACY_MODE)
     if applied == mode:
+        refresh = output_profile_refresh_changes(config, mode)
+        if refresh:
+            moved = {k: v for k, v in refresh.items() if k in MODE_KEYS}
+            saved = write_audio_changes(config, refresh, saver)
+            if moved:
+                log.info("Audio output mode %s: profile audio.output_profiles.%s changed — "
+                         "applied %s", mode, mode, moved)
+            if not saved:
+                log.warning("Audio output mode %s: profile change applied for this run, "
+                            "but not saved yet", mode)
         return None
     changes = output_mode_changes(config, applied, mode, legacy_layout=raw_applied is None)
     if not changes:

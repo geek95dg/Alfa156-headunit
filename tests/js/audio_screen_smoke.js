@@ -1449,6 +1449,16 @@ const flush = () => new Promise(r => setImmediate(r));
         assert.ok(ho.includes("Wyjście: wzmacniacz TDA"), "no block = legacy TDA");
         assert.ok(/data-limiter-line[^>]*display:none/.test(ho), "no limiter status = no line");
         screen.unmount();
+        // A legacy stereo config (bench: channels 2, no output_mode): the
+        // TDA button stays pressed, but nothing says "4 kanały".
+        const bench = jvcState();
+        bench.output_mode = Audio.validOutputMode(Object.assign({}, tdaOut, { channels: 2 }));
+        const hb = draw(bench).html;
+        assert.ok(hb.includes("Wyjście: stereo (2 kanały)"), "stereo rail line");
+        assert.ok(hb.includes("Stereo (2 kanały, audio.channels: 2)"), "stereo description");
+        assert.ok(!hb.includes("4 kanały (przód + tył)"));
+        assert.ok(/data-output-mode="tda"\s+aria-pressed="true"/.test(hb));
+        screen.unmount();
         await flush();
     }
     {
@@ -1467,6 +1477,33 @@ const flush = () => new Promise(r => setImmediate(r));
         assert.strictEqual(gets.filter(u => u === "/api/audio/eq").length, 1, gets.join());
         assert.strictEqual(Audio._state.output_mode.mode, "jvc_aux");
         assert.ok(c.html.includes("Wyjście: JVC (AUX)"));
+        // A local switch back to TDA, then another remote switch to JVC:
+        // reloaded again (the local switch's load moved the guard along).
+        postStatus = 200;
+        postBody = { ok: true, mode: "tda", changed: true, volume: 25, persisted: true };
+        state = Object.assign(tabState(), { output_mode: Object.assign({}, tdaOut) });
+        const r = c.firstElementChild;
+        r.dispatch("click", { target: r.el("data-output-mode", "tda") });
+        r.dispatch("click", { target: r.querySelector("[data-output-mode-yes]") });
+        for (let i = 0; i < 12; i++) await flush();
+        postBody = null;
+        assert.strictEqual(Audio._state.output_mode.mode, "tda");
+        state = Object.assign(jvcState(), { output_mode: Object.assign({}, jvcOut) });
+        gets.length = 0;
+        screen.update({ audio_channels: { active: 2, output_mode: "jvc_aux" } });
+        for (let i = 0; i < 12; i++) await flush();
+        assert.strictEqual(gets.filter(u => u === "/api/audio/eq").length, 1, gets.join());
+        assert.strictEqual(Audio._state.output_mode.mode, "jvc_aux", "remote switch after a local one");
+        // A reload that fails keeps the old state and is not retried per tick.
+        const okState = state;
+        state = null;
+        gets.length = 0;
+        screen.update({ audio_channels: { active: 4, output_mode: "tda" } });
+        for (let i = 0; i < 12; i++) await flush();
+        screen.update({ audio_channels: { active: 4, output_mode: "tda" } });
+        for (let i = 0; i < 12; i++) await flush();
+        assert.ok(gets.filter(u => u === "/api/audio/eq").length <= 1, gets.join());
+        state = okState;
         screen.unmount();
         await flush();
         assert.strictEqual(clock.pending(), 0);
