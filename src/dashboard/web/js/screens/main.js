@@ -4,10 +4,11 @@
  * Trimmed for the quick-start build: the engine-temp / fuel / oil-pressure /
  * avg-speed / voltage tiles are gone (those modules are off and only rendered
  * zeros). A1 is now the large media card + a tappable equalizer strip, in all
- * three themes, flanked by two narrow vertical bars: fuel level on the left,
- * engine (coolant) temperature on the right — data.a1_gauges, built in
- * web_viewer._a1_gauges(). A bar with no real source is grey "brak danych";
- * it never shows a made-up default.
+ * three themes, flanked by two gauges drawn in the theme's style (heritage
+ * arc with needle, modern ring with icon, autodelta tube): fuel level with
+ * the range in km on the left, engine (coolant) temperature on the right —
+ * data.a1_gauges, built in web_viewer._a1_gauges(). A gauge with no real
+ * source is grey "brak danych"; it never shows a made-up default.
  */
 
 App.registerScreen("a1", (() => {
@@ -15,7 +16,7 @@ App.registerScreen("a1", (() => {
         if (theme === "modern") container.innerHTML = _renderModern(data);
         else if (theme === "autodelta") container.innerHTML = _renderAutodelta(data);
         else container.innerHTML = _renderHeritage(data);
-        _gauges.apply(data);
+        _gauges.apply(data, theme);
     }
 
     function update(data, theme) {
@@ -40,8 +41,8 @@ App.registerScreen("a1", (() => {
         // strip moves smoothly at the display rate instead of jumping.
         _spectrum.setTarget(data.audio_spectrum);
 
-        // Side bars (fuel / engine temperature).
-        _gauges.apply(data);
+        // Side gauges (fuel / engine temperature), drawn in the theme's style.
+        _gauges.apply(data, theme);
     }
 
     function unmount() {
@@ -73,12 +74,12 @@ App.registerScreen("a1", (() => {
         return `<div class="screen-container bg-black text-zinc-100">
             ${AppBar.render("heritage", data)}
             <main class="content-area flex items-center justify-center overflow-hidden px-6 py-4" style="gap:16px">
-                ${_gauges.html("fuel", GAUGE_TK.heritage)}
+                ${_gauges.html("fuel", "heritage")}
                 <div class="a1-media">
                     ${MediaPlayer.renderHeritage(data)}
                     ${_eqStrip({ card: "border-zinc-800 bg-zinc-900/30", label: "text-zinc-500", eqIcon: "text-zinc-600" })}
                 </div>
-                ${_gauges.html("coolant", GAUGE_TK.heritage)}
+                ${_gauges.html("coolant", "heritage")}
             </main>
             ${NavBar.render("heritage", "a1")}
         </div>`;
@@ -88,12 +89,12 @@ App.registerScreen("a1", (() => {
         return `<div class="screen-container text-slate-900">
             ${AppBar.render("modern", data)}
             <main class="content-area flex items-center justify-center overflow-hidden px-6 py-4 bg-gradient-to-br from-slate-50 to-blue-50/30" style="gap:16px">
-                ${_gauges.html("fuel", GAUGE_TK.modern)}
+                ${_gauges.html("fuel", "modern")}
                 <div class="a1-media">
                     ${MediaPlayer.renderModern(data)}
                     ${_eqStrip({ card: "border-slate-100 bg-white shadow-sm", label: "text-slate-400", eqIcon: "text-blue-400" })}
                 </div>
-                ${_gauges.html("coolant", GAUGE_TK.modern)}
+                ${_gauges.html("coolant", "modern")}
             </main>
             ${NavBar.render("modern", "a1")}
         </div>`;
@@ -103,32 +104,49 @@ App.registerScreen("a1", (() => {
         return `<div class="screen-container bg-black text-white">
             ${AppBar.render("autodelta", data)}
             <main class="content-area flex items-center justify-center overflow-hidden px-6 py-4" style="gap:16px">
-                ${_gauges.html("fuel", GAUGE_TK.autodelta)}
+                ${_gauges.html("fuel", "autodelta")}
                 <div class="a1-media">
                     ${MediaPlayer.renderAutodelta(data)}
                     ${_eqStrip({ card: "border-[#222222]", label: "text-gray-500", eqIcon: "text-[#FF5F00]" })}
                 </div>
-                ${_gauges.html("coolant", GAUGE_TK.autodelta)}
+                ${_gauges.html("coolant", "autodelta")}
             </main>
             ${NavBar.render("autodelta", "a1")}
         </div>`;
     }
 
-    // ── Side bars: fuel (left) and engine temperature (right) ─────────────
-    // Theme look as inline styles: the Tailwind CSS is precompiled, so new
-    // utility classes would not exist at runtime.
+    // ── Side gauges: fuel (left) and engine temperature (right) ───────────
+    // One data model (view() → model(): value, min/max, zones, level), three
+    // looks by theme, drawn as inline SVG here (the Tailwind CSS is
+    // precompiled, so the look is inline styles + the a1-gauge*/a1g-*
+    // classes in themes.css):
+    //  - heritage  → "arc":  252° dial like the 156 cluster, zone segments
+    //    on the rim (the active one lit, the rest dimmed), white needle with
+    //    a red hub, E·½·F / 40·85·130;
+    //  - modern    → "ring": 270° ring, fill in the zone colour with a soft
+    //    glow, threshold ticks, inner disc with the icon and the value;
+    //  - autodelta → "tube": rounded glass tube, zone-colour gradient fill
+    //    (a small wave on fuel), scale on the left, zone strip on the right.
+    // The style follows the active theme, also when it changes at runtime
+    // (App re-renders A1; apply(data, theme) rebuilds a gauge whose style
+    // does not match).
     const GAUGE_TK = {
-        heritage:  { track: "rgba(255,255,255,0.07)", border: "#27272a", label: "#71717a",
-                     value: "#e4e4e7" },
-        modern:    { track: "rgba(15,23,42,0.07)", border: "#e2e8f0", label: "#94a3b8",
-                     value: "#0f172a" },
-        autodelta: { track: "#141414", border: "#222222", label: "#6b7280",
-                     value: "#ffffff" },
+        heritage:  { style: "arc", track: "#27272a", tick: "#71717a", mark: "#a1a1aa",
+                     label: "#71717a", value: "#e4e4e7", sub: "#a1a1aa",
+                     needle: "#f4f4f5", hub: "#dc2626" },
+        // Light theme: label / note / range text dark enough (>= 4.5:1).
+        modern:    { style: "ring", track: "rgba(15,23,42,0.08)", tick: "#94a3b8", mark: "#64748b",
+                     label: "#64748b", value: "#0f172a", sub: "#475569",
+                     disc: "#ffffff" },
+        autodelta: { style: "tube", track: "#0c0c0e", border: "#3f3f46", tick: "#52525b",
+                     mark: "#9ca3af", label: "#6b7280", value: "#ffffff", sub: "#9ca3af" },
     };
+    const styleFor = (theme) => (GAUGE_TK[theme] || GAUGE_TK.heritage).style;
+    const tkFor = (theme) => GAUGE_TK[theme] || GAUGE_TK.heritage;
 
     const _gauges = (() => {
-        const NO_DATA = "#52525b";            // grey bar: no source
-        const COOLANT_MIN = 40, COOLANT_MAX = 130;   // bar scale, °C
+        const NO_DATA = "#52525b";            // grey: no source
+        const COOLANT_MIN = 40, COOLANT_MAX = 130;   // gauge scale, °C
         // Colour zones. The backend sends them from config a1_gauges.*
         // (web_viewer.a1_gauge_zones); these are the same defaults, used
         // when the payload has none (old backend) or a nonsense value.
@@ -139,6 +157,7 @@ App.registerScreen("a1", (() => {
         //    red > hot (the A5 card uses the same warn/hot, live.js).
         const FUEL_LOW_DEFAULT = 15, FUEL_AMBER_MARGIN = 12;
         const COOLANT_ZONES = { cold: 60, warming: 80, warn: 100, hot: 105 };
+        const DIM = 0.28;                      // inactive zone segments
         const lowOf = (g) => (g && Number.isFinite(g.reserve_pct) && g.reserve_pct >= 0
                               && g.reserve_pct <= 50 ? g.reserve_pct : FUEL_LOW_DEFAULT);
         const amberOf = (g, low) => (g && Number.isFinite(g.amber_pct) && g.amber_pct >= low
@@ -155,13 +174,28 @@ App.registerScreen("a1", (() => {
 
         const t = (k, d) => (typeof App !== "undefined" && App.t ? App.t(k, d) : d);
 
-        // Pure: payload → what one bar shows. Exported for the node test.
+        // "zasięg ~320 km" under the fuel gauge: web_viewer.a1_fuel_range
+        // computes it (litres left / best consumption figure, 10-km steps);
+        // "· szac." when the litres are a refuel-log estimate or the
+        // consumption only the configured default.
+        function rangeText(g) {
+            const km = g ? g.range_km : null;
+            if (!Number.isFinite(km) || km < 0 || km > 20000) return "";
+            let s = t("a1_range", "zasięg") + " ~" + Math.round(km) + " km";
+            if (g.range_approx === true) s += " · " + t("a1_estimate", "szac.");
+            return s;
+        }
+
+        // Pure: payload → what one gauge shows. Exported for the node test.
         // ``level`` picks the colour token in themes.css (--gauge-<level>):
         // fuel bad|warn|ok, coolant cold|warming|ok|warn|bad; "none" = grey.
+        // ``fill`` is the position on the scale in % (0 = E / 40 °C).
         function view(kind, g) {
             const src = g && typeof g.source === "string" ? g.source : "none";
             if (kind === "fuel") {
                 const pct = g && Number.isFinite(g.pct) ? Math.max(0, Math.min(100, g.pct)) : null;
+                const low = lowOf(g);
+                const amber = amberOf(g, low);
                 if (src === "stale") {
                     // The refuel log cannot tell the km since the last full
                     // fill (no GPS fix for hours, no odometer reading): "?"
@@ -171,13 +205,12 @@ App.registerScreen("a1", (() => {
                     const note = g && g.reason === "no_fill_odometer"
                         ? t("a1_fuel_stale_fill", "licznik przy tankowaniu")
                         : t("a1_fuel_stale", "wpisz licznik");
-                    return { fill: 0, level: "none", value: "?", note, state: "stale" };
+                    return { fill: 0, level: "none", value: "?", note, state: "stale", range: "", low, amber };
                 }
                 if (src === "none" || pct == null) {
-                    return { fill: 0, level: "none", value: "—", note: t("a1_no_data", "brak danych"), state: "none" };
+                    return { fill: 0, level: "none", value: "—", note: t("a1_no_data", "brak danych"),
+                             state: "none", range: "", low, amber };
                 }
-                const low = lowOf(g);
-                const amber = amberOf(g, low);
                 const level = pct < low ? "bad" : pct < amber ? "warn" : "ok";
                 let note = "";
                 if (src === "estimate") {
@@ -187,13 +220,15 @@ App.registerScreen("a1", (() => {
                 if (pct < low && !note) note = t("a1_reserve", "rezerwa");
                 else if (pct < low) note = t("a1_reserve", "rezerwa") + " · " + note;
                 return { fill: pct, level, value: Math.round(pct) + "%", note,
-                         state: pct < low ? "low" : "ok", estimate: src === "estimate", low };
+                         state: pct < low ? "low" : "ok", estimate: src === "estimate", low, amber,
+                         range: rangeText(g) };
             }
             const c = g && Number.isFinite(g.c) ? g.c : null;
-            if (src === "none" || c == null) {
-                return { fill: 0, level: "none", value: "—", note: t("a1_no_data", "brak danych"), state: "none" };
-            }
             const z = zonesOf(g);
+            if (src === "none" || c == null) {
+                return { fill: 0, level: "none", value: "—", note: t("a1_no_data", "brak danych"),
+                         state: "none", zones: z, range: "" };
+            }
             let level, state;
             if (c > z.hot) { level = "bad"; state = "hot"; }
             else if (c > z.warn) { level = "warn"; state = "warm"; }
@@ -211,101 +246,273 @@ App.registerScreen("a1", (() => {
             }
             // Critical is never colour-only: a word (and the pulsing icon).
             // The word alone: "przegrzanie! · wskaźnik · przybl." wrapped to
-            // a third line at 1024x600 and the bar jumped exactly when it
+            // a third line at 1024x600 and the gauge jumped exactly when it
             // turned red; the colour and the icon already say the rest.
             if (level === "bad") note = t("a1_hot", "przegrzanie!");
-            return { fill: coolantPos(c), level, value: Math.round(c) + "°", note, state, zones: z };
+            return { fill: coolantPos(c), level, value: Math.round(c) + "°", note, state, zones: z,
+                     range: "" };
         }
 
-        function html(kind, tk) {
+        // Pure: view → the scale every renderer draws. ``zones`` are
+        // [from, to, level] in scale units, clipped to [min, max];
+        // ``marks`` the three labelled ticks; ``frac`` the value 0..1.
+        function model(kind, v) {
+            const clip = (a) => Math.max(lo, Math.min(hi, a));
+            let lo, hi, zones, marks;
+            if (kind === "fuel") {
+                lo = 0; hi = 100;
+                const low = Number.isFinite(v.low) ? v.low : FUEL_LOW_DEFAULT;
+                const amber = Number.isFinite(v.amber) ? v.amber : low + FUEL_AMBER_MARGIN;
+                zones = [[0, low, "bad"], [low, amber, "warn"], [amber, 100, "ok"]];
+                marks = [[0, "E"], [50, "½"], [100, "F"]];
+            } else {
+                lo = COOLANT_MIN; hi = COOLANT_MAX;
+                const z = v.zones || COOLANT_ZONES;
+                zones = [[lo, z.cold, "cold"], [z.cold, z.warming, "warming"], [z.warming, z.warn, "ok"],
+                         [z.warn, z.hot, "warn"], [z.hot, hi, "bad"]];
+                marks = [[40, "40"], [85, "85"], [130, "130"]];
+            }
+            zones = zones.map(([a, b, k]) => [clip(a), clip(b), k]).filter(([a, b]) => b > a);
+            const frac = Math.max(0, Math.min(1, (Number(v.fill) || 0) / 100));
+            return { min: lo, max: hi, zones, marks, frac, level: v.level };
+        }
+
+        // ── SVG drawing helpers ──────────────────────────────────────────
+        const f1 = (n) => (Math.round(n * 10) / 10).toString();
+        const P = (cx, cy, r, a) => [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+        function arcPath(cx, cy, r, a0, a1) {
+            const [x0, y0] = P(cx, cy, r, a0), [x1, y1] = P(cx, cy, r, a1);
+            return `M${f1(x0)} ${f1(y0)} A${r} ${r} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${f1(x1)} ${f1(y1)}`;
+        }
+        const color = (level) => (level === "none" ? NO_DATA : "var(--gauge-" + level + ")");
+        const frac = (m, x) => (x - m.min) / (m.max - m.min);
+
+        // Arc (heritage): viewBox 144x138, dial centre (90, 86), r 64.
+        const ARC = { cx: 90, cy: 86, r: 64, a0: Math.PI * 0.8, a1: Math.PI * 2.2 };
+        const arcAngle = (f) => ARC.a0 + f * (ARC.a1 - ARC.a0);
+        function arcSvg(kind, m, tk) {
+            const { cx, cy, r } = ARC;
+            let s = `<svg class="a1g-svg" viewBox="18 12 144 138" aria-hidden="true">`;
+            s += `<path d="${arcPath(cx, cy, r, ARC.a0, ARC.a1)}" stroke="${tk.track}" stroke-width="12" fill="none" stroke-linecap="round"/>`;
+            for (const [a, b, k] of m.zones) {
+                const ta = arcAngle(frac(m, a)), tb = arcAngle(frac(m, b));
+                const gap = tb - ta > 0.05 ? 0.015 : 0;
+                s += `<path id="a1-${kind}-zone-${k}" class="a1g-zone a1g-est" d="${arcPath(cx, cy, r, ta + gap, tb - gap)}" fill="none" stroke-width="12" style="stroke:${color(k)};stroke-opacity:${DIM}"/>`;
+            }
+            for (let i = 0; i <= 8; i++) {
+                const a = arcAngle(i / 8);
+                const [x0, y0] = P(cx, cy, r - 11, a), [x1, y1] = P(cx, cy, r - (i % 4 ? 15 : 19), a);
+                s += `<line x1="${f1(x0)}" y1="${f1(y0)}" x2="${f1(x1)}" y2="${f1(y1)}" stroke="${tk.tick}" stroke-width="${i % 4 ? 1 : 2}"/>`;
+            }
+            m.marks.forEach(([x, label], j) => {
+                const a = arcAngle(frac(m, x));
+                const [lx, ly] = j === 1 ? P(cx, cy, r - 32, a) : P(cx, cy, r, a);
+                s += `<text x="${f1(lx)}" y="${f1(j === 1 ? ly + 5 : ly + 21)}" font-size="13" fill="${tk.mark}" text-anchor="middle" font-family="inherit">${label}</text>`;
+            });
+            // Needle drawn along +x, turned by CSS rotate() round the hub
+            // (transition = smooth sweep; off under reduced motion).
+            s += `<g transform="translate(${cx} ${cy})"><g id="a1-${kind}-needle" class="a1g-needle" style="transform:rotate(${f1(arcAngle(0) * 180 / Math.PI)}deg);opacity:0">`
+                + `<line x1="-10" y1="0" x2="${r + 4}" y2="0" stroke="${tk.needle}" stroke-width="3" stroke-linecap="round"/></g>`
+                + `<circle r="6" fill="${tk.hub}" stroke="${tk.needle}" stroke-width="1.5"/></g>`;
+            return s + `</svg>`;
+        }
+
+        // Ring (modern): viewBox 150x136, centre (75, 75), r 56, 270°.
+        const RING = { c: 75, r: 56, a0: -Math.PI * 1.25, span: Math.PI * 1.5, h: 136 };
+        function ringSvg(kind, m, tk) {
+            const { c, r, a0, span } = RING;
+            let s = `<svg class="a1g-svg" viewBox="0 0 150 ${RING.h}" aria-hidden="true">`;
+            s += `<path class="a1g-est" d="${arcPath(c, c, r, a0, a0 + span)}" stroke="${tk.track}" stroke-width="10" fill="none" stroke-linecap="round"/>`;
+            s += `<path id="a1-${kind}-fill" class="a1g-fill" d="${arcPath(c, c, r, a0, a0 + span)}" pathLength="100" fill="none" stroke-width="10" stroke-linecap="round" style="stroke:${NO_DATA};stroke-dasharray:0 100;opacity:0"/>`;
+            for (const [a] of m.zones.slice(1)) {
+                const ang = a0 + frac(m, a) * span;
+                const [x0, y0] = P(c, c, r + 9, ang), [x1, y1] = P(c, c, r + 14, ang);
+                s += `<line x1="${f1(x0)}" y1="${f1(y0)}" x2="${f1(x1)}" y2="${f1(y1)}" stroke="${tk.tick}" stroke-width="2" stroke-linecap="round"/>`;
+            }
+            s += `<circle id="a1-${kind}-disc" cx="${c}" cy="${c}" r="38" fill="${tk.disc}" style="stroke:${NO_DATA};stroke-opacity:.35"/>`;
+            return s + `</svg>`;
+        }
+
+        // Tube (autodelta): drawn for the host's pixel size (viewBox = px),
+        // so the tube keeps its width and takes the column's height.
+        function tubeGeom(w, h) {
+            const tw = Math.round(Math.max(18, Math.min(40, w * 0.3)));
+            const x = Math.round((w - tw) / 2 + 2);
+            return { w, h, tw, x, y: 6, th: Math.max(20, h - 12) };
+        }
+        function tubeSvg(kind, m, tk, w, h) {
+            const g = tubeGeom(w, h);
+            const { tw, x, y, th } = g;
+            const rx = tw / 2;
+            const id = `a1-${kind}-tube`;
+            const yOf = (val) => y + th - frac(m, val) * th;
+            let s = `<svg class="a1g-svg a1g-tube" viewBox="0 0 ${w} ${h}" aria-hidden="true"><defs>`
+                + `<linearGradient id="${id}-gloss" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".35" stop-color="#fff" stop-opacity=".28"/><stop offset=".6" stop-color="#fff" stop-opacity="0"/></linearGradient>`
+                + `<linearGradient id="${id}-grad" x1="0" y1="1" x2="0" y2="0"><stop id="${id}-s0" offset="0" style="stop-color:${NO_DATA};stop-opacity:.55"/><stop id="${id}-s1" offset="1" style="stop-color:${NO_DATA}"/></linearGradient>`
+                + `<clipPath id="${id}-clip"><rect x="${x}" y="${y}" width="${tw}" height="${th}" rx="${rx}"/></clipPath></defs>`;
+            s += `<rect class="a1g-est" x="${x - 3}" y="${y - 3}" width="${tw + 6}" height="${th + 6}" rx="${rx + 3}" fill="${tk.track}" stroke="${tk.border}"/>`;
+            for (const [a, b, k] of m.zones) {
+                const y0 = yOf(b), y1 = yOf(a);
+                s += `<rect id="a1-${kind}-zone-${k}" class="a1g-zone" x="${x + tw + 7}" y="${f1(y0)}" width="3" height="${f1(Math.max(0, y1 - y0))}" rx="1" style="fill:${color(k)};opacity:.45"/>`;
+            }
+            s += `<g clip-path="url(#${id}-clip)">`
+                + `<rect id="a1-${kind}-fill" class="a1g-tubefill" x="${x}" y="${y}" width="${tw}" height="${th}" fill="url(#${id}-grad)" style="transform:scaleY(0)"/>`
+                + (kind === "fuel"
+                    ? `<g id="a1-${kind}-wave" class="a1g-wave" style="transform:translateY(${y + th}px);opacity:0"><path d="M${x} 1 q${f1(tw / 4)} -4 ${f1(tw / 2)} 0 t${f1(tw / 2)} 0 v2 h${-tw} Z" style="fill:${NO_DATA}"/></g>`
+                    : "")
+                + `<rect x="${x}" y="${y}" width="${tw}" height="${th}" fill="url(#${id}-gloss)"/></g>`;
+            // The tube's coolant scale reads 50·90·130 (the dial's 40·85·130
+            // would crowd the bottom end of a tall, thin scale).
+            const marks = kind === "coolant" ? [[50, "50"], [90, "90"], [130, "130"]] : m.marks;
+            for (const [val, label] of marks) {
+                const ty = yOf(val);
+                s += `<line x1="${x - 11}" y1="${f1(ty)}" x2="${x - 4}" y2="${f1(ty)}" stroke="${tk.mark}" stroke-width="1.5"/>`
+                    + `<text x="${x - 14}" y="${f1(ty + 4)}" font-size="11" fill="${tk.mark}" text-anchor="end" font-family="inherit">${label}</text>`;
+            }
+            for (let i = 1; i < 10; i++) {
+                if (i === 5) continue;
+                const ty = y + th * i / 10;
+                s += `<line x1="${x - 8}" y1="${f1(ty)}" x2="${x - 4}" y2="${f1(ty)}" stroke="${tk.tick}"/>`;
+            }
+            return s + `</svg>`;
+        }
+
+        function html(kind, theme) {
+            const tk = tkFor(theme);
+            const style = tk.style;
             const icon = kind === "fuel" ? "local_gas_station" : "device_thermostat";
             const label = kind === "fuel" ? t("a1_fuel", "Paliwo") : t("a1_coolant", "Silnik");
-            // Coolant: ticks at the amber and red thresholds; fuel: the reserve.
-            const tickAt = (id, pos, color, op) =>
-                `<div id="${id}" style="position:absolute;left:0;right:0;bottom:${pos}%;height:1px;background:${color};opacity:${op}"></div>`;
-            const tick = kind === "coolant"
-                ? tickAt("a1-coolant-tick-warn", coolantPos(COOLANT_ZONES.warn), tk.label, ".6")
-                  + tickAt("a1-coolant-tick-hot", coolantPos(COOLANT_ZONES.hot), "var(--gauge-bad, #ef4444)", ".6")
-                : tickAt("a1-fuel-tick", FUEL_LOW_DEFAULT, "var(--gauge-bad, #ef4444)", ".5");
-            // Pixel sizes below are scaled by --ui-k through the a1-gauge*
-            // classes in themes.css (they beat these inline values).
-            return `<div id="a1-${kind}-gauge" class="a1-gauge" data-gauge="${kind}" data-state="none" data-level="none"
-                        style="flex:0 0 52px;width:52px;align-self:stretch;display:flex;flex-direction:column;align-items:center;gap:6px;padding:4px 0">
-                <span id="a1-${kind}-icon" class="material-symbols-outlined a1-gauge-icon" data-base="${tk.label}" style="font-size:20px;color:${tk.label}">${icon}</span>
-                <div class="a1-gauge-label" style="font-size:9px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:${tk.label}">${label}</div>
-                <div class="a1-gauge-track" style="position:relative;flex:1 1 auto;min-height:60px;width:22px;border-radius:11px;overflow:hidden;background:${tk.track};border:1px solid ${tk.border}">
-                    <div id="a1-${kind}-fill"
-                         style="position:absolute;left:0;right:0;bottom:0;height:0%;background:${NO_DATA};transition:height .6s ease,background-color .6s ease"></div>
-                    ${tick}
-                </div>
-                <div id="a1-${kind}-val" class="a1-gauge-val" data-base="${tk.value}" style="font-size:15px;font-weight:700;font-variant-numeric:tabular-nums;color:${tk.value}">—</div>
-                <div id="a1-${kind}-note" class="a1-gauge-note" data-base="${tk.label}" style="font-size:9px;line-height:1.1;text-align:center;min-height:20px;color:${tk.label}"></div>
-            </div>`;
+            const iconEl = `<span id="a1-${kind}-icon" class="material-symbols-outlined a1-gauge-icon" data-base="${tk.label}" style="color:${tk.label}">${icon}</span>`;
+            const labelEl = `<div class="a1-gauge-label" style="color:${tk.label}">${label}</div>`;
+            const valEl = `<div id="a1-${kind}-val" class="a1-gauge-val" data-base="${tk.value}" style="color:${tk.value}">—</div>`;
+            // Fixed-height note and range boxes: a text that changes length
+            // never moves the dial (both gauges stay aligned).
+            // The range first, right under the label (an empty note would
+            // otherwise leave a gap above it).
+            const tail = `<div id="a1-${kind}-range" class="a1-gauge-range" style="color:${tk.sub}"></div>`
+                + `<div id="a1-${kind}-note" class="a1-gauge-note" data-base="${tk.label}" style="color:${tk.label}"></div>`;
+            const dial = `<div id="a1-${kind}-dial" class="a1-gauge-dial" data-key=""></div>`;
+            let body;
+            if (style === "ring") {
+                body = `<div class="a1-gauge-ringwrap">${dial}<div class="a1-gauge-center">${iconEl}${valEl}</div></div>`
+                    + labelEl + tail;
+            } else if (style === "tube") {
+                body = iconEl + dial + valEl + labelEl + tail;
+            } else {
+                body = dial + valEl + `<div class="a1-gauge-head">${iconEl}${labelEl}</div>` + tail;
+            }
+            return `<div id="a1-${kind}-gauge" class="a1-gauge a1-gauge--${style}" data-gauge="${kind}" data-style="${style}" data-theme-of="${theme || "heritage"}" data-state="none" data-level="none">${body}</div>`;
         }
 
-        // Colour one element: the level's text token, or its theme colour.
-        function _paint(id, color) {
-            const e = document.getElementById(id);
+        // Write a style property / attribute only when it changes (the
+        // payload comes several times a second).
+        function _css(e, prop, val) {
             if (!e) return;
-            const c = color || e.getAttribute("data-base") || "";
-            if (e.getAttribute("data-color") !== c) {
-                e.style.color = c;
-                e.setAttribute("data-color", c);
+            const k = "data-s-" + prop;
+            if (e.getAttribute(k) !== val) {
+                e.style[prop] = val;
+                e.setAttribute(k, val);
             }
         }
+        function _attr(e, k, val) {
+            if (e && e.getAttribute(k) !== val) e.setAttribute(k, val);
+        }
+        const byId = (id) => document.getElementById(id);
 
-        function _set(kind, v) {
-            const root = document.getElementById("a1-" + kind + "-gauge");
-            const fill = document.getElementById("a1-" + kind + "-fill");
-            if (!root || !fill) return;
-            const h = v.fill.toFixed(1) + "%";
-            if (fill.style.height !== h) fill.style.height = h;
-            // Colours are CSS tokens per theme (themes.css --gauge-*), so the
-            // light "modern" theme gets darker, readable text variants.
-            const color = v.level === "none" ? NO_DATA : "var(--gauge-" + v.level + ")";
-            if (fill.getAttribute("data-color") !== color) {
-                fill.style.backgroundColor = color;
-                fill.setAttribute("data-color", color);
+        // Colour one text element: the level's text token, or its theme colour.
+        function _paint(id, c) {
+            const e = byId(id);
+            if (e) _css(e, "color", c || e.getAttribute("data-base") || "");
+        }
+
+        function _dial(kind, style, m, tk) {
+            const host = byId("a1-" + kind + "-dial");
+            if (!host) return null;
+            let w = 0, h = 0;
+            if (style === "tube") {
+                w = Math.round(host.clientWidth || 0) || 80;
+                h = Math.round(host.clientHeight || 0) || 300;
             }
-            // The estimate (a guess, not a reading): slightly transparent and
-            // a dashed track — still clearly coloured.
-            const op = v.estimate ? "0.85" : "1";
-            if (fill.style.opacity !== op) fill.style.opacity = op;
-            const track = fill.parentElement;
-            const bs = v.estimate ? "dashed" : "solid";
-            if (track && track.style && track.style.borderStyle !== bs) track.style.borderStyle = bs;
-            if (root.getAttribute("data-state") !== v.state) root.setAttribute("data-state", v.state);
-            if (root.getAttribute("data-level") !== v.level) root.setAttribute("data-level", v.level);
+            const key = style + "|" + m.zones.map((z) => z.join(":")).join(",") + "|" + w + "x" + h;
+            if (host.getAttribute("data-key") !== key) {
+                host.innerHTML = style === "ring" ? ringSvg(kind, m, tk)
+                    : style === "tube" ? tubeSvg(kind, m, tk, w, h) : arcSvg(kind, m, tk);
+                host.setAttribute("data-key", key);
+            }
+            return { w, h };
+        }
+
+        function _set(kind, v, theme) {
+            let root = byId("a1-" + kind + "-gauge");
+            if (!root) return;
+            // Runtime theme switch without a re-render: rebuild this gauge.
+            if (theme && root.getAttribute("data-theme-of") !== theme && GAUGE_TK[theme]
+                    && "outerHTML" in root && root.parentNode) {
+                root.outerHTML = html(kind, theme);
+                root = byId("a1-" + kind + "-gauge");
+                if (!root) return;
+            }
+            const tk = tkFor(root.getAttribute("data-theme-of"));
+            const style = tk.style;
+            const m = model(kind, v);
+            const size = _dial(kind, style, m, tk);
+            const col = color(v.level);
+            const none = v.level === "none";
+            // Zone segments: the active one lit, the rest dimmed.
+            for (const [, , k] of m.zones) {
+                const z = byId("a1-" + kind + "-zone-" + k);
+                if (style === "arc") _css(z, "strokeOpacity", k === v.level ? "1" : String(DIM));
+                else if (style === "tube") _css(z, "opacity", k === v.level ? "1" : "0.45");
+            }
+            if (style === "arc") {
+                const needle = byId("a1-" + kind + "-needle");
+                _css(needle, "transform", "rotate(" + f1(arcAngle(m.frac) * 180 / Math.PI) + "deg)");
+                // No source: no needle at all — parked at E it would read "empty".
+                _css(needle, "opacity", none ? "0" : v.estimate ? "0.85" : "1");
+            } else if (style === "ring") {
+                const fill = byId("a1-" + kind + "-fill");
+                _css(fill, "strokeDasharray", f1(Math.max(0.5, m.frac * 100)) + " 100");
+                _css(fill, "stroke", col);
+                _css(fill, "opacity", none ? "0" : v.estimate ? "0.85" : "1");
+                _css(fill, "filter", none ? "none" : "drop-shadow(0 0 4px " + col + ")");
+                _css(byId("a1-" + kind + "-disc"), "stroke", col);
+            } else if (style === "tube") {
+                const g = tubeGeom(size.w, size.h);
+                _css(byId("a1-" + kind + "-fill"), "transform", "scaleY(" + m.frac.toFixed(3) + ")");
+                _css(byId("a1-" + kind + "-fill"), "opacity", v.estimate ? "0.85" : "1");
+                _css(byId("a1-" + kind + "-tube-s0"), "stopColor", col);
+                _css(byId("a1-" + kind + "-tube-s1"), "stopColor", col);
+                const wave = byId("a1-" + kind + "-wave");
+                if (wave) {
+                    _css(wave, "transform", "translateY(" + f1(g.y + g.th * (1 - m.frac) - 1) + "px)");
+                    _css(wave, "opacity", none || m.frac < 0.02 || m.frac > 0.98 ? "0" : "1");
+                    _css(wave.firstElementChild || wave.firstChild, "fill", col);
+                }
+            }
+            _attr(root, "data-state", v.state);
+            _attr(root, "data-level", v.level);
+            // The estimate (a guess, not a reading): dashed outline/rim.
+            _attr(root, "data-estimate", v.estimate ? "1" : "0");
             // Icon always in the level colour; value and note only when it
             // matters (amber / red), so a normal reading stays calm.
-            const txt = v.level === "none" ? "" : "var(--gauge-" + v.level + "-text)";
+            const txt = none ? "" : "var(--gauge-" + v.level + "-text)";
             const alert = v.level === "warn" || v.level === "bad";
             _paint("a1-" + kind + "-icon", txt);
             _paint("a1-" + kind + "-val", alert ? txt : "");
             _paint("a1-" + kind + "-note", alert ? txt : "");
-            if (kind === "fuel" && Number.isFinite(v.low)) {
-                const tick = document.getElementById("a1-fuel-tick");
-                const b = v.low + "%";
-                if (tick && tick.style.bottom !== b) tick.style.bottom = b;
-            }
-            if (kind === "coolant" && v.zones) {
-                for (const k of ["warn", "hot"]) {
-                    const tick = document.getElementById("a1-coolant-tick-" + k);
-                    const b = coolantPos(v.zones[k]).toFixed(1) + "%";
-                    if (tick && tick.style.bottom !== b) tick.style.bottom = b;
-                }
-            }
             _updateEl("a1-" + kind + "-val", v.value);
             _updateEl("a1-" + kind + "-note", v.note);
+            _updateEl("a1-" + kind + "-range", v.range || "");
         }
 
-        function apply(data) {
+        function apply(data, theme) {
             const g = data && typeof data.a1_gauges === "object" && data.a1_gauges ? data.a1_gauges : {};
-            _set("fuel", view("fuel", g.fuel));
-            _set("coolant", view("coolant", g.coolant));
+            _set("fuel", view("fuel", g.fuel), theme);
+            _set("coolant", view("coolant", g.coolant), theme);
         }
 
-        return { html, apply, view, COOLANT_ZONES, FUEL_LOW_DEFAULT, FUEL_AMBER_MARGIN };
+        return { html, apply, view, model, styleFor, arcAngle, tubeGeom,
+                 COOLANT_ZONES, FUEL_LOW_DEFAULT, FUEL_AMBER_MARGIN };
     })();
 
     // ── Spectrum strip renderer ────────────────────────────────────────────

@@ -183,28 +183,86 @@ header [data-bind="bar_left"], header [data-bind="bar_right"] { max-width: 34vw;
     .a1-media > .a1-eq { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
     .a1-media > .a1-eq canvas { flex: 1 1 0; height: 0 !important; min-height: calc(44px * var(--ui-k, 1)); }
 }
-/* A1 side gauges (fuel / engine temperature): px literals scaled by k. */
-.a1-gauge { flex: 0 0 calc(52px * var(--ui-k, 1)) !important; width: calc(52px * var(--ui-k, 1)) !important; }
-.a1-gauge .a1-gauge-track { width: calc(22px * var(--ui-k, 1)) !important; border-radius: calc(11px * var(--ui-k, 1)) !important; }
-.a1-gauge .a1-gauge-label, .a1-gauge .a1-gauge-note { font-size: calc(9px * var(--ui-k, 1)) !important; }
-.a1-gauge .a1-gauge-val { font-size: calc(15px * var(--ui-k, 1)) !important; }
-/* The note box is a fixed two lines (9px x 1.1 line-height, scaled like its
-   font): the bar's track takes the remaining height, so a note that changes
-   length (no data / estimate / reserve / overheating) must never move the
-   fill or the ticks or let the two bars stop lining up. */
-.a1-gauge .a1-gauge-note {
-    line-height: 1.1 !important;
-    height: calc(9px * 1.1 * 2 * var(--ui-k, 1)) !important;
+/* A1 side gauges (fuel / engine temperature, screens/main.js _gauges):
+   inline SVG in the theme's style — heritage arc, modern ring, autodelta
+   tube. The column width is scaled by k but capped at 14vw, so the media
+   card keeps >= 560 px at the largest interface scale on the 7" panel; the
+   10.1" panel (2:1 or wider) has width to spare and gets wider dials.
+   Text sizes are px literals scaled by k. */
+.a1-gauge {
+    flex: 0 0 auto !important;
+    width: min(calc(132px * var(--ui-k, 1)), 14vw) !important;
+    align-self: stretch;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: calc(4px * var(--ui-k, 1));
+    padding: 4px 0;
+    text-align: center;
+}
+@media (min-aspect-ratio: 2/1) {
+    .a1-gauge { width: min(calc(184px * var(--ui-k, 1)), 14vw) !important; }
+}
+.a1-gauge--tube { justify-content: flex-start; }
+.a1-gauge .a1-gauge-dial { width: 100%; flex: 0 0 auto; position: relative; }
+.a1-gauge .a1-gauge-dial > svg { display: block; width: 100%; height: auto; overflow: visible; }
+/* The tube takes the column's remaining height; its SVG is drawn for the
+   host's pixel size and laid over it, so it never sizes the host itself. */
+.a1-gauge--tube .a1-gauge-dial { flex: 1 1 auto; min-height: calc(60px * var(--ui-k, 1)); }
+.a1-gauge--tube .a1-gauge-dial > svg { position: absolute; inset: 0; height: 100%; }
+.a1-gauge .a1-gauge-ringwrap { position: relative; width: 100%; }
+/* Icon + value inside the ring's disc (centre 75,75 of the 150x136 box). */
+.a1-gauge .a1-gauge-center {
+    position: absolute; left: 50%; top: 55.15%;
+    transform: translate(-50%, -50%);
+    display: flex; flex-direction: column; align-items: center; line-height: 1;
+}
+.a1-gauge .a1-gauge-head { display: flex; align-items: center; justify-content: center; gap: calc(3px * var(--ui-k, 1)); }
+.a1-gauge .a1-gauge-label {
+    font-size: calc(10px * var(--ui-k, 1)) !important;
+    font-weight: 700; letter-spacing: .1em; text-transform: uppercase; line-height: 1.2;
+}
+.a1-gauge .a1-gauge-val {
+    font-size: calc(19px * var(--ui-k, 1)) !important;
+    font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.15;
+}
+.a1-gauge--ring .a1-gauge-val { font-size: calc(17px * var(--ui-k, 1)) !important; }
+@media (min-aspect-ratio: 2/1) {
+    .a1-gauge .a1-gauge-val { font-size: calc(22px * var(--ui-k, 1)) !important; }
+    .a1-gauge--ring .a1-gauge-val { font-size: calc(21px * var(--ui-k, 1)) !important; }
+}
+/* The icon is recoloured from JS (style.color), which re-serialises its
+   style attribute, so the [style*="font-size:20px"] rules would stop
+   matching: size it by class instead. */
+.a1-gauge .a1-gauge-icon { font-size: calc(23px * var(--ui-k, 1)) !important; }
+.a1-gauge--arc .a1-gauge-icon { font-size: calc(16px * var(--ui-k, 1)) !important; }
+.a1-gauge--ring .a1-gauge-icon { font-size: calc(24px * var(--ui-k, 1)) !important; }
+/* The note and the range are fixed two-line boxes (10px x 1.15, scaled like
+   their font): a text that changes length (no data / estimate / reserve /
+   overheating, a range that appears) never moves the dial, and the two
+   gauges stay aligned. */
+.a1-gauge .a1-gauge-note, .a1-gauge .a1-gauge-range {
+    font-size: calc(10px * var(--ui-k, 1)) !important;
+    line-height: 1.15 !important;
+    height: calc(10px * 1.15 * 2 * var(--ui-k, 1)) !important;
     min-height: 0 !important;
+    width: 100%;
     overflow: hidden;
     flex-shrink: 0;
 }
-/* The icon is recoloured from JS (style.color), which re-serialises its
-   style attribute, so the [style*="font-size:20px"] rule below would stop
-   matching: size it by class instead. */
-.a1-gauge .a1-gauge-icon { font-size: calc(23px * var(--ui-k, 1)) !important; }
+.a1-gauge .a1-gauge-range { font-variant-numeric: tabular-nums; }
+/* Smooth needle / fill (off under reduced motion, below). */
+.a1-gauge .a1g-needle { transition: transform .6s ease, opacity .3s ease; }
+.a1-gauge .a1g-fill { transition: stroke-dasharray .6s ease, stroke .6s ease, opacity .3s ease; }
+.a1-gauge .a1g-tubefill { transform-box: fill-box; transform-origin: 50% 100%; transition: transform .6s ease; }
+.a1-gauge .a1g-wave { transition: transform .6s ease, opacity .3s ease; }
+.a1-gauge .a1g-zone { transition: stroke-opacity .4s ease, opacity .4s ease; }
+/* The refuel-log estimate (a guess, not a reading): dashed rim / outline. */
+.a1-gauge[data-estimate="1"] .a1g-est { stroke-dasharray: 4 3; }
 
-/* A1 bar colours by level (screens/main.js _gauges: data-level and
+/* A1 gauge colours by level (screens/main.js _gauges: data-level and
    var(--gauge-<level>) / var(--gauge-<level>-text)). Discrete zones read at
    a glance; the fill eases between them (.6 s transition). Dark themes
    (heritage, autodelta) use the bright colours for text too; the light
@@ -235,6 +293,8 @@ body[data-theme="modern"] {
 .a1-gauge[data-level="bad"] .a1-gauge-note { font-weight: 700; }
 @media (prefers-reduced-motion: reduce) {
     .a1-gauge[data-level="bad"] .a1-gauge-icon { animation: none; }
+    .a1-gauge .a1g-needle, .a1-gauge .a1g-fill, .a1-gauge .a1g-tubefill,
+    .a1-gauge .a1g-wave, .a1-gauge .a1g-zone { transition: none; }
 }
 
 /* ---- ON-SCREEN KEYBOARD (components/keyboard.js) ----

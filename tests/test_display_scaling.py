@@ -884,7 +884,7 @@ class TestScaledCss:
         main = (WEB / "js" / "screens" / "main.js").read_text(encoding="utf-8")
         assert main.count('<div class="a1-media">') == 3
         assert "max-w-2xl" not in main
-        assert 'class="a1-eq ' in main and 'class="a1-gauge"' in main
+        assert 'class="a1-eq ' in main and 'class="a1-gauge a1-gauge--' in main
 
 
 class TestSettingsMarkup:
