@@ -1408,6 +1408,13 @@ class TestPersistence:
         for key in ast.DSP_KEYS + ("mid",):
             assert key in ast.PERSISTED_KEYS
 
+    def test_limiter_round_trip(self):
+        assert "limiter" in ast.DSP_KEYS
+        for raw, want in ((None, "off"), ("auto", "auto"), ("off", "off"), ("on", "auto"), (1, "auto")):
+            assert ast.load_dsp_settings(Cfg({"audio.limiter": raw}))["limiter"] == want, raw
+        assert ast.parse_dsp_changes({"limiter": "off"}) == {"limiter": "off"}
+        assert ast.dsp_change_errors({"limiter": "on"}) == ["limiter"]
+
     def test_controller_persists_copies(self, monkeypatch):
         c, _ = _controller(monkeypatch)
         c._available = False
@@ -1460,6 +1467,9 @@ class TestPersistence:
         for key in ast.DSP_KEYS:
             assert s[key] == audio[key], key
         assert audio["mid"] == 0 and audio["loudness"] == 0 and audio["sound_lift"] == "off"
+        # The peak limiter (§ 14.4) is on in the car; it round-trips like
+        # every DSP key.
+        assert audio["limiter"] == "auto" and s["limiter"] == "auto"
 
     def test_bench_config_is_neutral(self):
         audio = yaml.safe_load((REPO / "config" / "bcm_config_test.yaml").read_text())["audio"]
@@ -1468,6 +1478,9 @@ class TestPersistence:
         assert s["dta_position"] == "off" and s["loudness"] == 0 and s["bass_boost"] == 0
         assert s["vol_link"] is False and s["space_enhance"] == "off"
         assert set(s["volume_adjust"].values()) == {0}
+        # No key = the code default: no limiter (graph tests must not
+        # depend on swh-plugins being installed on the host).
+        assert "limiter" not in audio and s["limiter"] == "off"
 
 
 # ── web API ────────────────────────────────────────────────────────────────

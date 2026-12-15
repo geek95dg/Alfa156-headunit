@@ -34,11 +34,27 @@ The amplifier is a bought unit powered straight from the starter battery on
 its own fused branch, not from the buffered bus — see
 docs/ZASILANIE_BUFOROWANE.md and schematics/audio_system.svg. Nothing here
 depends on which amplifier it is.
+
+Output mode (``audio.output_mode``, audio_state.py, docs § 14.4): ``tda`` is
+the layout above; ``jvc_aux`` plays the stereo graph into the same card
+(front jack = line into the AUX input of a JVC head unit, which has its
+own volume / fader / amplifier): the fader and the time alignment are
+masked, the mode-owned flat keys (channels, HPF front, startup volume …)
+come from the mode's profile. :meth:`PipeWireController.set_output_mode`
+switches live (one EQ child restart, no BCM restart).
+
+Peak limiter (``audio.limiter``): the LADSPA "Fast Lookahead limiter" of
+swh-plugins after the gain nodes of the DSP graph, when installed
+(:func:`find_ladspa_limiter`); it lets the preamp leave a few dB of boost
+to it (dsp.LIMITER_DRIVE_DB). A graph with the limiter that does not start
+is retried once, then the limiter is dropped first — never the DSP stages
+or the layout.
 """
 
 import copy
 import json
 import math
+import os
 import re
 import subprocess
 import threading
@@ -49,8 +65,10 @@ from src.audio.audio_state import (
     BALANCE_MAX, BALANCE_MIN, DEFAULT_REAR_DELAY_MS, DEFAULT_REAR_WIDTH, EQ_BANDS,
     FADER_MAX, FADER_MIN, REAR_DELAY_MAX_MS, REAR_DELAY_MIN_MS, REAR_SHELF_FREQ_HZ,
     REAR_WIDTH_MAX, REAR_WIDTH_MIN, TONE_MAX, TONE_MIN, clamp_float, clamp_int,
-    compute_startup_volume, fader_balance_gains, load_dsp_settings, parse_dsp_changes,
-    rear_matrix_params, valid_rear_mode, validate_custom_gains,
+    compute_startup_volume, effective_output_mode, fader_balance_gains,
+    load_dsp_settings, output_mode_changes, output_profile, parse_dsp_changes,
+    rear_matrix_params, valid_output_mode, valid_rear_mode, validate_custom_gains,
+    write_audio_changes,
 )
 from src.audio import dsp
 from src.audio.ducking import DUCK_LEVELS, Priority
@@ -194,6 +212,77 @@ HPF_B_NODES = {ch: f"hpb_{ch}" for ch in ("fl", "fr", "rl", "rr")}
 #: delay is ADDED on top of the DTA delay.
 DTA_DELAY_NODES = {ch: f"td_{ch}" for ch in ("fl", "fr", "rl", "rr")}
 
+# Peak limiter (audio.limiter, see "peak limiter" in src/audio/dsp.py): the
+# LADSPA "Fast Lookahead limiter" of swh-plugins (Debian package
+# swh-plugins, plugin id 1913). PipeWire's filter-chain has no builtin
+# limiter or compressor (1.4: only the hard "clamp"). Stereo-linked, 5 ms
+# lookahead (the same latency on the front and the rear pair, so the time
+# alignment is kept). No control of it is live: _PARAM_NAME_RE stays.
+#: Limiter node per output pair: front = g_fl/g_fr, rear (quad) = g_rl/g_rr.
+LIMITER_NODES = {"front": "lim_f", "rear": "lim_r"}
+#: LADSPA label and file of the plugin (fast_lookahead_limiter_1913.xml).
+LIMITER_LABEL = "fastLookaheadLimiter"
+LIMITER_PLUGIN_FILE = "fast_lookahead_limiter_1913.so"
+#: Its control inputs (exact port names) and audio ports.
+LIMITER_CTL_INPUT_GAIN = "Input gain (dB)"
+LIMITER_CTL_LIMIT = "Limit (dB)"
+LIMITER_CTL_RELEASE = "Release time (s)"
+LIMITER_INPUTS = ("Input 1", "Input 2")
+LIMITER_OUTPUTS = ("Output 1", "Output 2")
+#: A graph WITH the limiter that died at start is retried once; the
+#: LIMITER_MAX_FAILS-th death drops the limiter for the run (same layout,
+#: same DSP stages) — before any DSP / matrix / quad fallback.
+LIMITER_MAX_FAILS = 2
+#: Where the plugin file is looked for (after LADSPA_PATH): the dirs the
+#: PipeWire LADSPA loader searches plus the Debian multiarch ones.
+LADSPA_DIRS = ("/usr/lib/ladspa", "/usr/lib64/ladspa", "/usr/local/lib/ladspa",
+               "/usr/lib/x86_64-linux-gnu/ladspa", "/usr/lib/aarch64-linux-gnu/ladspa")
+#: SPA plugin dirs. PipeWire >= 1.4 loads LADSPA through a filter-graph
+#: plugin library in <spa dir>/filter-graph/; older releases have the
+#: loader inside the filter-chain module (no such directory).
+SPA_PLUGIN_DIRS = ("/usr/lib/x86_64-linux-gnu/spa-0.2", "/usr/lib/aarch64-linux-gnu/spa-0.2",
+                   "/usr/lib/spa-0.2", "/usr/lib64/spa-0.2")
+FILTER_GRAPH_LADSPA = "libspa-filter-graph-plugin-ladspa.so"
+#: The plugin path goes into the generated config between quotes.
+_SAFE_PLUGIN_PATH = re.compile(r"^[A-Za-z0-9_./+-]{1,255}$")
+
+
+def find_ladspa_limiter(env: Any = None, exists: Any = os.path.exists) -> Optional[str]:
+    """Absolute path of the limiter plugin when the EQ child can load it.
+
+    ``env`` (os.environ or a dict): ``LADSPA_PATH`` entries are searched
+    first, then :data:`LADSPA_DIRS`, for :data:`LIMITER_PLUGIN_FILE`.
+    PipeWire >= 1.4 also needs its LADSPA filter-graph plugin: if any
+    ``<spa dir>/filter-graph/`` exists (``SPA_PLUGIN_DIR`` and
+    :data:`SPA_PLUGIN_DIRS`), ``libspa-filter-graph-plugin-ladspa.so`` must
+    be in one of them; without such a directory (PipeWire <= 1.2) the
+    plugin file alone is enough. The path must be "safe" (it goes into the
+    config between quotes), else None and a warning. Cheap (a few stat
+    calls): probed again at every EQ child start, so an ``apt install``
+    is picked up by the next restart. ``exists`` is the seam for tests.
+    """
+    env = env if env is not None else {}
+    try:
+        ladspa_path = str(env.get("LADSPA_PATH", "") or "")
+        spa_env = str(env.get("SPA_PLUGIN_DIR", "") or "")
+    except Exception:
+        ladspa_path, spa_env = "", ""
+    dirs = [d for d in ladspa_path.split(":") if d.startswith("/")] + list(LADSPA_DIRS)
+    plugin = next((os.path.join(d, LIMITER_PLUGIN_FILE) for d in dirs
+                   if exists(os.path.join(d, LIMITER_PLUGIN_FILE))), None)
+    if plugin is None:
+        return None
+    spa_dirs = [d for d in spa_env.split(":") if d.startswith("/")] + list(SPA_PLUGIN_DIRS)
+    graph_dirs = [os.path.join(d, "filter-graph") for d in spa_dirs]
+    present = [d for d in graph_dirs if exists(d)]
+    if present and not any(exists(os.path.join(d, FILTER_GRAPH_LADSPA)) for d in present):
+        return None     # PipeWire 1.4 without its LADSPA loader: cannot load it
+    if not _SAFE_PLUGIN_PATH.match(plugin):
+        log.warning("Limiter: unsafe plugin path refused (not put into the filter config)")
+        return None
+    return plugin
+
+
 # Graph controls the live update may touch (see _set_graph_params) — and
 # nothing else; the names go into a pw-cli argument.
 _PARAM_NAME_RE = re.compile(
@@ -216,6 +305,8 @@ _DSP_KEY_PREFIXES: dict[str, tuple[str, ...]] = {
     "hpf_rear_hz": ("hpa_r", "hpb_r"), "hpf_rear_slope": ("hpa_r", "hpb_r"),
     "dta_position": ("td_", "g_"), "dta_car": ("td_", "g_"),
     "dta_distances": ("td_",), "dta_gains": ("g_",), "volume_adjust": (),
+    # The limiter is a topology change (a restart, see set_dsp).
+    "limiter": (),
 }
 
 
@@ -286,7 +377,8 @@ def _build_filter_chain_conf(gains: list[float],
                              *, channels: int = 2,
                              channel_gains: Optional[dict[str, float]] = None,
                              rear: Optional[dict[str, float]] = None,
-                             dsp_values: Optional[dict[str, float]] = None) -> str:
+                             dsp_values: Optional[dict[str, float]] = None,
+                             limiter: Optional[str] = None) -> str:
     """Render a PipeWire filter-chain config: 10-band EQ + per-channel gains.
 
     Graph (explicit per channel, never PipeWire's implicit per-channel copy):
@@ -310,6 +402,11 @@ def _build_filter_chain_conf(gains: list[float],
     drawn in src/audio/dsp.py. Missing values start neutral. Without it the
     graph is exactly the one above (``audio.dsp_enabled: false``, or the
     DSP graph failed to start).
+
+    ``limiter`` (the absolute path from :func:`find_ladspa_limiter`, DSP
+    graph only): the LADSPA peak limiter after the gain nodes — ``lim_f``
+    (g_fl / g_fr) and, quad, ``lim_r`` (g_rl / g_rr); the graph outputs are
+    then its outputs. None = no limiter (the plain graph never has one).
 
     ``rear`` (from :func:`rear_matrix_params`: own / cross / shelf_db /
     delay_s) selects the matrix topology and its start values. The topology
@@ -338,10 +435,17 @@ def _build_filter_chain_conf(gains: list[float],
     """
     quad = channels == 4
     matrix = quad and isinstance(rear, dict)
+    if limiter is not None and not (isinstance(limiter, str)
+                                    and limiter.startswith("/")
+                                    and _SAFE_PLUGIN_PATH.match(limiter)):
+        log.warning("EQ: refusing an unsafe limiter plugin path in the filter config")
+        limiter = None
+    if not isinstance(dsp_values, dict):
+        limiter = None
     if isinstance(dsp_values, dict):
         nodes, links, inputs, outputs = _dsp_graph(
             gains, quad=quad, matrix=matrix, channel_gains=channel_gains or {},
-            rear=rear if matrix else None, values=dsp_values)
+            rear=rear if matrix else None, values=dsp_values, limiter=limiter)
     else:
         nodes, links, inputs, outputs = _plain_graph(
             gains, quad=quad, matrix=matrix, channel_gains=channel_gains or {},
@@ -359,6 +463,8 @@ def _build_filter_chain_conf(gains: list[float],
             "quad FL FR RL RR, rear mirror" if quad else "stereo")
     if isinstance(dsp_values, dict):
         mode += ", JVC DSP"
+    if limiter:
+        mode += ", limiter"
     return f"""# BCM — generated 10-band EQ, {mode} (do not edit; regenerated on change)
 context.properties = {{ log.level = 0 }}
 
@@ -488,7 +594,7 @@ def _plain_graph(gains: list[float], *, quad: bool, matrix: bool,
 
 def _dsp_graph(gains: list[float], *, quad: bool, matrix: bool,
                channel_gains: dict[str, float], rear: Optional[dict[str, float]],
-               values: dict[str, float]):
+               values: dict[str, float], limiter: Optional[str] = None):
     """Nodes / links / inputs / outputs of the graph WITH the DSP stages.
 
     The signal chain and the reasoning behind every stage are in
@@ -595,6 +701,26 @@ def _dsp_graph(gains: list[float], *, quad: bool, matrix: bool,
         link(f"{chain[-1]}:Out", f"{g}:In 1")
     inputs = " ".join(f'"{PREAMP_NODES[s]}:In 1"' for s in ("L", "R"))
     outputs = " ".join(f'"{GAIN_NODES[ch]}:Out"' for ch in used)
+    if limiter:
+        # Peak limiter per output pair, after the gain nodes (so it also
+        # holds what the fader / DTA gains leave). Front and rear are NOT
+        # linked to each other: a loud front must not duck the rear; both
+        # have the same 5 ms lookahead, so the DTA delays stay exact.
+        pairs = [("front", ("fl", "fr"))] + ([("rear", ("rl", "rr"))] if quad else [])
+        outs: list[str] = []
+        for pair, chs in pairs:
+            lim = LIMITER_NODES[pair]
+            nodes.append(
+                f'          {{ type = ladspa name = {lim} plugin = "{limiter}" '
+                f'label = {LIMITER_LABEL} control = {{ '
+                f'"{LIMITER_CTL_INPUT_GAIN}" = 0.0 '
+                f'"{LIMITER_CTL_LIMIT}" = {dsp.LIMITER_CEILING_DB:.1f} '
+                f'"{LIMITER_CTL_RELEASE}" = {dsp.LIMITER_RELEASE_S} }} }}')
+            for ch, port_in, port_out in zip(chs, LIMITER_INPUTS, LIMITER_OUTPUTS):
+                link(f"{GAIN_NODES[ch]}:Out", f"{lim}:{port_in}")
+                outs.append(f'"{lim}:{port_out}"')
+        # Output order FL FR (RL RR) as the playback positions.
+        outputs = " ".join(outs)
     return nodes, links, inputs, outputs
 
 
@@ -976,6 +1102,31 @@ class PipeWireController:
         self._dsp_enabled: bool = config.get("audio.dsp_enabled", True) is not False
         self._dsp_failed = False
         self._dsp_fail_count = 0         # DSP graphs that died at start (DSP_MAX_FAILS)
+        # Output mode (audio_state.py "Output mode"): jvc_aux / tda; an
+        # absent audio.output_mode is the legacy behaviour = "tda" (the tda
+        # profile masks nothing). The profile's flags mask the fader / DTA
+        # and shift the loudness ramps; the mode-owned flat keys (channels,
+        # HPF front, …) were brought to this mode by start_audio
+        # (ensure_output_mode_applied) before this constructor ran.
+        self._output_mode: str = effective_output_mode(config)
+        self._profile: dict[str, Any] = output_profile(config, self._output_mode)
+        # Was the last switch saved to disk (for the web API)?
+        self.output_mode_persisted = True
+        # Re-link the phone's A2DP input once the EQ child of a mode switch
+        # has its sink up (_route).
+        self._attach_bt_after_route = False
+        # Peak limiter (audio.limiter = self._dsp["limiter"]): the plugin
+        # path (_UNPROBED until first needed, None = not installed), probed
+        # again at every child start; _limiter_failed after
+        # LIMITER_MAX_FAILS deaths of a graph with it (this run).
+        self._limiter_drive = dsp.valid_limiter_drive(
+            config.get("audio.limiter_drive_db", dsp.LIMITER_DRIVE_DB))
+        self._limiter_path: Any = _UNPROBED
+        self._limiter_failed = False
+        self._limiter_fail_count = 0
+        self._eq_running_limiter = False    # the running child has the limiter
+        # Seam for the tests: the probe (never the host's files in a test).
+        self._find_limiter = lambda: find_ladspa_limiter(os.environ)
         # Active music source for the per-source volume adjust (see
         # dsp.resolve_active_source); recorded in the bus callbacks, seeded
         # from the bus's last values at start (a source already playing).
@@ -1954,8 +2105,13 @@ class PipeWireController:
     def channel_gains(self) -> dict[str, float]:
         """Current gains of the four outputs (fl/fr/rl/rr): fader/balance,
         times the DTA per-speaker gain while the DSP stages run (both only
-        attenuate, so the product stays within 0..1)."""
-        gains = fader_balance_gains(self._fader, self._balance)
+        attenuate, so the product stays within 0..1).
+
+        An output profile without the fader (jvc_aux: the JVC has its own)
+        uses fader 0 here — the saved value is kept for the TDA mode. That
+        matters: a negative fader also turns the FRONT down."""
+        fader = self._fader if self._profile.get("fader", True) else 0
+        gains = fader_balance_gains(fader, self._balance)
         if self._dsp_active():
             dta = self._dta()["gain"]
             gains = {ch: g * dta[ch] for ch, g in gains.items()}
@@ -1977,6 +2133,8 @@ class PipeWireController:
         return 4
 
     def _stereo_reason(self) -> str:
+        # Also jvc_aux: its profile configures 2 channels (the UI says why
+        # from output_mode, not from this reason).
         if self._channels_cfg != 4:
             return ""
         if self._eq_target_override:
@@ -2076,7 +2234,134 @@ class PipeWireController:
             "dsp_reason": ("disabled" if not self._dsp_enabled else
                            "dsp_failed" if self._dsp_failed else ""),
             "card_profile": str(self._config.get("audio.card_profile", "") or ""),
+            # Output mode and what its profile leaves to BCM (False = masked,
+            # set on the JVC: fader / time alignment).
+            "output_mode": self._output_mode,
+            "fader": bool(self._profile.get("fader", True)),
+            "dta": bool(self._profile.get("dta", True)),
         }
+
+    # ------------------------------------------------------------------
+    # Output mode: JVC (AUX) / TDA (audio_state.py, docs § 14.4)
+    # ------------------------------------------------------------------
+
+    @property
+    def output_mode(self) -> str:
+        """The active output mode ("jvc_aux" / "tda"; legacy = "tda")."""
+        return self._output_mode
+
+    @property
+    def output_profile(self) -> dict[str, Any]:
+        """The active mode's profile (a copy)."""
+        return dict(self._profile)
+
+    def set_output_mode(self, mode: Any) -> bool:
+        """Switch the output mode live; True when ``mode`` is active after it.
+
+        Under the EQ lock: the mode-owned flat keys are swapped
+        (audio_state.output_mode_changes: this mode's tweaks to the store,
+        the other mode's values in) and saved AT ONCE (a deliberate, rare
+        action — one atomic save, not the debounced one), the in-memory
+        state follows (profile masks, channel layout, HPF front), and the EQ
+        child is restarted: the topology changes (stereo <-> quad), a
+        dropout of ~0.3-3 s. _settle_levels then re-applies hw_volume (mode
+        owned) and the user's volume; once the new sink is routed the
+        phone's A2DP input is linked to it again (attach_bt_audio).
+
+        The caller clamps the volume BEFORE this (VolumeController.
+        switch_output_mode: never louder after a switch); this method does
+        not touch the volume. _quad_failed / _matrix_failed stay: they are
+        facts about this PipeWire for the run. A repeated call with the
+        active mode is a no-op.
+        """
+        new = valid_output_mode(mode)
+        if new is None:
+            log.warning("Ignoring an unknown output mode")
+            return False
+        with self._eq_lock:
+            old = self._output_mode
+            if new == old:
+                return True
+            changes = output_mode_changes(self._config, old, new)
+            if not changes:
+                return False
+            self.output_mode_persisted = write_audio_changes(self._config, changes,
+                                                             self._saver)
+            self._output_mode = new
+            self._profile = output_profile(self._config, new)
+            self._channels_cfg = 4 if changes.get("channels") == 4 else 2
+            self._dsp["hpf_front_hz"] = dsp.valid_hpf_hz(changes.get("hpf_front_hz"))
+            self._dsp["hpf_front_slope"] = dsp.valid_hpf_slope(changes.get("hpf_front_slope"))
+            self._attach_bt_after_route = True
+            log.info("Output mode %s -> %s (%d ch%s)", old, new, self._channels_cfg,
+                     "" if self.output_mode_persisted else ", not saved yet")
+            # A new topology: always a restart (never a live update).
+            self._apply_eq_dsp(self._effective_gains(EQ_PRESETS[self._current_eq]))
+        self._event_bus.publish("audio.output_mode", new)
+        self._event_bus.publish("audio.dsp", self.dsp_settings)
+        if not (self._available and self._eq_dsp_enabled):
+            self._publish_channels()        # no child: still tell the UI
+        return True
+
+    # ------------------------------------------------------------------
+    # Peak limiter (LADSPA, see "peak limiter" in src/audio/dsp.py)
+    # ------------------------------------------------------------------
+
+    def _probe_limiter(self) -> Optional[str]:
+        """Look for the plugin now (cheap); remembers the answer."""
+        try:
+            path = self._find_limiter()
+        except Exception:
+            log.debug("Limiter probe failed", exc_info=True)
+            path = None
+        path = path if isinstance(path, str) and path else None
+        # Logged when the answer changes (first probe included), and only
+        # when the limiter is wanted at all.
+        if path != self._limiter_path and self._dsp.get("limiter") == "auto":
+            if path:
+                log.info("Limiter: %s found", path)
+            else:
+                log.info("Limiter: LADSPA %s not installed (or no PipeWire LADSPA "
+                         "loader) — playing without it; Fix: sudo apt-get install "
+                         "swh-plugins", LIMITER_PLUGIN_FILE)
+        self._limiter_path = path
+        return path
+
+    def _limiter_available(self) -> Optional[str]:
+        """The plugin path (probed once if not yet), None = not installed."""
+        if self._limiter_path is _UNPROBED:
+            return self._probe_limiter()
+        return self._limiter_path
+
+    def _wanted_limiter(self) -> bool:
+        """Should the graph built now carry the limiter?"""
+        return (self._dsp_active() and self._dsp.get("limiter") == "auto"
+                and not self._limiter_failed and self._limiter_available() is not None)
+
+    def _limiter_in_graph(self) -> bool:
+        """The limiter is in the running child (or, nothing running, would
+        be in the graph built now) — the preamp counts on it only then."""
+        if self._eq_running_channels:
+            return bool(self._eq_running_limiter)
+        return self._wanted_limiter()
+
+    def _limiter_status(self) -> dict[str, Any]:
+        mode = self._dsp.get("limiter", "off")
+        path = self._limiter_available()
+        if mode != "auto":
+            reason = "off"
+        elif not self._dsp_active():
+            reason = "no_dsp"
+        elif self._limiter_failed:
+            reason = "failed"
+        elif path is None:
+            reason = "missing_plugin"
+        else:
+            reason = ""
+        return {"mode": mode, "available": path is not None,
+                "active": bool(self._eq_running_limiter),
+                "reason": reason, "ceiling_db": dsp.LIMITER_CEILING_DB,
+                "drive_db": self._limiter_drive}
 
     # ------------------------------------------------------------------
     # JVC-style DSP stages (src/audio/dsp.py)
@@ -2091,11 +2376,18 @@ class PipeWireController:
         return self._dsp_enabled and not self._dsp_failed
 
     def _dta(self) -> dict[str, dict[str, float]]:
+        """Delays / gains of the time alignment. An output profile without
+        DTA (jvc_aux: the JVC plays one L/R line on front AND rear) uses
+        position "off" — the saved position and tables are kept."""
         d = self._dsp
-        return dsp.dta_params(d["dta_position"], d["dta_distances"], d["dta_gains"])
+        position = d["dta_position"] if self._profile.get("dta", True) else "off"
+        return dsp.dta_params(position, d["dta_distances"], d["dta_gains"])
 
     def _effects(self) -> dict[str, float]:
-        return dsp.effect_gains(self._dsp, self._fallback_volume())
+        # The profile's reference offset shifts only the loudness / vol-link
+        # ramps (jvc_aux plays ~12 dB higher for the same loudness).
+        return dsp.effect_gains(self._dsp, self._fallback_volume(),
+                                self._profile.get("volume_ref_offset_db", 0.0))
 
     @property
     def active_source(self) -> Optional[str]:
@@ -2129,13 +2421,17 @@ class PipeWireController:
         return quad, quad and self._matrix_possible(probe=False)
 
     def _headroom(self, effects: dict[str, float], *, quad: bool,
-                  matrix: bool) -> dict[str, float]:
+                  matrix: bool, limiter: Optional[bool] = None) -> dict[str, float]:
         """Chain peak, settings headroom and the preamp attenuation (dB) for
         the current settings, volume and source (see src/audio/dsp.py).
 
         The peak is taken per output pair: front = bus + sound lift (+ the
         space-enhance overshoot with the matrix) + front HPF; rear (quad
-        only) = bus + rear shelf (matrix) + rear HPF."""
+        only) = bus + rear shelf (matrix) + rear HPF.
+
+        ``limiter`` (None = :meth:`_limiter_in_graph`): with the limiter in
+        the graph the preamp leaves the drive (dsp.LIMITER_DRIVE_DB or
+        audio.limiter_drive_db) to it."""
         d = self._dsp
         eq = self._effective_gains(EQ_PRESETS.get(self._current_eq, [0] * EQ_BANDS))
         stereo = dsp.eq_filters(eq, EQ_FREQUENCIES) + [
@@ -2158,10 +2454,13 @@ class PipeWireController:
                              self._rear_params()["shelf_db"]))
         peak = dsp.chain_peak_db(stereo, front, extra, rear=rear)
         adjust = self._source_adjust_db()
+        if limiter is None:
+            limiter = self._limiter_in_graph()
+        drive = self._limiter_drive if limiter else 0.0
         return {"peak_db": peak, "headroom_db": dsp.headroom_db(peak),
-                "adjust_db": adjust,
+                "adjust_db": adjust, "drive_db": drive,
                 "attenuation_db": dsp.preamp_attenuation_db(
-                    peak, self._fallback_volume(), adjust)}
+                    peak, self._fallback_volume(), adjust, drive)}
 
     def _settings_peak_db(self) -> float:
         """Chain peak of the current settings (cheap enough for the knob
@@ -2169,8 +2468,8 @@ class PipeWireController:
         quad, matrix = self._layout()
         return self._headroom(self._effects(), quad=quad, matrix=matrix)["peak_db"]
 
-    def _dsp_params(self, *, quad: bool, matrix: bool,
-                    cover_sent: bool = False) -> list[tuple[str, float]]:
+    def _dsp_params(self, *, quad: bool, matrix: bool, cover_sent: bool = False,
+                    limiter: Optional[bool] = None) -> list[tuple[str, float]]:
         """Every live DSP control with its current value, for a graph layout
         (quad / matrix as built). Rendering and live updates use this same
         list, so a restarted child starts exactly where the live one was.
@@ -2178,7 +2477,8 @@ class PipeWireController:
         ``cover_sent`` (a preamp-only update while the shelves still hold
         older values): the headroom is computed for the larger of the shelf
         gains in the graph and the current ones, so the preamp is right for
-        both until the debounced shelf update follows."""
+        both until the debounced shelf update follows. ``limiter``: the
+        graph has the limiter (None = :meth:`_limiter_in_graph`)."""
         d = self._dsp
         fx = self._effects()
         head_fx = dict(fx)
@@ -2188,7 +2488,7 @@ class PipeWireController:
                     sent = self._dyn_sent.get(f"{node}:Gain")
                     if sent is not None:
                         head_fx[key] = max(head_fx[key], sent)
-        head = self._headroom(head_fx, quad=quad, matrix=matrix)
+        head = self._headroom(head_fx, quad=quad, matrix=matrix, limiter=limiter)
         pre = dsp.preamp_gain(head["attenuation_db"], head["adjust_db"])
         params: list[tuple[str, float]] = []
         for side in ("L", "R"):
@@ -2240,7 +2540,7 @@ class PipeWireController:
             params += self._dsp_params(
                 quad=self._eq_running_channels == 4,
                 matrix=self._eq_running_channels == 4 and self._eq_running_matrix,
-                cover_sent=cover_sent)
+                cover_sent=cover_sent, limiter=bool(self._eq_running_limiter))
         return params
 
     def _eq_child_alive(self) -> bool:
@@ -2329,7 +2629,8 @@ class PipeWireController:
         with self._eq_lock:
             wanted = self._wanted_channels()
             if (self._eq_child_alive() and self._eq_running_channels == wanted
-                    and (wanted != 4 or self._eq_running_matrix == self._wanted_matrix())):
+                    and (wanted != 4 or self._eq_running_matrix == self._wanted_matrix())
+                    and bool(self._eq_running_limiter) == self._wanted_limiter()):
                 params = self._graph_params(cover_sent=cover_sent)
                 if only_channels:
                     params = [p for p in params if p[0].startswith("g_")]
@@ -2378,7 +2679,14 @@ class PipeWireController:
             channels = self._wanted_channels()
             matrix = channels == 4 and self._wanted_matrix()
             with_dsp = self._dsp_active()
-            dsp_values = (dict(self._dsp_params(quad=channels == 4, matrix=matrix))
+            # Re-probe the limiter plugin at every start (an apt install
+            # since the last one is picked up now).
+            if with_dsp and self._dsp.get("limiter") == "auto":
+                self._probe_limiter()
+            with_limiter = self._wanted_limiter()
+            limiter_path = self._limiter_path if with_limiter else None
+            dsp_values = (dict(self._dsp_params(quad=channels == 4, matrix=matrix,
+                                                limiter=with_limiter))
                           if with_dsp else None)
             try:
                 with open(EQ_FILTER_CONF, "w") as f:
@@ -2386,7 +2694,7 @@ class PipeWireController:
                         gains, target, channels=channels,
                         channel_gains=self.channel_gains(),
                         rear=self._rear_params() if matrix else None,
-                        dsp_values=dsp_values))
+                        dsp_values=dsp_values, limiter=limiter_path))
             except OSError as e:
                 log.error("EQ: cannot write filter config: %s", e)
                 return
@@ -2398,9 +2706,10 @@ class PipeWireController:
                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                     env=_pipewire_env(),
                 )
-                log.info("EQ filter-chain started (pid=%d, sink=%s, target=%s, %d ch%s%s)",
+                log.info("EQ filter-chain started (pid=%d, sink=%s, target=%s, %d ch%s%s%s)",
                          self._eq_proc.pid, EQ_SINK_NAME, target or "default", channels,
-                         ", rear matrix" if matrix else "", ", JVC DSP" if with_dsp else "")
+                         ", rear matrix" if matrix else "", ", JVC DSP" if with_dsp else "",
+                         ", limiter" if with_limiter else "")
             except FileNotFoundError:
                 log.warning("EQ: pipewire binary not found — DSP disabled")
                 self._eq_proc = None
@@ -2408,6 +2717,7 @@ class PipeWireController:
             self._eq_running_channels = channels
             self._eq_running_matrix = matrix
             self._eq_running_dsp = with_dsp
+            self._eq_running_limiter = with_limiter
             self._eq_node_cache = (None, None)
             # The new child starts with the current values: remember them so
             # the volume-dependent update sends only real changes.
@@ -2435,6 +2745,11 @@ class PipeWireController:
                     log.info("Default sink -> %s (EQ in path, out via %s)",
                              EQ_SINK_NAME, self._hw_sink or "default")
                     self._settle_levels()
+                    if self._attach_bt_after_route:
+                        # After an output mode switch: the phone's A2DP
+                        # input was linked to the old child's sink.
+                        self._attach_bt_after_route = False
+                        self.attach_bt_audio()
                     return
             if self._stopping or gen != self._eq_gen:
                 return
@@ -2442,9 +2757,27 @@ class PipeWireController:
             # built. A live child whose sink was just slow to show up in
             # `wpctl status` (busy boot) is not a reason to give up quad for
             # the whole run — that case takes the generic path below.
-            # A dead DSP graph is checked FIRST: the DSP stages are the newest
-            # and most version-dependent part, and dropping them keeps the
-            # layout (quad, rear matrix, fader). Only a child built WITHOUT
+            # A dead graph WITH the limiter is checked first of all: the
+            # LADSPA plugin is the newest external part (its package, the
+            # PipeWire LADSPA loader) and must never cost the DSP stages or
+            # the layout. Retried once, then dropped for the run.
+            if died and with_limiter:
+                self._limiter_fail_count += 1
+                if self._limiter_fail_count < LIMITER_MAX_FAILS:
+                    log.warning(
+                        "EQ graph with the limiter did not start — retrying it once "
+                        "(attempt %d of %d)", self._limiter_fail_count + 1, LIMITER_MAX_FAILS)
+                else:
+                    log.warning(
+                        "EQ graph with the limiter did not start — playing without it "
+                        "(audio.limiter: off skips it for good). Check `pipewire -c %s` "
+                        "by hand.", EQ_FILTER_CONF)
+                    self._limiter_failed = True
+                self._apply_eq_dsp(self._effective_gains(EQ_PRESETS[self._current_eq]))
+                return
+            # A dead DSP graph is checked next: the DSP stages are the newest
+            # builtin part and the most version-dependent, and dropping them keeps
+            # the layout (quad, rear matrix, fader). Only a child built WITHOUT
             # the DSP that also dies goes on to the layout fallbacks below.
             if died and with_dsp:
                 self._dsp_fail_count += 1
@@ -2582,6 +2915,7 @@ class PipeWireController:
         self._eq_running_channels = 0
         self._eq_running_matrix = False
         self._eq_running_dsp = False
+        self._eq_running_limiter = False
         self._eq_node_cache = (None, None)
 
     def stop(self) -> None:
@@ -2601,8 +2935,10 @@ class PipeWireController:
     def set_fader(self, fader: int) -> bool:
         """Front/rear fader, -10 (rear only) .. +10 (front only), applied live.
 
-        Real only with ``audio.channels: 4`` (quad graph); in stereo mode the
-        value is kept (and saved) but has no audible effect.
+        Real only with ``audio.channels: 4`` (quad graph). In the jvc_aux
+        output mode it is masked (the JVC has its own fader): kept and saved
+        for the TDA mode. Careful with a legacy ``channels: 2`` config: there
+        a NEGATIVE fader still turns the front (= everything) down.
         """
         fader = clamp_int(fader, FADER_MIN, FADER_MAX)
         if fader is None:
@@ -2688,7 +3024,7 @@ class PipeWireController:
         hpf_front_hz / hpf_rear_hz (dsp.HPF_CHOICES, 0 = THROUGH),
         hpf_front_slope / hpf_rear_slope 12|24, dta_position, dta_car,
         dta_distances / dta_gains (partial {position: {speaker: n}}),
-        volume_adjust (partial {source: dB}).
+        volume_adjust (partial {source: dB}), limiter auto|off.
 
         Everything is validated BEFORE anything changes (an unknown key or
         a bad value rejects the whole call); numbers are clamped. Only the
@@ -2716,7 +3052,16 @@ class PipeWireController:
             new["dta_distances"] = dsp.default_dta_distances(parsed["dta_car"])
         changed = [k for k in new if new[k] != self._dsp[k]]
         self._dsp = new
-        if changed:
+        if "limiter" in changed:
+            if new["limiter"] == "auto":
+                # A deliberate "on" is a fresh chance (after installing the
+                # plugin, or a one-off failure).
+                self._limiter_failed = False
+                self._limiter_fail_count = 0
+            # The limiter nodes are a topology change: restart the child
+            # (it renders every other changed value too).
+            self._apply_eq_dsp(self._effective_gains(EQ_PRESETS[self._current_eq]))
+        elif changed:
             prefixes = _dsp_prefixes(changed)
             # The DTA delays go through the debounced update: a changed
             # "Delay (s)" moves the delay line's read pointer (a tick), and
@@ -2778,6 +3123,10 @@ class PipeWireController:
             "hpf_nodes_hz": {pair: list(dsp.hpf_node_freqs(self._dsp[f"hpf_{pair}_hz"],
                                                            self._dsp[f"hpf_{pair}_slope"]))
                              for pair in ("front", "rear")},
+            # The peak limiter: mode, plugin found, in the running graph,
+            # why not ("" / off / missing_plugin / failed / no_dsp).
+            "limiter": self._limiter_status(),
+            "output_mode": self._output_mode,
         }
 
     # Volume / source dependent controls: debounced, off the bus thread.
