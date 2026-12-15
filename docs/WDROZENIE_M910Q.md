@@ -523,6 +523,18 @@ sudo bash config/scripts/setup-x86.sh
 
 Skrypt jest **idempotentny** — można go puszczać wielokrotnie.
 
+**Bez internetu.** Skrypt najpierw sprawdza łączność (apt + PyPI), zanim
+cokolwiek usunie. Gdy sieci nie ma, a wszystkie pakiety i `.venv` już są,
+działa w trybie offline (bez apt i pip, `.venv` zostaje, usługi, kiosk
+i drop-iny instaluje z repo). Gdy czegoś brakuje — kończy się i **niczego
+nie zmienia**. Telefon na kablu USB daje internet tylko przy działającym BCM
+(on włącza profil `bcm-car-phone`), więc gdy BCM stoi:
+
+```bash
+# w telefonie: włącz Tethering przez USB (albo przez Bluetooth)
+sudo bash config/scripts/bcm-tether-up.sh
+```
+
 > ⚠ **Najpierw zedytuj sekcję USER CONFIG na górze skryptu**
 > (`config/scripts/setup-x86.sh`, linie 15–45). Domyślne wartości to
 > `MAIN_OUTPUT="HDMI-1"` i `SMALL_OUTPUT="HDMI-2"`, a **M910q ma dwa

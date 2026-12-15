@@ -93,6 +93,67 @@ echo " WiFi:    $WIFI_IFACE ($WIFI_SSID)"
 echo "========================================="
 echo ""
 
+# ─── Phase 0: Network preflight ──────────────────────────────────
+# Phase 1 REMOVES the old services, autologin, ~/.xinitrc and the venv, and
+# phases 2-3 need the internet (apt + pip) to put them back. Running out of
+# network half way used to leave the car with no BCM at all. So the network
+# is checked FIRST, before anything is touched:
+#   * internet OK               -> normal full setup;
+#   * no internet, but every base package is installed and the venv works
+#                               -> OFFLINE mode: no apt, the venv is KEPT,
+#                                  everything else (units, xinitrc, drop-ins)
+#                                  is reinstalled from the repo as usual;
+#   * no internet and something is missing -> stop here, NOTHING changed.
+# Note: a phone on USB/BT tethering is normally brought up by BCM itself
+# (profile bcm-car-phone, see bcm-net-auto.sh), so with BCM stopped it may
+# need `sudo bash config/scripts/bcm-tether-up.sh` first.
+
+APT_PKGS=(python3 python3-venv python3-full python3-dev python3-serial python3-dbus python3-gi git curl wget xserver-xorg xinit x11-xserver-utils xinput xdotool xvfb matchbox-window-manager unclutter chromium intel-media-va-driver vainfo libva-drm2 pipewire pipewire-pulse wireplumber alsa-utils mpv gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav firmware-mediatek bluez bluez-tools rfkill network-manager modemmanager hostapd dnsmasq iw wireless-tools wpasupplicant iptables ffmpeg v4l-utils acpid zram-tools fonts-dejavu-core)
+
+# True when apt and PyPI answer (DNS + HTTPS), within a few seconds.
+net_ok() {
+    getent hosts deb.debian.org >/dev/null 2>&1 || return 1
+    getent hosts pypi.org >/dev/null 2>&1 || return 1
+    timeout 8 bash -c '</dev/tcp/deb.debian.org/80' 2>/dev/null || return 1
+    timeout 8 bash -c '</dev/tcp/pypi.org/443' 2>/dev/null || return 1
+}
+
+# Base packages that are not installed (empty = all there).
+missing_pkgs() {
+    local p miss=()
+    for p in "${APT_PKGS[@]}"; do
+        dpkg-query -W -f='${db:Status-Status}' "$p" 2>/dev/null | grep -qx installed \
+            || miss+=("$p")
+    done
+    echo "${miss[*]}"
+}
+
+# The existing venv can start BCM (python runs and the key imports load).
+venv_ok() {
+    [ -x "$BCM_DIR/.venv/bin/python" ] || return 1
+    "$BCM_DIR/.venv/bin/python" -c 'import flask, yaml' >/dev/null 2>&1
+}
+
+OFFLINE=0
+echo "Checking the internet connection (apt + PyPI)..."
+if net_ok; then
+    echo "  internet OK"
+else
+    MISSING=$(missing_pkgs)
+    if [ -z "$MISSING" ] && venv_ok; then
+        OFFLINE=1
+        warn "No internet — OFFLINE mode: packages and the Python venv are kept,"
+        warn "the rest (services, kiosk, drop-ins) is reinstalled from $BCM_DIR."
+    else
+        echo -e "${RED}  FAIL: no internet, and an offline run is not possible:${NC}"
+        [ -n "$MISSING" ] && echo "    missing packages: $MISSING"
+        venv_ok || echo "    the Python venv ($BCM_DIR/.venv) is missing or broken"
+        echo "  NOTHING was changed. Connect to the internet and run again, e.g.:"
+        echo "    sudo bash $BCM_DIR/config/scripts/bcm-tether-up.sh   # phone on USB/BT"
+        exit 1
+    fi
+fi
+
 # ─── Phase 1: Cleanup ────────────────────────────────────────────
 
 step 1 "Cleaning old BCM configs..."
@@ -148,7 +209,10 @@ rm -f /etc/systemd/system/bcm-lte.service
 
 rm -f /etc/chromium/policies/managed/bcm.json
 rm -f /etc/X11/Xwrapper.config
-rm -rf "$BCM_DIR/.venv"
+# The venv is rebuilt in phase 3 — only when pip can reach PyPI.
+if [ "$OFFLINE" -eq 0 ]; then
+    rm -rf "$BCM_DIR/.venv"
+fi
 
 systemctl daemon-reload
 ok
@@ -157,24 +221,12 @@ ok
 
 step 2 "Installing system packages..."
 
-apt-get update -qq
-
-apt-get install -y -qq \
-    python3 python3-venv python3-full python3-dev python3-serial \
-    python3-dbus python3-gi \
-    git curl wget \
-    xserver-xorg xinit x11-xserver-utils xinput xdotool \
-    xvfb matchbox-window-manager \
-    unclutter chromium \
-    intel-media-va-driver vainfo libva-drm2 \
-    pipewire pipewire-pulse wireplumber alsa-utils mpv \
-    gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
-    gstreamer1.0-plugins-bad gstreamer1.0-libav \
-    firmware-mediatek bluez bluez-tools rfkill network-manager modemmanager hostapd dnsmasq iw wireless-tools wpasupplicant iptables \
-    ffmpeg v4l-utils \
-    acpid \
-    zram-tools \
-    fonts-dejavu-core
+if [ "$OFFLINE" -eq 1 ]; then
+    warn "Offline — apt skipped (all base packages are already installed)"
+else
+    apt-get update -qq
+    apt-get install -y -qq "${APT_PKGS[@]}"
+fi
 
 # zram config
 echo -e 'ALGO=lz4\nPERCENT=50' > /etc/default/zramswap
@@ -188,40 +240,44 @@ step 3 "Creating Python venv + installing dependencies..."
 
 chown -R "$BCM_USER:$BCM_USER" "$BCM_DIR"
 
-# Debian 13 sometimes has issues with python3 -m venv if the
-# python3 binary symlink is funky. Use the versioned binary directly.
-PYTHON_BIN=""
-for candidate in python3.13 python3.12 python3.11 python3; do
-    if command -v "$candidate" >/dev/null 2>&1; then
-        PYTHON_BIN=$(command -v "$candidate")
-        break
+if [ "$OFFLINE" -eq 1 ]; then
+    warn "Offline — the existing venv is kept, pip skipped"
+else
+    # Debian 13 sometimes has issues with python3 -m venv if the
+    # python3 binary symlink is funky. Use the versioned binary directly.
+    PYTHON_BIN=""
+    for candidate in python3.13 python3.12 python3.11 python3; do
+        if command -v "$candidate" >/dev/null 2>&1; then
+            PYTHON_BIN=$(command -v "$candidate")
+            break
+        fi
+    done
+
+    if [ -z "$PYTHON_BIN" ]; then
+        fail "No python3 found even after apt install. Check: dpkg -l | grep python3"
     fi
-done
 
-if [ -z "$PYTHON_BIN" ]; then
-    fail "No python3 found even after apt install. Check: dpkg -l | grep python3"
+    echo "  Using: $PYTHON_BIN ($(${PYTHON_BIN} --version 2>&1))"
+
+    # Create venv as the BCM user, not as root.
+    # --system-site-packages is required for python3-dbus + python3-gi:
+    # the BlueZ pairing agent registers via dbus-python on the system bus,
+    # and dbus-python is impractical to install via pip (it builds C extensions
+    # against libdbus-1-dev + glib). Without this flag, src/multimedia/bluetooth.py
+    # logs "dbus-python not available — pairing agent disabled" and the BCM
+    # popup for phone-initiated pair confirmation never appears.
+    su - "$BCM_USER" -c "cd $BCM_DIR && $PYTHON_BIN -m venv --system-site-packages .venv" || {
+        warn "venv creation failed with $PYTHON_BIN, trying virtualenv fallback..."
+        apt-get install -y -qq python3-virtualenv
+        su - "$BCM_USER" -c "cd $BCM_DIR && virtualenv --system-site-packages --python=$PYTHON_BIN .venv"
+    }
+
+    if [ ! -x "$BCM_DIR/.venv/bin/python" ]; then
+        fail "venv created but $BCM_DIR/.venv/bin/python not found.\n  Debug: ls -la $BCM_DIR/.venv/bin/"
+    fi
+
+    su - "$BCM_USER" -c "cd $BCM_DIR && source .venv/bin/activate && pip install --quiet -r requirements.txt -r requirements-x86.txt"
 fi
-
-echo "  Using: $PYTHON_BIN ($(${PYTHON_BIN} --version 2>&1))"
-
-# Create venv as the BCM user, not as root.
-# --system-site-packages is required for python3-dbus + python3-gi:
-# the BlueZ pairing agent registers via dbus-python on the system bus,
-# and dbus-python is impractical to install via pip (it builds C extensions
-# against libdbus-1-dev + glib). Without this flag, src/multimedia/bluetooth.py
-# logs "dbus-python not available — pairing agent disabled" and the BCM
-# popup for phone-initiated pair confirmation never appears.
-su - "$BCM_USER" -c "cd $BCM_DIR && $PYTHON_BIN -m venv --system-site-packages .venv" || {
-    warn "venv creation failed with $PYTHON_BIN, trying virtualenv fallback..."
-    apt-get install -y -qq python3-virtualenv
-    su - "$BCM_USER" -c "cd $BCM_DIR && virtualenv --system-site-packages --python=$PYTHON_BIN .venv"
-}
-
-if [ ! -x "$BCM_DIR/.venv/bin/python" ]; then
-    fail "venv created but $BCM_DIR/.venv/bin/python not found.\n  Debug: ls -la $BCM_DIR/.venv/bin/"
-fi
-
-su - "$BCM_USER" -c "cd $BCM_DIR && source .venv/bin/activate && pip install --quiet -r requirements.txt -r requirements-x86.txt"
 ok
 
 # ─── Phase 4: Vendor assets ──────────────────────────────────────
