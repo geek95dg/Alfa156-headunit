@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A1 koncepcja 2: Media na pierwszym planie</title>
+<style>
+/*@include common.css*/
+/* Concept 2 "Media-first": the screen is a stereo first, a car second.
+   Big cover + big controls up top; the car's vitals are one slim strip at
+   the bottom edge, read like a row of warning lamps.
+   v2: all colours are theme tokens (heritage / modern / autodelta), labels
+   >= 14 px in --mid. */
+.c2 { height: 100%; display: flex; flex-direction: column; padding: calc(16px * var(--k)) calc(18px * var(--k)) 0; gap: calc(14px * var(--k)); }
+.c2 .stage { flex: 1 1 auto; min-height: 0; display: flex; gap: calc(22px * var(--k)); align-items: stretch; }
+.cover { flex: 0 0 auto; aspect-ratio: 1; height: 100%; border-radius: calc(16px * var(--k)); position: relative; overflow: hidden;
+  background: radial-gradient(circle at 72% 28%, rgba(255,95,0,.95) 0, rgba(255,95,0,0) 38%),
+              radial-gradient(circle at 20% 85%, #7c3aed 0, transparent 45%),
+              linear-gradient(160deg, #1f1f23 0%, #0a0a0b 60%, #2a0f05 100%);
+  box-shadow: 0 10px 40px rgba(255,95,0,.12); }
+.cover::after { content: ""; position: absolute; inset: 0; border-radius: inherit; border: 1px solid rgba(255,255,255,.08); }
+.cover .srcchip { position: absolute; left: calc(12px * var(--k)); top: calc(12px * var(--k)); display: flex; gap: calc(6px * var(--k)); align-items: center;
+  background: rgba(0,0,0,.72); border-radius: 999px; padding: calc(6px * var(--k)) calc(12px * var(--k)); font-size: calc(14px * var(--k)); color: #fff; }
+.cover .srcchip .ms { font-size: calc(16px * var(--k)); color: var(--primary); }
+.info { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; padding: calc(4px * var(--k)) 0; }
+.info .title { font-size: calc(34px * var(--k)); font-weight: 800; line-height: 1.08; letter-spacing: -.01em; }
+.info .artist { font-size: calc(20px * var(--k)); color: var(--artist); font-weight: 600; margin-top: calc(6px * var(--k)); }
+.info .album { font-size: calc(16px * var(--k)); color: var(--mid); margin-top: calc(2px * var(--k)); }
+.spec { display: flex; align-items: flex-end; gap: calc(3px * var(--k)); height: calc(38px * var(--k)); }
+.spec i { flex: 1; border-radius: 2px 2px 0 0; background: linear-gradient(0deg, var(--spec-bottom), var(--spec-top)); opacity: .85; }
+body.wide .spec { height: calc(80px * var(--k)); }
+.prog { display: flex; align-items: center; gap: calc(10px * var(--k)); font-size: calc(14px * var(--k)); color: var(--mid); }
+.prog .bar { flex: 1; height: calc(5px * var(--k)); border-radius: 4px; background: var(--progress-bg); position: relative; }
+.prog .bar i { position: absolute; left: 0; top: 0; bottom: 0; width: 38%; border-radius: 4px; background: var(--progress-fill); }
+.ctl { display: flex; align-items: center; gap: calc(18px * var(--k)); }
+.btn { width: calc(64px * var(--k)); height: calc(64px * var(--k)); border-radius: 50%; display: grid; place-items: center; color: var(--text); border: 1px solid var(--border); }
+.btn .ms { font-size: calc(36px * var(--k)); }
+.btn.play { width: calc(92px * var(--k)); height: calc(92px * var(--k)); background: var(--primary); color: var(--on-primary); border: 0; }
+.btn.play .ms { font-size: calc(52px * var(--k)); }
+.btn.sm { width: calc(52px * var(--k)); height: calc(52px * var(--k)); }
+.btn.sm .ms { font-size: calc(26px * var(--k)); color: var(--mid); }
+.ctl .grow { flex: 1; }
+/* The vitals strip. */
+.strip { flex: 0 0 auto; height: calc(78px * var(--k)); display: flex; border-top: 1px solid var(--border); background: var(--card-2);
+  margin: 0 calc(-18px * var(--k)); }
+.cell { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: calc(10px * var(--k)); padding: 0 calc(16px * var(--k)); border-right: 1px solid var(--border); }
+.cell:last-child { border-right: 0; }
+.cell.wide2 { flex: 1.6 1 0; }
+.cell > .ms { font-size: calc(26px * var(--k)); color: var(--mid); }
+.cell .v { font-size: calc(22px * var(--k)); font-weight: 700; white-space: nowrap; line-height: 1.1; }
+.cell .v small { font-size: calc(13px * var(--k)); font-weight: 600; color: var(--mid); margin-left: calc(2px * var(--k)); }
+.cell .l { font-size: calc(14px * var(--k)); color: var(--mid); white-space: nowrap; }
+.cell .meter { height: calc(6px * var(--k)); border-radius: 4px; background: var(--progress-bg); margin-top: calc(5px * var(--k)); position: relative; width: 100%; }
+.cell .meter i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; }
+.cell .col { flex: 1; min-width: 0; }
+.cell.warn { background: var(--ice-bg); }
+.cell.warn > .ms, .cell.warn .l { color: var(--ice-txt); }
+/* Artist line: the accent where it is readable as text. */
+body { --artist: var(--primary); } body[data-theme="heritage"] { --artist: #fbbf24; }
+</style></head>
+<body data-theme="autodelta">
+<div class="screen" id="root"></div>
+<script>
+//@include common.js
+const bars = Array.from({ length: 36 }, (_, i) => Math.round(100 * Math.max(.08, .9 * Math.exp(-i / 13) + .25 * Math.sin(i * 1.7) ** 2)));
+document.getElementById("root").innerHTML = appbar() + `
+<main class="content"><div class="c2">
+  <div class="stage">
+    <div class="cover"><div class="srcchip"><span class="ms">bluetooth_audio</span>Telefon</div></div>
+    <div class="info">
+      <div><div class="title">Nocna Autostrada</div>
+        <div class="artist">Zespół Testowy</div><div class="album">Lato w mieście</div></div>
+      <div class="spec">${bars.map((h) => `<i style="height:${h}%"></i>`).join("")}</div>
+      <div class="prog"><span>1:24</span><div class="bar"><i></i></div><span>3:42</span></div>
+      <div class="ctl">
+        <div class="btn"><span class="ms">skip_previous</span></div>
+        <div class="btn play"><span class="ms fill">pause</span></div>
+        <div class="btn"><span class="ms">skip_next</span></div>
+        <div class="grow"></div>
+        <div class="btn sm"><span class="ms">volume_up</span></div>
+        <div class="btn sm"><span class="ms">tune</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="strip">
+    <div class="cell wide2"><span class="ms" style="color:var(--g-ok)">local_gas_station</span>
+      <div class="col"><div class="v">${CAR.fuel.range}<small>km</small> <span style="font-size:calc(14px*var(--k));color:var(--mid);font-weight:600">${CAR.fuel.pct} %</span></div>
+        <div class="meter"><i style="width:${CAR.fuel.pct}%;background:var(--g-ok)"></i></div></div></div>
+    <div class="cell"><span class="ms" style="color:var(--g-ok)">thermostat</span>
+      <div class="col"><div class="v">88<small>°C</small></div><div class="l">${L("a1_coolant")}</div></div></div>
+    <div class="cell warn"><span class="ms">ac_unit</span>
+      <div class="col"><div class="v">2<small>°C</small></div><div class="l">możliwa gołoledź</div></div></div>
+    <div class="cell"><span class="ms">battery_charging_full</span>
+      <div class="col"><div class="v">14,1<small>V</small></div><div class="l">ładowanie</div></div></div>
+    <div class="cell"><span class="ms">route</span>
+      <div class="col"><div class="v">47<small>km</small></div><div class="l">dziś</div></div></div>
+  </div>
+</div></main>`;
+</script>
+</body></html>

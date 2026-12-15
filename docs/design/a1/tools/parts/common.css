@@ -1,0 +1,111 @@
+/* Shared mockup base: the app's real fonts and theme tokens (copied verbatim
+   from src/dashboard/web/css/themes.css, see the comment on each block), and
+   the app's scale rule k = min(W/1024, H/600), so the 7" panel is k = 1 and
+   1540x720 is k = 1.2. ?k=1.15 forces the k the app uses with Settings →
+   Motyw → "Skala interfejsu" 115 % (themes.css --ui-k).
+   Legibility rule checked by tools/render.js on every render: no text under
+   13 px (secondary labels 14 px), contrast >= 4.5:1 (3:1 only for large
+   text), touch targets >= 48 px. --dim is for decoration only. */
+/* NOTE: the app ships a STATIC Public Sans Regular but declares it as weight 300-900,
+   so Chromium never synthesises bold: every font-bold in the app renders Regular.
+   Here it is declared as 400 so bold is synthesised, which is only a stand-in:
+   a real 700 from the variable Public Sans looks better (see PROPOZYCJE.md). */
+@font-face { font-family: 'Public Sans'; font-weight: 400;
+  src: url(fonts/public-sans-latin.ttf) format('truetype');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+20AC, U+2122, U+2212; }
+@font-face { font-family: 'Public Sans'; font-weight: 400;
+  src: url(fonts/public-sans-latin-ext.ttf) format('truetype');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F; }
+@font-face { font-family: 'Material Symbols Outlined'; font-weight: 100 700; font-display: block;
+  src: url(fonts/material-symbols-latin.ttf) format('truetype'); }
+.ms { font-family: 'Material Symbols Outlined'; font-weight: normal; font-style: normal; line-height: 1;
+  display: inline-block; white-space: nowrap; direction: ltr; -webkit-font-smoothing: antialiased;
+  font-size: calc(24px * var(--k)); }
+.ms.fill { font-variation-settings: 'FILL' 1; }
+
+:root { --k: 1; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 100%; height: 100%; overflow: hidden; }
+body { font-family: 'Public Sans', sans-serif; font-variant-numeric: tabular-nums;
+  background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased; }
+
+/* Gauge zones: themes.css --gauge-* / --gauge-*-text, verbatim. The stroke
+   colours are the same in every theme; only the light "modern" theme
+   darkens the TEXT tokens (contrast on its light background). */
+body { --g-bad: #ef4444; --g-warn: #f59e0b; --g-ok: #22c55e; --g-warming: #22d3ee; --g-cold: #3b82f6;
+  --g-bad-txt: #ef4444; --g-warn-txt: #f59e0b; --g-ok-txt: #22c55e; --g-warming-txt: #22d3ee; --g-cold-txt: #60a5fa;
+  /* Inactive zones on the rim: dimmed, but still readable as colour. */
+  --zone-off: .3;
+  /* Fuel reserve warning button: white on #b91c1c is 6.5:1 (#ef4444 is only 3.8:1). */
+  --danger-btn: #b91c1c; --danger-btn-text: #ffffff;
+  /* Odometer-style window on the dials: dark in every theme, like the LCD. */
+  --odo-bg: #000000; --odo-border: #3f3f46; --odo-text: #fbbf24; }
+body[data-theme="modern"] { --g-bad-txt: #991b1b; --g-warn-txt: #92400e; --g-ok-txt: #166534;
+  --g-warming-txt: #155e75; --g-cold-txt: #1d4ed8; --zone-off: .5; --odo-bg: #0f172a; --odo-border: #334155; }
+
+/* Theme blocks: --color-primary, --card-bg, --card-border, --text-*,
+   --progress-bg/-fill, --appbar-*, --brand-color and the .bcm-vol thumb
+   colour from themes.css. --card-2 and the alert/ice/hero tokens are
+   mockup-only (new elements), picked to pass the contrast check. */
+body[data-theme="heritage"] {
+  --bg: #000000; --card: #18181b; --card-a: #18181b; --card-b: #0e0e10; --card-2: #0d0d0f; --border: #27272a;
+  --text: #f4f4f5; --mid: #a1a1aa; --dim: #71717a; --primary: #f59e0b; --accent: #ec5b13;
+  --brand: #dc2626; --on-brand: #ffffff; --on-primary: #000000;
+  --progress-bg: #27272a; --progress-fill: #f59e0b; --vol-thumb: #ef4444; --track: #27272a;
+  --spec-top: #f59e0b; --spec-bottom: #d97706;
+  --appbar: #000000; --appbar-border: #27272a; --appbar-time: #a1a1aa; --appbar-temp: #71717a;
+  --numeral: #f4f4f5; --needle: #ec5b13; --face: #050505;
+  --alert-a: #2a0b0b; --alert-b: #120606; --alert-kind: #fca5a5; --alert-big: #ffffff; --alert-txt: #fecaca;
+  --ice-bg: #0b1626; --ice-border: #3b82f6; --ice-txt: #93c5fd;
+  --hero-bg: #f59e0b; --hero-fg: #000000; --hero-mid: #422006;
+}
+body[data-theme="modern"] {
+  --bg: #dde3eb; --card: #f6f8fb; --card-a: #f6f8fb; --card-b: #eef2f7; --card-2: #e7ecf2; --border: #94a3b8;
+  --text: #0f172a; --mid: #475569; --dim: #64748b; --primary: #005596; --accent: #ef4444;
+  --brand: #dc2626; --on-brand: #ffffff; --on-primary: #ffffff;
+  --progress-bg: #cbd5e1; --progress-fill: #3b82f6; --vol-thumb: #2563eb; --track: #cbd5e1;
+  --spec-top: #3b82f6; --spec-bottom: #1d4ed8;
+  --appbar: #000000; --appbar-border: #27272a; --appbar-time: #ffffff; --appbar-temp: #ffffff;
+  --numeral: #0f172a; --needle: #dc2626; --face: #f6f8fb;
+  --alert-a: #fef2f2; --alert-b: #fee2e2; --alert-kind: #991b1b; --alert-big: #7f1d1d; --alert-txt: #7f1d1d;
+  --ice-bg: #e0ecff; --ice-border: #3b82f6; --ice-txt: #1d4ed8;
+  --hero-bg: #005596; --hero-fg: #f8fafc; --hero-mid: #dbe7f3;
+}
+body[data-theme="autodelta"] {
+  --bg: #000000; --card: #111113; --card-a: #111113; --card-b: #0a0a0a; --card-2: #0a0a0a; --border: #27272a;
+  --text: #ffffff; --mid: #a1a1aa; --dim: #71717a; --primary: #FF5F00; --accent: #ec5b13;
+  --brand: #b91c1c; --on-brand: #ffffff; --on-primary: #000000;
+  --progress-bg: #222222; --progress-fill: #FF5F00; --vol-thumb: #FF5F00; --track: #222222;
+  --spec-top: #FF5F00; --spec-bottom: #ec5b13;
+  --appbar: #111111; --appbar-border: #222222; --appbar-time: #ffffff; --appbar-temp: #FF5F00;
+  --numeral: #FF5F00; --needle: #ffffff; --face: #070707;
+  --alert-a: #2a0b0b; --alert-b: #120606; --alert-kind: #fca5a5; --alert-big: #ffffff; --alert-txt: #fecaca;
+  --ice-bg: #0b1626; --ice-border: #3b82f6; --ice-txt: #93c5fd;
+  --hero-bg: #FF5F00; --hero-fg: #000000; --hero-mid: #431407;
+}
+
+/* ---- App bar: the app's own (components/appbar.js render()): time + date
+   + phone cluster left, logo centre, weather-alert icon, outside temp, BT,
+   equalizer, settings and restart icons right; zinc-600 icons in every
+   theme. Only the logo is a placeholder. ---- */
+.screen { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.appbar { height: calc(56px * var(--k)); flex: 0 0 auto; display: flex; align-items: center;
+  padding: 0 calc(16px * var(--k)); background: var(--appbar); border-bottom: 1px solid var(--appbar-border); }
+.appbar .side { flex: 1 1 0; display: flex; align-items: center; gap: calc(8px * var(--k)); }
+.appbar .side.r { justify-content: flex-end; gap: calc(16px * var(--k)); }
+.appbar .time { font-size: calc(17px * var(--k)); font-weight: 700; color: var(--appbar-time); }
+.appbar .date { font-size: calc(12.75px * var(--k)); font-weight: 700; color: #52525b; text-transform: uppercase; }
+.appbar .ph { display: inline-flex; align-items: center; gap: calc(4px * var(--k)); margin-left: calc(4px * var(--k));
+  color: #52525b; font-size: calc(12.75px * var(--k)); font-weight: 700; }
+.appbar .ph .ms { font-size: calc(18px * var(--k)); }
+.appbar .ms.i { font-size: calc(28px * var(--k)); color: #52525b; }
+.appbar .ext { font-size: calc(17px * var(--k)); font-weight: 700; color: var(--appbar-temp); }
+/* Logo placeholder only (no brand marks in mockups). */
+.logo-ph { width: calc(40px * var(--k)); height: calc(40px * var(--k)); border-radius: 50%;
+  border: 1.5px dashed #52525b; color: #71717a; display: grid; place-items: center;
+  font-size: calc(9px * var(--k)); letter-spacing: .04em; }
+.content { position: relative; flex: 1 1 auto; min-height: 0; }
+
+/* Degraded-value tag ("szac.", "przybl."): same wording as the app's i18n. */
+.tag { display: inline-block; font-size: calc(13px * var(--k)); font-weight: 700; color: var(--mid);
+  border: 1px solid var(--border); border-radius: 999px; padding: 0 calc(6px * var(--k)); margin-left: calc(6px * var(--k)); vertical-align: middle; }

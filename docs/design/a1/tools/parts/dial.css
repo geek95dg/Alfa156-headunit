@@ -1,0 +1,11 @@
+/* Dial materials per theme. heritage: polished chrome + black deep face,
+   white numerals, orange-red needle (the 156 cluster). modern: satin
+   aluminium + light face, dark numerals, red needle. autodelta: dark
+   gunmetal + carbon face, orange numerals, white needle. */
+body[data-theme="heritage"] { --chrome-a: #fafafa; --chrome-b: #71717a; --chrome-c: #e4e4e7; --chrome-d: #27272a;
+  --face-hi: #17171a; --face: #070708; --face-lo: #000; --cowl: #000; --cowl-op: .95; --hood-a: #1c1c1f; --hood-b: #000; --hub: #18181b; }
+body[data-theme="modern"] { --chrome-a: #ffffff; --chrome-b: #94a3b8; --chrome-c: #e2e8f0; --chrome-d: #64748b;
+  --face-hi: #ffffff; --face: #f1f5f9; --face-lo: #cbd5e1; --cowl: #94a3b8; --cowl-op: .55; --hood-a: #cbd5e1; --hood-b: #dde3eb; --hub: #0f172a; }
+body[data-theme="autodelta"] { --chrome-a: #52525b; --chrome-b: #18181b; --chrome-c: #3f3f46; --chrome-d: #09090b;
+  --face-hi: #141414; --face: #060606; --face-lo: #000; --cowl: #000; --cowl-op: .95; --hood-a: #18181b; --hood-b: #000; --hub: #FF5F00; --carbon: .9; }
+.dial { display: block; width: 100%; height: auto; overflow: visible; }

@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A1 koncepcja 4: Pilot</title>
+<style>
+/*@include common.css*/
+/*@include dial.css*/
+/* Concept 4 "Pilot": one large twin dial (fuel on the left arc, coolant on
+   the right arc, range in the middle) and ONE context card that shows what
+   matters right now: a warning beats a call beats a traffic note beats the
+   music. ?state=alert shows the fuel-reserve case. v2: every colour is a
+   theme token (works in heritage, modern and autodelta), the card keeps
+   the app's volume slider, secondary text is >= 14 px in --mid. */
+.c4 { height: 100%; display: flex; align-items: center; gap: calc(18px * var(--k)); padding: calc(12px * var(--k)) calc(20px * var(--k)); }
+.hero { flex: 0 0 auto; height: 100%; aspect-ratio: 1; max-width: 50vw; display: grid; place-items: center; }
+.hero svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.ctxcol { flex: 1 1 0; min-width: 0; height: 100%; display: flex; flex-direction: column; gap: calc(12px * var(--k)); justify-content: center; }
+.ctx { border-radius: calc(20px * var(--k)); border: 1px solid var(--border); background: linear-gradient(180deg, var(--card-a), var(--card-b));
+  padding: calc(16px * var(--k)) calc(18px * var(--k)); display: flex; flex-direction: column; gap: calc(12px * var(--k)); }
+body[data-theme="modern"] .ctx { box-shadow: 0 2px 10px rgba(15,23,42,.08); }
+.ctx .kind { display: flex; align-items: center; gap: calc(6px * var(--k)); font-size: calc(14px * var(--k)); color: var(--mid); }
+.ctx .kind .ms { font-size: calc(18px * var(--k)); color: var(--primary); }
+.ctx .row { display: flex; align-items: center; gap: calc(14px * var(--k)); min-width: 0; }
+.art { flex: 0 0 auto; width: calc(88px * var(--k)); height: calc(88px * var(--k)); border-radius: calc(12px * var(--k));
+  background: radial-gradient(circle at 28% 30%, #fde68a 0, transparent 40%), linear-gradient(140deg, #92400e, #7f1d1d 55%, #18181b); }
+.tt { font-size: calc(23px * var(--k)); font-weight: 700; line-height: 1.15;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ar { font-size: calc(16px * var(--k)); color: var(--mid); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ctl { display: flex; align-items: center; justify-content: space-between; }
+.b { width: calc(56px * var(--k)); height: calc(56px * var(--k)); border-radius: 50%; display: grid; place-items: center; color: var(--text); }
+.b .ms { font-size: calc(34px * var(--k)); }
+.b.play { width: calc(72px * var(--k)); height: calc(72px * var(--k)); background: var(--brand); color: var(--on-brand); }
+.b.play .ms { font-size: calc(42px * var(--k)); }
+.b.side .ms { color: var(--mid); font-size: calc(28px * var(--k)); }
+.prog { height: calc(5px * var(--k)); background: var(--progress-bg); border-radius: 4px; position: relative; }
+.prog i { position: absolute; inset: 0 62% 0 0; background: var(--progress-fill); border-radius: 4px; }
+/* The app's master volume slider (.bcm-vol), slim. */
+.vol { display: flex; align-items: center; gap: calc(12px * var(--k)); color: var(--mid); min-height: calc(48px * var(--k)); }
+.vol .ms { font-size: calc(24px * var(--k)); }
+.vol .bar { flex: 1; height: calc(8px * var(--k)); border-radius: 9999px; background: var(--progress-bg); position: relative; }
+.vol .bar b { position: absolute; left: 62%; top: 50%; width: calc(28px * var(--k)); height: calc(28px * var(--k)); margin: calc(-14px * var(--k)) 0 0 calc(-14px * var(--k));
+  border-radius: 50%; background: var(--vol-thumb); border: 2px solid rgba(0,0,0,.35); }
+.vol .n { font-size: calc(15px * var(--k)); font-weight: 700; }
+.mini { display: flex; gap: calc(12px * var(--k)); }
+.mini > div { flex: 1 1 0; min-width: 0; min-height: calc(60px * var(--k)); border-radius: calc(14px * var(--k)); background: var(--card-2); border: 1px solid var(--border);
+  display: flex; align-items: center; gap: calc(10px * var(--k)); padding: 0 calc(14px * var(--k)); }
+.mini .ms { font-size: calc(24px * var(--k)); color: var(--primary); }
+.mini .v { font-size: calc(19px * var(--k)); font-weight: 700; white-space: nowrap; }
+.mini .l { font-size: calc(14px * var(--k)); color: var(--mid); white-space: nowrap; }
+.mini .ice { background: var(--ice-bg); border-color: var(--ice-border); }
+.mini .ice .ms, .mini .ice .l { color: var(--ice-txt); }
+/* Alert card: one big number, one short line, "Ukryj" first. "Tankowanie"
+   (the refuel form, which needs typing) is offered only at 0 km/h — the
+   mockup shows the car standing. */
+.ctx.alert { border: 2px solid var(--g-bad); background: linear-gradient(180deg, var(--alert-a), var(--alert-b)); }
+.ctx.alert .kind, .ctx.alert .kind .ms { color: var(--alert-kind); }
+.ctx.alert .big { font-size: calc(30px * var(--k)); font-weight: 700; color: var(--alert-big); }
+.ctx.alert .num { font-size: calc(56px * var(--k)); font-weight: 800; line-height: 1; color: var(--alert-big); }
+.ctx.alert .num small { font-size: calc(22px * var(--k)); font-weight: 700; margin-left: calc(6px * var(--k)); }
+.ctx.alert .txt { font-size: calc(19px * var(--k)); font-weight: 600; color: var(--alert-txt); }
+.acts { display: flex; gap: calc(10px * var(--k)); }
+.act { min-height: calc(56px * var(--k)); border-radius: calc(14px * var(--k)); padding: 0 calc(18px * var(--k)); display: inline-flex; align-items: center; gap: calc(8px * var(--k));
+  font-size: calc(17px * var(--k)); font-weight: 700; border: 1px solid var(--border); color: var(--text); background: var(--card-a); white-space: nowrap; }
+.act.pri { background: var(--danger-btn); border-color: var(--danger-btn); color: var(--danger-btn-text); flex: 1; justify-content: center; }
+.act .ms { font-size: calc(22px * var(--k)); }
+.minimedia { display: flex; align-items: center; gap: calc(12px * var(--k)); min-height: calc(64px * var(--k)); border-radius: calc(14px * var(--k));
+  background: var(--card-2); border: 1px solid var(--border); padding: 0 calc(6px * var(--k)) 0 calc(14px * var(--k)); }
+.minimedia .tt { font-size: calc(17px * var(--k)); -webkit-line-clamp: 1; }
+.minimedia .ar { font-size: calc(14px * var(--k)); }
+.minimedia .b { width: calc(52px * var(--k)); height: calc(52px * var(--k)); }
+.minimedia .b .ms { font-size: calc(30px * var(--k)); }
+/* Twin dial tokens. */
+body { --twin-track: var(--track); --twin-tick: var(--numeral); --twin-label: var(--mid); }
+body[data-theme="autodelta"] { --twin-label: #FF5F00; }
+</style></head>
+<body data-theme="heritage">
+<div class="screen" id="root"></div>
+<script>
+//@include common.js
+const ALERT = STATE === "alert";
+const F = readout("fuel"), C = readout("coolant");
+const fuel = F.value, cool = C.value;
+
+// Twin dial: fuel rises up the LEFT arc (E bottom-left to F top-left),
+// coolant up the RIGHT arc (50 bottom-right to 130 top-right); the range
+// sits in the middle where the eye lands first. Labels at r=62, inside
+// the pointers (r 76-92), so a pointer never covers a number.
+function twin() {
+  const L0 = 128, L1 = 232, R0 = 52, R1 = -52;   // degrees, SVG (clockwise)
+  const lf = (p) => L0 + (L1 - L0) * p / 100;
+  const rf = (c) => R0 + (R1 - R0) * (c - 50) / 80;
+  const arcCCW = (r, a, b) => { const [x0, y0] = pt(r, a), [x1, y1] = pt(r, b);
+    return `M${f(x0)} ${f(y0)} A${r} ${r} 0 0 0 ${f(x1)} ${f(y1)}`; };
+  const fuelLvl = F.lvl || "ok";
+  let s = `<svg viewBox="-14 -14 228 228" aria-hidden="true"><defs>
+    <linearGradient id="chr" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--chrome-a)"/><stop offset=".35" stop-color="var(--chrome-b)"/><stop offset=".55" stop-color="var(--chrome-c)"/><stop offset="1" stop-color="var(--chrome-d)"/></linearGradient>
+    <radialGradient id="fc" cx=".5" cy=".6" r=".62"><stop offset="0" stop-color="var(--face-hi)"/><stop offset=".8" stop-color="var(--face)"/><stop offset="1" stop-color="var(--face-lo)"/></radialGradient>
+    <linearGradient id="cw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--cowl);stop-opacity:var(--cowl-op)"/><stop offset=".4" style="stop-color:var(--cowl);stop-opacity:0"/></linearGradient>
+    <linearGradient id="hd" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--hood-a)"/><stop offset="1" stop-color="var(--hood-b)"/></linearGradient>
+    <pattern id="cb" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#0b0b0c"/><rect width="3" height="3" fill="#1a1a1c"/><rect x="3" y="3" width="3" height="3" fill="#151517"/></pattern></defs>`;
+  s += `<path d="M${f(pt(111, 194)[0])} ${f(pt(111, 194)[1])} A111 111 0 0 1 ${f(pt(111, 346)[0])} ${f(pt(111, 346)[1])} L${f(pt(97, 354)[0])} ${f(pt(97, 354)[1])} A97 97 0 0 0 ${f(pt(97, 186)[0])} ${f(pt(97, 186)[1])} Z" fill="url(#hd)"/>`;
+  s += `<circle cx="100" cy="100" r="96" fill="none" stroke="url(#chr)" stroke-width="6"/>`;
+  s += `<circle cx="100" cy="100" r="93" fill="url(#fc)"/><circle cx="100" cy="100" r="93" fill="url(#cb)" style="opacity:var(--carbon, 0)"/><circle cx="100" cy="100" r="93" fill="url(#cw)"/>`;
+  // Fuel arc: track, reserve zone, lit fill up to the level (none: track only).
+  s += `<path d="${arc(80, L0, L1)}" fill="none" style="stroke:var(--twin-track)" stroke-width="9"/>`;
+  s += `<path d="${arc(80, L0, lf(13))}" fill="none" style="stroke:var(--g-bad);stroke-opacity:var(--zone-off)" stroke-width="9"/>`;
+  if (fuel !== null) s += `<path d="${arc(80, L0, lf(fuel))}" fill="none" style="stroke:var(--g-${fuelLvl})" stroke-width="9"/>`;
+  for (let i = 0; i <= 4; i++) { const a = lf(i * 25), [x0, y0] = pt(86, a), [x1, y1] = pt(92, a);
+    s += `<line class="tk" x1="${f(x0)}" y1="${f(y0)}" x2="${f(x1)}" y2="${f(y1)}" style="stroke:var(--twin-tick)" stroke-width="${i % 2 ? 1.2 : 2.4}"/>`; }
+  // End labels 8° in from the arc ends: clear of the odometer window and
+  // of the "62 % | 88°C" line.
+  [[0, "0", 8], [50, "½", 0], [100, "1", -8]].forEach(([p, t, d]) => { const [x, y] = pt(62, lf(p) + d);
+    s += `<text x="${f(x)}" y="${f(y + 4.5)}" text-anchor="middle" font-size="12.5" font-weight="600" style="fill:var(--twin-label)" font-family="Public Sans">${t}</text>`; });
+  // Coolant arc: zones (active lit) + a pointer.
+  const zones = [[50, 60, "cold"], [60, 80, "warming"], [80, 100, "ok"], [100, 105, "warn"], [105, 130, "bad"]];
+  for (const [a, b, z] of zones) {
+    const on = cool !== null && cool >= a && cool < b;
+    s += `<path d="${arcCCW(80, rf(a) - .5, rf(b) + .5)}" fill="none" style="stroke:var(--g-${z});stroke-opacity:${on ? 1 : "var(--zone-off)"}" stroke-width="9"/>`;
+  }
+  for (let i = 0; i <= 4; i++) { const a = rf(50 + i * 20), [x0, y0] = pt(86, a), [x1, y1] = pt(92, a);
+    s += `<line class="tk" x1="${f(x0)}" y1="${f(y0)}" x2="${f(x1)}" y2="${f(y1)}" style="stroke:var(--twin-tick)" stroke-width="${i % 2 ? 1.2 : 2.4}"/>`; }
+  [[50, "50", -8], [90, "90", 0], [130, "130", 8]].forEach(([c, t, d]) => { const [x, y] = pt(62, rf(c) + d);
+    s += `<text x="${f(x)}" y="${f(y + 4.5)}" text-anchor="middle" font-size="12.5" font-weight="600" style="fill:var(--twin-label)" font-family="Public Sans">${t}</text>`; });
+  // Pointers: wedges riding over each arc (none without a value).
+  const wedge = (a) => `<g transform="rotate(${f(a)} 100 100)"><path data-seg="176,100,192,100" d="M176 100 L192 95 L192 105 Z" style="fill:var(--needle)"/></g>`;
+  if (fuel !== null) s += wedge(lf(fuel));
+  if (cool !== null) s += wedge(rf(cool));
+  // Centre readout: the range, with the app's degraded states.
+  const rc = ALERT ? "var(--g-bad-txt)" : "var(--text)";
+  const big = fuel === null ? F.big : (F.approx ? `<tspan font-size="30">~</tspan>` : "") + CAR.fuel.range;
+  s += `<text x="100" y="98" text-anchor="middle" font-family="Public Sans" font-size="${F.approx ? 40 : 44}" font-weight="700" style="fill:${rc}">${big}</text>`;
+  const under = fuel === null ? F.sub : L("a1_range_km") + (F.approx ? " · " + L("a1_estimate") : "");
+  s += `<text x="100" y="116" text-anchor="middle" font-family="Public Sans" font-size="11.5" font-weight="600" style="fill:var(--mid)">${under}</text>`;
+  s += `<text x="74" y="136" text-anchor="middle" font-family="Public Sans" font-size="13" font-weight="700" style="fill:${F.lvl && fuel !== null ? `var(--g-${F.lvl}-txt)` : "var(--mid)"}">${fuel === null ? "—" : fuel + " %"}</text>`;
+  s += `<text x="127" y="136" text-anchor="middle" font-family="Public Sans" font-size="13" font-weight="700" style="fill:${C.lvl ? `var(--g-${C.lvl}-txt)` : "var(--mid)"}">${cool === null ? "—" : C.big + DEGREE + "C"}</text>`;
+  s += `<line class="tk" x1="100" y1="126" x2="100" y2="140" style="stroke:var(--border)" stroke-width="1"/>`;
+  // Odometer-style window: today's distance (needs the A3 day view, see PROPOZYCJE.md).
+  s += `<rect id="odo" x="62" y="153" width="76" height="21" rx="4" style="fill:var(--odo-bg);stroke:var(--odo-border)"/>`;
+  s += `<text data-box="odo" x="100" y="168" text-anchor="middle" font-family="Public Sans" font-size="11.5" font-weight="600" style="fill:var(--odo-text)">${L("a1_today")} ${CAR.today} km</text>`;
+  return s + `</svg>`;
+}
+
+const media = `<section class="ctx">
+    <div class="kind"><span class="ms">bluetooth_audio</span>${L("a1_music_phone")}</div>
+    <div class="row"><div class="art"></div><div style="min-width:0"><div class="tt">Nocna Autostrada</div><div class="ar">Zespół Testowy</div></div></div>
+    <div class="prog"><i></i></div>
+    <div class="ctl"><div class="b"><span class="ms">skip_previous</span></div>
+      <div class="b play"><span class="ms fill">pause</span></div><div class="b"><span class="ms">skip_next</span></div>
+      <div class="b side"><span class="ms">tune</span></div></div>
+    <div class="vol"><span class="ms">volume_up</span><div class="bar"><b></b></div><span class="n">62</span></div>
+  </section>`;
+const alert = `<section class="ctx alert">
+    <div class="kind"><span class="ms fill">local_gas_station</span>${L("a1_reserve_title")}</div>
+    <div class="num">${CAR.fuel.range}<small>km</small></div>
+    <div class="txt">${L("a1_reserve_line")}</div>
+    <div class="acts"><div class="act pri">${L("a1_hide")}</div><div class="act"><span class="ms">add</span>${L("a1_refuel")}</div></div>
+  </section>
+  <div class="minimedia"><div class="art" style="width:calc(44px*var(--k));height:calc(44px*var(--k));border-radius:8px"></div>
+    <div style="flex:1;min-width:0"><div class="tt">Nocna Autostrada</div><div class="ar">Zespół Testowy</div></div>
+    <div class="b"><span class="ms fill">pause</span></div><div class="b"><span class="ms">skip_next</span></div></div>`;
+const chips = `<div class="mini">
+    <div class="ice"><span class="ms">ac_unit</span><div style="min-width:0"><div class="v">${CAR.ext}${DEGREE}C</div><div class="l">${L("a1_icing")}</div></div></div>
+    <div><span class="ms">battery_charging_full</span><div style="min-width:0"><div class="v">${NUM(CAR.volts)} V</div><div class="l">${L("a1_battery")}</div></div></div>
+    ${document.body.classList.contains("wide") ? `<div><span class="ms">local_gas_station</span><div><div class="v">${NUM(CAR.l100)} l/100</div><div class="l">${L("a1_avg_l100")}</div></div></div>` : ""}
+  </div>`;
+document.getElementById("root").innerHTML = appbar() + `
+<main class="content"><div class="c4">
+  <div class="hero">${twin()}</div>
+  <div class="ctxcol">${ALERT ? alert : media + chips}</div>
+</div></main>`;
+</script>
+</body></html>
