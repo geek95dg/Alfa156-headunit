@@ -1003,6 +1003,22 @@ else
 fi
 bash "$BCM_DIR/config/scripts/install-piper.sh" || warn "install-piper.sh failed — BCM speaks with espeak-ng"
 
+# Audio peak limiter (audio.limiter: auto, docs/WDROZENIE_M910Q.md § 14.4):
+# the LADSPA fast_lookahead_limiter_1913 from swh-plugins at the end of the
+# EQ filter-chain. Optional — offline or a missing package is a warning,
+# BCM probes the plugin at every graph start and plays without the limiter.
+apt-get install -y swh-plugins || true
+LIMITER_SO=""
+for d in /usr/lib/ladspa /usr/lib/x86_64-linux-gnu/ladspa /usr/local/lib/ladspa; do
+    if [ -f "$d/fast_lookahead_limiter_1913.so" ]; then LIMITER_SO="$d/fast_lookahead_limiter_1913.so"; break; fi
+done
+if [ -n "$LIMITER_SO" ]; then
+    echo "  peak limiter: $LIMITER_SO"
+else
+    warn "swh-plugins (fast_lookahead_limiter_1913.so) is NOT installed — limiter off until installed."
+    warn "  Fix: sudo apt-get install swh-plugins, then restart BCM (no re-run needed)."
+fi
+
 # The WirePlumber drop-ins in /etc/wireplumber/wireplumber.conf.d use the
 # 0.5 SPA-JSON syntax; WirePlumber 0.4 (Lua config) silently ignores them,
 # which would leave the native HFP backend active and the dialer dead.
