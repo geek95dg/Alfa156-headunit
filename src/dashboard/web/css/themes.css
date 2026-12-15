@@ -259,8 +259,12 @@ header [data-bind="bar_left"], header [data-bind="bar_right"] { max-width: 34vw;
 .a1-gauge .a1g-tubefill { transform-box: fill-box; transform-origin: 50% 100%; transition: transform .6s ease; }
 .a1-gauge .a1g-wave { transition: transform .6s ease, opacity .3s ease; }
 .a1-gauge .a1g-zone { transition: stroke-opacity .4s ease, opacity .4s ease; }
-/* The refuel-log estimate (a guess, not a reading): dashed rim / outline. */
+/* The refuel-log estimate (a guess, not a reading): dashed track / outline
+   (ring, tube) or a dashed hairline outside the rim (arc — its thick zone
+   segments stay solid so the lit zone keeps its full strength). */
 .a1-gauge[data-estimate="1"] .a1g-est { stroke-dasharray: 4 3; }
+.a1-gauge .a1g-esthair { opacity: 0; }
+.a1-gauge[data-estimate="1"] .a1g-esthair { opacity: .8; }
 
 /* A1 gauge colours by level (screens/main.js _gauges: data-level and
    var(--gauge-<level>) / var(--gauge-<level>-text)). Discrete zones read at

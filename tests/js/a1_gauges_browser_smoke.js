@@ -24,6 +24,8 @@
 //  - the fuel range "zasięg ~N km" (and "· szac." when approximate);
 //  - the dial never moves when the note or the range changes;
 //  - the needle / fill moves smoothly (CSS transition) to the new value;
+//  - the estimate dashes only the track / outline / arc hairline, never
+//    the zone segments; the tube's scale labels follow the interface scale;
 //  - no page errors.
 // Screenshots go to $A1_SHOT_DIR (if set).
 "use strict";
@@ -365,7 +367,28 @@ async function run(browser, theme, shotDir, W, H) {
     if (l.range !== "zasięg ~100 km · szac.") fail(`${tag}: approximate range "${l.range}"`);
     if (l.level !== "bad") fail(`${tag}: estimate level ${l.level}`);
     checkLayout(await layout(page), "estimate");
+    // Only the track / outline / hairline is dashed: the zone segments and
+    // the fill stay solid (a dashed 12 px arc segment reads as stripes).
+    const dash = await page.evaluate(() => {
+        const r = document.getElementById("a1-fuel-gauge");
+        const dashed = (e) => { const d = getComputedStyle(e).strokeDasharray; return d && d !== "none"; };
+        const est = [...r.querySelectorAll(".a1g-est")];
+        const hair = r.querySelector(".a1g-esthair");
+        return { est: est.length, estDashed: est.every(dashed),
+                 zonesDashed: [...r.querySelectorAll(".a1g-zone")].some(dashed),
+                 hair: hair ? Number(getComputedStyle(hair).opacity) : null };
+    });
+    if (!dash.est || !dash.estDashed) fail(`${tag}: estimate not dashed ${JSON.stringify(dash)}`);
+    if (dash.zonesDashed) fail(`${tag}: estimate dashes the zone segments`);
+    if (STYLE[theme] === "arc" && !(dash.hair > 0.5)) fail(`${tag}: no estimate hairline (${dash.hair})`);
     await shot("estimate");
+    await push(page, { a1_gauges: { fuel: FUEL(9) } });
+    await page.waitForTimeout(80);
+    const hairOff = await page.evaluate(() => {
+        const h = document.querySelector("#a1-fuel-gauge .a1g-esthair");
+        return h ? Number(getComputedStyle(h).opacity) : 0;
+    });
+    if (hairOff > 0.01) fail(`${tag}: estimate hairline shown for a sensor reading`);
     // Coolant zones from the payload (config a1_gauges.coolant): 103 °C is
     // green with warn 104; the segments follow the new thresholds.
     await push(page, { a1_gauges: { coolant: COOL(103, { zones: { cold: 60, warming: 80, warn: 104, hot: 108 } }) } });
@@ -407,6 +430,42 @@ async function themeSwitch(browser, W, H) {
     await ctx.close();
 }
 
+// Interface scale (Settings → "Skala interfejsu", live via BCMRootFont):
+// the autodelta tube's scale labels grow with --ui-k like the value text
+// (the tube is drawn in px, so its labels do not scale on their own) and
+// nothing sticks out of the column.
+async function uiScale(browser, W, H, shotDir) {
+    const errors = [];
+    const { ctx, page } = await open(browser, "autodelta", errors, W, H);
+    await page.addStyleTag({ content: ".a1-gauge * { transition: none !important; }" });
+    for (const scale of [1, 1.5, 0.8, 1.1]) {
+        const k = await page.evaluate((s) => window.BCMRootFont.setScale(s).k, scale);
+        await push(page, { a1_gauges: { fuel: FUEL(9), coolant: COOL(108) } });
+        await page.waitForTimeout(80);
+        const tag = `autodelta ${W}x${H} ui_scale ${scale} (k ${k})`;
+        const m = await page.evaluate(() => {
+            const t = document.querySelector("#a1-coolant-dial text");
+            const tube = document.querySelector("#a1-coolant-dial .a1g-est").getBoundingClientRect();
+            const strip = document.querySelector("#a1-coolant-dial .a1g-zone").getBoundingClientRect();
+            const lab = t.getBoundingClientRect();
+            return { fs: parseFloat(getComputedStyle(t).fontSize) * t.ownerSVGElement.getScreenCTM().d,
+                     nan: document.getElementById("a1-coolant-dial").innerHTML.includes("NaN"),
+                     stripGap: strip.left - tube.right, labGap: tube.left - lab.right };
+        });
+        if (m.nan) fail(`${tag}: NaN in the tube SVG`);
+        if (Math.abs(m.fs - 11 * k) > 0.6) fail(`${tag}: tube label ${m.fs.toFixed(1)} px, want ${(11 * k).toFixed(1)}`);
+        // zone strip just right of the tube, labels just left of it
+        if (!(m.stripGap > 0 && m.stripGap < 12 * k)) fail(`${tag}: zone strip ${m.stripGap.toFixed(1)} px from the tube`);
+        if (!(m.labGap > 0 && m.labGap < 16 * k)) fail(`${tag}: labels ${m.labGap.toFixed(1)} px from the tube`);
+        const g = await layout(page);
+        if (g.overflow.length) fail(`${tag}: overflow: ${g.overflow.join("; ")}`);
+        if (g.scrollW > g.vw) fail(`${tag}: horizontal scroll ${g.scrollW} > ${g.vw}`);
+        if (shotDir) await page.screenshot({ path: path.join(shotDir, `a1_autodelta_${W}x${H}_scale${scale}.png`) });
+    }
+    if (errors.length) fail(`ui scale: page errors: ${errors.join("; ")}`);
+    await ctx.close();
+}
+
 (async () => {
     let browser;
     try {
@@ -422,6 +481,7 @@ async function themeSwitch(browser, W, H) {
             for (const theme of ["heritage", "modern", "autodelta"]) await run(browser, theme, shotDir, w, h);
         }
         await themeSwitch(browser, 1024, 600);
+        for (const [w, h] of [[1024, 600], [1540, 720]]) await uiScale(browser, w, h, shotDir);
     } finally {
         await browser.close();
     }

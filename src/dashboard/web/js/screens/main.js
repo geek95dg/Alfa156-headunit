@@ -294,10 +294,14 @@ App.registerScreen("a1", (() => {
             const { cx, cy, r } = ARC;
             let s = `<svg class="a1g-svg" viewBox="18 12 144 138" aria-hidden="true">`;
             s += `<path d="${arcPath(cx, cy, r, ARC.a0, ARC.a1)}" stroke="${tk.track}" stroke-width="12" fill="none" stroke-linecap="round"/>`;
+            // Estimate marking: a thin hairline just outside the rim, shown
+            // (dashed) only with data-estimate="1"; the zone segments stay
+            // solid so the lit zone reads at full strength.
+            s += `<path class="a1g-est a1g-esthair" d="${arcPath(cx, cy, r + 8, ARC.a0, ARC.a1)}" stroke="${tk.mark}" stroke-width="1.5" fill="none"/>`;
             for (const [a, b, k] of m.zones) {
                 const ta = arcAngle(frac(m, a)), tb = arcAngle(frac(m, b));
                 const gap = tb - ta > 0.05 ? 0.015 : 0;
-                s += `<path id="a1-${kind}-zone-${k}" class="a1g-zone a1g-est" d="${arcPath(cx, cy, r, ta + gap, tb - gap)}" fill="none" stroke-width="12" style="stroke:${color(k)};stroke-opacity:${DIM}"/>`;
+                s += `<path id="a1-${kind}-zone-${k}" class="a1g-zone" d="${arcPath(cx, cy, r, ta + gap, tb - gap)}" fill="none" stroke-width="12" style="stroke:${color(k)};stroke-opacity:${DIM}"/>`;
             }
             for (let i = 0; i <= 8; i++) {
                 const a = arcAngle(i / 8);
@@ -334,15 +338,31 @@ App.registerScreen("a1", (() => {
         }
 
         // Tube (autodelta): drawn for the host's pixel size (viewBox = px),
-        // so the tube keeps its width and takes the column's height.
-        function tubeGeom(w, h) {
-            const tw = Math.round(Math.max(18, Math.min(40, w * 0.3)));
-            const x = Math.round((w - tw) / 2 + 2);
-            return { w, h, tw, x, y: 6, th: Math.max(20, h - 12) };
+        // so the tube keeps its width and takes the column's height. The
+        // scale labels, ticks and zone strip are px too, so they are sized
+        // by the interface scale k (--ui-k) like the rest of the UI; the
+        // tube moves right if the bigger labels need the room.
+        function uiK() {
+            try {
+                const k = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ui-k"));
+                return k > 0 && isFinite(k) ? k : 1;
+            } catch (e) {
+                return 1;
+            }
         }
-        function tubeSvg(kind, m, tk, w, h) {
-            const g = tubeGeom(w, h);
-            const { tw, x, y, th } = g;
+        function tubeGeom(w, h, k) {
+            k = k > 0 ? k : 1;
+            const fs = Math.round(11 * k * 10) / 10;
+            const tw = Math.round(Math.max(18, Math.min(40, w * 0.3)));
+            const need = Math.ceil(14 * k + fs * 1.8);    // "130" right of 0
+            const x = Math.max(need, Math.round((w - tw) / 2 + 2));
+            return { w, h, k, fs, tw, x, y: 6, th: Math.max(20, h - 12) };
+        }
+        function tubeSvg(kind, m, tk, w, h, scale) {
+            const g = tubeGeom(w, h, scale);
+            const { tw, x, y, th, fs } = g;
+            const uk = g.k;    // (k is the zone level in the loops below)
+            const px = (n) => f1(n * uk);
             const rx = tw / 2;
             const id = `a1-${kind}-tube`;
             const yOf = (val) => y + th - frac(m, val) * th;
@@ -353,7 +373,7 @@ App.registerScreen("a1", (() => {
             s += `<rect class="a1g-est" x="${x - 3}" y="${y - 3}" width="${tw + 6}" height="${th + 6}" rx="${rx + 3}" fill="${tk.track}" stroke="${tk.border}"/>`;
             for (const [a, b, k] of m.zones) {
                 const y0 = yOf(b), y1 = yOf(a);
-                s += `<rect id="a1-${kind}-zone-${k}" class="a1g-zone" x="${x + tw + 7}" y="${f1(y0)}" width="3" height="${f1(Math.max(0, y1 - y0))}" rx="1" style="fill:${color(k)};opacity:.45"/>`;
+                s += `<rect id="a1-${kind}-zone-${k}" class="a1g-zone" x="${f1(x + tw + 7 * uk)}" y="${f1(y0)}" width="${px(3)}" height="${f1(Math.max(0, y1 - y0))}" rx="1" style="fill:${color(k)};opacity:.45"/>`;
             }
             s += `<g clip-path="url(#${id}-clip)">`
                 + `<rect id="a1-${kind}-fill" class="a1g-tubefill" x="${x}" y="${y}" width="${tw}" height="${th}" fill="url(#${id}-grad)" style="transform:scaleY(0)"/>`
@@ -366,13 +386,13 @@ App.registerScreen("a1", (() => {
             const marks = kind === "coolant" ? [[50, "50"], [90, "90"], [130, "130"]] : m.marks;
             for (const [val, label] of marks) {
                 const ty = yOf(val);
-                s += `<line x1="${x - 11}" y1="${f1(ty)}" x2="${x - 4}" y2="${f1(ty)}" stroke="${tk.mark}" stroke-width="1.5"/>`
-                    + `<text x="${x - 14}" y="${f1(ty + 4)}" font-size="11" fill="${tk.mark}" text-anchor="end" font-family="inherit">${label}</text>`;
+                s += `<line x1="${f1(x - 11 * uk)}" y1="${f1(ty)}" x2="${f1(x - 4 * uk)}" y2="${f1(ty)}" stroke="${tk.mark}" stroke-width="${px(1.5)}"/>`
+                    + `<text x="${f1(x - 14 * uk)}" y="${f1(ty + 0.36 * fs)}" font-size="${fs}" fill="${tk.mark}" text-anchor="end" font-family="inherit">${label}</text>`;
             }
             for (let i = 1; i < 10; i++) {
                 if (i === 5) continue;
                 const ty = y + th * i / 10;
-                s += `<line x1="${x - 8}" y1="${f1(ty)}" x2="${x - 4}" y2="${f1(ty)}" stroke="${tk.tick}"/>`;
+                s += `<line x1="${f1(x - 8 * uk)}" y1="${f1(ty)}" x2="${f1(x - 4 * uk)}" y2="${f1(ty)}" stroke="${tk.tick}" stroke-width="${px(1)}"/>`;
             }
             return s + `</svg>`;
         }
@@ -428,18 +448,20 @@ App.registerScreen("a1", (() => {
         function _dial(kind, style, m, tk) {
             const host = byId("a1-" + kind + "-dial");
             if (!host) return null;
-            let w = 0, h = 0;
+            let w = 0, h = 0, k = 1;
             if (style === "tube") {
                 w = Math.round(host.clientWidth || 0) || 80;
                 h = Math.round(host.clientHeight || 0) || 300;
+                k = uiK();
             }
-            const key = style + "|" + m.zones.map((z) => z.join(":")).join(",") + "|" + w + "x" + h;
+            // k in the key: a live interface-scale change redraws the tube.
+            const key = style + "|" + m.zones.map((z) => z.join(":")).join(",") + "|" + w + "x" + h + "|" + k;
             if (host.getAttribute("data-key") !== key) {
                 host.innerHTML = style === "ring" ? ringSvg(kind, m, tk)
-                    : style === "tube" ? tubeSvg(kind, m, tk, w, h) : arcSvg(kind, m, tk);
+                    : style === "tube" ? tubeSvg(kind, m, tk, w, h, k) : arcSvg(kind, m, tk);
                 host.setAttribute("data-key", key);
             }
-            return { w, h };
+            return { w, h, k };
         }
 
         function _set(kind, v, theme) {
@@ -477,7 +499,7 @@ App.registerScreen("a1", (() => {
                 _css(fill, "filter", none ? "none" : "drop-shadow(0 0 4px " + col + ")");
                 _css(byId("a1-" + kind + "-disc"), "stroke", col);
             } else if (style === "tube") {
-                const g = tubeGeom(size.w, size.h);
+                const g = tubeGeom(size.w, size.h, size.k);
                 _css(byId("a1-" + kind + "-fill"), "transform", "scaleY(" + m.frac.toFixed(3) + ")");
                 _css(byId("a1-" + kind + "-fill"), "opacity", v.estimate ? "0.85" : "1");
                 _css(byId("a1-" + kind + "-tube-s0"), "stopColor", col);
