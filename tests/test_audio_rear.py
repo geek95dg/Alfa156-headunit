@@ -570,7 +570,8 @@ class TestRearApi:
         assert data["audio_rear"] == {"mode": "ambience", "width": 63,
                                       "delay_ms": ast.DEFAULT_REAR_DELAY_MS}
         assert data["audio_channels"] == {"active": 4, "quad_failed": False,
-                                          "rear_matrix": None, "rear_reason": "pending"}
+                                          "rear_matrix": None, "rear_reason": "pending",
+                                          "output_mode": "tda"}
 
     def test_payload_summaries_whitelist(self):
         from src.dashboard import web_viewer as wv
@@ -581,7 +582,8 @@ class TestRearApi:
         out = wv._audio_channels_summary({"active": "4", "quad_failed": 1,
                                           "rear_matrix": "yes", "rear_reason": "<img>",
                                           "card_profile": "secret"})
-        assert out == {"active": 2, "quad_failed": False, "rear_matrix": None, "rear_reason": ""}
+        assert out == {"active": 2, "quad_failed": False, "rear_matrix": None, "rear_reason": "",
+                       "output_mode": "tda"}
         assert wv._audio_channels_summary({"active": 4, "rear_matrix": False,
                                            "rear_reason": "pipewire_old"})["rear_reason"] == \
             "pipewire_old"

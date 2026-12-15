@@ -714,9 +714,11 @@ class TestAudioStateSaver:
         assert timers.made == [] and s.flush() is True and cfg.saves == 0
 
     def test_unknown_key_ignored(self):
+        # (hw_volume is persisted since the output modes own it; the sink
+        # choice is still never written by the audio state saver.)
         s, cfg, timers, _ = self._saver()
-        s.update("hw_volume", 1)
-        assert "audio.hw_volume" not in cfg.data and timers.made == []
+        s.update("sink", "alsa_output.x")
+        assert "audio.sink" not in cfg.data and timers.made == []
 
     def test_config_without_save_is_noop(self):
         s = AudioStateSaver(SimpleNamespace(get=lambda k, d=None: d))

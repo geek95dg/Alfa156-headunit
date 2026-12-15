@@ -168,6 +168,19 @@ class TestFinalContent:
         assert cfg.get("multimedia.aa_auto_restart") is True
         assert cfg.get("swc.mapping.mute") == ["SWC_VOICE", "SWC2_MUTE"]
 
+    def test_audio_output_mode_and_limiter(self):
+        """§ 14.4: the car runs the JVC (AUX) mode with the peak limiter;
+        both output profiles are valid as written (nothing repaired away)."""
+        from src.audio import audio_state as _as
+        cfg = _load()
+        assert cfg.get("audio.output_mode") == "jvc_aux"
+        assert cfg.get("audio.limiter") == "auto"
+        profiles = _raw()["audio"]["output_profiles"]
+        assert set(profiles) == set(_as.OUTPUT_MODES)
+        for mode, row in profiles.items():
+            assert set(row) == set(_as.OUTPUT_PROFILES[mode]), mode
+            assert _as.output_profile(cfg, mode) == row, mode
+
     def test_screen_is_detected_not_hard_coded(self):
         """The same config runs the 7" 1024x600 car and the 10.1" 1540x720
         one: no panel size, interface scale, AA fit or AA DPI in the base —

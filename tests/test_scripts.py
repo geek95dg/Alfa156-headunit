@@ -1127,6 +1127,32 @@ class TestDdcutilInstall:
         assert re.search(r"^modprobe i2c-dev 2>/dev/null \|\| ", text, flags=re.M)
 
 
+@pytest.mark.parametrize("name", ["setup-x86.sh", "apply-fixes.sh"])
+class TestSwhPluginsInstall:
+    """§ 14.4: swh-plugins (the LADSPA peak limiter, optional) — one
+    checked package, never fatal (offline = a warning, BCM plays without
+    the limiter), the plugin file checked by name."""
+
+    def test_single_checked_package_with_a_warning(self, name):
+        code = "\n".join(_code_lines(_read(name)))
+        assert "apt-get install -y swh-plugins || true" in code
+        for line in code.splitlines():
+            if line.strip().startswith("apt-get") and re.search(r"\bswh-plugins\b", line):
+                assert line.strip() == "apt-get install -y swh-plugins || true", line
+        assert "fast_lookahead_limiter_1913.so" in code
+        assert "limiter off until installed" in code
+        assert "Fix: sudo apt-get install swh-plugins" in code
+
+    def test_the_check_cannot_fail_the_script(self, name):
+        # Only tests and echo / warn in the block: no exit, no bare command
+        # whose failure set -e would turn into an abort.
+        text = _read(name)
+        start = text.index("apt-get install -y swh-plugins || true")
+        block = text[start:text.index("\nfi\n", start)]
+        assert "exit" not in block and "return" not in block
+        assert 'if [ -f "$d/fast_lookahead_limiter_1913.so" ]' in block
+
+
 def test_cleanup_removes_every_modules_load_file_setup_writes():
     written = set()
     for name in ("setup-x86.sh", "apply-fixes.sh"):

@@ -272,7 +272,7 @@ fi
 # ignition watcher) stays stopped.
 systemctl try-restart bcm-headunit.service 2>/dev/null || true
 
-echo "==> 6/8  Car phone, screen and voice tools (adb for modules.car_phone, ddcutil + i2c-dev for modules.auto_brightness, espeak-ng + Piper for modules.voice_announce)"
+echo "==> 6/8  Car phone, screen and voice tools (adb for modules.car_phone, ddcutil + i2c-dev for modules.auto_brightness, espeak-ng + Piper for modules.voice_announce, swh-plugins for the audio limiter)"
 # adb = the car phone module (src/network/car_phone.py): USB tethering, GPS
 # forward, battery. Checked like ofono above — a missing adb is said
 # loudly, the module then only shows "brak adb". Debian package only.
@@ -312,6 +312,20 @@ else
     echo "             Fix: sudo apt-get install espeak-ng, then re-run this script."
 fi
 bash "$BCM_DIR/config/scripts/install-piper.sh" || echo "    WARNING: install-piper.sh failed — BCM speaks with espeak-ng."
+# Audio peak limiter (audio.limiter: auto, § 14.4): LADSPA
+# fast_lookahead_limiter_1913 from swh-plugins. Optional — offline or a
+# missing package is a warning; BCM probes it at every graph start.
+apt-get install -y swh-plugins || true
+LIMITER_SO=""
+for d in /usr/lib/ladspa /usr/lib/x86_64-linux-gnu/ladspa /usr/local/lib/ladspa; do
+    if [ -f "$d/fast_lookahead_limiter_1913.so" ]; then LIMITER_SO="$d/fast_lookahead_limiter_1913.so"; break; fi
+done
+if [ -n "$LIMITER_SO" ]; then
+    echo "    peak limiter: $LIMITER_SO"
+else
+    echo "    WARNING: swh-plugins (fast_lookahead_limiter_1913.so) is NOT installed — limiter off until installed."
+    echo "             Fix: sudo apt-get install swh-plugins, then restart BCM."
+fi
 # bcm-timesync.sh now leaves /run/bcm-timesync.ok on success; car_phone
 # reads it to decide whether the phone's clock may be used (plan D1).
 if [ -f /usr/local/bin/bcm-timesync.sh ]; then

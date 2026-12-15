@@ -13,7 +13,9 @@ from typing import Any, Callable, Optional
 from src.core.event_bus import EventBus
 from src.core.logger import get_logger
 from src.audio import audio_state as _as
-from src.audio.audio_state import AudioStateSaver, compute_startup_volume
+from src.audio.audio_state import (
+    AudioStateSaver, compute_startup_volume, ensure_output_mode_applied,
+)
 from src.audio.pipewire_ctrl import PipeWireController
 from src.audio.source_manager import SourceManager
 from src.audio.ducking import DuckingManager
@@ -279,6 +281,43 @@ class VolumeController:
     def volume(self) -> int:
         return self._volume
 
+    def switch_output_mode(self, mode: Any) -> dict:
+        """Switch the output mode (JVC (AUX) / TDA) — the web API's entry.
+
+        Returns ``{"mode", "changed", "volume", "persisted"}`` (``mode`` = the
+        mode active afterwards; ``changed`` False for the active mode or a
+        failed switch, and for an unknown mode, which changes nothing).
+
+        Never louder after a switch: BEFORE the graph changes, the volume is
+        clamped to the new mode's start volume (its profile with the user's
+        tweaks), synchronously through set_volume — not through an event,
+        and not inside the PipeWire controller, which would leave
+        ``self._volume`` stale and make the next knob click jump. A JVC ->
+        TDA switch at 80 % therefore lands at 25 %: the same 80 % straight
+        into a TDA would be ~12 dB louder in the car. Held under the volume
+        lock, so no knob press slips in between the clamp and the switch.
+        """
+        pw = self._pw
+        new = _as.valid_output_mode(mode)
+        current = getattr(pw, "output_mode", _as.LEGACY_MODE)
+        if new is None:
+            return {"mode": current, "changed": False, "volume": self._volume,
+                    "persisted": True}
+        if new == current:
+            return {"mode": new, "changed": False, "volume": self._volume,
+                    "persisted": True}
+        cfg = self._config if self._config is not None else getattr(pw, "_config", None)
+        cap = _as.mode_values(cfg, new)["startup_volume"]
+        with self._vol_lock:
+            if self._volume > cap:
+                log.info("Output mode %s: volume %d%% -> %d%% (the start volume of "
+                         "the mode — never louder after a switch)", new, self._volume, cap)
+                self.set_volume(cap)
+            ok = bool(pw.set_output_mode(new))
+        return {"mode": getattr(pw, "output_mode", new) if ok else current,
+                "changed": ok, "volume": self._volume,
+                "persisted": bool(getattr(pw, "output_mode_persisted", True))}
+
     def mute(self) -> None:
         """Mute audio output."""
         self._pw.set_mute(True)
@@ -323,13 +362,24 @@ def start_audio(config: Any, event_bus: EventBus, hal: Any = None,
     # The constructor no longer applies the preset by itself; before v8.5.3 it
     # did, and start_audio() applied it a second time, so two routing threads
     # fought over the default sink.
-    pw = PipeWireController(config, event_bus)
-
+    #
     # Debounced persistence of the user's audio settings (preset, custom EQ,
     # tones, fader/balance, last volume) into config/local.yaml — see
     # src/audio/audio_state.py. Attached before start_output() so nothing
     # set from now on is lost; flushed on power.shutting_down below.
     saver = AudioStateSaver(config)
+
+    # Output mode (audio.output_mode, JVC (AUX) / TDA): bring the mode-owned
+    # flat keys (channels, hw_volume, HPF front, startup volume …) to the
+    # configured mode BEFORE the controller and the startup volume read them.
+    # First start with the modes on an existing install: the TDA-era values
+    # move to audio.output_mode_store.tda (one atomic save).
+    try:
+        ensure_output_mode_applied(config, saver)
+    except Exception:
+        log.exception("Output mode migration failed — keeping the flat audio keys")
+
+    pw = PipeWireController(config, event_bus)
     try:
         pw.set_state_saver(saver)
     except Exception:

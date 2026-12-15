@@ -467,8 +467,40 @@ audio:
   # jak przy auto —
   # albo wpisz tam `audio: {sink: auto}` w config/local.yaml.
   sink: alsa_output.usb-
+  # Tryb pracy wyjścia (docs/WDROZENIE_M910Q.md § 14.4):
+  #   jvc_aux = przednie gniazdo karty (stereo, liniowo) do wejścia AUX radia
+  #             JVC KD-X385BT; JVC ma własną głośność, fader i wzmacniacz
+  #             i gra na 4 głośniki. BCM: graf stereo, bez fadera i DTA
+  #             (ustaw je w JVC), HPF przodu wył., głośność startowa 55 %.
+  #             JVC ustaw RAZ (§ 14.4: wszystkie efekty JVC wył., kalibracja),
+  #             potem głośność tylko z BCM — zwykle ok. 80 %.
+  #   tda     = przód + tył prosto do 4-kanałowego wzmacniacza TDA; BCM jest
+  #             jedyną głośnością, faderem i DTA (kwadro, tył ambience, HPF 50 Hz).
+  # Przełącznik: Audio → Głośność → "Tryb pracy wyjścia" (bez restartu BCM,
+  # dźwięk znika na chwilę). Własne zmiany wartości zależnych od trybu
+  # (channels, hw_volume, hpf_front_*, startup_volume*) każdy tryb pamięta
+  # osobno (audio.output_mode_store w config/local.yaml). Brak klucza =
+  # zachowanie sprzed trybów (płaskie klucze niżej, jak tda).
+  output_mode: jvc_aux
+  # Profile trybów: wartości, które tryb ustawia (płaskie klucze niżej są
+  # wartościami trybu tda — z output_mode ustawia je profil trybu, § 14.4).
+  # fader / dta: false = wyłączone w BCM (robi to JVC). volume_ref_offset_db
+  # (-24..0): o tyle "ciszej" widzą głośność loudness i korekcja z głośnością
+  # — w trybie JVC BCM gra ok. 12 dB wyżej przy tej samej głośności w aucie
+  # (szacunek, dostrój na ucho). Gdy wejście AUX JVC przesterowuje przy
+  # BCM 100 % i płaskim korektorze: jvc_aux.hw_volume: 85 (ok. -4 dB).
+  # Zmiana profilu (np. w config/local.yaml) działa od następnego startu BCM
+  # także w aktywnym trybie — dla wartości, których w nim nie zmieniałeś.
+  output_profiles:
+    jvc_aux: {channels: 2, hw_volume: 100, hpf_front_hz: 0, hpf_front_slope: 12,
+              startup_volume: 55, startup_volume_max: 70,
+              fader: false, dta: false, volume_ref_offset_db: -12}
+    tda: {channels: 4, hw_volume: 100, hpf_front_hz: 50, hpf_front_slope: 12,
+          startup_volume: 25, startup_volume_max: 45,
+          fader: true, dta: true, volume_ref_offset_db: 0}
   # Sink sprzętowy trzymamy na maksimum, a użytkownik reguluje głośność na
   # sinku EQ. Inaczej regulacja działa na jednym, a cichy jest drugi.
+  # Z output_mode ustawia je profil trybu (§ 14.4).
   hw_volume: 100
   # Muzyka z telefonu (Bluetooth A2DP) wchodzi do korektora z pełnym
   # poziomem: BCM ustawia głośność wejścia bluez_input na 1.0. Działa tylko
@@ -493,11 +525,13 @@ audio:
   # Uwaga: przy włączonym mic_echo_cancel (true/auto z zainstalowanym AEC)
   # graf też gra stereo (sink referencyjny AEC jest 2-kanałowy) — tył dostaje
   # to samo co przód i fader nie działa; ekran Audio to pokazuje.
+  # Z output_mode ustawia je profil trybu (§ 14.4): jvc_aux = 2, tda = 4.
   channels: 4
   # Profil karty ustawiany przed wyborem sinka (prefiks nazwy profilu z
   # `wpctl inspect <id karty>` / pw-dump). Brak surround-40 => surround-51
   # (też ma FL FR RL RR), brak obu => profil zostaje jak jest.
-  # '' = nie ruszaj profilu.
+  # '' = nie ruszaj profilu. W obu trybach (jvc_aux i tda) ten sam profil:
+  # w jvc_aux przednie gniazdo gra L/P, tylne nic (nic tam nie jest wpięte).
   card_profile: output:analog-surround-40
   eq_dsp_enabled: true   # prawdziwy EQ przez PipeWire filter-chain
   # Ustawienia z ekranu Audio (preset, własny EQ, bas/sopran, fader, balans,
@@ -549,8 +583,18 @@ audio:
   # Podbicia są automatycznie "zapłacone" ściszeniem na wejściu, ale tylko
   # o tyle, ile przy bieżącej głośności przekroczyłoby pełną skalę — przy
   # cichym słuchaniu nic nie jest ściszane, a nic nie przesteruje karty.
+  # Z limiterem (niżej) ok. 4 dB podbicia zostaje bez ściszania — szczyty
+  # łapie limiter, więc efekt słychać jako zmianę brzmienia, a nie ciszej.
   # To ściszenie nie zmienia kształtu krzywej korektora (tylko poziom);
   # jak sprawdzić korektor w aucie: docs/WDROZENIE_M910Q.md § 14.3.
+  # Limiter szczytów na końcu toru (LADSPA "Fast Lookahead limiter" z pakietu
+  # swh-plugins, sufit -1 dBFS): auto = działa, gdy wtyczka jest
+  # zainstalowana (setup-x86.sh / apply-fixes.sh instalują swh-plugins),
+  # off = nigdy. Brak wtyczki albo graf z limiterem nie wstanie => gra bez
+  # niego (efekty i układ zostają). Brak klucza = off. § 14.4.
+  limiter: auto
+  # Opcjonalnie limiter_drive_db (0..6, domyślnie 4): ile dB podbicia preamp
+  # zostawia limiterowi; 0 = limiter tylko jako zabezpieczenie.
   # Loudness 0/1/2: bas (+4/+7 dB) i sopran (+2/+3 dB) przy cichym słuchaniu,
   # zanika do zera przy ok. 70 % głośności.
   loudness: 0
@@ -577,6 +621,8 @@ audio:
   # ciśnienie — filtr to obcina, a łagodne 12 dB zostawia "ciepło" basu
   # (wnętrze sedana samo podbija najniższą oktawę). Brak subwoofera = nie
   # ma czego przejmować poniżej, więc nie wyżej niż ~60-70 Hz.
+  # hpf_front_*: z output_mode ustawia je profil trybu (§ 14.4) — w jvc_aux
+  # domyślnie wył. (HPF w JVC też wył.; nigdy oba naraz). Tył: tylko tda.
   hpf_front_hz: 50
   hpf_front_slope: 12
   hpf_rear_hz: 50
@@ -611,6 +657,8 @@ audio:
   # last = ostatnia głośność, ale nie więcej niż startup_volume_max (żeby rano
   # nie przywitał cię wczorajszy koncert). Stare master_volume z local.yaml
   # nadal działa, dopóki startup_volume nie zostanie ustawione na ekranie Audio.
+  # startup_volume / startup_volume_max: z output_mode ustawia je profil trybu
+  # (§ 14.4) — jvc_aux 55 / 70 %, tda 25 / 45 %.
   startup_volume: 25
   startup_volume_mode: default
   startup_volume_max: 45
@@ -644,7 +692,8 @@ audio:
   spectrum_tilt_db_per_oct: 0.0   # łagodne pochylenie wokół 1 kHz; 0 = płasko
   # Opisowe, nieczytane przez kod: karta USB 5.1 (4 wyjścia analogowe w użyciu)
   # i 4-kanałowy wzmacniacz TDA7850 na osobnej gałęzi 12 V — patrz
-  # docs/ZASILANIE_BUFOROWANE.md § 2.
+  # docs/ZASILANIE_BUFOROWANE.md § 2. To docelowy tryb tda; dopóki gra radio
+  # JVC przez AUX (output_mode: jvc_aux), wzmacniaczem jest JVC (§ 14.4).
   dac: usb-5.1-card
   amp_main: tda7850-4ch
   amp_sub: none

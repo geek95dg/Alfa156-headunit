@@ -52,19 +52,24 @@ with ``dsp``)::
       sw_l ─ lc_fl (dip 500 Hz) ─ lp_fl (peak 4 kHz)  [sound lift]
            ─ hpa_fl ─ hpb_fl                          [HPF front]
            ─ td_fl                                    [DTA delay]
-           ─ g_fl                                     [fader × balance × DTA gain] → FL
+           ─ g_fl                                     [fader × balance × DTA gain]
+           ─ lim_f (LADSPA, optional, stereo-linked fl+fr) [peak limiter] → FL
 
     REAR (rl shown, rr mirrored; the existing ambience matrix):
       bus L → mx_rl:In 1, inv_r → mx_rl:In 2 ─ hc_rl (7 kHz shelf)
            ─ hpa_rl ─ hpb_rl                          [HPF rear]
            ─ dl_rl                                    [ambience Haas delay]
            ─ td_rl                                    [DTA delay]
-           ─ g_rl                                     [fader × balance × DTA gain] → RL
+           ─ g_rl                                     [fader × balance × DTA gain]
+           ─ lim_r (LADSPA, optional, rl+rr)          [peak limiter] → RL
 
 Without the builtin ``invert`` (PipeWire < 1.0, or the matrix graph failed)
 the space-enhance and matrix nodes are left out: the front takes the bus
 directly and the rear is the plain mirror (bus → hpa → hpb → td → g). In the
-stereo graph (``audio.channels: 2``) only the front exists.
+stereo graph (``audio.channels: 2``, also the JVC (AUX) output mode) only
+the front exists. The limiter nodes (``audio.limiter: auto`` with the
+swh-plugins LADSPA file installed, see "peak limiter" below) are the only
+non-builtin part; without them the gain nodes are the outputs.
 
 The topology is FIXED for a given layout: every setting in this module is a
 control value (``pw-cli set-param``), never a different graph — no restart,
@@ -618,21 +623,42 @@ def _ramp(x: float, x0: float, x1: float) -> float:
     return max(0.0, min(1.0, t))
 
 
-def loudness_amount(volume_pct: Any) -> float:
-    """1.0 at low volume, fading to 0.0 towards high volume (see LOUDNESS_*)."""
-    return _ramp(volume_db(volume_pct), LOUDNESS_ZERO_DB, LOUDNESS_FULL_DB)
+#: Range of the "reference offset" of the volume-linked effects (see
+#: :func:`effect_gains`): an output mode whose amplifier sits behind a
+#: second volume stage (JVC over AUX) runs the BCM volume higher for the
+#: same loudness in the car.
+REF_OFFSET_MIN_DB, REF_OFFSET_MAX_DB = -24.0, 0.0
 
 
-def vol_link_amount(volume_pct: Any) -> float:
-    """0.0 at low volume, rising to 1.0 towards high volume (see VOL_LINK_*)."""
-    return _ramp(volume_db(volume_pct), VOL_LINK_START_DB, VOL_LINK_FULL_DB)
+def _ref_db(volume_pct: Any, ref_offset_db: Any) -> float:
+    """The volume in dB as the loudness / vol-link ramps see it:
+    :func:`volume_db` plus the output mode's reference offset (≤ 0)."""
+    off = max(REF_OFFSET_MIN_DB, min(REF_OFFSET_MAX_DB, _finite(ref_offset_db, 0.0)))
+    return volume_db(volume_pct) + off
+
+
+def loudness_amount(volume_pct: Any, ref_offset_db: Any = 0.0) -> float:
+    """1.0 at low volume, fading to 0.0 towards high volume (see LOUDNESS_*).
+
+    ``ref_offset_db`` (≤ 0, the output profile's ``volume_ref_offset_db``)
+    shifts the volume the ramp sees: in the JVC (AUX) mode the BCM plays
+    ~12 dB higher for the same loudness in the car, and without the shift
+    loudness would fade out completely at normal listening levels."""
+    return _ramp(_ref_db(volume_pct, ref_offset_db), LOUDNESS_ZERO_DB, LOUDNESS_FULL_DB)
+
+
+def vol_link_amount(volume_pct: Any, ref_offset_db: Any = 0.0) -> float:
+    """0.0 at low volume, rising to 1.0 towards high volume (see VOL_LINK_*;
+    ``ref_offset_db`` as in :func:`loudness_amount`)."""
+    return _ramp(_ref_db(volume_pct, ref_offset_db), VOL_LINK_START_DB, VOL_LINK_FULL_DB)
 
 
 def _quant(db: float) -> float:
     return round(db / FX_QUANT_DB) * FX_QUANT_DB
 
 
-def effect_gains(settings: dict[str, Any], volume_pct: Any) -> dict[str, float]:
+def effect_gains(settings: dict[str, Any], volume_pct: Any,
+                 ref_offset_db: Any = 0.0) -> dict[str, float]:
     """dB of the three effect nodes of the stereo bus for a volume.
 
     ``settings``: loudness (0..2), bass_boost (0..5), vol_link (bool),
@@ -640,14 +666,18 @@ def effect_gains(settings: dict[str, Any], volume_pct: Any) -> dict[str, float]:
     shelf, capped at FX_LOW_MAX_DB), ``mid_db`` (2.5 kHz peak), ``high_db``
     (8 kHz shelf, capped at FX_HIGH_MAX_DB), all quantised to FX_QUANT_DB,
     plus the loudness / vol-link amounts (0..1) for diagnostics.
+
+    ``ref_offset_db``: the output mode's reference offset, used ONLY by the
+    loudness / vol-link ramps (see :func:`loudness_amount`); the preamp and
+    the limiter always work with the true digital level.
     """
     s = settings if isinstance(settings, dict) else {}
     loud = _clamp_int(s.get("loudness"), 0, LOUDNESS_MAX, 0)
     boost = _clamp_int(s.get("bass_boost"), 0, BASS_BOOST_MAX, 0)
     resp = _clamp_int(s.get("sound_response"), 0, SOUND_RESPONSE_MAX, 0)
     vlink = s.get("vol_link") is True
-    la = loudness_amount(volume_pct) if loud else 0.0
-    va = vol_link_amount(volume_pct) if vlink else 0.0
+    la = loudness_amount(volume_pct, ref_offset_db) if loud else 0.0
+    va = vol_link_amount(volume_pct, ref_offset_db) if vlink else 0.0
     low = (BASS_BOOST_DB[boost] + LOUDNESS_DB[loud][0] * la + VOL_LINK_DB[0] * va
            + SOUND_RESPONSE_DB[resp][0])
     high = LOUDNESS_DB[loud][1] * la + VOL_LINK_DB[1] * va
@@ -875,21 +905,67 @@ def headroom_db(peak_db: float) -> float:
     return min(HEADROOM_MAX_DB, steps * HEADROOM_STEP_DB)
 
 
-def preamp_attenuation_db(peak_db: Any, volume_pct: Any, adjust_db: Any = 0.0) -> float:
+def preamp_attenuation_db(peak_db: Any, volume_pct: Any, adjust_db: Any = 0.0,
+                          drive_db: Any = 0.0) -> float:
     """Attenuation (dB, ≥ 0) the preamp needs so nothing exceeds 0 dBFS.
 
     The signal entering the graph is at ``volume_db(volume) + adjust``
     (both applied before the boosts), the chain adds at most
     ``headroom_db(peak)``; only the part above 0 dB is taken away. Rounded
     UP to PREAMP_STEP_DB, capped at PREAMP_MAX_ATTEN_DB.
+
+    ``drive_db`` (0..LIMITER_DRIVE_MAX_DB): with the peak limiter at the
+    end of the graph (see "peak limiter" below) the preamp lets this much
+    of the boost through on purpose — the limiter catches those peaks at
+    LIMITER_CEILING_DB instead of the whole signal being turned down. 0 =
+    without the limiter, exactly the old behaviour.
     """
     adj = max(float(VOLUME_ADJUST_MIN_DB),
               min(float(VOLUME_ADJUST_MAX_DB), _finite(adjust_db, 0.0)))
-    need = headroom_db(peak_db) + volume_db(volume_pct) + adj
+    drive = max(0.0, min(LIMITER_DRIVE_MAX_DB, _finite(drive_db, 0.0)))
+    need = headroom_db(peak_db) + volume_db(volume_pct) + adj - drive
     if need <= 1e-6:
         return 0.0
     steps = math.ceil(need / PREAMP_STEP_DB - 1e-6)
     return min(PREAMP_MAX_ATTEN_DB, steps * PREAMP_STEP_DB)
+
+
+# ── peak limiter ────────────────────────────────────────────────────────────
+#
+# PipeWire's filter-chain has no builtin compressor / limiter (only a hard
+# ``clamp``), so the optional limiter at the very end of the graph is the
+# LADSPA "Fast Lookahead limiter" of swh-plugins (pipewire_ctrl: probe,
+# rendering, fallback). It is stereo-linked, 5 ms lookahead, and holds the
+# sample peaks at LIMITER_CEILING_DB. What it buys: the preamp may leave
+# LIMITER_DRIVE_DB of the boost un-paid (``drive_db`` above), so near the
+# top of the volume range a bass boost or a preset is still heard as a
+# CHANGE of the sound instead of "everything else got quieter"; the rare
+# peaks above the ceiling are reduced by the limiter for a few ms only.
+# Without the plugin everything stays exactly as before (drive 0).
+
+#: Output ceiling of the limiter (dBFS). -1 dB also covers the ~0.5 dB a
+#: sample-peak limiter may miss between samples (it is not true-peak) and a
+#: 0 dBFS master at full volume.
+LIMITER_CEILING_DB = -1.0
+#: Release time (s): short enough not to duck the next beat, long enough
+#: not to distort the bass (a 50 Hz period is 20 ms).
+LIMITER_RELEASE_S = 0.2
+#: Boost (dB) the preamp leaves to the limiter (config
+#: ``audio.limiter_drive_db``, 0..LIMITER_DRIVE_MAX_DB). 4 dB = a bass
+#: boost of +4..+5 dB is audible as such at full volume; more drive means
+#: more audible pumping on dense masters. 0 = the limiter is a safety net
+#: only.
+LIMITER_DRIVE_DB = 4.0
+LIMITER_DRIVE_MAX_DB = 6.0
+
+
+def valid_limiter_drive(value: Any) -> float:
+    """``audio.limiter_drive_db`` clamped to 0..LIMITER_DRIVE_MAX_DB;
+    LIMITER_DRIVE_DB for garbage (bool, strings, NaN)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return LIMITER_DRIVE_DB
+    v = _finite(value, LIMITER_DRIVE_DB)
+    return max(0.0, min(LIMITER_DRIVE_MAX_DB, v))
 
 
 #: Preamp gain range (linear): the mixer allows 0..10; +6 dB is the largest

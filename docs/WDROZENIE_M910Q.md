@@ -1544,6 +1544,9 @@ współosiowe) w **czterech drzwiach** (tylne w tylnych drzwiach, nie na
 półce), fabryczne głośniki wysokotonowe w słupkach A na **tym samym**
 kanale co przednie drzwi (pasywnie, bez dodatkowych zwrotnic), **bez
 subwoofera**, 4 kanały FL FR RL RR z TDA7850 przez wtyczkę ISO.
+Tak wygląda tryb **TDA**; dopóki głośnikami steruje radio JVC przez AUX,
+BCM pracuje w trybie **JVC (AUX)** — stereo, fader / tył / DTA w radiu
+(§ 14.4).
 
 #### Tor sygnału
 
@@ -1559,7 +1562,12 @@ wejście L/P → przedwzmacniacz (zapas + głośność źródła)
   → TYŁ:   matryca „Przestrzeń” (§ 14.1) → półka 7 kHz → filtr
            górnoprzepustowy tyłu → opóźnienie „Przestrzeni” → DTA
            → fader × balans × poziom DTA → RL / RR
+  → limiter szczytów (sufit −1 dBFS, tylko z swh-plugins, § 14.4)
+  → wyjście
 ```
+
+W trybie JVC (AUX) graf jest stereo: tylko gałąź PRZÓD (bez
+poszerzenia — brak węzłów `invert`), fader 0 i DTA wyłączone (§ 14.4).
 
 * **Topologia grafu jest stała** — każde ustawienie to wartość węzła,
   zmieniana na żywo (`pw-cli set-param`), bez restartu i bez przerwy
@@ -1592,6 +1600,11 @@ wejście L/P → przedwzmacniacz (zapas + głośność źródła)
   (np. +12 dB) jest liczone ponownie. Pełnej skali ton testowy powyżej
   16 kHz z dużym podbiciem sopranów może jednak przesterować przy
   gałce blisko maksimum.
+  **Z limiterem** (`audio.limiter: auto` i zainstalowane swh-plugins,
+  § 14.4) preamp ścisza o 4 dB mniej (`audio.limiter_drive_db`): do 4 dB
+  podbicia przechodzi w pełni, a szczyty łapie limiter z sufitem −1 dBFS —
+  podbicia brzmią jak podbicia, a nie jak „wszystko inne ciszej”. Pod
+  „Preamp (auto)” jest wtedy „auto; szczyty łapie limiter”.
 * **Koszt CPU:** 62 węzły w kwadro z matrycą (42 filtry biquad, 12
   mikserów, 6 linii opóźniających, 2 odwracacze) — ok. 10 mln mnożeń na
   sekundę, poniżej 1 % jednego rdzenia (szacunek; sprawdź `pw-top`).
@@ -1600,7 +1613,9 @@ wejście L/P → przedwzmacniacz (zapas + głośność źródła)
   rząd), BCM **najpierw** rezygnuje z efektów i uruchamia ten sam układ
   (kwadro, matryca tyłu, fader) bez nich — w logu: `EQ graph with the JVC
   DSP stages did not start`. Dopiero gdy i taki graf nie wstanie, działają
-  wcześniejsze kroki awaryjne (lustro tyłu, potem stereo).
+  wcześniejsze kroki awaryjne (lustro tyłu, potem stereo). Limiter
+  (§ 14.4) odpada jeszcze wcześniej: graf z limiterem, który dwa razy nie
+  wstanie, startuje bez niego, a efekty i układ kanałów zostają.
 
 #### Klucze `audio.` (wszystkie zmienialne przez `/api/audio/dsp`)
 
@@ -1621,6 +1636,10 @@ wejście L/P → przedwzmacniacz (zapas + głośność źródła)
 | `dta_distances` | tabela niżej | z presetu | cm 0..610, osobno dla każdego miejsca i głośnika |
 | `dta_gains` | same `0` | same `0` | dB −8..0, osobno dla każdego miejsca i głośnika |
 | `volume_adjust` | same `0` | same `0` | dB −15..+6 dla `android_auto`, `bluetooth`, `fm_radio` (zarezerwowane, patrz niżej) |
+| `limiter` | `auto` | brak klucza = `off` | `auto` / `off`: limiter szczytów na końcu grafu (§ 14.4) |
+
+Filtr przodu w trybie JVC (AUX) i głośność startowa należą do profilu
+trybu (`audio.output_profiles`, § 14.4) — wartości w tabeli to tryb TDA.
 
 Sumy efektów mają sufity: **półka basu najwyżej +9 dB** (tyle zniosą
 głośniki 16,5 cm w drzwiach bez subwoofera — więcej to tylko wychylenie
@@ -1749,8 +1768,8 @@ W aucie (tylko odczyt, jako użytkownik kiosku, nic nie zmienia):
 
 * `GET /api/audio/dsp` — ustawienia, `status` (co DSP robi teraz:
   `effects_db`, `headroom_db`, `attenuation_db`, `preamp_db`, `source`,
-  `call_active`, `dta_delay_ms`, `space_available`, `reason`) i `choices`
-  (dozwolone wartości).
+  `call_active`, `dta_delay_ms`, `space_available`, `reason`, `limiter`,
+  `output_mode`) i `choices` (dozwolone wartości).
 * `POST /api/audio/dsp` — dowolny podzbiór kluczy z tabeli plus
   `dta_reset`; tabele DTA i `volume_adjust` można podać częściowo
   (`{"dta_distances": {"driver": {"fl": 80}}}`). Wszystko jest
@@ -1825,6 +1844,156 @@ z basem.
 * `speaker-test -D pipewire -c 2 -t wav` z DTA `driver`: „Front Left”
   i „Front Right” z fotela kierowcy w tej samej odległości od środka,
 * odległości z presetu to szacunki — po pomiarze wpisz prawdziwe.
+
+### 14.4 Tryb pracy: JVC (AUX) / TDA
+
+BCM gra przez kartę USB Creative Sound Blaster SB1560 (Omni Surround 5.1).
+Dwa układy toru:
+
+* **JVC (AUX)** — teraz: przednie gniazdo karty (stereo) → wejście AUX
+  radia JVC KD-X385BT, które samo napędza 4 głośniki (jego fader
+  i balans). BCM wysyła stereo; tył, fader i wyrównanie czasowe robi JVC.
+* **TDA** — później: radio znika, 4-kanałowy wzmacniacz TDA (np. TDA7388 /
+  TDA7850) dostaje przód i tył prosto z karty. BCM robi wszystko: kwadro,
+  „Przestrzeń”, fader, DTA, oba filtry (§ 14.1, § 14.3).
+
+| | JVC (AUX) | TDA |
+|---|---|---|
+| kanały (`channels`) | 2 | 4 |
+| głośność karty (`hw_volume`) | 100 % | 100 % |
+| filtr przodu (`hpf_front_hz` / `_slope`) | wył. / 12 | 50 Hz / 12 |
+| głośność startowa / limit (`startup_volume` / `_max`) | 55 / 70 % | 25 / 45 % |
+| fader w BCM | wyłączony (ustaw w JVC) | tak |
+| DTA w BCM | wyłączone (JVC gra jeden kanał L/P na przód i tył) | tak |
+| filtr tyłu, „Przestrzeń”, poszerzenie | czekają (brak tylnego wyjścia) | tak |
+| loudness / korekcja z głośnością | odniesienie −12 dB (`volume_ref_offset_db`) | 0 dB |
+| korektor, bas / środek / sopran, efekty, balans, głośność źródeł, limiter | wspólne | wspólne |
+
+Profil trybu (`audio.output_profiles.<tryb>` w `config/bcm_config.yaml`)
+to wartości, które tryb ustawia. **Własne zmiany każdego trybu są
+zachowane**: po przełączeniu wartości poprzedniego trybu, które różnią się
+od jego profilu, trafiają do `audio.output_mode_store.<tryb>`
+w `config/local.yaml` i wracają przy powrocie do tego trybu. Fader i DTA
+w trybie JVC są tylko maskowane (zapisane wartości zostają na TDA).
+Zmiana profilu w `config/local.yaml` działa od następnego startu BCM
+także w aktywnym trybie: wartości, których w tym trybie nie zmieniałeś,
+dostają nową wartość profilu (BCM pamięta, co ustawił profil —
+`audio.output_mode_applied_profile`), własne zmiany zostają.
+Głośność startowa w trybie JVC jest wyższa, bo poziom ma iść z BCM,
+a JVC stoi na stałej głośności (kalibracja niżej); `volume_ref_offset_db`
+przesuwa loudness i korekcję z głośnością tak, żeby przy ok. 80 % w BCM
+działały jak przy ok. 50 % w trybie TDA.
+
+**Przełączanie:** Audio → Głośność → „Tryb pracy wyjścia” → drugi tryb →
+„Przełącz” (dźwięk znika na 0,3–3 s — restart grafu; głośność nigdy nie
+jest wyższa niż startowa nowego trybu, z 80 % w JVC na TDA spada do
+25 %). API: `POST /api/audio/output_mode` z `{"mode": "tda"}` albo
+`{"mode": "jvc_aux"}` (zły tryb = 400 `fields: ["mode"]`, brak audio =
+503). Na stałe: `audio.output_mode` w `config/local.yaml` (Ustawienia
+robią to same). Pierwszy start z tą wersją: dotychczasowe płaskie klucze
+(układ TDA) idą do `output_mode_store.tda`, tryb = `jvc_aux` (w logu
+`Audio output mode: tda -> jvc_aux (first start with output modes …)`).
+Brak klucza `output_mode` = zachowanie sprzed trybów (jak TDA).
+
+#### Gniazda SB1560
+
+* **FRONT (zielone, line out L/P)** → kabel jack 3,5 mm → AUX JVC.
+* **REAR (czarne)** i **CENTER/SUB (pomarańczowe)** — w trybie JVC puste;
+  później TDA dostaje FRONT + REAR. Sprawdź opisy przy gniazdach — kolory
+  bywają inne.
+* Jeśli karta ma pokrętło głośności albo przełącznik słuchawki / głośniki:
+  pokrętło na maksimum, „głośniki”, potem nie ruszać (BCM trzyma
+  `hw_volume`).
+* Profil karty zostaje `output:analog-surround-40` także w trybie JVC:
+  tylne gniazdo dostaje ciszę z grafu (komunikaty głosowe mogą tam trafić
+  przez upmix PipeWire — nic nie jest podłączone, więc bez znaczenia).
+
+#### Menu JVC KD-X385BT
+
+Nazwy jak w instrukcjach KD-X38x; pozycję, której firmware nie ma,
+pomiń.
+
+* SOURCE SELECT → AUX: ON,
+* EQ: PRESET EQ **FLAT** (USER / EASY EQ wszystko 0),
+* LOUDNESS: OFF; BASS BOOST: OFF / poziom 0; VOL LINK EQ: OFF,
+* SOUND RESPONSE: OFF; SOUND LIFT: OFF; SPACE ENHANCE: OFF,
+* K2 TECHNOLOGY: OFF,
+* CROSSOVER → HPF FRONT / REAR: THROUGH (OFF) — filtr przodu jest w BCM
+  (domyślnie też wył.; **nigdy oba naraz**),
+* SUB.W: OFF (SPK/PRE OUT: REAR/REAR — tylne głośniki nie dostają
+  sygnału subwoofera),
+* DTA / CAR SETTINGS: OFF,
+* FADER 0, BALANCE 0 — fader ustawiaj tutaj, nie w BCM,
+* VOL ADJUST (przy wybranym AUX): patrz kalibracja,
+* telefon **nie** łączy się z JVC przez Bluetooth (przejmowałby rozmowy
+  albo zmieniał źródło) — tylko z BCM.
+
+#### Kalibracja (raz)
+
+1. BCM w trybie JVC, preset „Płasko”, efekty wyłączone, głośność BCM
+   80 %. Głośny, dobrze zmasterowany utwór.
+2. Głośność JVC na normalne słuchanie — zwykle podobnie jak przy BT prosto
+   do JVC (ok. 15–22). Trzeba więcej niż ok. 30 → podnieś AUX VOL ADJUST
+   (do maksimum), potem sprawdź `hw_volume: 100` i pokrętło karty.
+3. BCM na 100 %: wyraźnie głośniej i czysto. Przesterowanie już przy
+   niskiej głośności JVC = przeciążone wejście AUX → w `config/local.yaml`
+   `audio.output_profiles.jvc_aux.hw_volume: 85` (ok. −4 dB), restart BCM
+   i powtórz (w logu `profile audio.output_profiles.jvc_aux changed —
+   applied {'hw_volume': 85}`).
+4. Od teraz głośność JVC stoi; poziom tylko z BCM (pokrętło, kierownica,
+   telefon), zwykle 60–90 %.
+
+**Pisk alternatora** rosnący z obrotami i słyszalny przy pauzie = pętla
+masy między masą komputera / karty USB a masą JVC przez ekran kabla AUX.
+Lekarstwo: transformatorowy izolator pętli masy na kablu AUX (porządny —
+tanie przy pełnym poziomie linii nasycają się i obcinają głęboki bas)
+i wspólny punkt masy przetwornicy DC-DC / M910q i radia. Sama kalibracja
+(BCM wysoko, JVC nisko) obniża pisk o tyle samo dB.
+
+#### Limiter szczytów
+
+LADSPA „Fast Lookahead limiter” (`fast_lookahead_limiter_1913.so`, etykieta
+`fastLookaheadLimiter`) z pakietu **swh-plugins** — ostatni stopień grafu
+(`lim_f`, w TDA też `lim_r`): sufit −1 dBFS, czas powrotu 0,2 s. Dzięki
+niemu preamp (§ 14.3) ścisza o 4 dB mniej (`audio.limiter_drive_db`,
+0..6): do 4 dB podbicia przechodzi w pełni, a szczyty łapie limiter, więc
+bas / Loudness słychać jako zmianę brzmienia, a nie „wszystko ciszej”.
+Przy gęstym materiale na 100 % możliwe lekkie „pompowanie” — wtedy
+`limiter_drive_db: 2` albo `0` (limiter tylko jako zabezpieczenie).
+
+* Instalacja: `sudo apt-get install swh-plugins` (robią to `setup-x86.sh`
+  i `apply-fixes.sh`; bez internetu tylko ostrzeżenie), potem restart BCM.
+* Audio → Głośność → „Limiter”: Auto / Wył. (`audio.limiter`, przez
+  `POST /api/audio/dsp`). W pasku po lewej (na ekranie 7" — pod
+  przełącznikiem „Limiter” na karcie Głośność): „Limiter: aktywny, sufit
+  −1 dBFS”, „brak wtyczki (swh-plugins)”, „wyłączony”, „nie wstał — gra
+  bez niego” albo „brak (efekty wyłączone)”.
+* BCM szuka wtyczki przy każdym starcie grafu (`LADSPA_PATH`,
+  `/usr/lib/ladspa`, `/usr/lib/x86_64-linux-gnu/ladspa` …) i sprawdza
+  loader LADSPA PipeWire (`spa-0.2/filter-graph/libspa-filter-graph-plugin-ladspa.so`).
+  Brak = graf bez limitera; graf z limiterem, który dwa razy nie wstanie
+  = bez limitera (efekty i układ zostają).
+
+#### Sprawdzenie (tylko odczyt)
+
+```bash
+wpctl status                                   # sink „BCM 10-band EQ” i SB1560
+grep -E 'audio.position|lim_f|fastLookahead' /tmp/bcm_eq_filter.conf
+journalctl -b | grep 'EQ filter-chain started'
+#   JVC: "… 2 ch, JVC DSP, limiter)"   TDA: "… 4 ch, rear matrix, JVC DSP, limiter)"
+curl -s http://127.0.0.1:5002/api/audio/eq | python3 -m json.tool | grep -A6 output_mode
+curl -s http://127.0.0.1:5002/api/audio/dsp | python3 -m json.tool | grep -A8 '"limiter"'
+ls -l /usr/lib/ladspa/fast_lookahead_limiter_1913.so \
+      /usr/lib/x86_64-linux-gnu/spa-0.2/filter-graph/libspa-filter-graph-plugin-ladspa.so
+dpkg -L swh-plugins | grep lookahead
+pw-top                                         # BUSY łańcucha EQ
+```
+
+**Do sprawdzenia w aucie:** poziomy z kalibracji (55 % startu, cel ok.
+80 %, czy SB1560 nie przesterowuje AUX), czy muzyka z Bluetooth gra dalej
+po przełączeniu trybu, brzmienie limitera na 100 % (pompowanie),
+głośność komunikatów głosowych (idą obok BCM i limitera) i nazwy pozycji
+menu JVC.
 
 ---
 

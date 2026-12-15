@@ -50,6 +50,16 @@
 // (knob) / DTA distance / volume adjust / treble commit puts the confirmed
 // value back in the pill, slider, badge and knob, but never over a newer
 // value; "not saved" survives unrelated successes; the middle shows dB.
+// Output mode JVC (AUX) / TDA (§ 14.4): validOutputMode / validLimiter
+// (garbage -> legacy TDA / no limiter line); in JVC mode the fader is
+// disabled with "Fader ustaw w JVC", DTA disabled with its note, the rear
+// HPF disabled, the startup hint shown; the mode card: tapping the active
+// mode does nothing, the other asks first (Anuluj = no POST), Przełącz =
+// ONE POST {"mode"} to /api/audio/output_mode, then a reload and redraw (a
+// failure = the error line, mode unchanged); the limiter selector POSTs to
+// /api/audio/dsp and is disabled without the effect stages; the rail lines
+// "Wyjście: …" and "Limiter: …" per reason, the preamp hint with the
+// limiter; a payload with another mode reloads once.
 // Exits non-zero on failure, prints "ok" on success.
 "use strict";
 const assert = require("assert");
@@ -1270,6 +1280,230 @@ const flush = () => new Promise(r => setImmediate(r));
         holdPosts = false;
         assert.strictEqual(Audio._state.bass, 6, "newer value kept");
         postStatus = 200;
+        screen.unmount();
+        await flush();
+        assert.strictEqual(clock.pending(), 0);
+    }
+    // ══ output mode JVC (AUX) / TDA, limiter ═══════════════════════════
+    {
+        // Pure helpers: garbage -> the legacy TDA layout.
+        const g = Audio.validOutputMode({ mode: "<b>", fader: "no", channels: 3, volume_cap: 999 });
+        assert.strictEqual(g.mode, "tda");
+        assert.strictEqual(g.fader, true);
+        assert.strictEqual(g.channels, 4);
+        assert.strictEqual(g.volume_cap, 100);
+        assert.strictEqual(Audio.validOutputMode(null).mode, "tda");
+        assert.strictEqual(Audio.validOutputMode({ mode: "jvc_aux" }).channels, 2);
+        assert.strictEqual(Audio.validLimiter(null), null);
+        assert.deepStrictEqual(JSON.parse(JSON.stringify(Audio.validLimiter({ mode: "x", reason: "pwned", active: 1 }))),
+                               { mode: "off", available: false, active: false, reason: "off" });
+        assert.strictEqual(Audio.validDsp({ limiter: "auto" }).limiter, "auto");
+        assert.strictEqual(Audio.validDsp({ limiter: "<b>" }).limiter, "off");
+        assert.strictEqual(Audio.parseChoice("limiter", "auto"), "auto");
+        assert.strictEqual(Audio.parseChoice("limiter", "on"), undefined);
+    }
+    const jvcOut = { mode: "jvc_aux", modes: ["jvc_aux", "tda"], fader: false, dta: false, channels: 2, volume_cap: 55 };
+    const tdaOut = { mode: "tda", modes: ["jvc_aux", "tda"], fader: true, dta: true, channels: 4, volume_cap: 25 };
+    const limBody = (reason, mode) => ({ mode: mode || "auto", available: reason !== "missing_plugin",
+                                         active: reason === "", reason, ceiling_db: -1, drive_db: 4 });
+    const modeDsp = (reason) => {
+        const b = dspBody();
+        b.limiter = reason === "off" ? "off" : "auto";
+        b.status.limiter = limBody(reason, b.limiter);
+        b.choices.limiter = ["auto", "off"];
+        return b;
+    };
+    const jvcState = () => {
+        const st = Object.assign(baseState({ configured: 2, active: 2, rear_matrix: null, rear_reason: "" }),
+                                 { mid: 0, volume_step: 5, startup_volume: 55, startup_volume_max: 70,
+                                   output_mode: Object.assign({}, jvcOut) });
+        st.dsp = Audio.validDsp(modeDsp(""));
+        st.dsp.dta_position = "driver";
+        st.output_mode = Audio.validOutputMode(st.output_mode);
+        return st;
+    };
+    {
+        // JVC (AUX): rail lines, masks on Scena / Zwrotnica, startup hint.
+        dspState = modeDsp("");
+        Audio._tab = "volume";
+        const st = jvcState();
+        st.dsp.status.attenuation_db = 0;
+        const c = draw(st);
+        const h = c.html;
+        assert.ok(h.includes("Wyjście: JVC (AUX)"), "output line");
+        assert.ok(/data-limiter-line[^>]*display:block[^>]*>Limiter: aktywny, sufit −1 dBFS</.test(h), "limiter line");
+        assert.ok(h.includes("auto; szczyty łapie limiter"), "preamp hint with the limiter");
+        // The fader: disabled with the JVC note (value kept).
+        assert.ok(tagOf(h, "data-knob-input", "fader").includes("disabled"));
+        assert.ok(h.includes("Fader ustaw w JVC"));
+        // DTA: the position selector disabled, the JVC note instead of the hint.
+        assert.ok(/data-dsp-opt="dta_position:driver"\s+aria-pressed="true"\s+disabled/.test(h), "DTA masked");
+        assert.ok(h.includes("data-dta-note") && h.includes("wyrównanie czasowe wyłączone"));
+        assert.ok(!h.includes("data-dta-hint"));
+        // Crossover: rear disabled with its note, front with the JVC hint.
+        assert.ok(/data-dsp-opt="hpf_rear_hz:50"[^>]*disabled/.test(h), "rear HPF disabled");
+        assert.ok(!/data-dsp-opt="hpf_front_hz:50"[^>]*disabled/.test(h), "front HPF live");
+        assert.ok(h.includes("brak osobnego wyjścia tylnego") && h.includes("pełne pasmo do JVC"));
+        assert.ok(h.includes("data-volume-jvc-hint"));
+        // The mode card: JVC pressed, the confirmation drawn hidden.
+        assert.ok(/data-output-mode="jvc_aux"\s+aria-pressed="true"/.test(h));
+        assert.ok(/data-output-mode="tda"\s+aria-pressed="false"/.test(h));
+        assert.ok(/data-output-mode-confirm role="alertdialog" style="display:none/.test(h));
+        assert.ok(/data-dsp-opt="limiter:auto"\s+aria-pressed="true"/.test(h));
+        assert.ok(!/data-dsp-opt="limiter:off"[^>]*disabled/.test(h), "limiter selector live");
+        for (const m of h.match(/<button[^>]*data-output-mode[^>]*>/g)) {
+            assert.ok(/min-height:48px|class="audio-btn"/.test(m), m);
+        }
+        const r = c.firstElementChild;
+        const box = r.querySelector("[data-output-mode-confirm]");
+        posts.length = 0;
+        postUrls.length = 0;
+        // Tapping the active mode: nothing.
+        r.dispatch("click", { target: r.el("data-output-mode", "jvc_aux") });
+        assert.notStrictEqual(box.style.display, "flex");
+        // The other mode asks first; Anuluj closes, no POST.
+        r.dispatch("click", { target: r.el("data-output-mode", "tda") });
+        assert.strictEqual(box.style.display, "flex");
+        r.dispatch("click", { target: r.querySelector("[data-output-mode-no]") });
+        assert.strictEqual(box.style.display, "none");
+        await flush();
+        assert.strictEqual(posts.length, 0);
+        // DOM garbage is never sent.
+        r.dispatch("click", { target: r.el("data-output-mode", "evil") });
+        assert.notStrictEqual(box.style.display, "flex");
+        // A failed switch: the error line, the mode unchanged.
+        postStatus = 503;
+        r.dispatch("click", { target: r.el("data-output-mode", "tda") });
+        r.dispatch("click", { target: r.querySelector("[data-output-mode-yes]") });
+        assert.strictEqual(box.style.display, "none");
+        for (let i = 0; i < 6; i++) await flush();
+        assert.deepStrictEqual(posts, [{ mode: "tda" }]);
+        assert.deepStrictEqual(postUrls, ["/api/audio/output_mode"]);
+        assert.strictEqual(Audio._error, "Nie udało się przełączyć trybu");
+        assert.strictEqual(Audio._state.output_mode.mode, "jvc_aux");
+        // Przełącz: one POST, then everything is read again and redrawn.
+        postStatus = 200;
+        postBody = { ok: true, mode: "tda", changed: true, volume: 25, persisted: true };
+        state = Object.assign(tabState(), { output_mode: Object.assign({}, tdaOut) });
+        dspState = modeDsp("missing_plugin");
+        posts.length = 0;
+        postUrls.length = 0;
+        gets.length = 0;
+        const writes = c.writes;
+        r.dispatch("click", { target: r.el("data-output-mode", "tda") });
+        r.dispatch("click", { target: r.querySelector("[data-output-mode-yes]") });
+        for (let i = 0; i < 12; i++) await flush();
+        postBody = null;
+        assert.deepStrictEqual(posts, [{ mode: "tda" }]);
+        assert.deepStrictEqual(postUrls, ["/api/audio/output_mode"]);
+        assert.ok(gets.includes("/api/audio/eq") && gets.includes("/api/audio/dsp"), gets.join());
+        assert.strictEqual(Audio._state.output_mode.mode, "tda");
+        assert.ok(c.writes > writes, "redrawn");
+        const h2 = c.html;
+        assert.ok(h2.includes("Wyjście: wzmacniacz TDA"));
+        assert.ok(h2.includes("Limiter: brak wtyczki (swh-plugins)"));
+        assert.ok(!h2.includes("Fader ustaw w JVC") && !tagOf(h2, "data-knob-input", "fader").includes("disabled"));
+        assert.ok(h2.includes("data-dta-hint") && !h2.includes("data-dta-note"));
+        assert.ok(!/data-dsp-opt="hpf_rear_hz:50"[^>]*disabled/.test(h2));
+        assert.ok(!h2.includes("data-volume-jvc-hint"));
+        assert.ok(/data-output-mode="tda"\s+aria-pressed="true"/.test(h2));
+        assert.strictEqual(Audio._tab, "volume", "the tab survives the switch");
+        // The limiter selector: one POST to /api/audio/dsp.
+        posts.length = 0;
+        postUrls.length = 0;
+        const r2 = c.firstElementChild;
+        r2.dispatch("click", { target: r2.el("data-dsp-opt", "limiter:off") });
+        for (let i = 0; i < 6; i++) await flush();
+        assert.deepStrictEqual(posts, [{ limiter: "off" }]);
+        assert.deepStrictEqual(postUrls, ["/api/audio/dsp"]);
+        assert.strictEqual(Audio._state.dsp.limiter, "off");
+        screen.unmount();
+        await flush();
+    }
+    {
+        // Limiter texts per reason; the effect stages out = the selector
+        // disabled; an older backend (no limiter status) = no line.
+        Audio._tab = "volume";
+        for (const [reason, text] of [["off", "Limiter: wyłączony"], ["failed", "Limiter: nie wstał — gra bez niego"],
+                                      ["no_dsp", "Limiter: brak (efekty wyłączone)"]]) {
+            const st = jvcState();
+            st.dsp = Audio.validDsp(modeDsp(reason));
+            const h = draw(st).html;
+            assert.ok(h.includes(text), reason);
+            assert.ok(!h.includes("szczyty łapie limiter"), reason);
+            screen.unmount();
+        }
+        const dead = jvcState();
+        const db = modeDsp("");
+        db.status.active = false;
+        db.status.reason = "dsp_failed";
+        dead.dsp = Audio.validDsp(db);
+        const hd = draw(dead).html;
+        assert.ok(/data-dsp-opt="limiter:auto"[^>]*disabled/.test(hd), "selector disabled without DSP");
+        assert.ok(hd.includes("Limiter: brak (efekty wyłączone)"));
+        screen.unmount();
+        const old = jvcState();
+        delete old.output_mode;
+        old.dsp = Audio.validDsp(dspBody());
+        const ho = draw(old).html;
+        assert.ok(ho.includes("Wyjście: wzmacniacz TDA"), "no block = legacy TDA");
+        assert.ok(/data-limiter-line[^>]*display:none/.test(ho), "no limiter status = no line");
+        screen.unmount();
+        // A legacy stereo config (bench: channels 2, no output_mode): the
+        // TDA button stays pressed, but nothing says "4 kanały".
+        const bench = jvcState();
+        bench.output_mode = Audio.validOutputMode(Object.assign({}, tdaOut, { channels: 2 }));
+        const hb = draw(bench).html;
+        assert.ok(hb.includes("Wyjście: stereo (2 kanały)"), "stereo rail line");
+        assert.ok(hb.includes("Stereo (2 kanały, audio.channels: 2)"), "stereo description");
+        assert.ok(!hb.includes("4 kanały (przód + tył)"));
+        assert.ok(/data-output-mode="tda"\s+aria-pressed="true"/.test(hb));
+        screen.unmount();
+        await flush();
+    }
+    {
+        // Another client switched the mode: the payload reloads once.
+        dspState = modeDsp("");
+        state = Object.assign(jvcState(), { output_mode: Object.assign({}, jvcOut) });
+        const st = Object.assign(tabState(), { output_mode: Audio.validOutputMode(tdaOut) });
+        const c = draw(st);
+        gets.length = 0;
+        screen.update({ audio_channels: { active: 4, output_mode: "tda" } });
+        await flush();
+        assert.strictEqual(gets.length, 0, "same mode: no reload");
+        screen.update({ audio_channels: { active: 2, output_mode: "jvc_aux" } });
+        screen.update({ audio_channels: { active: 2, output_mode: "jvc_aux" } });
+        for (let i = 0; i < 12; i++) await flush();
+        assert.strictEqual(gets.filter(u => u === "/api/audio/eq").length, 1, gets.join());
+        assert.strictEqual(Audio._state.output_mode.mode, "jvc_aux");
+        assert.ok(c.html.includes("Wyjście: JVC (AUX)"));
+        // A local switch back to TDA, then another remote switch to JVC:
+        // reloaded again (the local switch's load moved the guard along).
+        postStatus = 200;
+        postBody = { ok: true, mode: "tda", changed: true, volume: 25, persisted: true };
+        state = Object.assign(tabState(), { output_mode: Object.assign({}, tdaOut) });
+        const r = c.firstElementChild;
+        r.dispatch("click", { target: r.el("data-output-mode", "tda") });
+        r.dispatch("click", { target: r.querySelector("[data-output-mode-yes]") });
+        for (let i = 0; i < 12; i++) await flush();
+        postBody = null;
+        assert.strictEqual(Audio._state.output_mode.mode, "tda");
+        state = Object.assign(jvcState(), { output_mode: Object.assign({}, jvcOut) });
+        gets.length = 0;
+        screen.update({ audio_channels: { active: 2, output_mode: "jvc_aux" } });
+        for (let i = 0; i < 12; i++) await flush();
+        assert.strictEqual(gets.filter(u => u === "/api/audio/eq").length, 1, gets.join());
+        assert.strictEqual(Audio._state.output_mode.mode, "jvc_aux", "remote switch after a local one");
+        // A reload that fails keeps the old state and is not retried per tick.
+        const okState = state;
+        state = null;
+        gets.length = 0;
+        screen.update({ audio_channels: { active: 4, output_mode: "tda" } });
+        for (let i = 0; i < 12; i++) await flush();
+        screen.update({ audio_channels: { active: 4, output_mode: "tda" } });
+        for (let i = 0; i < 12; i++) await flush();
+        assert.ok(gets.filter(u => u === "/api/audio/eq").length <= 1, gets.join());
+        state = okState;
         screen.unmount();
         await flush();
         assert.strictEqual(clock.pending(), 0);

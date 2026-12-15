@@ -495,3 +495,37 @@ def test_no_stale_claims_about_the_final_config():
         text = (REPO / path).read_text(encoding="utf-8")
         for phrase in stale:
             assert phrase not in text, f"{path}: nieaktualne zdanie „{phrase}”"
+
+
+# ── § 14.x references of the audio code and config ─────────────────────────
+
+#: Files whose comments / UI strings send the owner to a § 14.x of the
+#: deployment guide (the output mode, the limiter, the JVC-style settings).
+AUDIO_REF_FILES = ("config/bcm_config.yaml", "src/dashboard/i18n.py",
+                   "src/dashboard/web/js/screens/audio.js", "src/audio/audio_state.py",
+                   "src/audio/pipewire_ctrl.py", "src/audio/dsp.py", "src/audio/volume.py",
+                   "src/dashboard/web_viewer.py", "config/scripts/setup-x86.sh",
+                   "config/scripts/apply-fixes.sh")
+
+
+def test_audio_section_refs_resolve():
+    """Every "§ 14.N" in the audio code / config / scripts is a heading of
+    docs/WDROZENIE_M910Q.md — § 14.4 (output mode JVC (AUX) / TDA, the
+    limiter) included."""
+    guide = (REPO / "docs" / "WDROZENIE_M910Q.md").read_text(encoding="utf-8")
+    heads = set(re.findall(r"^###\s+(14\.\d+)\s", guide, flags=re.M))
+    assert "14.4" in heads
+    assert re.search(r"^### 14\.4 Tryb pracy: JVC \(AUX\) / TDA$", guide, flags=re.M)
+    bad = []
+    for name in AUDIO_REF_FILES:
+        text = (REPO / name).read_text(encoding="utf-8")
+        for ref in re.findall(r"§\s?(14\.\d+)", text):
+            if ref not in heads:
+                bad.append(f"{name}: § {ref}")
+    assert not bad, bad
+    # The output mode is referenced from the config and the UI hint.
+    assert "§ 14.4" in (REPO / "config/bcm_config.yaml").read_text(encoding="utf-8")
+    assert "§ 14.4" in (REPO / "src/dashboard/i18n.py").read_text(encoding="utf-8")
+    # 14.4 sits between 14.3 and chapter 15.
+    assert guide.index("### 14.3") < guide.index("### 14.4") < guide.index("## 15.")
+
