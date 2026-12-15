@@ -867,10 +867,99 @@ def a1_gauge_zones(config: Any) -> dict:
     return out
 
 
+#: Spalanie przyjmowane do zasięgu na A1, gdy BCM nie ma żadnego lepszego
+#: (brak średniej z dziennika tankowań, brak ręcznego spalania i komputera
+#: trasy): Alfa 156 1.9 JTD 8V w cyklu mieszanym ~6–7 l/100 km — bierzemy
+#: 7,0 (jak planer tras, route_planner.DEFAULT_L100), bo zasięg zawyżony
+#: jest gorszy niż zaniżony. Zmiana: ``a1_gauges.fuel.default_l100``
+#: (3–20 l/100 km) w config/local.yaml.
+A1_RANGE_DEFAULT_L100 = 7.0
+A1_RANGE_L100_CFG = (3.0, 20.0)
+#: Zasięg zaokrąglany do tylu km — dokładniej i tak nie wiadomo (spalanie
+#: zależy od jazdy), a skaczące jedności tylko rozpraszają.
+A1_RANGE_STEP_KM = 10
+#: Średnie spalanie spoza tego zakresu to błąd pomiaru, nie jazda.
+A1_RANGE_L100_MIN, A1_RANGE_L100_MAX = 2.0, 30.0
+#: Źródła spalania dla zasięgu (stałe kody, ekran ich nie tłumaczy).
+A1_RANGE_BASES = ("log", "manual", "trip", "default")
+
+
+def a1_fuel_default_l100(config: Any) -> float:
+    """``a1_gauges.fuel.default_l100`` (3–20 l/100 km), else
+    :data:`A1_RANGE_DEFAULT_L100`; a bad value is logged and ignored."""
+    if config is None:
+        return A1_RANGE_DEFAULT_L100
+    try:
+        v = config.get("a1_gauges.fuel.default_l100", None)
+    except Exception:
+        return A1_RANGE_DEFAULT_L100
+    if v is None:
+        return A1_RANGE_DEFAULT_L100
+    lo, hi = A1_RANGE_L100_CFG
+    if isinstance(v, bool) or not isinstance(v, (int, float)) \
+            or not math.isfinite(v) or not lo <= v <= hi:
+        log.warning("a1_gauges.fuel.default_l100=%r poza %g–%g — przyjmuję %g",
+                    v, lo, hi, A1_RANGE_DEFAULT_L100)
+        return A1_RANGE_DEFAULT_L100
+    return float(v)
+
+
+def _a1_l100(v: Any) -> Optional[float]:
+    """A plausible l/100 km figure or None (bools, NaN, out of range)."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+        return None
+    return float(v) if A1_RANGE_L100_MIN <= v <= A1_RANGE_L100_MAX else None
+
+
+def a1_fuel_range(litres: Any, fuel_log: Any, trip_l100: Any = None,
+                  default_l100: float = A1_RANGE_DEFAULT_L100) -> dict:
+    """Range in km under the A1 fuel gauge: ``litres`` left / consumption.
+
+    Consumption, best first (``basis``):
+
+    - ``log``: the refuel log's measured average (``avg_l100_effective``
+      with ``consumption_source`` "measured" — all usable full-to-full
+      intervals, i.e. the long-term figure; src/trip/fuel_log.py);
+    - ``manual``: the driver's own l/100 (``fuel_log.manual_l100``, Settings
+      / A3 "Spalanie"), also while the log module is off;
+    - ``trip``: the trip computer's running average (``trip.avg_consumption``
+      — OBD, or gps_trip_feed) — short-term, so only after the two above;
+    - ``default``: ``default_l100`` (config ``a1_gauges.fuel.default_l100``).
+
+    Returns ``{"range_km", "range_basis", "range_l100"}``; all None without
+    litres. ``range_km`` is rounded to :data:`A1_RANGE_STEP_KM` (to empty,
+    not to the reserve — the A1 bar shows the reserve itself).
+    """
+    none = {"range_km": None, "range_basis": None, "range_l100": None}
+    if isinstance(litres, bool) or not isinstance(litres, (int, float)) \
+            or not math.isfinite(litres) or litres < 0:
+        return none
+    l100, basis = None, None
+    fl = fuel_log if isinstance(fuel_log, dict) else {}
+    if fl.get("running") is True and fl.get("consumption_source") == "measured":
+        l100, basis = _a1_l100(fl.get("avg_l100_effective")), "log"
+        if l100 is None:
+            l100 = _a1_l100(fl.get("avg_l100_overall"))
+    if l100 is None:
+        manual = fl.get("avg_l100_effective") if fl.get("running") is True \
+            and fl.get("consumption_source") == "manual" else fl.get("manual_l100")
+        l100, basis = _a1_l100(manual), "manual"
+    if l100 is None:
+        l100, basis = _a1_l100(trip_l100), "trip"
+    if l100 is None:
+        l100, basis = _a1_l100(default_l100) or A1_RANGE_DEFAULT_L100, "default"
+    km = litres / l100 * 100.0
+    step = A1_RANGE_STEP_KM
+    return {"range_km": int(math.floor(km / step + 0.5)) * step, "range_basis": basis,
+            "range_l100": round(l100, 1)}
+
+
 def _a1_gauges(fuel_last: Any, coolant_last: Any, simulation: bool,
                fuel_log: Any, now: float, reserve_pct: Optional[float] = None,
                coolant_gauge_last: Any = None, coolant_gauge_state: Any = None,
-               zones: Optional[dict] = None) -> dict:
+               zones: Optional[dict] = None, tank_l: Optional[float] = None,
+               trip_l100: Any = None,
+               default_l100: float = A1_RANGE_DEFAULT_L100) -> dict:
     """The A1 side bars → ``data.a1_gauges``.
 
     ``fuel_last``/``coolant_last`` are ``EventBus.get_last()`` results
@@ -899,6 +988,14 @@ def _a1_gauges(fuel_last: Any, coolant_last: Any, simulation: bool,
     ``coolant_gauge_last`` (``vehicle.coolant_temp`` from the gauge tap,
     src/vehicle/coolant_gauge.py) → source ``gauge``, with ``approx`` True
     while only one calibration point exists.
+
+    Fuel range (``a1_fuel_range``): ``range_km`` / ``range_basis`` /
+    ``range_l100`` from the litres left — the sensor % of the tank
+    (``tank_capacity_l`` of the refuel log, else ``tank_l``, else 63 l) or
+    the log's estimate — and the best consumption figure (``trip_l100`` =
+    ``trip.avg_consumption``, ``default_l100`` = config). ``range_approx``
+    is True when the litres are an estimate or the consumption is only the
+    default. All None (and approx False) without fuel data or when stale.
     """
     def _fresh(last: Any, max_age: float, lo: float, hi: float) -> Optional[float]:
         if not isinstance(last, tuple) or len(last) != 2:
@@ -949,6 +1046,22 @@ def _a1_gauges(fuel_last: Any, coolant_last: Any, simulation: bool,
             cal = coolant_gauge_state.get("calibration") \
                 if isinstance(coolant_gauge_state, dict) else None
             coolant = {"source": "gauge", "c": round(gtemp), "approx": cal != "full"}
+
+    litres: Optional[float] = None
+    if fuel["source"] in ("sensor", "demo") and pct is not None:
+        tank = fuel_log.get("tank_capacity_l") if isinstance(fuel_log, dict) else None
+        if isinstance(tank, bool) or not isinstance(tank, (int, float)) \
+                or not math.isfinite(tank) or tank <= 0:
+            tank = tank_l
+        if isinstance(tank, bool) or not isinstance(tank, (int, float)) \
+                or not math.isfinite(tank) or tank <= 0:
+            tank = _fuel_log.DEFAULT_TANK_L
+        litres = tank * pct / 100.0
+    elif fuel["source"] == "estimate":
+        litres = fuel["litres"]
+    fuel.update(a1_fuel_range(litres, fuel_log, trip_l100, default_l100))
+    fuel["range_approx"] = fuel["range_km"] is not None and (
+        fuel["source"] == "estimate" or fuel["range_basis"] == "default")
 
     z = zones if isinstance(zones, dict) else A1_ZONE_DEFAULTS
     low = fuel["reserve_pct"] if fuel["reserve_pct"] is not None else 15.0
@@ -2802,6 +2915,27 @@ class WebViewer:
             zones = self._a1_zones_cache = a1_gauge_zones(self._config)
         return zones
 
+    def _a1_default_l100(self) -> float:
+        """``a1_gauges.fuel.default_l100``, read once (like the zones)."""
+        v = getattr(self, "_a1_l100_cache", None)
+        if v is None:
+            v = self._a1_l100_cache = a1_fuel_default_l100(self._config)
+        return v
+
+    def _tank_l(self) -> float:
+        """The tank (fuel_sender.tank_capacity_litres) for the A1 range,
+        read once (a bad value would log a warning on every payload)."""
+        v = getattr(self, "_tank_l_cache", None)
+        if v is None:
+            v = _fuel_log.DEFAULT_TANK_L
+            if self._config is not None:
+                try:
+                    v = _fuel_log.tank_capacity(self._config)
+                except Exception:
+                    pass
+            self._tank_l_cache = v
+        return v
+
     def _reserve_pct(self) -> Optional[float]:
         """The fuel reserve as % of the tank (fuel_sender.*), for the A1 bar."""
         if self._config is None:
@@ -2915,7 +3049,8 @@ class WebViewer:
                 bus.get_last("obd.fuel_level"), bus.get_last("obd.coolant_temp"),
                 _simulation, _fuel_summary, _now, self._reserve_pct(),
                 bus.get_last(_coolant_gauge.TOPIC_TEMP), _val(_coolant_gauge.TOPIC_STATE),
-                self._a1_zones()),
+                self._a1_zones(), self._tank_l(), _val("trip.avg_consumption"),
+                self._a1_default_l100()),
             # Settings → "Wskaźniki" (Pro Micro gauge tap): fuel points and
             # the coolant calibration; None while neither module runs.
             "gauges": _gauges_summary(_val("vehicle.fuel_gauge"),

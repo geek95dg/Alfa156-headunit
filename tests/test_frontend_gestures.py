@@ -179,14 +179,17 @@
   plan overlay (data.traffic_alerts) at 1024x600 in all three themes —
   hidden with the module off, escaped network text, refreshed in place
   (overlay not rebuilt), status lines. Skipped without playwright.
-* a1_gauges_smoke.js: the A1 side bars in screens/main.js (fuel left,
+* a1_gauges_smoke.js: the A1 side gauges in screens/main.js (fuel left,
   engine temperature right) — grey "brak danych" without a source (never the
   old 50 % default), fuel / coolant colour zones, "szac." for the refuel-log
-  estimate, "demo" for simulated data, the 40–130 °C scale, live refresh;
-* a1_gauges_browser_smoke.js: the same bars at 1024x600 in headless
-  Chromium in all three themes — on screen beside the media card without
-  covering it, no horizontal scroll, fill in proportion. Skipped without
-  playwright;
+  estimate, "demo" for simulated data, the 40–130 °C scale, the renderer per
+  theme (heritage arc, modern ring, autodelta tube) and its levels, the
+  fuel range text, live refresh and a runtime theme change;
+* a1_gauges_browser_smoke.js: the same gauges at 1024x600 and 1540x720 in
+  headless Chromium in all three themes — on screen beside the media card
+  without covering it or overflowing their column, no horizontal scroll,
+  needle / ring / tube matching the value, colour per zone, range text, no
+  layout shift, reduced motion. Skipped without playwright;
 * a1_track_browser_smoke.js: the A1 now-playing card at 1024x600 and
   1540x720 in all three themes follows two different bt_media_title /
   bt_media_artist payloads, one #media-title, stays on A1. Skipped without
@@ -681,9 +684,10 @@ def test_spectrum_strip_in_chromium():
 
 @pytest.mark.timeout(150)
 def test_a1_gauges_in_chromium():
-    """A1 side bars at 1024x600 and 1540x720: beside the media card,
-    readable, no horizontal scroll, grey without a source, colour by level
-    per theme, pulsing icon only when critical (see the harness)."""
+    """A1 side gauges (arc / ring / tube per theme) at 1024x600 and
+    1540x720: beside the media card, no overflow, geometry matching the
+    value, grey without a source, colour by zone, fuel range, pulsing icon
+    only when critical (see the harness)."""
     res = subprocess.run([NODE, str(JS / "a1_gauges_browser_smoke.js")],
                          capture_output=True, text=True, timeout=120)
     out = res.stdout.strip()

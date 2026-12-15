@@ -801,6 +801,11 @@ a1_gauges:
     # bursztynowy do rezerwa + tyle punktów procentowych (~25 %), wyżej
     # zielony. Zakres 0–40.
     amber_margin_pct: 12
+    # Zasięg pod wskaźnikiem paliwa ("zasięg ~N km", co 10 km) = litry w
+    # baku / spalanie. Spalanie: średnia z dziennika tankowań, potem ręczne
+    # (fuel_log.manual_l100), potem komputer trasy; dopiero bez nich ta
+    # wartość (1.9 JTD, cykl mieszany). l/100 km, zakres 3–20.
+    default_l100: 7.0
   coolant:
     # °C, 1.9 JTD: termostat ~88 °C. Zakres -20–140, muszą rosnąć.
     # Odczyt z wskaźnika (Pro Micro, jeden punkt kalibracji) jest

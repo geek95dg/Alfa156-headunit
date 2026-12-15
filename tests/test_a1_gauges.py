@@ -3,25 +3,29 @@ the refuel-log estimate as a fallback for fuel; "none" otherwise — never the
 old payload defaults (fuel 50 %, coolant 0 °C)."""
 
 from src.dashboard.web_viewer import (A1_COOLANT_FRESH_S, A1_FUEL_FRESH_S,
-                                      _a1_gauges)
+                                      A1_RANGE_DEFAULT_L100, _a1_gauges,
+                                      a1_fuel_default_l100, a1_fuel_range)
 
 NOW = 1_800_000_000.0
 LOG = {"running": True, "fuel_left_est_l": 29.0, "tank_capacity_l": 58.0}
 # Colour zones every payload carries (defaults: config/bcm_config.yaml a1_gauges).
 ZONES = {"cold": 60.0, "warming": 80.0, "warn": 100.0, "hot": 105.0}
+NO_RANGE = {"range_km": None, "range_basis": None, "range_l100": None, "range_approx": False}
 
 
 def test_no_source_is_none():
     g = _a1_gauges(None, None, False, None, NOW)
     assert g == {"fuel": {"source": "none", "pct": None, "litres": None, "reserve_pct": None,
-                          "amber_pct": 27.0},
+                          "amber_pct": 27.0, **NO_RANGE},
                  "coolant": {"source": "none", "c": None, "zones": ZONES}}
 
 
 def test_fresh_sensor_values():
     g = _a1_gauges((61.4, NOW - 5), (88.6, NOW - 1), False, LOG, NOW)
+    # Range: 61.4 % of the log's 58 l tank = 35.6 l at the default 7 l/100.
     assert g["fuel"] == {"source": "sensor", "pct": 61, "litres": None, "reserve_pct": None,
-                         "amber_pct": 27.0}
+                         "amber_pct": 27.0, "range_km": 510, "range_basis": "default",
+                         "range_l100": 7.0, "range_approx": True}
     assert g["coolant"] == {"source": "sensor", "c": 89, "zones": ZONES}
 
 
@@ -34,7 +38,8 @@ def test_stale_sensor_falls_back_to_estimate():
     g = _a1_gauges((80, NOW - A1_FUEL_FRESH_S - 1),
                    (90, NOW - A1_COOLANT_FRESH_S - 1), False, LOG, NOW)
     assert g["fuel"] == {"source": "estimate", "pct": 50, "litres": 29.0, "reserve_pct": None,
-                         "amber_pct": 27.0}
+                         "amber_pct": 27.0, "range_km": 410, "range_basis": "default",
+                         "range_l100": 7.0, "range_approx": True}
     assert g["coolant"]["source"] == "none"
 
 
@@ -69,6 +74,103 @@ def test_payload_has_a1_gauges():
     bus.publish("obd.coolant_temp", 91.2)
     data = viewer._get_dashboard_data()
     assert data["a1_gauges"]["coolant"] == {"source": "sensor", "c": 91, "zones": ZONES}
+
+
+# ── fuel range under the A1 fuel gauge (web_viewer.a1_fuel_range) ──────────
+
+MEASURED = {"running": True, "consumption_source": "measured", "avg_l100_effective": 6.2,
+            "avg_l100_overall": 6.2, "manual_l100": 8.0}
+
+
+def test_range_basis_priority():
+    # Measured long-term average from the refuel log wins over everything.
+    assert a1_fuel_range(31.0, MEASURED, 9.9) == {
+        "range_km": 500, "range_basis": "log", "range_l100": 6.2}
+    # The log only has the driver's manual figure.
+    manual = {"running": True, "consumption_source": "manual", "avg_l100_effective": 5.5}
+    assert a1_fuel_range(33.0, manual, 9.9)["range_basis"] == "manual"
+    assert a1_fuel_range(33.0, manual, 9.9)["range_km"] == 600
+    # Module off: the stored manual value (Settings) still counts.
+    off = {"enabled": False, "running": False, "manual_l100": 6.0}
+    assert a1_fuel_range(30.0, off, 9.0) == {"range_km": 500, "range_basis": "manual",
+                                             "range_l100": 6.0}
+    # No log figure at all → trip computer, then the default.
+    assert a1_fuel_range(30.0, {"running": True, "consumption_source": None}, 5.0)["range_basis"] == "trip"
+    d = a1_fuel_range(35.0, None, None)
+    assert d == {"range_km": 500, "range_basis": "default", "range_l100": A1_RANGE_DEFAULT_L100}
+    assert a1_fuel_range(35.0, None, None, default_l100=5.0)["range_km"] == 700
+
+
+def test_range_rounding_and_garbage():
+    # 10-km steps (half up): 12.3 l / 7 → 175.7 → 180; 0.2 l → 0.
+    assert a1_fuel_range(12.3, None)["range_km"] == 180
+    assert a1_fuel_range(0.2, None)["range_km"] == 0
+    assert a1_fuel_range(0.0, None)["range_km"] == 0
+    for bad in (None, -1, float("nan"), float("inf"), True, "30"):
+        assert a1_fuel_range(bad, MEASURED) == {"range_km": None, "range_basis": None,
+                                                "range_l100": None}, bad
+    # Implausible consumption figures are skipped, never divided by.
+    for bad in (0, 0.5, 45, float("nan"), True, "6"):
+        r = a1_fuel_range(30.0, {"running": True, "consumption_source": "measured",
+                                 "avg_l100_effective": bad, "avg_l100_overall": None}, bad)
+        assert r["range_basis"] == "default", bad
+    # A nonsense default (only reachable by calling directly) → 7 l/100.
+    assert a1_fuel_range(35.0, None, None, default_l100=0)["range_l100"] == A1_RANGE_DEFAULT_L100
+
+
+def test_range_in_payload_per_source():
+    log = dict(LOG, **MEASURED)
+    # Sensor: % of the log's tank (58 l): 50 % = 29 l / 6.2 → 467.7 → 470.
+    g = _a1_gauges((50, NOW), None, False, log, NOW)["fuel"]
+    assert (g["range_km"], g["range_basis"], g["range_approx"]) == (470, "log", False)
+    # Demo data gets a range too (it is labelled "demo" anyway).
+    assert _a1_gauges((50, NOW), None, True, log, NOW)["fuel"]["range_km"] == 470
+    # No log: the configured tank (63 l), then 63 l by default.
+    g = _a1_gauges((50, NOW), None, False, None, NOW, tank_l=70.0, trip_l100=5.0)["fuel"]
+    assert (g["range_km"], g["range_basis"], g["range_approx"]) == (700, "trip", False)
+    g = _a1_gauges((50, NOW), None, False, None, NOW)["fuel"]
+    assert (g["range_km"], g["range_basis"], g["range_approx"]) == (450, "default", True)
+    # Estimate (litres from the refuel log): approximate even when measured.
+    g = _a1_gauges(None, None, False, log, NOW)["fuel"]
+    assert (g["source"], g["range_km"], g["range_approx"]) == ("estimate", 470, True)
+    # Stale log / no source: no range at all.
+    stale = {"running": True, "km_since_stale": True, **MEASURED}
+    g = _a1_gauges(None, None, False, stale, NOW)["fuel"]
+    assert g["source"] == "stale" and g["range_km"] is None and g["range_approx"] is False
+    assert _a1_gauges(None, None, False, None, NOW, trip_l100=6.0)["fuel"]["range_km"] is None
+
+
+def test_default_l100_from_config():
+    assert a1_fuel_default_l100(None) == A1_RANGE_DEFAULT_L100
+    assert a1_fuel_default_l100(_cfg({})) == A1_RANGE_DEFAULT_L100
+    assert a1_fuel_default_l100(_cfg({"a1_gauges.fuel.default_l100": 6})) == 6.0
+    for bad in (True, "6", 1.0, 25, float("nan")):
+        assert a1_fuel_default_l100(_cfg({"a1_gauges.fuel.default_l100": bad})) \
+            == A1_RANGE_DEFAULT_L100, bad
+
+
+def test_default_l100_shipped_config():
+    from pathlib import Path
+
+    import yaml
+    raw = yaml.safe_load((Path(__file__).parent.parent / "config" / "bcm_config.yaml").read_text())
+    v = raw["a1_gauges"]["fuel"]["default_l100"]
+    assert a1_fuel_default_l100(_cfg({"a1_gauges.fuel.default_l100": v})) == v
+
+
+def test_viewer_range_wired():
+    """/api/data: tank from fuel_sender.*, trip.avg_consumption, config default."""
+    from src.core.event_bus import EventBus
+    from src.dashboard.web_viewer import WebViewer
+    bus = EventBus()
+    cfg = _cfg({"fuel_sender.tank_capacity_litres": 60, "a1_gauges.fuel.default_l100": 6.0})
+    viewer = WebViewer(host="127.0.0.1", port=5099, event_bus=bus, config=cfg)
+    bus.publish("obd.fuel_level", 50.0)
+    f = viewer._get_dashboard_data()["a1_gauges"]["fuel"]
+    assert (f["range_km"], f["range_basis"]) == (500, "default")
+    bus.publish("trip.avg_consumption", 5.0)
+    f = viewer._get_dashboard_data()["a1_gauges"]["fuel"]
+    assert (f["range_km"], f["range_basis"], f["range_approx"]) == (600, "trip", False)
 
 
 # ── A5 / A7: data.live (web_viewer._live_metrics) ──────────────────────────
