@@ -22,8 +22,9 @@ def test_no_source_is_none():
 
 def test_fresh_sensor_values():
     g = _a1_gauges((61.4, NOW - 5), (88.6, NOW - 1), False, LOG, NOW)
-    # Range: 61.4 % of the log's 58 l tank = 35.6 l at the default 7 l/100.
-    assert g["fuel"] == {"source": "sensor", "pct": 61, "litres": None, "reserve_pct": None,
+    # Range: 61.4 % of the log's 58 l tank = 35.6 l (also sent, for the dial's
+    # readout) at the default 7 l/100.
+    assert g["fuel"] == {"source": "sensor", "pct": 61, "litres": 35.6, "reserve_pct": None,
                          "amber_pct": 27.0, "range_km": 510, "range_basis": "default",
                          "range_l100": 7.0, "range_approx": True}
     assert g["coolant"] == {"source": "sensor", "c": 89, "zones": ZONES}

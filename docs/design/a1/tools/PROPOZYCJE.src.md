@@ -1,5 +1,10 @@
 # A1: propozycje nowego ekranu głównego (wersja 2)
 
+**Stan (2026-12-16):** wdrożone zadanie wstępne (zmienny Public Sans) i
+koncepcja 1 „Cannocchiale” (`screens/main.js`, `components/media-player.js`,
+`themes.css`). Pasek widma został w karcie muzyki jako cienki pas.
+Karta kontekstu z koncepcji 4 czeka.
+
 Cztery koncepcje ekranu A1 dla BCM (Alfa Romeo 156 1.9 JTD). Każda jest
 narysowana jako makieta HTML w kolorach motywów z `themes.css`, w foncie
 aplikacji (Public Sans + Material Symbols) i z jej regułą skali, a potem

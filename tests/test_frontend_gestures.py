@@ -150,7 +150,7 @@
   the weather city / condition never become markup, results are picked via
   data-weather-idx + one delegated listener, and only valid coordinates reach
   the map and POST /api/weather/location;
-* spectrum_smoke.js: the A1 spectrum strip in screens/main.js — rAF easing
+* spectrum_smoke.js: the A1 spectrum band (in the media card) in screens/main.js — rAF easing
   toward the last frame, falling peak caps, 2 px baseline at silence,
   fillRect without roundRect, whole-pixel canvas, cached gradient, theme CSS
   colours, garbage payloads, loop stops on unmount / missing canvas;
@@ -183,17 +183,18 @@
   plan overlay (data.traffic_alerts) at 1024x600 in all three themes —
   hidden with the module off, escaped network text, refreshed in place
   (overlay not rebuilt), status lines. Skipped without playwright.
-* a1_gauges_smoke.js: the A1 side gauges in screens/main.js (fuel left,
-  engine temperature right) — grey "brak danych" without a source (never the
-  old 50 % default), fuel / coolant colour zones, "szac." for the refuel-log
-  estimate, "demo" for simulated data, the 40–130 °C scale, the renderer per
-  theme (heritage arc, modern ring, autodelta tube) and its levels, the
-  fuel range text, live refresh and a runtime theme change;
-* a1_gauges_browser_smoke.js: the same gauges at 1024x600 and 1540x720 in
-  headless Chromium in all three themes — on screen beside the media card
-  without covering it or overflowing their column, no horizontal scroll,
-  needle / ring / tube matching the value, colour per zone, range text, no
-  layout shift, reduced motion. Skipped without playwright;
+* a1_gauges_smoke.js: A1 "Cannocchiale" (screens/main.js) — the dial
+  readouts ("630 km" / "62 % · 39 l", "88°C" / "w normie"), "—" / "brak
+  danych" without a source (never the old 50 % default), fuel / coolant
+  zones and words, "~" + "szac." / "przybl.", "demo", "?" when stale, the
+  50–130 °C scale without a "90" numeral, the parked needle, the l/100 and
+  battery chips, live refresh, and the media card's progress clock;
+* a1_gauges_browser_smoke.js: the same screen at 1024x600 (scale 1.0 /
+  1.15) and 1540x720 (1.1 / 1.4) in headless Chromium in all three themes —
+  three full-height columns without overlap, overflow or scroll, text
+  >= 13 px with contrast >= 4.5:1 (HTML and dial text), 48 px targets,
+  needle angle and lit zone per state, sweep / reduced motion, no layout
+  shift, runtime theme change. Skipped without playwright;
 * a1_track_browser_smoke.js: the A1 now-playing card at 1024x600 and
   1540x720 in all three themes follows two different bt_media_title /
   bt_media_artist payloads, one #media-title, stays on A1. Skipped without
@@ -714,10 +715,10 @@ def test_spectrum_strip_in_chromium():
 
 @pytest.mark.timeout(150)
 def test_a1_gauges_in_chromium():
-    """A1 side gauges (arc / ring / tube per theme) at 1024x600 and
-    1540x720: beside the media card, no overflow, geometry matching the
-    value, grey without a source, colour by zone, fuel range, pulsing icon
-    only when critical (see the harness)."""
+    """A1 "Cannocchiale" dials, chips and media card at 1024x600 and
+    1540x720, interface scale 1.0–1.4: layout, legibility, needle and
+    zones per state, sweep, pulsing icon only when critical (see the
+    harness)."""
     res = subprocess.run([NODE, str(JS / "a1_gauges_browser_smoke.js")],
                          capture_output=True, text=True, timeout=120)
     out = res.stdout.strip()
