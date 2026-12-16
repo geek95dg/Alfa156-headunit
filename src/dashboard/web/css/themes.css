@@ -120,6 +120,20 @@ html {
     background: var(--color-primary, #ef4444); color: #fff;
 }
 
+/* Now-playing chip in the app bar (components/appbar.js): title bold,
+   artist dimmer, one line with an ellipsis; narrower while the phone
+   cluster widens the side blocks. */
+.np-chip {
+    align-items: center; gap: 6px; margin-left: 14px; padding: 4px 12px 4px 10px; min-width: 0;
+    max-width: min(26rem, 32vw); border-radius: 9999px; white-space: nowrap; overflow: hidden; cursor: pointer;
+    background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .14); color: #e4e4e7;
+    font-size: 14px; line-height: 1.2;
+}
+.np-chip .material-symbols-outlined { color: var(--color-primary, #f59e0b); flex: 0 0 auto; }
+.np-title { font-weight: 700; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
+.np-artist { color: #a1a1aa; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 2 auto; }
+.np-artist::before { content: "· "; }
+
 /* Utilities used by the rebuilt A1 media card that aren't in the precompiled
  * Tailwind sheet (node was unavailable to re-run build-frontend.sh). Standard
  * Tailwind values — a later CSS rebuild produces the same rule. */
@@ -640,6 +654,105 @@ body[data-theme="modern"] {
     --a1t-art-hi: #fdba74; --a1t-art-a: #7c2d12; --a1t-art-b: #0a0a0a;
     --a1t-ice-bg: #082f49; --a1t-ice-border: #0ea5e9; --a1t-ice-text: #7dd3fc;
 }
+
+/* ---- A5 "Auto" (screens/a5_car.js) ----
+ * The 156 render fills the stage; its uniform backdrop colour is the
+ * stage background (inline, per paint). Tiles in two columns with leader
+ * lines, tyre badges on the wheels, an alert chip + "Odczytaj kody" at the
+ * bottom. Positions of the car, badges and lines come from layout() in
+ * px; everything else is CSS, scaled with --ui-k. A wheel that is not OK
+ * is shown in red (the clipped, colour-matrixed copy of the render, made
+ * visible by data-level); "bad" pulses (opacity only). */
+.a5c { position: relative; color: var(--a5c-text); }
+.a5c-stage { position: absolute; inset: 0; overflow: hidden; }
+.a5c-carbox {
+    position: absolute;
+    /* Fade the render's edges into the stage (its backdrop is nearly, not
+       exactly, uniform); the car body sits well inside the fade. */
+    -webkit-mask-image: linear-gradient(to right, transparent 0, #000 7%, #000 93%, transparent 100%),
+                        linear-gradient(to bottom, transparent 0, #000 8%, #000 92%, transparent 100%);
+    -webkit-mask-composite: source-in;
+    mask-image: linear-gradient(to right, transparent 0, #000 7%, #000 93%, transparent 100%),
+                linear-gradient(to bottom, transparent 0, #000 8%, #000 92%, transparent 100%);
+    mask-composite: intersect;
+}
+.a5c-carbox svg { display: block; width: 100%; height: 100%; }
+.a5c-wheel { opacity: 0; transition: opacity .4s ease; }
+.a5c-wheel[data-level="warn"], .a5c-wheel[data-level="bad"] { opacity: 1; }
+.a5c-wheel[data-level="bad"] { animation: a5c-pulse 1.6s ease-in-out infinite; }
+@keyframes a5c-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .7; } }
+@media (prefers-reduced-motion: reduce) { .a5c-wheel[data-level="bad"] { animation: none; } }
+.a5c-leads { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.a5c-ln { fill: none; stroke: var(--a5c-line); stroke-width: 1.3; }
+.a5c-ln-bad { stroke: var(--gauge-bad); stroke-width: 1.8; }
+.a5c-dot { fill: var(--a5c-primary); }
+.a5c-dot-bad { fill: #ffffff; stroke: var(--gauge-bad); stroke-width: 1.5; }
+.a5c-col {
+    position: absolute; top: calc(12px * var(--ui-k, 1)); bottom: calc(76px * var(--ui-k, 1));
+    width: calc(190px * var(--ui-k, 1)); display: flex; flex-direction: column; justify-content: center;
+    gap: calc(10px * var(--ui-k, 1));
+}
+.a5c-l { left: calc(12px * var(--ui-k, 1)); }
+.a5c-r { right: calc(12px * var(--ui-k, 1)); }
+.a5c-tile {
+    background: var(--a5c-card); border: 1.5px solid var(--a5c-border); border-radius: calc(14px * var(--ui-k, 1));
+    padding: calc(9px * var(--ui-k, 1)) calc(12px * var(--ui-k, 1)); min-height: 0;
+    backdrop-filter: blur(6px);
+}
+.a5c-h { display: flex; align-items: center; gap: calc(6px * var(--ui-k, 1)); font-size: calc(14px * var(--ui-k, 1));
+    font-weight: 700; color: var(--a5c-mid); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.a5c-h .material-symbols-outlined { font-size: calc(20px * var(--ui-k, 1)); color: var(--a5c-primary); }
+.a5c-v { font-size: calc(28px * var(--ui-k, 1)); font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.a5c-v small { font-size: calc(15px * var(--ui-k, 1)); font-weight: 600; color: var(--a5c-mid); margin-left: calc(4px * var(--ui-k, 1)); }
+.a5c-s { font-size: calc(14px * var(--ui-k, 1)); color: var(--a5c-mid); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.a5c-tile[data-level="none"] .a5c-v { color: var(--a5c-dim); }
+.a5c-tile[data-level="warn"] .a5c-s { color: var(--gauge-warn-text); }
+.a5c-tile[data-level="bad"] { border-color: var(--gauge-bad); }
+.a5c-tile[data-level="bad"] .a5c-v, .a5c-tile[data-level="bad"] .a5c-s { color: var(--gauge-bad-text); }
+.a5c-tyre {
+    position: absolute; left: -999px; top: 0; transform: translate(-50%, -50%); text-align: center;
+    min-width: calc(78px * var(--ui-k, 1)); padding: calc(5px * var(--ui-k, 1)) calc(10px * var(--ui-k, 1));
+    background: var(--a5c-card); border: 1.5px solid var(--a5c-border); border-radius: calc(12px * var(--ui-k, 1));
+}
+.a5c-tyre b { display: block; font-size: calc(20px * var(--ui-k, 1)); font-variant-numeric: tabular-nums; }
+.a5c-tyre span { font-size: calc(13px * var(--ui-k, 1)); color: var(--a5c-mid); white-space: nowrap; }
+.a5c-tyre[data-level="none"] b { color: var(--a5c-dim); }
+.a5c-tyre[data-level="warn"], .a5c-tyre[data-level="bad"] {
+    background: #7f1d1d; border-color: #ef4444; box-shadow: 0 0 18px rgba(239, 68, 68, .5);
+}
+.a5c-tyre[data-level="warn"] b, .a5c-tyre[data-level="warn"] span,
+.a5c-tyre[data-level="bad"] b, .a5c-tyre[data-level="bad"] span { color: #ffffff; }
+.a5c-foot {
+    position: absolute; left: 0; right: 0; bottom: calc(12px * var(--ui-k, 1)); display: flex;
+    justify-content: center; gap: calc(10px * var(--ui-k, 1)); pointer-events: none;
+}
+.a5c-foot > * { pointer-events: auto; }
+.a5c-alert, .a5c-act {
+    min-height: calc(52px * var(--ui-k, 1)); display: inline-flex; align-items: center; gap: calc(8px * var(--ui-k, 1));
+    padding: 0 calc(16px * var(--ui-k, 1)); border-radius: calc(14px * var(--ui-k, 1));
+    font-size: calc(15px * var(--ui-k, 1)); white-space: nowrap;
+}
+.a5c-alert { background: var(--a5c-card); border: 1.5px solid #ef4444; color: var(--a5c-mid); }
+.a5c-alert[hidden] { display: none; }
+.a5c-alert .material-symbols-outlined, .a5c-alert b { color: var(--gauge-bad-text); }
+.a5c-alert b { font-size: calc(20px * var(--ui-k, 1)); }
+.a5c-act .material-symbols-outlined, .a5c-alert .material-symbols-outlined { font-size: calc(22px * var(--ui-k, 1)); }
+.a5c-act { background: var(--a5c-brand); color: #ffffff; border: 0; font-weight: 700; cursor: pointer; }
+/* Tokens per base palette. */
+[data-theme="heritage"] .a5c {
+    --a5c-card: rgba(24, 24, 27, .82); --a5c-border: #3f3f46; --a5c-text: #f4f4f5; --a5c-mid: #a1a1aa;
+    --a5c-dim: #71717a; --a5c-primary: #f59e0b; --a5c-line: rgba(161, 161, 170, .6); --a5c-brand: #b91c1c;
+}
+[data-theme="modern"] .a5c {
+    --a5c-card: rgba(255, 255, 255, .88); --a5c-border: #cbd5e1; --a5c-text: #0f172a; --a5c-mid: #475569;
+    --a5c-dim: #64748b; --a5c-primary: #005596; --a5c-line: rgba(71, 85, 105, .6); --a5c-brand: #b91c1c;
+}
+[data-theme="autodelta"] .a5c {
+    --a5c-card: rgba(10, 10, 10, .85); --a5c-border: #27272a; --a5c-text: #ffffff; --a5c-mid: #a1a1aa;
+    --a5c-dim: #71717a; --a5c-primary: #FF5F00; --a5c-line: rgba(161, 161, 170, .55); --a5c-brand: #b91c1c;
+}
+[data-theme="autodelta"] .a5c-tile { border-top: 2px solid #FF5F00; }
+[data-theme="autodelta"] .a5c-v { font-style: italic; }
 
 /* ---- ON-SCREEN KEYBOARD (components/keyboard.js) ----
  * Sized in px from the window height by oskLayout() in keyboard.js, which

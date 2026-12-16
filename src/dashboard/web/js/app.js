@@ -963,9 +963,20 @@ const App = (() => {
                 const result = await res.json();
                 if (el) {
                     if (result.codes && result.codes.length > 0) {
-                        el.innerHTML = result.codes.map(c =>
-                            `<div class="flex justify-between py-0.5"><span class="text-amber-500 font-bold">${c.code}</span><span>${c.desc || ''}</span></div>`
-                        ).join("");
+                        // Codes and descriptions come from the ECU: text
+                        // nodes only, never markup.
+                        el.textContent = "";
+                        for (const c of result.codes) {
+                            const row = document.createElement("div");
+                            row.className = "flex justify-between py-0.5";
+                            const code = document.createElement("span");
+                            code.className = "text-amber-500 font-bold";
+                            code.textContent = String((c && c.code) || "");
+                            const desc = document.createElement("span");
+                            desc.textContent = String((c && c.desc) || "");
+                            row.append(code, desc);
+                            el.appendChild(row);
+                        }
                     } else {
                         el.textContent = App.t("dtc_none", "No error codes");
                     }

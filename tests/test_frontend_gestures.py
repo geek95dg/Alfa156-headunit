@@ -213,6 +213,13 @@
   Chromium — no scroll, no overlap, nothing sticking out, the phone tile
   only on the wide panel, legibility, a switch back to the classic A1.
   Skipped without playwright;
+* a5_car_smoke.js: A5 "Auto" (screens/a5_car.js) — paint per theme, tiles
+  from data.live ("—" without a reading), tyre levels LP/PP/LT/PT, the red
+  wheel and the alert chip, service.js handing A5 to it;
+* a5_car_browser_smoke.js: the same screen in all six themes at 1024x600
+  and 1540x720 in headless Chromium — the render loads, tiles and badges
+  inside the stage without overlapping, a low tyre paints its wheel red.
+  Skipped without playwright;
 * a1_track_browser_smoke.js: the A1 now-playing card at 1024x600 and
   1540x720 in all three themes follows two different bt_media_title /
   bt_media_artist payloads, one #media-title, stays on A1. Skipped without
@@ -598,7 +605,7 @@ def test_call112_in_chromium():
                                      "settings_voice_smoke.js",
                                      "settings_traccar_smoke.js",
                                      "a1_gauges_smoke.js", "a1_cannocchiale_smoke.js",
-                                     "a1_tiles_smoke.js", "live_screens_smoke.js",
+                                     "a1_tiles_smoke.js", "a5_car_smoke.js", "live_screens_smoke.js",
                                      "audio_screen_smoke.js", "knob_focus_smoke.js",
                                      "splash_reconnect_smoke.js",
                                      "app_order_theme_smoke.js"])
@@ -764,8 +771,15 @@ def test_a1_tiles_in_chromium():
     _run_browser_harness("a1_tiles_browser_smoke.js")
 
 
+@pytest.mark.timeout(200)
+def test_a5_car_in_chromium():
+    """A5 car render in all six themes: paint, layout, red wheel for a low
+    tyre (see the harness)."""
+    _run_browser_harness("a5_car_browser_smoke.js")
+
+
 def _run_browser_harness(name):
-    res = subprocess.run([NODE, str(JS / name)], capture_output=True, text=True, timeout=120)
+    res = subprocess.run([NODE, str(JS / name)], capture_output=True, text=True, timeout=180)
     out = res.stdout.strip()
     if res.returncode == 0 and out.startswith("SKIP:"):
         pytest.skip(out[5:].strip())
