@@ -873,18 +873,23 @@ class TestScaledCss:
                 assert "overflow-y-auto" in cls.split() and "min-h-0" in cls.split(), (name, cls)
 
     def test_wide_a1_layout(self):
-        assert re.search(r"@media \(min-aspect-ratio: 2/1\) \{\s*\.a1-media \{ max-width: 60rem; "
-                         r"flex-direction: row;", CSS)
-        # The canvas must not feed its intrinsic (2:1, last-frame) size into
-        # the row height: flex-basis 0 + height 0, the media card sets it.
-        m = re.search(r"\.a1-media > \.a1-eq canvas \{([^}]*)\}", CSS)
-        assert m and "flex: 1 1 0;" in m.group(1) and "height: 0 !important" in m.group(1)
-        assert "height: auto" not in m.group(1) and "1 1 auto" not in m.group(1)
-        assert re.search(r"\.a1-media > \.a1-eq \{[^}]*min-height: 0;", CSS)
+        """A1 "Cannocchiale": the dial column is capped by the window width
+        (29vw) and grows on the 2:1 panel; the media card's spectrum band
+        never feeds its canvas' intrinsic size into the layout (definite
+        flex basis + height 0) and is the only row that gives way."""
+        m = re.search(r"\.a1c-col \{([^}]*)\}", CSS)
+        assert m and "width: min(calc(300px * var(--ui-k, 1)), 29vw)" in m.group(1)
+        assert re.search(r"@media \(min-aspect-ratio: 2/1\) \{[^}]*\}\s*\.a1c-col \{ width: "
+                         r"min\(calc\(370px \* var\(--ui-k, 1\)\), 29vw\); \}", CSS)
+        m = re.search(r"\.a1m-spec \{([^}]*)\}", CSS)
+        assert m and "height: 0 !important" in m.group(1) and "flex: 0 1 calc(36px" in m.group(1)
+        assert "height: auto" not in m.group(1)
+        assert ".a1m > * { flex-shrink: 0; }" in CSS
         main = (WEB / "js" / "screens" / "main.js").read_text(encoding="utf-8")
-        assert main.count('<div class="a1-media">') == 3
-        assert "max-w-2xl" not in main
-        assert 'class="a1-eq ' in main and 'class="a1-gauge a1-gauge--' in main
+        assert main.count('<div class="a1c-col">') == 2
+        assert "max-w-2xl" not in main and "a1-eq" not in main
+        player = (WEB / "js" / "components" / "media-player.js").read_text(encoding="utf-8")
+        assert 'id="spectrum-canvas" class="a1m-spec"' in player
 
 
 class TestSettingsMarkup:

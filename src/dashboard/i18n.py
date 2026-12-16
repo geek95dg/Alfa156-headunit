@@ -170,6 +170,14 @@ STRINGS: dict[str, dict[str, str]] = {
         "a1_reserve": "rezerwa",
         "a1_hot": "przegrzanie!",
         "a1_range": "zasięg",
+        # A1 "Cannocchiale" (docs/design/a1/PROPOZYCJE.md, koncepcja 1)
+        "a1_coolant_ok": "w normie",
+        "a1_coolant_cold": "zimny",
+        "a1_coolant_warming": "rozgrzewa się",
+        "a1_coolant_high": "wysoka",
+        "a1_avg_l100": "średnio",
+        "a1_battery": "akumulator",
+        "a1_music_phone": "Muzyka z telefonu",
         "fuel_in_reserve": "REZERWA — zatankuj",
         "fuel_to_reserve": "do rezerwy ({l} l): ~{km} km",
         # A5 / A7 live readings (components/live.js)
@@ -1429,6 +1437,13 @@ STRINGS: dict[str, dict[str, str]] = {
         "a1_reserve": "reserve",
         "a1_hot": "overheating!",
         "a1_range": "range",
+        "a1_coolant_ok": "normal",
+        "a1_coolant_cold": "cold",
+        "a1_coolant_warming": "warming up",
+        "a1_coolant_high": "high",
+        "a1_avg_l100": "average",
+        "a1_battery": "battery",
+        "a1_music_phone": "Music from phone",
         "fuel_in_reserve": "RESERVE — refuel",
         "fuel_to_reserve": "to reserve ({l} l): ~{km} km",
         # A5 / A7 live readings (components/live.js)

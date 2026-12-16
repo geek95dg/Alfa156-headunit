@@ -163,112 +163,195 @@ html {
  * window (wider than the old 340 px on the 7" panel, so no change there). */
 header [data-bind="bar_left"], header [data-bind="bar_right"] { max-width: 34vw; }
 
-/* ---- A1 on a wide panel (main.js) ----
- * The media column (media card + equalizer strip) is 42rem wide at most,
- * as before, on the 7" 1024x600 (1.7:1). On a 2:1-or-wider screen
- * (1540x720 = 2.14:1) the column takes the width instead (60rem) and puts
- * the equalizer BESIDE the media card: the width is spare there, the
- * 720 px height is not (stacked, card + strip need ~555 px, while the
- * content area = 720 - 7rem is ~563 px at 110 % (car default) and only
- * ~520 px at 140 %). The spectrum canvas then fills the strip's height
- * (its renderer follows clientWidth/clientHeight every frame). The canvas
- * gets flex-basis 0 and height 0 so its intrinsic size (the width/height
- * attributes the renderer rewrote last frame, 2:1 by default) never feeds
- * the row height: the media card alone sets it and the strip stretches to
- * match - and the row can shrink back after a ui_scale decrease. */
-.a1-media { width: 100%; min-width: 0; max-width: 42rem; display: flex; flex-direction: column; gap: 1rem; }
-@media (min-aspect-ratio: 2/1) {
-    .a1-media { max-width: 60rem; flex-direction: row; align-items: stretch; }
-    .a1-media > :first-child { flex: 1.7 1 0; min-width: 0; }
-    .a1-media > .a1-eq { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-    .a1-media > .a1-eq canvas { flex: 1 1 0; height: 0 !important; min-height: calc(44px * var(--ui-k, 1)); }
+/* ---- A1 "Cannocchiale" (screens/main.js, components/media-player.js) ----
+ * docs/design/a1/PROPOZYCJE.md, koncepcja 1: two big cowled dials (fuel
+ * left, engine right) frame a full-height now-playing card, like the tubes
+ * of the 156 cluster frame its centre. Three full-height columns:
+ *   dial column = dial + caption + one data chip under it;
+ *   centre      = the media card (source, cover + title, progress,
+ *                 spectrum, transport, master volume).
+ * Plain CSS (the Tailwind sheet is prebuilt); every px is scaled by the
+ * interface scale k (--ui-k). The dial column is min(300 px * k, 29vw)
+ * wide, so a bigger UI scale never squeezes the card below ~330 px on the
+ * 7" panel. The dial itself takes what is left of the column height
+ * (flex 1, SVG fitted with preserveAspectRatio "meet"), so at 140 % on
+ * the 1540x720 panel the column still fits without a scroll.
+ * Legibility: helper text >= 14 px, nothing under 13 px, contrast >= 4.5:1
+ * (--a1-mid for text, --a1-dim only for icons / decoration), touch targets
+ * >= 48 px. */
+.a1c {
+    display: flex; align-items: stretch;
+    padding: calc(14px * var(--ui-k, 1));
+    gap: calc(12px * var(--ui-k, 1));
+    color: var(--a1-text);
 }
-/* A1 side gauges (fuel / engine temperature, screens/main.js _gauges):
-   inline SVG in the theme's style — heritage arc, modern ring, autodelta
-   tube. The column width is scaled by k but capped at 14vw, so the media
-   card keeps >= 560 px at the largest interface scale on the 7" panel; the
-   10.1" panel (2:1 or wider) has width to spare and gets wider dials.
-   Text sizes are px literals scaled by k. */
+.a1c-col {
+    flex: 0 0 auto; width: min(calc(300px * var(--ui-k, 1)), 29vw); min-height: 0;
+    display: flex; flex-direction: column; align-items: stretch; justify-content: center;
+    gap: calc(8px * var(--ui-k, 1));
+}
+@media (min-aspect-ratio: 2/1) {
+    .a1c { gap: calc(22px * var(--ui-k, 1)); padding: calc(14px * var(--ui-k, 1)) calc(26px * var(--ui-k, 1)); }
+    .a1c-col { width: min(calc(370px * var(--ui-k, 1)), 29vw); }
+}
+/* One dial (fuel or coolant): the SVG fills the free height of the
+   column, the caption sits under it. The whole dial is a button (fuel →
+   A3 refuel log, engine → A5 service). */
 .a1-gauge {
-    flex: 0 0 auto !important;
-    width: min(calc(132px * var(--ui-k, 1)), 14vw) !important;
-    align-self: stretch;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: calc(4px * var(--ui-k, 1));
-    padding: 4px 0;
-    text-align: center;
+    flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; align-items: center;
+    gap: calc(4px * var(--ui-k, 1)); cursor: pointer; -webkit-tap-highlight-color: transparent;
 }
-@media (min-aspect-ratio: 2/1) {
-    .a1-gauge { width: min(calc(184px * var(--ui-k, 1)), 14vw) !important; }
-}
-.a1-gauge--tube { justify-content: flex-start; }
-.a1-gauge .a1-gauge-dial { width: 100%; flex: 0 0 auto; position: relative; }
-.a1-gauge .a1-gauge-dial > svg { display: block; width: 100%; height: auto; overflow: visible; }
-/* The tube takes the column's remaining height; its SVG is drawn for the
-   host's pixel size and laid over it, so it never sizes the host itself. */
-.a1-gauge--tube .a1-gauge-dial { flex: 1 1 auto; min-height: calc(60px * var(--ui-k, 1)); }
-.a1-gauge--tube .a1-gauge-dial > svg { position: absolute; inset: 0; height: 100%; }
-.a1-gauge .a1-gauge-ringwrap { position: relative; width: 100%; }
-/* Icon + value inside the ring's disc (centre 75,75 of the 150x136 box). */
-.a1-gauge .a1-gauge-center {
-    position: absolute; left: 50%; top: 55.15%;
-    transform: translate(-50%, -50%);
-    display: flex; flex-direction: column; align-items: center; line-height: 1;
-}
-.a1-gauge .a1-gauge-head { display: flex; align-items: center; justify-content: center; gap: calc(3px * var(--ui-k, 1)); }
+/* Natural size = the column width (viewBox 224x228); when the column is
+   short it shrinks in height only and the SVG ("meet") stays centred. */
+.a1-gauge .a1-gauge-dial { flex: 0 1 auto; aspect-ratio: 224 / 228; min-height: 0; width: 100%; position: relative; }
+.a1-gauge .a1-gauge-dial > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; display: block; }
 .a1-gauge .a1-gauge-label {
-    font-size: calc(10px * var(--ui-k, 1)) !important;
-    font-weight: 700; letter-spacing: .1em; text-transform: uppercase; line-height: 1.2;
+    flex: 0 0 auto; font-size: calc(15px * var(--ui-k, 1)); font-weight: 700; line-height: 1.2;
+    letter-spacing: .06em; text-transform: uppercase; color: var(--a1-mid);
 }
-.a1-gauge .a1-gauge-val {
-    font-size: calc(19px * var(--ui-k, 1)) !important;
-    font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.15;
+.a1-gauge:active .a1-gauge-dial { transform: scale(.985); }
+/* Needle: drawn along +x, rotated round the hub (100,100 of the viewBox)
+   by CSS, so a new value sweeps smoothly. */
+.a1-gauge .a1g-needle { transform-box: view-box; transform-origin: 100px 100px;
+    transition: transform .6s ease, opacity .3s ease; }
+.a1-gauge .a1g-zone { transition: stroke-opacity .4s ease; }
+.a1-gauge .a1g-icon { font-family: 'Material Symbols Outlined'; font-weight: normal; }
+/* Critical (fuel below the reserve, overheating) is never colour-only:
+   the readout's word says it and the dial icon pulses (opacity only). */
+@keyframes a1-gauge-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+.a1-gauge[data-level="bad"] .a1g-icon { animation: a1-gauge-pulse 1.2s ease-in-out infinite; }
+.a1-gauge[data-level="bad"] .a1g-note { font-weight: 800; }
+@media (prefers-reduced-motion: reduce) {
+    .a1-gauge[data-level="bad"] .a1g-icon { animation: none; }
+    .a1-gauge .a1g-needle, .a1-gauge .a1g-zone { transition: none; }
 }
-.a1-gauge--ring .a1-gauge-val { font-size: calc(17px * var(--ui-k, 1)) !important; }
+/* Data chip under a dial ("6,2 l/100 średnio", "14,1 V akumulator"). */
+.a1-chip {
+    flex: 0 0 auto; min-height: calc(56px * var(--ui-k, 1)); border-radius: calc(14px * var(--ui-k, 1));
+    border: 1px solid var(--a1-border); background: var(--a1-chip);
+    display: flex; align-items: center; gap: calc(10px * var(--ui-k, 1));
+    padding: 0 calc(14px * var(--ui-k, 1)); min-width: 0; cursor: pointer; color: var(--a1-text);
+}
+.a1-chip .material-symbols-outlined { font-size: calc(24px * var(--ui-k, 1)) !important; color: var(--a1-primary); flex: 0 0 auto; }
+.a1-chip .a1-chip-tx { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: calc(8px * var(--ui-k, 1)); min-width: 0; }
+.a1-chip .a1-chip-v { font-size: calc(19px * var(--ui-k, 1)); font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.a1-chip .a1-chip-l { font-size: calc(14px * var(--ui-k, 1)); color: var(--a1-mid); white-space: nowrap; }
+
+/* Now-playing card: full height, the elements spread top to bottom. */
+.a1m {
+    flex: 1 1 0; min-width: 0; min-height: 0; container-type: inline-size;
+    display: flex; flex-direction: column; justify-content: space-between;
+    /* Gap and padding also capped by the window height: at 140 % on the
+       720 px panel the card has ~570 px for ~470 px of rows. */
+    gap: min(calc(10px * var(--ui-k, 1)), 1.6vh);
+    padding: min(calc(16px * var(--ui-k, 1)), 2.6vh) calc(16px * var(--ui-k, 1));
+    border-radius: calc(18px * var(--ui-k, 1));
+    background: linear-gradient(180deg, var(--a1-card-a), var(--a1-card-b));
+    border: 1px solid var(--a1-border); color: var(--a1-text);
+}
+[data-theme="modern"] .a1m { box-shadow: 0 2px 10px rgba(15, 23, 42, .08); }
+/* Rows keep their size; only the spectrum band gives way (below). */
+.a1m > * { flex-shrink: 0; }
+.a1m-src { display: flex; align-items: center; gap: calc(6px * var(--ui-k, 1));
+    font-size: calc(14px * var(--ui-k, 1)); color: var(--a1-mid); min-width: 0; white-space: nowrap; overflow: hidden; }
+.a1m-src .material-symbols-outlined { font-size: calc(18px * var(--ui-k, 1)) !important; color: var(--a1-primary); }
+.a1m-top { display: flex; align-items: center; gap: calc(14px * var(--ui-k, 1)); min-width: 0; }
+/* No cover art comes from the phone (AVRCP gives text only): a tile in the
+   theme's colours with a note icon, never a made-up picture. */
+.a1m-art {
+    flex: 0 0 auto; width: min(calc(112px * var(--ui-k, 1)), 22vh); height: min(calc(112px * var(--ui-k, 1)), 22vh);
+    border-radius: calc(12px * var(--ui-k, 1)); display: grid; place-items: center;
+    background: radial-gradient(circle at 30% 25%, var(--a1-art-hi) 0, transparent 55%),
+                linear-gradient(135deg, var(--a1-art-a), var(--a1-art-b));
+    box-shadow: 0 4px 14px rgba(0, 0, 0, .35);
+}
+.a1m-art .material-symbols-outlined { font-size: calc(48px * var(--ui-k, 1)) !important; color: rgba(255, 255, 255, .85); }
+.a1m-meta { min-width: 0; flex: 1 1 0; }
+/* Title: up to two lines instead of an ellipsis after a dozen letters. */
+.a1m-title { font-size: calc(24px * var(--ui-k, 1)); font-weight: 700; line-height: 1.15;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.a1m-artist { font-size: calc(16px * var(--ui-k, 1)); color: var(--a1-mid); margin-top: calc(4px * var(--ui-k, 1));
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@container (max-width: 360px) {
+    .a1m-art { width: min(calc(88px * var(--ui-k, 1)), 22vh); height: min(calc(88px * var(--ui-k, 1)), 22vh); }
+}
+.a1m-prog { display: flex; align-items: center; gap: calc(10px * var(--ui-k, 1));
+    font-size: calc(14px * var(--ui-k, 1)); color: var(--a1-mid); font-variant-numeric: tabular-nums; }
+.a1m-prog[data-empty="1"] { visibility: hidden; }
+.a1m-bar { flex: 1; height: calc(5px * var(--ui-k, 1)); border-radius: 4px; background: var(--a1-progress-bg); position: relative; overflow: hidden; }
+.a1m-bar > i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 4px; background: var(--a1-progress-fill); }
+/* Spectrum (the old A1 equalizer strip, now a slim band in the card;
+   tap → Audio). Fixed height: the renderer follows clientWidth/Height. */
+.a1m-spec { display: block; width: 100%; cursor: pointer;
+    /* Basis 36 px, shrinks first when the card is short (1540x720 at a
+       large interface scale). height 0 + a definite basis: the canvas'
+       own width/height attributes (rewritten by the renderer) never feed
+       the layout. */
+    flex: 0 1 calc(36px * var(--ui-k, 1)); height: 0 !important; min-height: 8px; }
+.a1m-ctl { display: flex; align-items: center; justify-content: center; gap: calc(22px * var(--ui-k, 1)); }
+.a1m-btn { width: calc(60px * var(--ui-k, 1)); height: calc(60px * var(--ui-k, 1)); border-radius: 50%;
+    display: grid; place-items: center; color: var(--a1-text); cursor: pointer; flex: 0 0 auto; }
+.a1m-btn:active { transform: scale(.92); }
+.a1m-btn .material-symbols-outlined { font-size: calc(36px * var(--ui-k, 1)) !important; }
+.a1m-btn.a1m-play { width: min(calc(80px * var(--ui-k, 1)), 16vh); height: min(calc(80px * var(--ui-k, 1)), 16vh);
+    background: var(--a1-brand); color: var(--a1-on-brand); }
+.a1m-btn.a1m-play .material-symbols-outlined { font-size: calc(46px * var(--ui-k, 1)) !important; font-variation-settings: 'FILL' 1; }
+.a1m-vol { display: flex; align-items: center; gap: calc(12px * var(--ui-k, 1)); color: var(--a1-mid);
+    min-height: calc(48px * var(--ui-k, 1)); }
+.a1m-vol .a1m-mute { width: calc(48px * var(--ui-k, 1)); height: calc(48px * var(--ui-k, 1)); display: grid; place-items: center;
+    flex: 0 0 auto; cursor: pointer; }
+.a1m-vol .a1m-mute .material-symbols-outlined { font-size: calc(26px * var(--ui-k, 1)) !important; }
+.a1m-vol .a1m-volnum { font-size: calc(15px * var(--ui-k, 1)); font-weight: 700; min-width: 2.2em; text-align: right;
+    font-variant-numeric: tabular-nums; }
+/* Wide panel: a roomier card (cover and title grow, nothing is added). */
 @media (min-aspect-ratio: 2/1) {
-    .a1-gauge .a1-gauge-val { font-size: calc(22px * var(--ui-k, 1)) !important; }
-    .a1-gauge--ring .a1-gauge-val { font-size: calc(21px * var(--ui-k, 1)) !important; }
+    .a1m-art { width: min(calc(150px * var(--ui-k, 1)), 22vh); height: min(calc(150px * var(--ui-k, 1)), 22vh); }
+    .a1m-title { font-size: calc(30px * var(--ui-k, 1)); }
 }
-/* The icon is recoloured from JS (style.color), which re-serialises its
-   style attribute, so the [style*="font-size:20px"] rules would stop
-   matching: size it by class instead. */
-.a1-gauge .a1-gauge-icon { font-size: calc(23px * var(--ui-k, 1)) !important; }
-.a1-gauge--arc .a1-gauge-icon { font-size: calc(16px * var(--ui-k, 1)) !important; }
-.a1-gauge--ring .a1-gauge-icon { font-size: calc(24px * var(--ui-k, 1)) !important; }
-/* The note and the range are fixed two-line boxes (10px x 1.15, scaled like
-   their font): a text that changes length (no data / estimate / reserve /
-   overheating, a range that appears) never moves the dial, and the two
-   gauges stay aligned. */
-.a1-gauge .a1-gauge-note, .a1-gauge .a1-gauge-range {
-    font-size: calc(10px * var(--ui-k, 1)) !important;
-    line-height: 1.15 !important;
-    height: calc(10px * 1.15 * 2 * var(--ui-k, 1)) !important;
-    min-height: 0 !important;
-    width: 100%;
-    overflow: hidden;
-    flex-shrink: 0;
+
+/* A1 tokens per theme. Card / text / progress colours are the theme's own
+   (themes.css blocks below); the dial materials follow the mockup:
+   heritage = polished chrome, black deep face, white numerals, orange-red
+   needle (the 156 cluster); modern = satin aluminium, light face, dark
+   numerals, red needle; autodelta = gunmetal, carbon face, orange
+   numerals, white needle. */
+[data-theme="heritage"] .a1c, [data-theme="heritage"].a1c {
+    --a1-card-a: #18181b; --a1-card-b: #0e0e10; --a1-chip: #0d0d0f; --a1-border: #27272a;
+    --a1-text: #f4f4f5; --a1-mid: #a1a1aa; --a1-dim: #71717a; --a1-primary: #f59e0b;
+    --a1-brand: #dc2626; --a1-on-brand: #ffffff; --a1-progress-bg: #27272a; --a1-progress-fill: #f59e0b;
+    --a1-art-hi: #fbbf24; --a1-art-a: #7c2d12; --a1-art-b: #1e1b4b;
+    --a1-numeral: #f4f4f5; --a1-needle: #ec5b13; --a1-hub: #18181b;
+    --a1-chrome-a: #fafafa; --a1-chrome-b: #71717a; --a1-chrome-c: #e4e4e7; --a1-chrome-d: #27272a;
+    --a1-face-hi: #17171a; --a1-face: #070708; --a1-face-lo: #000000;
+    --a1-cowl: #000000; --a1-cowl-op: .95; --a1-hood-a: #1c1c1f; --a1-hood-b: #000000;
+    --a1-carbon: 0; --a1-zone-off: .3;
 }
-.a1-gauge .a1-gauge-range { font-variant-numeric: tabular-nums; }
-/* Smooth needle / fill (off under reduced motion, below). */
-.a1-gauge .a1g-needle { transition: transform .6s ease, opacity .3s ease; }
-.a1-gauge .a1g-fill { transition: stroke-dasharray .6s ease, stroke .6s ease, opacity .3s ease; }
-.a1-gauge .a1g-tubefill { transform-box: fill-box; transform-origin: 50% 100%; transition: transform .6s ease; }
-.a1-gauge .a1g-wave { transition: transform .6s ease, opacity .3s ease; }
-.a1-gauge .a1g-zone { transition: stroke-opacity .4s ease, opacity .4s ease; }
-/* The refuel-log estimate (a guess, not a reading): dashed track / outline
-   (ring, tube) or a dashed hairline outside the rim (arc — its thick zone
-   segments stay solid so the lit zone keeps its full strength). */
-.a1-gauge[data-estimate="1"] .a1g-est { stroke-dasharray: 4 3; }
-.a1-gauge .a1g-esthair { opacity: 0; }
-.a1-gauge[data-estimate="1"] .a1g-esthair { opacity: .8; }
+[data-theme="modern"] .a1c, [data-theme="modern"].a1c {
+    --a1-card-a: #f6f8fb; --a1-card-b: #eef2f7; --a1-chip: #e7ecf2; --a1-border: #94a3b8;
+    --a1-text: #0f172a; --a1-mid: #475569; --a1-dim: #64748b; --a1-primary: #005596;
+    --a1-brand: #dc2626; --a1-on-brand: #ffffff; --a1-progress-bg: #cbd5e1; --a1-progress-fill: #3b82f6;
+    --a1-art-hi: #93c5fd; --a1-art-a: #005596; --a1-art-b: #1e293b;
+    --a1-numeral: #0f172a; --a1-needle: #dc2626; --a1-hub: #0f172a;
+    --a1-chrome-a: #ffffff; --a1-chrome-b: #94a3b8; --a1-chrome-c: #e2e8f0; --a1-chrome-d: #64748b;
+    --a1-face-hi: #ffffff; --a1-face: #f1f5f9; --a1-face-lo: #cbd5e1;
+    --a1-cowl: #94a3b8; --a1-cowl-op: .55; --a1-hood-a: #cbd5e1; --a1-hood-b: #dde3eb;
+    --a1-carbon: 0; --a1-zone-off: .5;
+}
+[data-theme="autodelta"] .a1c, [data-theme="autodelta"].a1c {
+    --a1-card-a: #111113; --a1-card-b: #0a0a0a; --a1-chip: #0a0a0a; --a1-border: #27272a;
+    --a1-text: #ffffff; --a1-mid: #a1a1aa; --a1-dim: #71717a; --a1-primary: #FF5F00;
+    --a1-brand: #b91c1c; --a1-on-brand: #ffffff; --a1-progress-bg: #222222; --a1-progress-fill: #FF5F00;
+    --a1-art-hi: #fdba74; --a1-art-a: #7c2d12; --a1-art-b: #0a0a0a;
+    --a1-numeral: #FF5F00; --a1-needle: #ffffff; --a1-hub: #FF5F00;
+    --a1-chrome-a: #52525b; --a1-chrome-b: #18181b; --a1-chrome-c: #3f3f46; --a1-chrome-d: #09090b;
+    --a1-face-hi: #141414; --a1-face: #060606; --a1-face-lo: #000000;
+    --a1-cowl: #000000; --a1-cowl-op: .95; --a1-hood-a: #18181b; --a1-hood-b: #000000;
+    --a1-carbon: .9; --a1-zone-off: .3;
+}
 
 /* A1 gauge colours by level (screens/main.js _gauges: data-level and
    var(--gauge-<level>) / var(--gauge-<level>-text)). Discrete zones read at
-   a glance; the fill eases between them (.6 s transition). Dark themes
+   a glance; the needle sweeps between them (.6 s transition). Dark themes
    (heritage, autodelta) use the bright colours for text too; the light
    "modern" theme overrides the text tokens with darker shades (contrast
    >= 4.5:1 on its light background). Auto-brightness is a black overlay
@@ -287,20 +370,6 @@ body[data-theme="modern"] {
     --gauge-warming-text: #155e75;
     --gauge-cold-text: #1d4ed8;
 }
-/* Critical (fuel below the reserve, overheating) is never colour-only: the
-   icon pulses (opacity/scale only — no layout shift) and the note says it. */
-@keyframes a1-gauge-pulse {
-    0%, 100% { opacity: 1; transform: scale(1); }
-    50% { opacity: 0.35; transform: scale(1.15); }
-}
-.a1-gauge[data-level="bad"] .a1-gauge-icon { animation: a1-gauge-pulse 1.2s ease-in-out infinite; }
-.a1-gauge[data-level="bad"] .a1-gauge-note { font-weight: 700; }
-@media (prefers-reduced-motion: reduce) {
-    .a1-gauge[data-level="bad"] .a1-gauge-icon { animation: none; }
-    .a1-gauge .a1g-needle, .a1-gauge .a1g-fill, .a1-gauge .a1g-tubefill,
-    .a1-gauge .a1g-wave, .a1-gauge .a1g-zone { transition: none; }
-}
-
 /* ---- ON-SCREEN KEYBOARD (components/keyboard.js) ----
  * Sized in px from the window height by oskLayout() in keyboard.js, which
  * sets --osk-h (panel height), --osk-pad, --osk-gap and --osk-font on <html>

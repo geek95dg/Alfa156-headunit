@@ -1070,6 +1070,9 @@ def _a1_gauges(fuel_last: Any, coolant_last: Any, simulation: bool,
                 or not math.isfinite(tank) or tank <= 0:
             tank = _fuel_log.DEFAULT_TANK_L
         litres = tank * pct / 100.0
+        # Shown in the A1 dial's readout ("62 % · 39 l"): the litres the
+        # range is computed from, so the two numbers always agree.
+        fuel["litres"] = round(litres, 1)
     elif fuel["source"] == "estimate":
         litres = fuel["litres"]
     fuel.update(a1_fuel_range(litres, fuel_log, trip_l100, default_l100))
