@@ -183,18 +183,36 @@
   plan overlay (data.traffic_alerts) at 1024x600 in all three themes —
   hidden with the module off, escaped network text, refreshed in place
   (overlay not rebuilt), status lines. Skipped without playwright.
-* a1_gauges_smoke.js: A1 "Cannocchiale" (screens/main.js) — the dial
-  readouts ("630 km" / "62 % · 39 l", "88°C" / "w normie"), "—" / "brak
-  danych" without a source (never the old 50 % default), fuel / coolant
-  zones and words, "~" + "szac." / "przybl.", "demo", "?" when stale, the
-  50–130 °C scale without a "90" numeral, the parked needle, the l/100 and
-  battery chips, live refresh, and the media card's progress clock;
-* a1_gauges_browser_smoke.js: the same screen at 1024x600 (scale 1.0 /
-  1.15) and 1540x720 (1.1 / 1.4) in headless Chromium in all three themes —
+* a1_gauges_smoke.js: the A1 side gauges in screens/main.js (fuel left,
+  engine temperature right) — grey "brak danych" without a source (never the
+  old 50 % default), fuel / coolant colour zones, "szac." for the refuel-log
+  estimate, "demo" for simulated data, the 40–130 °C scale, the renderer per
+  theme (heritage arc, modern ring, autodelta tube) and its levels, the
+  fuel range text, live refresh and a runtime theme change;
+* a1_gauges_browser_smoke.js: the same gauges at 1024x600 and 1540x720 in
+  headless Chromium in all three themes — on screen beside the media card
+  without covering it or overflowing their column, no horizontal scroll,
+  needle / ring / tube matching the value, colour per zone, range text, no
+  layout shift, reduced motion. Skipped without playwright;
+* a1_cannocchiale_smoke.js: A1 "Cannocchiale" (screens/a1_cannocchiale.js,
+  skins cannocchiale / corsa) — the dial readouts ("630 km" / "62 % ·
+  39 l", "88°C" / "w normie"), "—" / "brak danych" without a source, zones
+  and words, "~" + "szac." / "przybl.", "?" when stale, the 50–130 °C scale,
+  the parked needle, the l/100 and battery chips, the media card's progress
+  clock, and screens/main.js handing A1 to the layout of the skin;
+* a1_cannocchiale_browser_smoke.js: the same layout at 1024x600 (scale 1.0 /
+  1.15) and 1540x720 (1.1 / 1.4) in headless Chromium in both skins —
   three full-height columns without overlap, overflow or scroll, text
-  >= 13 px with contrast >= 4.5:1 (HTML and dial text), 48 px targets,
-  needle angle and lit zone per state, sweep / reduced motion, no layout
-  shift, runtime theme change. Skipped without playwright;
+  >= 13 px with contrast >= 4.5:1, 48 px targets, needle angle and lit zone
+  per state, sweep / reduced motion, runtime skin change. Skipped without
+  playwright;
+* a1_tiles_smoke.js: A1 "Plansza kafelków" (screens/a1_tiles.js, skin
+  studio) — each tile's value / note / level from the payload, "—" without
+  data, range segments, icing, escaped phone metadata, fixed handlers only;
+* a1_tiles_browser_smoke.js: the tile board at the same sizes in headless
+  Chromium — no scroll, no overlap, nothing sticking out, the phone tile
+  only on the wide panel, legibility, a switch back to the classic A1.
+  Skipped without playwright;
 * a1_track_browser_smoke.js: the A1 now-playing card at 1024x600 and
   1540x720 in all three themes follows two different bt_media_title /
   bt_media_artist payloads, one #media-title, stays on A1. Skipped without
@@ -579,7 +597,8 @@ def test_call112_in_chromium():
                                      "weather_alerts_smoke.js",
                                      "settings_voice_smoke.js",
                                      "settings_traccar_smoke.js",
-                                     "a1_gauges_smoke.js", "live_screens_smoke.js",
+                                     "a1_gauges_smoke.js", "a1_cannocchiale_smoke.js",
+                                     "a1_tiles_smoke.js", "live_screens_smoke.js",
                                      "audio_screen_smoke.js", "knob_focus_smoke.js",
                                      "splash_reconnect_smoke.js",
                                      "app_order_theme_smoke.js"])
@@ -715,12 +734,38 @@ def test_spectrum_strip_in_chromium():
 
 @pytest.mark.timeout(150)
 def test_a1_gauges_in_chromium():
-    """A1 "Cannocchiale" dials, chips and media card at 1024x600 and
-    1540x720, interface scale 1.0–1.4: layout, legibility, needle and
-    zones per state, sweep, pulsing icon only when critical (see the
-    harness)."""
+    """A1 side gauges (arc / ring / tube per theme) at 1024x600 and
+    1540x720: beside the media card, no overflow, geometry matching the
+    value, grey without a source, colour by zone, fuel range, pulsing icon
+    only when critical (see the harness)."""
     res = subprocess.run([NODE, str(JS / "a1_gauges_browser_smoke.js")],
                          capture_output=True, text=True, timeout=120)
+    out = res.stdout.strip()
+    if res.returncode == 0 and out.startswith("SKIP:"):
+        pytest.skip(out[5:].strip())
+    assert res.returncode == 0, res.stderr or res.stdout
+    assert out.endswith("ok"), out
+
+
+@pytest.mark.timeout(150)
+def test_a1_cannocchiale_in_chromium():
+    """A1 "Cannocchiale" dials, chips and media card (skins cannocchiale /
+    corsa) at 1024x600 and 1540x720, interface scale 1.0–1.4: layout,
+    legibility, needle and zones per state, sweep, pulsing icon only when
+    critical (see the harness)."""
+    _run_browser_harness("a1_cannocchiale_browser_smoke.js")
+
+
+@pytest.mark.timeout(150)
+def test_a1_tiles_in_chromium():
+    """A1 tile board (skin studio) at 1024x600 and 1540x720: no scroll or
+    overlap, legibility, phone tile only when wide, back to the classic A1
+    on the base theme (see the harness)."""
+    _run_browser_harness("a1_tiles_browser_smoke.js")
+
+
+def _run_browser_harness(name):
+    res = subprocess.run([NODE, str(JS / name)], capture_output=True, text=True, timeout=120)
     out = res.stdout.strip()
     if res.returncode == 0 and out.startswith("SKIP:"):
         pytest.skip(out[5:].strip())

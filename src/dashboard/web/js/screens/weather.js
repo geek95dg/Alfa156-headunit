@@ -143,7 +143,7 @@ App.registerScreen("a4", (() => {
         window._weatherMap = _map;
         window._weatherMarker = null;
 
-        const theme = App.getTheme();
+        const theme = App.getBaseTheme ? App.getBaseTheme() : App.getTheme();
         const color = theme === "modern" ? "#3b82f6" : theme === "autodelta" ? "#FF5F00" : "#f59e0b";
         _marker = L.marker([lat, lon], {
             icon: L.divIcon({
@@ -627,7 +627,7 @@ const WeatherSearch = {
             el.style.display = "block";
             return;
         }
-        const theme = App.getTheme();
+        const theme = App.getBaseTheme ? App.getBaseTheme() : App.getTheme();
         const bg = theme === "autodelta" ? "bg-black/90 border-[#FF5F00]/20" : theme === "modern" ? "bg-zinc-900/95 border-zinc-700" : "bg-[#1a0f0a]/95 border-amber-900/30";
         const hoverCls = theme === "autodelta" ? "hover:bg-[#FF5F00]/10" : theme === "modern" ? "hover:bg-zinc-800" : "hover:bg-amber-900/20";
         const accent = theme === "autodelta" ? "text-[#FF5F00]" : theme === "modern" ? "text-blue-400" : "text-amber-500";

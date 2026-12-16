@@ -24,7 +24,8 @@ def _get_font(name: str, size: int) -> pygame.font.Font:
 # --- Page 1: General settings ---
 # (config_key, display_label, options_list)
 SETTINGS = [
-    ("display.dashboard.theme", "Theme", ["heritage", "modern", "autodelta"]),
+    ("display.dashboard.theme", "Theme", ["heritage", "modern", "autodelta",
+                                         "cannocchiale", "studio", "corsa"]),
     ("language", "Language", ["pl", "en"]),
     ("units.speed", "Speed Units", ["km/h", "mph"]),
     ("units.temperature", "Temp Units", ["C", "F"]),
@@ -66,7 +67,8 @@ ACTION_DISPLAY_NAMES = {
 
 DISPLAY_LABELS = {
     "heritage": "Heritage Warmth", "modern": "Modern Elegance",
-    "autodelta": "Autodelta Sport", "pl": "Polski", "en": "English",
+    "autodelta": "Autodelta Sport", "cannocchiale": "Cannocchiale",
+    "studio": "Studio", "corsa": "Corsa", "pl": "Polski", "en": "English",
     "flat": "Flat", "rock": "Rock", "jazz": "Jazz",
     "bass_boost": "Bass Boost", "custom": "Custom",
     "low": "Low", "medium": "Medium", "high": "High",

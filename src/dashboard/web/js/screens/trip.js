@@ -83,7 +83,9 @@ App.registerScreen("a3", (() => {
     }
 
     function _theme() {
-        return (typeof App !== "undefined" && App.getTheme) ? App.getTheme() : "heritage";
+        if (typeof App === "undefined") return "heritage";
+        if (App.getBaseTheme) return App.getBaseTheme();
+        return App.getTheme ? App.getTheme() : "heritage";
     }
 
     function _shortDate(ts) {

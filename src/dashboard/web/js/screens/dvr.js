@@ -145,7 +145,7 @@ App.registerScreen("a6", (() => {
         }
         const grid = document.getElementById("dvr-grid");
         if (grid) {
-            const theme = App.getTheme();
+            const theme = App.getBaseTheme ? App.getBaseTheme() : App.getTheme();
             const cardBg = theme === "modern" ? "bg-white border-slate-200 shadow-sm" : "bg-zinc-900 border-zinc-800";
             const accentClr = theme === "autodelta" ? "text-[#FF5F00]" : theme === "modern" ? "text-blue-600" : "text-amber-500";
             grid.innerHTML = _renderRecordings(cardBg, accentClr);

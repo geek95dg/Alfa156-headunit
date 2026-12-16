@@ -3891,10 +3891,14 @@ App.registerScreen("settings", (() => {
                         <!-- Theme -->
                         <div class="rounded-xl p-3" style="background:var(--card-bg);border:1px solid var(--card-border)">
                             <p class="text-[10px] font-bold uppercase tracking-wider mb-2" style="color:var(--text-dim)">${t("theme")}</p>
-                            <div class="flex gap-2">
+                            <!-- 3 base themes, then 3 skins (new layouts on the same palettes) -->
+                            <div class="grid grid-cols-3 gap-2">
                                 ${_themeBtn("heritage", "Heritage", activeTheme)}
                                 ${_themeBtn("modern", "Modern", activeTheme)}
                                 ${_themeBtn("autodelta", "Autodelta", activeTheme)}
+                                ${_themeBtn("cannocchiale", "Cannocchiale", activeTheme)}
+                                ${_themeBtn("studio", "Studio", activeTheme)}
+                                ${_themeBtn("corsa", "Corsa", activeTheme)}
                             </div>
                             <!-- Skala interfejsu (display.dashboard.ui_scale):
                                  applied live by App.setUiScale, saved to
