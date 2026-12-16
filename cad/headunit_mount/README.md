@@ -18,10 +18,11 @@ na podglądach (żółte etykiety) i w [`out/LISTA_CZESCI.txt`](out/LISTA_CZESCI
 | **01** | Wkładka DIN | `01_wkladka_din` | 1 | Tuleja 181 × 54 × 78 mm w kieszeni (żeberka zgniatane), z przodu **kołnierz z 4 uszami** na istniejące wkręty ramki (2 w górnych narożnikach — czoło poszerzone tam o 5 mm poza otwór, 2 pod otworem — otwory pilotowe Ø2.5 **do rozwiercenia na miejscu**), kanały w górnych narożnikach na języczki ramki, czoło wystające **przed daszek** z **gniazdami szyn T** (otwarte od góry) i **przelotem kabli**, 2 obudowy łapaczy 02, z tyłu na dnie **tuleja rozpórki** (wtopka M4) |
 | **02** | Łapacz (L + P) | `02L_lapacz_lewy`, `02P_lapacz_prawy` | 1 + 1 | Łapacze typu „dog-ear”: ramię z piastą (nakrętka samokontrująca DIN 985 — jej opór obraca ramię) na śrubie M4×65 od czoła 01. Śruba w prawo → ramię obraca się z tulei **na zewnątrz** za krawędź ścianki kieszeni (35 mm w głąb), potem dociąga kołnierz 01 do ramki. L/P = strona patrząc z przodu (to ta sama bryła, lewy obrócony o 180°) |
 | **03** | Rama | `03_rama` | 1 | Rama: rant nad czarną ramką szyby, kieszeń szyby, pasek z otworem na panel, wycięcie Ø42 na pokrętło, półka pod panelem z kanałem na wtyk USB-C (otwartym do przodu), górna ścianka wysunięta do tyłu nad pokrywę 05 (3 wkręty M3) |
-| 03A + 03B | Rama dzielona (opcja) | `opcja_rama_dzielona/03A_rama_lewa`, `03B_rama_prawa` | 1 + 1 | Rama 03 w dwóch połówkach (jaskółczy ogon): **03A = lewa** (199 mm), **03B = prawa** (73 mm) patrząc z przodu — gdy pełna rama nie zmieści się z brimem |
+| 03A + 03B | Rama dzielona (**Ender-3**) | `druk_ender3/03A_rama_lewa`, `03B_rama_prawa` (też `opcja_rama_dzielona/`) | 1 + 1 | Rama 03 w dwóch połówkach (jaskółczy ogon): **03A = lewa** (199 mm), **03B = prawa** (73 mm) patrząc z przodu — na stół 220 × 220 |
 | **04** | Tulejka dystansowa ekranu | `04_tulejka` | **4** | Tulejka M2.5 (słupek ekranu ↔ pokrywa 05), dł. `spacer_len` = **11.85 mm** |
 | **05** | Pokrywa tylna z szynami | `05_pokrywa` | 1 | Tył ramy (wkładany w ramę 03): **szyny T**, fasolki M2.5 na słupki ekranu, 2 okna na tuleje nośnika 06, otwór kablowy, okna na kable USB-C, żebra, tuleje odbojników (gumowe nóżki na czoło daszka), pogrubiony górny pas z 3 wtopkami M3 |
 | **06** | Nośnik paska | `06_nosnik_paska` | 1 | **Nośnik paska (panelu przycisków)**: płyta 251 × 24 × 5 mm za uchwytem 175, 2 tuleje Ø13 z gniazdami nakrętek M4 (rozstaw 80), stopki z 2 otworami Ø2.5 pod wkręty 3.0×16 do tworzyw od spodu (bez wtopek), wycięcie na kabel odbiornika. Uchwyt przykręcasz do 06 **poza ramą**, panel nasuwasz **z góry**, całość wsuwasz w ramę 03 **od przodu** i przykręcasz **od spodu** |
+| 05A + 05B | Pokrywa dzielona (**Ender-3**) | `druk_ender3/05A_pokrywa_lewa`, `05B_pokrywa_prawa` | 1 + 1 | Pokrywa 05 w dwóch częściach (wpusty w płycie, sklejane): **05A = lewa** (85 mm), **05B = prawa** (182 mm) patrząc z przodu; każda ma własne wkręty do ramy |
 | 00 | Złożenie | `00_zlozenie.step` | — | Wszystko w pozycji złożenia + makiety ekranu, panelu i uchwytu 175 (do sprawdzania w Fusion, nie drukować) |
 
 **Dlaczego pokrywa 05 jest osobno?** Szybę trzeba włożyć od tyłu, a szyny muszą być
@@ -100,7 +101,7 @@ Wszystkie liczby na rysunkach są liczone z `params.py` i z brył (nic nie jest 
 więc po zmianie parametru i `python build.py` wymiary same się aktualizują. Wymiary w mm.
 
 `out\preview\wymiary\` — jeden arkusz na część (rzuty prostokątne w jednej skali, tabliczka:
-numer, nazwa, ilość, materiał ASA, ułożenie do druku):
+numer, nazwa, ilość, materiał PETG, ułożenie do druku):
 
 | Plik | Co jest zwymiarowane |
 |---|---|
@@ -292,41 +293,74 @@ plusa — inaczej akumulator będzie stale doładowywany na postoju w nagrzanym 
 (70–90 °C pod szybą), co szybko go niszczy. Użyj kabla **USB-C kątowego 90°**, wtyk
 skierowany do tyłu.
 
-## Druk — Anycubic 4Max Pro, Cura, ASA (lub ABS)
+## Druk — Creality Ender-3, Cura, PETG
 
-**Najpierw ustaw drukarkę w Curze.** Wbudowany profil „Anycubic 4Max” ma stół 220 × 220 —
-rama i pokrywa się w nim nie zmieszczą (Cura pokaże je na szaro). Zrób tak:
-`Preferencje → Drukarki → (Twoja drukarka) → Ustawienia maszyny`: **Szerokość (X) 270**,
-**Głębokość (Y) 205**, **Wysokość (Z) 205**, kształt prostokątny, „Początek w środku” —
-**wyłączone** (jeśli Twój firmware nie ma inaczej), podgrzewany stół — tak. Pliki STL mają
-dłuższy bok wzdłuż X, więc oś X musi być tą 270 mm (nie obracaj części o 90°).
+**Drukuj pliki z `out/druk_ender3/`** — to komplet pod stół **220 × 220**: zamiast pełnej
+ramy 03 (266 mm) i pokrywy 05 (260 mm) są ich połówki **03A + 03B** i **05A + 05B**, a nośnik
+06 (251 mm) leży **po przekątnej** (obrócony o 45° już w pliku STL — Cura zachowuje ten obrót;
+nie klikaj „ułóż na stole”/„lay flat”). Pełne `out/03_rama.stl` i `out/05_pokrywa.stl` są dla
+drukarki ze stołem ≥ 270 mm (`params.py`: `bed_x/bed_y`).
 
-Wspólne: dysza 0.4, warstwa 0.2 mm, **6 obrysów (2.4 mm)**, 5 warstw góra/dół, wypełnienie
-30% gyroid, dysza 245–255 °C, stół 100–110 °C, **obudowa zamknięta**, wentylator 0–15%,
-klej/taśma na stół wg Twojej praktyki. Przed drukiem dużych części **nagrzej komorę**:
-stół 105–110 °C przez ~10 min z zamkniętymi drzwiczkami. Podpory: **wyłączone** dla
-wszystkich części (nawisy ≤ 45° albo krótkie mostki); włącz w Curze „Włącz ustawienia
-mostków” (Enable Bridge Settings).
+**Cura:** wybierz gotowy profil **Creality Ender-3** (stół 220 × 220 × 250, stół grzany).
+Na Ender-3 Pro / V2 — ich własny profil, wymiary te same.
 
-| Nr | Część | Ułożenie (STL już tak ustawiony) | Brim | Uwagi |
+Wspólne dla PETG (dysza 0.4):
+
+| Ustawienie | Wartość | Po co |
+|---|---|---|
+| Warstwa | 0.2 mm (pierwsza 0.28 mm) | |
+| Ścianki | **6 obrysów (2.4 mm)**, 5 warstw góra/dół | wtopki i wkręty trzymają w pełnym materiale |
+| Wypełnienie | 30 % gyroid (łapacze 02: **100 %**) | |
+| Dysza | **235–240 °C** | fabryczny hotend Ender-3 ma rurkę PTFE do samej dyszy — nie przekraczaj ~240 °C |
+| Stół | **75–80 °C** | |
+| Wentylator | 30–50 % (pierwsze 3 warstwy 0 %) | PETG bez chłodzenia ciągnie nitki, z pełnym słabiej się skleja |
+| Prędkość | 40–50 mm/s, pierwsza warstwa 20 mm/s | |
+| Retrakcja (Bowden) | 5–6 mm, 25–35 mm/s; Z-hop 0.2 mm | mniej nitek („pajęczyn”) |
+| Kompensacja „stopy słonia” (Initial Layer Horizontal Expansion) | −0.15 mm | lico ramy i pasowania szyn |
+| Podpory | **wyłączone** (nawisy ≤ 45°, krótkie mostki); włącz „Enable Bridge Settings” | |
+| Stół | szyba: **cienka warstwa kleju w sztyfcie** (PETG przykleja się do czystego szkła tak mocno, że potrafi je wyszczerbić); mata BuildTak/PEI: bez kleju, odczekaj do ostygnięcia | |
+
+Poziomowanie: Ender-3 nie ma czujnika — **wypoziomuj stół na ciepło** (75 °C) kartką papieru
+w 4 rogach i na środku przed każdą dużą częścią (03A, 05B, 01). Pierwsza warstwa PETG ma być
+lekko spłaszczona, ale nie „rozmazana” (za blisko = dysza zbiera materiał i robi kulki).
+
+| Nr | Plik w `out/druk_ender3/` | Ułożenie (STL już tak ustawiony) | Brim | Uwagi |
 |---|---|---|---|---|
-| **03A + 03B** | **Rama z ASA — domyślnie: `opcja_rama_dzielona/`** (2 połówki 199 + 73 mm) | licem w dół | **8 mm** | ASA na pierścieniu 266 mm z brimem 2 mm prawie na pewno odklei się w rogach — dlatego przy ASA drukuj ramę dzieloną |
-| 03 | Rama w całości (`03_rama`) — tylko ABS albo bardzo dobrze nagrzana komora | licem w dół (gładki front) | max **1.2 mm** (3 linie; rama ma 265.94 mm na 270 mm stołu, a Cura dolicza do brimu jeszcze odstęp omijania ~0.6 mm — przy brimie 2 mm część zrobi się szara; albo zmniejsz „Odległość omijania podczas ruchu”) | „mouse ears” się **nie zmieszczą** w osi X (wystają poza stół); Cura nie ma ich wbudowanych (wtyczka Tab+ z Marketplace) — jeśli już, to tylko na rogach od strony Y |
-| 05 | Pokrywa | stroną wewnętrzną w dół (szyny i żebra do góry) | **4 mm** (zapas 4.78 mm na stronę) | szyny mają fazy 45° — bez podpór |
-| 01 | Wkładka DIN | czołem w dół (tuleja pionowo, 112 mm) | 5 mm | uszy dolne mają skos 45°, obudowy łapaczy i tuleja rozpórki mają przody skośne 45°; okna łapaczy i kanały obrotu to mostki ≤ 25 mm, końce gniazd szyn mostki 15 mm, wycięcia kablowe na górze mostki 30 mm — OK |
-| 02L, 02P | Łapacze ×2 | płasko, przodem ramienia w dół | 3 mm | gniazdo nakrętki u góry (otwarte) — bez podpór; **100% wypełnienia** (ramię pracuje na zginanie) |
-| 04 | Tulejki ×4 | pionowo | — | albo kupne dystanse nylonowe 12 mm |
-| 06 | Nośnik paska | **stojąco**, spodem (otwory pod wkręty) na stole — 251 × 11.4 mm, wys. 24 | 5 mm | tuleje M4 Ø13 wystają poziomo 3.7 mm (krótki nawis łukowy, OK), gniazda nakrętek mają płaską górę (mostek ~4 mm) |
+| **03A + 03B** | `03A_rama_lewa` (199 × 174) + `03B_rama_prawa` (73 × 174) | licem w dół | **5–8 mm** | 03A zajmuje prawie cały stół — z brimem 8 mm zostaje ~2 mm zapasu |
+| **05A + 05B** | `05A_pokrywa_lewa` (85 × 169) + `05B_pokrywa_prawa` (182 × 169) | stroną wewnętrzną w dół (szyny i żebra do góry) | 4 mm | szyny mają fazy 45° — bez podpór; obie części razem się **nie** zmieszczą (85 + 182 > 220) — drukuj osobno, 05A możesz razem z drobnicą |
+| 01 | `01_wkladka_din` | czołem w dół (tuleja pionowo, 112 mm) | 5 mm | uszy dolne skos 45°, okna łapaczy i kanały obrotu to mostki ≤ 25 mm — OK |
+| 02L, 02P | łapacze ×2 | płasko, przodem ramienia w dół | 3 mm | **100 % wypełnienia** (ramię pracuje na zginanie) |
+| 04 | tulejki ×4 | pionowo | — | albo kupne dystanse nylonowe 12 mm |
+| 06 | `06_nosnik_paska` | **stojąco**, spodem na stole, **po przekątnej** (45°) | 5 mm | 251 × 11.4 mm, wys. 24 — wysoka i wąska: brim obowiązkowo, prędkość 30–40 mm/s |
 
-**Rama dzielona** (`--split` albo gotowe pliki w `out/opcja_rama_dzielona/`): cięcie przy
-x = +60 mm (z dala od pokrętła i USB-C; jeśli zmierzone gniazdo USB-C wypadnie przy
-cięciu, generator każe zmienić `split_x`). Połówki **03A (lewa)** i **03B (prawa)** łączą się **jaskółczym ogonem wsuwanym
-pionowo** w półce dolnej i w całej grubości górnej ścianki (4 mm); połącz je klejem do
-ASA/ABS (ASA rozpuszczony w acetonie albo cyjanoakryl) i wkręć wkręt **3×10 od dołu**
-(otwór Ø2.5 × 11 mm) oraz opcjonalnie **3×4 od góry** (otwór 3.5 mm — dłuższy wszedłby
-we wnękę ekranu). Pokrywa jest w jednym kawałku i dodatkowo usztywnia złącze.
+Szacunek (dokładne liczby pokaże Cura po pocięciu): filament na komplet ok. 0.6 kg PETG
+(objętość brył ~770 cm³ przy 6 obrysach i 30 % wypełnienia), czas druku łącznie rzędu
+2–3 dób pracy drukarki — największe są 01, 03A i 05B, każda po kilkanaście godzin.
 
-**Wtopki (heat-set inserts)** — lutownicą ~230 °C, wciskać prosto:
+**PETG w aucie:** mięknie od ok. 75–80 °C. W kieszeni DIN (cień, za ramką) to wystarcza;
+rama 03 stoi licem do kabiny, więc latem używaj osłony przeciwsłonecznej na szybę. Jeśli
+po upałach coś się odkształci — te same pliki wydrukujesz później z ASA (inne temperatury,
+zamknięta obudowa).
+
+**Rama dzielona 03A + 03B:** cięcie przy x = +60 mm (z dala od pokrętła i USB-C; jeśli
+zmierzone gniazdo USB-C wypadnie przy cięciu, generator każe zmienić `split_x`). Połówki
+łączą się **jaskółczym ogonem wsuwanym pionowo** w półce dolnej i w całej grubości górnej
+ścianki (4 mm); posmaruj złącze klejem (**cyjanoakryl w żelu** albo **epoksyd 5-min** — PETG
+klei się słabo, przetrzyj styki papierem ściernym 240 i alkoholem), wsuń i wkręć wkręt
+**3×10 od dołu** (otwór Ø2.5 × 11 mm) oraz opcjonalnie **3×4 od góry** (otwór 3.5 mm —
+dłuższy wszedłby we wnękę ekranu).
+
+**Pokrywa dzielona 05A + 05B:** cięcie przy x = −51.5 mm (patrząc z przodu, między lewą
+szyną a oknem tulei uchwytu). 05A ma 3 wpusty „jaskółczy ogon” w płycie (z = 75, 105, 140),
+05B — gniazda z luzem 0.15 mm. Złóż je na płasko, **dociskając prostopadle do płyty**, na
+klej jak wyżej (najlepiej na płaskim stole, żeby płyta wyszła równa). Każda połówka ma
+**własne wkręty do ramy** (05A: górny −80, dolny −100 i lewa szyna; 05B: górne 0 i +80,
+dolny +100 i prawa szyna), więc złącze tylko ustawia i usztywnia — nie przenosi obciążeń.
+Podgląd: `out/preview/20_pokrywa_dzielona.png`. Miejsce cięcia: `cover_split_x`,
+wpusty: `cover_tab_zs` w `params.py` (generator sprawdza, czy nie trafiają w szyny,
+otwory i wkręty).
+
+**Wtopki (heat-set inserts)** — lutownicą ~220–230 °C (PETG), wciskać prosto, powoli:
 
 | Gdzie | Wtopka | Otwór w modelu |
 |---|---|---|
@@ -343,25 +377,23 @@ Jeśli masz inne wtopki — zmień `lock_insert_d`, `insert_m3_d` w `params.py`.
 
 ## Czy to się da wydrukować?
 
-Tak — **każda część to osobna bryła do druku bez podpór**, a pliki `out/*.stl` są już
-ustawione na stół. Wszystko mieści się na **4Max Pro (270 × 205 × 205)** razem z podanym
-brimem (sprawdzają to testy `test_parts_fit_printer_bed_in_print_pose`,
-`test_split_frame_halves_fit_with_real_brim`, `test_carrier_single_solid_fits_bed`):
+Tak — **każda część to osobna bryła do druku bez podpór**, a pliki są już ustawione na
+stół. Komplet `out/druk_ender3/` mieści się na **Ender-3 (220 × 220 × 250)** z podanym
+brimem (sprawdzają to testy `test_ender3_set_fits_220_bed`,
+`test_split_frame_halves_fit_with_real_brim`, `test_split_cover_*`); pełne części z `out/`
+— na stole ≥ 270 × 205 (`test_parts_fit_printer_bed_in_print_pose`):
 
-| Nr | Plik | Szt. | Ułożenie na stole | Obrys na stole X × Y, wysokość | Brim | Mieści się? |
+| Nr | Plik (`out/druk_ender3/`) | Szt. | Ułożenie na stole | Obrys X × Y, wysokość | Brim | Ender-3 |
 |---|---|---|---|---|---|---|
-| 01 | `01_wkladka_din` | 1 | czołem w dół | 182 × 67.2, wys. 112 | 5 mm | tak |
+| 01 | `01_wkladka_din` | 1 | czołem w dół | 191.5 × 67.2, wys. 112 | 5 mm | tak |
 | 02L, 02P | `02L_lapacz_lewy`, `02P_lapacz_prawy` | 1 + 1 | płasko, przodem ramienia w dół | 23.3 × 12.6, wys. 14 | 3 mm | tak |
-| 03 | `03_rama` (w całości) | 1 | licem w dół | 265.9 × 174, wys. 42.5 | max 1.2 mm | tak, na styk (ABS; brim + odstęp omijania w Curze ≤ 2 mm) |
-| 03A + 03B | **albo** `opcja_rama_dzielona/03A_rama_lewa` + `03B_rama_prawa` | 1 + 1 | licem w dół | 199 × 174 i 73 × 174, wys. 42.5 | 8 mm | tak (zalecane przy ASA) |
+| 03A + 03B | `03A_rama_lewa` + `03B_rama_prawa` | 1 + 1 | licem w dół | 199 × 174 i 73 × 174, wys. 42.5 | 8 mm | tak (03A: ~2 mm zapasu) |
 | 04 | `04_tulejka` | 4 | pionowo | Ø6, wys. 11.85 | — | tak (lub kupne 12 mm) |
-| 05 | `05_pokrywa` | 1 | stroną wewnętrzną w dół | 260.4 × 168.6, wys. 16.5 | 4 mm | tak |
-| 06 | `06_nosnik_paska` | 1 | stojąco, spodem na stole | 251 × 11.4, wys. 24 | 5 mm | tak |
+| 05A + 05B | `05A_pokrywa_lewa` + `05B_pokrywa_prawa` | 1 + 1 | stroną wewnętrzną w dół | 84.7 × 168.6 i 181.7 × 168.6, wys. 16.5 | 4 mm | tak |
+| 06 | `06_nosnik_paska` | 1 | stojąco, po przekątnej (45°) | 251 × 11.4 → na stole 186 × 186, wys. 24 | 5 mm | tak |
+| 03 / 05 | `out/03_rama`, `out/05_pokrywa` (w całości) | — | — | 265.9 × 174 / 260.4 × 168.6 | — | **nie** — tylko stół ≥ 270 mm |
 
-Rama 03 i pokrywa 05 muszą leżeć **dłuższym bokiem wzdłuż X** (270 mm). Pełna rama z brimem
-1.2 mm (+ ~0.6 mm odstępu omijania w Curze) zostawia ~0 mm zapasu — dlatego przy ASA drukuj **ramę dzieloną** (dwie połówki na
-jaskółczy ogon, klej + wkręt), opis wyżej w sekcji „Druk”. Pozostałe części mieszczą się z dużym zapasem
-(łapacze 02, tulejki 04 i nośnik 06 można drukować razem na jednym stole).
+Na jednym stole razem: łapacze 02 + tulejki 04 + 05A albo 03B; reszta osobno.
 
 ## Montaż w aucie
 
@@ -395,7 +427,7 @@ po zamknięciu pokrywy 05 do wtyków ekranu nie ma dostępu.
 5. Dokręć **łapacze**: śruby M4×65 w prawo (imbus 3 mm przez kanały w czole 01) — ramię
    najpierw obraca się na zewnątrz do ogranicznika, potem jedzie do przodu i dociąga.
    Opór **od razu** (po ćwierć obrotu) = ramię się nie obróciło (nie wyszło za krawędź) —
-   odkręć, zajrzyj w okno i popraw. Dokręcaj na zmianę lewy/prawy z wyczuciem (ASA — ramię
+   odkręć, zajrzyj w okno i popraw. Dokręcaj na zmianę lewy/prawy z wyczuciem (PETG — ramię
    ma 8 mm), aż 01 siedzi sztywno.
 6. **Rozpórka** (przed kablami): wkrętakiem imbusowym 3 mm z trzonkiem ≥ 80 mm (albo bit z
    przedłużką) od czoła przez przelot kabli (na osi, przy dnie) kręć łeb śruby rozpórki w
@@ -430,7 +462,7 @@ po zamknięciu pokrywy 05 do wtyków ekranu nie ma dostępu.
     przodu): wtyk USB-C przejeżdża wycięciem w półce 03, kable wpuść w przelot. Dopchnij, aż
     06 oprze się o pokrywę 05 (tuleje 06 wejdą w okna 05). Przykręć 06 do 03: od spodu ramy 03
     **2× wkręt 3.0×16 do tworzyw** w otwory stopek 06 (łby chowają się w
-    pogłębieniach; dokręcaj z wyczuciem — gwint jest w ASA).
+    pogłębieniach; dokręcaj z wyczuciem — gwint jest w PETG).
     Demontaż odwrotnie: 2× wkręty od spodu 03 → 06 z panelem do przodu → panel do góry.
 15. Sprawdź, czy rama nie kiwa się pod naciskiem u góry. Jeśli tak — zdejmij Część 2 (kroki 14,
     12 odwrotnie), wykręć nóżki o pół obrotu i załóż ponownie.
@@ -456,7 +488,7 @@ po zamknięciu pokrywy 05 do wtyków ekranu nie ma dostępu.
 | Taśma piankowa 1 mm × 3–5 mm (EPDM/PE, jednostronna) | ~0.8 m | szyba ↔ rant **03** |
 | Adapter HDMI kątowy 90° **w płaszczyźnie ekranu** (w dół/w górę/w bok — NIE do tyłu) lub zestaw HDMI FPC (taśma) | 1 | ekran |
 | Kable USB-C kątowe 90° (cienkie) | 2–3 | dotyk/zasilanie ekranu, ładowanie panelu (wtyk wys. ≤ 8 mm) |
-| Wkręt 3×10 + wkręt 3×4 (tylko rama dzielona) + klej do ASA | 1 + 1 | **03A ↔ 03B** (złącze połówek) |
+| Wkręt 3×10 + wkręt 3×4 (rama dzielona) + klej: cyjanoakryl w żelu albo epoksyd 5-min | 1 + 1 | **03A ↔ 03B** i **05A ↔ 05B** (złącza połówek) |
 
 ## Pliki
 
@@ -466,12 +498,14 @@ po zamknięciu pokrywy 05 do wtyków ekranu nie ma dostępu.
   `build_cover`, `build_spacer`, `build_carrier`, `build_all`, `print_pose`),
 - `build.py` — eksport STL/STEP + złożenie + `LISTA_CZESCI.txt`, `preview.py` — podglądy PNG
   (z etykietami numerów części),
+- `out/druk_ender3/` — **komplet STL do druku na Ender-3** (połówki ramy i pokrywy, nośnik po
+  przekątnej) + STEP pokrywy dzielonej,
 - `out/` — gotowe pliki `NN_*.stl/.step` (NN = numer części), `out/LISTA_CZESCI.txt`,
   `out/preview/` — podglądy (przód, przekroje, tył, izometrie,
   złożenie w kieszeni z makietą wg pomiarów, wkładka z łapaczami, przekrój łapaczy,
   przekrój przez gniazdo USB-C, nośnik 06: rozstrzelony, wsuwanie od przodu, przekroje przez
   śrubę M4 uchwytu i wkręt 3.0 od spodu, `17` wkładka od dołu z uszami i rozpórką, `18`
-  przekrój poziomy przez łapacz, `19` wsuwanie Części 2 przed daszkiem); `out/preview/wymiary/` —
+  przekrój poziomy przez łapacz, `19` wsuwanie Części 2 przed daszkiem, `20` pokrywa dzielona 05A + 05B); `out/preview/wymiary/` —
   rysunki wymiarowe części 01–06 (patrz „Rysunki z wymiarami”).
 
 Pochylenie (`tilt_deg`) jest przygotowane jako parametr, ale na razie musi być 0 —

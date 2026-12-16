@@ -78,13 +78,89 @@ def _fits(size, p, brim):
     return ok_xy and sz <= p.bed_z
 
 
+BIG_BED = dict(bed_x=270.0, bed_y=205.0, bed_z=205.0)   # np. Anycubic 4Max Pro: pełna rama i pokrywa
+
+
 def test_parts_fit_printer_bed_in_print_pose(parts, p):
+    """Pełne części (03 rama, 05 pokrywa w całości) — na dużym stole 270 x 205; nośnik 06
+    stojąco wzdłuż X."""
+    big = p.with_(**BIG_BED)
     for name, part in parts.items():
         posed = P.print_pose(name, part)
         bb = posed.bounding_box()
         assert abs(bb.min.Z) < 1e-6, name
         size = (bb.size.X, bb.size.Y, bb.size.Z)
-        assert _fits(size, p, p.brim_margin), (name, size)
+        assert _fits(size, big, p.brim_margin), (name, size)
+
+
+@pytest.fixture(scope="module")
+def ender(p):
+    return P.ender_set(p)
+
+
+def test_ender3_set_fits_220_bed(ender, p):
+    """Komplet druk_ender3/ mieści się na stole 220 x 220 (rama z brimem 8 mm, reszta 2 mm);
+    STL są już obrócone tak, jak mają leżeć (nośnik 06 po przekątnej)."""
+    assert (p.bed_x, p.bed_y) == (220.0, 220.0)
+    assert tuple(ender) == P.ENDER_SET
+    for name, part in ender.items():
+        brim = 8.0 if P.part_number(name) == "03" else p.brim_margin
+        posed = P.bed_pose(name, part, p, brim)
+        bb = posed.bounding_box()
+        assert abs(bb.min.Z) < 1e-6, name
+        assert bb.size.X + 2 * brim <= p.bed_x + 1e-6 and bb.size.Y + 2 * brim <= p.bed_y + 1e-6, \
+            (name, bb.size.X, bb.size.Y)
+        assert bb.size.Z <= p.bed_z
+        assert len(part.solids()) == 1 and part.is_valid, name
+    # nośnik 251 mm leży po przekątnej, reszta prosto
+    flat = P.print_pose(P.NOSNIK, ender[P.NOSNIK]).bounding_box()
+    assert P.bed_angle(flat.size.X, flat.size.Y, p, p.brim_margin) == 45.0
+
+
+def test_whole_frame_and_cover_rejected_on_220_bed(parts, p):
+    for name in (P.RAMA, P.POKRYWA):
+        with pytest.raises(ValueError, match="nie mieści się"):
+            P.bed_pose(name, parts[name], p)
+
+
+def test_split_cover_rebuilds_whole_cover(ender, cover):
+    left, right = ender[P.POKRYWA_L], ender[P.POKRYWA_P]
+    assert inter(left, right) < EPS
+    # luz wpustów 0.15 mm na stronę ubywa z objętości — reszta bez zmian
+    assert left.volume + right.volume == pytest.approx(cover.volume, rel=0.002)
+    assert left.volume + right.volume < cover.volume
+
+
+def test_split_cover_tabs_lock_and_each_half_screwed(ender, p):
+    """05A ma wpusty wchodzące w 05B (blokują X i Z); każda część ma własną szynę i wkręty."""
+    left, right = ender[P.POKRYWA_L], ender[P.POKRYWA_P]
+    s = p.cover_split_x
+    assert left.bounding_box().max.X == pytest.approx(s + P.COVER_TAB[2], abs=0.05)
+    assert right.bounding_box().min.X == pytest.approx(s, abs=0.05)
+    yc = (p.cover_in_y + p.cover_back_y) / 2
+    for zc in p.cover_tab_zs:
+        probe = P.box(s + 1, s + 3, yc - 0.5, yc + 0.5, zc - 1, zc + 1)
+        assert inter(left, probe) > 0.5 * vol(probe) and inter(right, probe) < EPS, zc
+    for half, sign in ((left, -1), (right, 1)):
+        rail = P.prism_z(P.rail_poly(p, sign * p.rail_x), p.rail_z0 + 5, p.rail_z1 - 5)
+        assert inter(half, rail) > 0.9 * vol(rail), sign
+    screws = list(P.usb_layouts(p)["screws"]) + list(p.top_screw_xs)
+    assert any(x < s for x in screws) and any(x > s for x in screws)
+
+
+def test_split_cover_rejects_bad_cut(p):
+    with pytest.raises(ValueError, match="szyna"):
+        P.check_cover_split(p.with_(cover_split_x=-65.0))
+    with pytest.raises(ValueError, match="okno tulei"):
+        P.check_cover_split(p.with_(cover_split_x=-42.0))
+    with pytest.raises(ValueError, match="wpust"):
+        P.check_cover_split(p.with_(cover_tab_zs=(25.0,), cover_split_x=-51.5))
+
+
+def test_split_cover_in_build_all(p):
+    parts_split = P.build_all(p.with_(split_cover=True))
+    assert P.POKRYWA not in parts_split
+    assert {P.POKRYWA_L, P.POKRYWA_P} <= set(parts_split)
 
 
 def test_split_frame_halves_fit_with_real_brim(split_frames, p):
@@ -422,7 +498,8 @@ def test_carrier_single_solid_fits_bed(carrier, p):
     assert abs(bb.min.Z) < 1e-6
     # stojąco: spód (wtopki M3) na stole, długi bok wzdłuż X; brim 5 mm się mieści
     assert bb.size.Z == pytest.approx(p.bar_h)
-    assert _fits((bb.size.X, bb.size.Y, bb.size.Z), p, 5.0)
+    assert _fits((bb.size.X, bb.size.Y, bb.size.Z), p.with_(**BIG_BED), 5.0)
+    assert P.bed_angle(bb.size.X, bb.size.Y, p, 5.0) is not None   # Ender-3: po przekątnej
     # spód jest płaski (leży na stole i na półce ramy)
     foot = carrier & P.box(-500, 500, -500, 500, p.bar_z0 - 1, p.bar_z0 + 0.2)
     assert vol(foot) > 0.2 * 0.9 * (2 * (p.bar_w / 2 - p.carrier_end_gap) * p.carrier_t)
@@ -596,9 +673,15 @@ def test_exported_files_start_with_part_number(parts):
         assert n in stems, n
     for n in parts:
         assert (OUT / f"{n}.stl").exists() and (OUT / f"{n}.step").exists(), n
+    # komplet do druku na Ender-3 (STL) + STEP pokrywy dzielonej
+    for n in P.ENDER_SET:
+        assert (OUT / P.ENDER_DIR / f"{n}.stl").exists(), n
+    for n in (P.POKRYWA_L, P.POKRYWA_P):
+        assert (OUT / P.ENDER_DIR / f"{n}.step").exists(), n
     lista = (OUT / "LISTA_CZESCI.txt").read_text(encoding="utf-8")
     for n in list(parts) + [P.RAMA_L, P.RAMA_P]:
         assert n in lista, n
+    assert P.ENDER_DIR in lista and "05A" in lista and "05B" in lista
 
 
 def test_readme_parts_table_numbered():
