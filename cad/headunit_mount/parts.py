@@ -57,9 +57,17 @@ RAMA_L = "03A_rama_lewa"      # rama dzielona: połówka LEWA patrząc z przodu 
 RAMA_P = "03B_rama_prawa"     # rama dzielona: połówka PRAWA patrząc z przodu (x > split_x)
 TULEJKA = "04_tulejka"
 POKRYWA = "05_pokrywa"
+POKRYWA_L = "05A_pokrywa_lewa"   # pokrywa dzielona: część LEWA patrząc z przodu (x < cover_split_x, węższa)
+POKRYWA_P = "05B_pokrywa_prawa"  # pokrywa dzielona: część PRAWA patrząc z przodu (x > cover_split_x)
 NOSNIK = "06_nosnik_paska"
 ZLOZENIE = "00_zlozenie"
 SPLIT_DIR = "opcja_rama_dzielona"
+ENDER_DIR = "druk_ender3"     # komplet STL do druku na stole 220 x 220 (połówki ramy i pokrywy)
+
+# Komplet do druku na Ender-3 (stół 220 x 220): zamiast pełnej ramy i pokrywy ich połówki
+ENDER_SET = ("01_wkladka_din", "02L_lapacz_lewy", "02P_lapacz_prawy", "03A_rama_lewa",
+             "03B_rama_prawa", "04_tulejka", "05A_pokrywa_lewa", "05B_pokrywa_prawa",
+             "06_nosnik_paska")
 
 # numer -> nazwa części (do tabel, podpisów na podglądach i LISTA_CZESCI.txt)
 PART_NUMBERS: dict[str, str] = {
@@ -81,6 +89,8 @@ PARTS: dict[str, tuple[int, str]] = {
     RAMA_P: (1, "licem w dół (opcja: rama dzielona)"),
     TULEJKA: (4, "pionowo"),
     POKRYWA: (1, "stroną wewnętrzną w dół (szyny do góry)"),
+    POKRYWA_L: (1, "stroną wewnętrzną w dół (pokrywa dzielona)"),
+    POKRYWA_P: (1, "stroną wewnętrzną w dół (pokrywa dzielona)"),
     NOSNIK: (1, "stojąco, spodem (otwory pod wkręty) na stole"),
 }
 
@@ -515,6 +525,101 @@ def build_cover(p: Params = DEFAULT) -> Part:
     return _single(body)
 
 
+COVER_TAB = (8.0, 12.0, 6.0)   # wpust złącza pokrywy: szerokość u nasady, na końcu, długość [mm]
+
+
+def _cover_tabs(p: Params, grow: float = 0.0) -> list[Part]:
+    """Wpusty „jaskółczy ogon” w płaszczyźnie pokrywy (XZ), przez całą grubość w Y.
+
+    Wychodzą z części lewej (05A) w prawą (05B). Części składa się, dociskając je do
+    siebie prostopadle do płyty (wzdłuż Y) — wpust blokuje X i Z, klej trzyma Y."""
+    s = p.cover_split_x
+    root, tip, ln = COVER_TAB[0] / 2 + grow, COVER_TAB[1] / 2 + grow, COVER_TAB[2] + grow
+    y0, y1 = p.cover_in_y - 1, p.cover_back_y + p.top_tab_d + 1
+    out = []
+    for zc in p.cover_tab_zs:
+        pts = [(s - 0.5, zc - root), (s + ln, zc - tip), (s + ln, zc + tip), (s - 0.5, zc + root)]
+        out.append(prism_y(pts, y0, y1))
+    return out
+
+
+def cover_features(p: Params) -> list[tuple[str, tuple[float, float], tuple[float, float]]]:
+    """Elementy pokrywy, których nie wolno przeciąć złączem: (opis, (x0, x1), (z0, z1))."""
+    feats = []
+    for s in (-1, 1):
+        xs = [x for x, _y in rail_poly(p, s * p.rail_x)]
+        feats.append(("szyna", (min(xs), max(xs)), (p.rail_z0, p.rail_z1)))
+        r = p.carrier_boss_d / 2 + p.carrier_boss_clr
+        bx = s * p.bracket_hole_spacing / 2
+        feats.append(("okno tulei uchwytu", (bx - r, bx + r), (p.bracket_cz - r, p.bracket_cz + r)))
+        rb = p.bumper_boss_d / 2
+        feats.append(("tuleja odbojnika", (s * p.bumper_x - rb, s * p.bumper_x + rb),
+                      (p.bumper_z - rb, p.bumper_z + rb)))
+    u = usb_layouts(p)
+    for sx in u["screws"]:
+        r = p.screw_m3_clear / 2 + 1.5
+        feats.append(("wkręt dolny M3", (sx - r, sx + r), (p.cover_screw_z - r, p.cover_screw_z + r)))
+    for sx in p.top_screw_xs:
+        r = p.insert_m3_d / 2 + 1.5
+        feats.append(("wtopka górna M3", (sx - r, sx + r), (p.top_band_z1 - p.top_band_h, p.top_band_z1)))
+    for k in u["sockets"]:
+        feats.append(("wycięcie USB-C", k["cross"], (-1.0, p.bar_z0)))
+    feats.append(("otwór kablowy", (-p.cable_w / 2, p.cable_w / 2), (p.cable_z0, p.cable_z1)))
+    for x, z in p.standoffs():
+        r = p.standoff_hole / 2 + p.standoff_slot + 1.5
+        feats.append(("słupek ekranu", (x - r, x + r), (z - r, z + r)))
+    if p.conn_window:
+        for a, b in conn_windows(p):
+            feats.append(("okno złączy", (a[0], b[0]), (a[1], b[1])))
+    return feats
+
+
+def check_cover_split(p: Params) -> None:
+    """Cięcie pokrywy i wpusty z dala od szyn, otworów i wkrętów; obie części mieszczą się
+    na stole i każda ma własne wkręty do ramy. ValueError z opisem, gdy nie."""
+    s = p.cover_split_x
+    cw2 = p.pocket_w / 2 - p.cover_fit
+    _r, tip, ln = (v / 2 if i < 2 else v for i, v in enumerate(COVER_TAB))
+    z0, z1 = p.wall + p.cover_fit, p.top_band_z1
+    gap = 1.5   # min. materiał między złączem a elementem
+    for what, (a, b), (za, zb) in cover_features(p):
+        if a - gap < s < b + gap:
+            raise ValueError(f"pokrywa dzielona: cięcie x={s:g} trafia w: {what} ({a:.1f}..{b:.1f}) "
+                             "— zmień cover_split_x")
+        for zc in p.cover_tab_zs:
+            if a - gap < s + ln and b + gap > s - 0.5 and za - gap < zc + tip and zb + gap > zc - tip:
+                raise ValueError(f"pokrywa dzielona: wpust z={zc:g} trafia w: {what} — "
+                                 "zmień cover_tab_zs albo cover_split_x")
+    for zc in p.cover_tab_zs:
+        if not (z0 + tip + 2 <= zc <= z1 - tip - 2):
+            raise ValueError(f"pokrywa dzielona: wpust z={zc:g} poza płytą pokrywy")
+    u = usb_layouts(p)
+    left = [x for x in list(u["screws"]) + list(p.top_screw_xs) if x < s]
+    right = [x for x in list(u["screws"]) + list(p.top_screw_xs) if x > s]
+    if not left or not right:
+        raise ValueError("pokrywa dzielona: każda część musi mieć własny wkręt do ramy — zmień cover_split_x")
+    lim = max(p.bed_x, p.bed_y) - 2 * p.brim_margin
+    for w in (s + cw2, cw2 - s):
+        if w > lim:
+            raise ValueError(f"pokrywa dzielona: część {w:.1f} mm nie mieści się na stole — zmień cover_split_x")
+
+
+def build_cover_split(p: Params = DEFAULT) -> list[Part]:
+    """Pokrywa w dwóch częściach: [05A lewa, 05B prawa] (patrząc z przodu), złącze z
+    jaskółczych ogonów w płycie (luz 0.15 mm na stronę, sklejane)."""
+    check_cover_split(p)
+    whole = build_cover(p)
+    big = 1000
+    s = p.cover_split_x
+    left = whole & box(-big, s, -big, big, -big, big)
+    for t in _cover_tabs(p):
+        left = left + (t & whole)
+    right = whole & box(s, big, -big, big, -big, big)
+    for t in _cover_tabs(p, grow=0.15):
+        right = right - t
+    return [_single(left), _single(right)]
+
+
 def conn_windows(p: Params) -> list[tuple[tuple[float, float], tuple[float, float]]]:
     """Prostokąty (x0, z0), (x1, z1) okien złączy w pokrywie."""
     x0 = p.glass_w / 2 - p.pcb_x0 + p.conn_win_margin
@@ -876,7 +981,10 @@ def build_all(p: Params = DEFAULT) -> dict[str, Part]:
     else:
         parts[RAMA_L], parts[RAMA_P] = frames
     parts[TULEJKA] = build_spacer(p, *p.standoffs()[0])
-    parts[POKRYWA] = build_cover(p)
+    if p.split_cover:
+        parts[POKRYWA_L], parts[POKRYWA_P] = build_cover_split(p)
+    else:
+        parts[POKRYWA] = build_cover(p)
     parts[NOSNIK] = build_carrier(p)
     return parts
 
@@ -895,3 +1003,47 @@ def print_pose(name: str, part: Part) -> Part:
         posed = Rot(90, 0, 0) * part   # -Y -> -Z
     bb = posed.bounding_box()
     return Location((-(bb.min.X + bb.max.X) / 2, -(bb.min.Y + bb.max.Y) / 2, -bb.min.Z)) * posed
+
+
+def bed_angle(size_x: float, size_y: float, p: Params, brim: float) -> float | None:
+    """Obrót wokół Z (st.), przy którym obrys size_x x size_y z brimem mieści się na stole
+    p.bed_x x p.bed_y: 0 albo 90, gdy wystarczy; inaczej kąt (co 1 st.) z NAJWIĘKSZYM
+    zapasem do krawędzi stołu (długi, wąski nośnik 06: ~45 st., po przekątnej).
+    None, gdy nie mieści się wcale."""
+    def margin(deg: int) -> float:
+        a = math.radians(deg)
+        w = size_x * math.cos(a) + size_y * math.sin(a)
+        h = size_x * math.sin(a) + size_y * math.cos(a)
+        return min(p.bed_x - w, p.bed_y - h) - 2 * brim
+
+    for deg in (0, 90):
+        if margin(deg) >= -1e-6:
+            return float(deg)
+    best = max(range(1, 90), key=margin)
+    return float(best) if margin(best) >= -1e-6 else None
+
+
+def bed_pose(name: str, part: Part, p: Params = DEFAULT, brim: float | None = None) -> Part:
+    """print_pose + obrót wokół Z tak, żeby część zmieściła się na stole (Cura zachowuje
+    obrót z pliku STL). ValueError, gdy się nie mieści — wtedy trzeba ją podzielić."""
+    brim = p.brim_margin if brim is None else brim
+    posed = print_pose(name, part)
+    bb = posed.bounding_box()
+    if bb.size.Z > p.bed_z + 1e-6:
+        raise ValueError(f"{name}: wysokość {bb.size.Z:.1f} mm > {p.bed_z:g} mm stołu")
+    deg = bed_angle(bb.size.X, bb.size.Y, p, brim)
+    if deg is None:
+        raise ValueError(f"{name}: {bb.size.X:.1f} x {bb.size.Y:.1f} mm nie mieści się na stole "
+                         f"{p.bed_x:g} x {p.bed_y:g} (z brimem {brim:g}) — drukuj część dzieloną")
+    if deg:
+        posed = Rot(0, 0, deg) * posed
+        bb = posed.bounding_box()
+        posed = Location((-(bb.min.X + bb.max.X) / 2, -(bb.min.Y + bb.max.Y) / 2, -bb.min.Z)) * posed
+    return posed
+
+
+def ender_set(p: Params = DEFAULT) -> dict[str, Part]:
+    """Komplet części do druku na Ender-3 (ENDER_SET) w pozycji złożenia: połówki ramy
+    (03A/03B) i pokrywy (05A/05B) zamiast pełnych."""
+    parts = build_all(p.with_(split_frame=True, split_cover=True))
+    return {name: parts[name] for name in ENDER_SET}

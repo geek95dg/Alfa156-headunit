@@ -13,4 +13,18 @@ Nr   Część                                        Szt.  Plik (STL do druku / 
 03B  Rama — połówka prawa (patrząc z przodu)      1     opcja_rama_dzielona/03B_rama_prawa.stl/.step  licem w dół (opcja: rama dzielona)            73.0 × 174.0 × 42.5
 00   Złożenie (wszystko + makiety, nie drukować)  —     00_zlozenie.step                              —                                             —
 
-03 drukuj ALBO w całości (03_rama), ALBO jako 03A + 03B z opcja_rama_dzielona/ (zalecane przy ASA).
+03 drukuj ALBO w całości (03_rama, tylko stół ≥ 270 mm), ALBO jako 03A + 03B z opcja_rama_dzielona/.
+
+Druk na Ender-3 (stół 220 × 220 mm) — pliki z druk_ender3/, PETG:
+
+  01   Wkładka DIN × 1 — czołem w dół (tuleja pionowo) (192 × 67 × 112 mm)
+  02L  Łapacz lewy × 1 — przodem ramienia w dół (płasko) (23 × 13 × 14 mm)
+  02P  Łapacz prawy × 1 — przodem ramienia w dół (płasko) (23 × 13 × 14 mm)
+  03A  Rama — połówka lewa (patrząc z przodu) × 1 — licem w dół (opcja: rama dzielona) (199 × 174 × 43 mm)
+  03B  Rama — połówka prawa (patrząc z przodu) × 1 — licem w dół (opcja: rama dzielona) (73 × 174 × 43 mm)
+  04   Tulejka dystansowa ekranu × 4 — pionowo (6 × 6 × 12 mm)
+  05A  Pokrywa tylna z szynami — połówka lewa (patrząc z przodu) × 1 — stroną wewnętrzną w dół (pokrywa dzielona) (85 × 169 × 17 mm)
+  05B  Pokrywa tylna z szynami — połówka prawa (patrząc z przodu) × 1 — stroną wewnętrzną w dół (pokrywa dzielona) (182 × 169 × 17 mm)
+  06   Nośnik paska × 1 — stojąco, spodem (otwory pod wkręty) na stole, obrócony o 45° na stole (251 × 11 × 24 mm)
+
+03A+03B: złącze jaskółczy ogon + wkręt 3×10 od dołu; 05A+05B: wpusty w płycie, sklej (każda część ma własne wkręty do ramy).

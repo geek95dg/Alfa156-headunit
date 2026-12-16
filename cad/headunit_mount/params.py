@@ -22,12 +22,15 @@ from dataclasses import dataclass, replace
 @dataclass(frozen=True)
 class Params:
     # ------------------------------------------------------------------
-    # Drukarka (Anycubic 4Max Pro) i ogólne luzy
+    # Drukarka (docelowo Creality Ender-3: 220 x 220 x 250) i ogólne luzy.
+    # Pełna rama 03 (266 mm) i pokrywa 05 (260 mm) się na nim nie mieszczą —
+    # do druku idą połówki 03A/03B i 05A/05B (out/druk_ender3/, build.py).
+    # Dla większej drukarki (np. 4Max Pro 270 x 205) nadpisz bed_*.
     # ------------------------------------------------------------------
-    bed_x: float = 270.0            # stół X
-    bed_y: float = 205.0            # stół Y
-    bed_z: float = 205.0            # wysokość robocza
-    brim_margin: float = 2.0        # min. zapas z każdej strony: brim (max 1.2 przy pełnej ramie) + odstęp omijania Cury (~0.6)
+    bed_x: float = 220.0            # stół X
+    bed_y: float = 220.0            # stół Y
+    bed_z: float = 250.0            # wysokość robocza
+    brim_margin: float = 2.0        # min. zapas z każdej strony: brim + odstęp omijania Cury (~0.6)
     fit: float = 0.3                # luz pasowań ruchomych (szyny)
     wall: float = 2.4               # minimalna ścianka (6 obrysów dyszą 0.4)
     first_layer_chamfer: float = 0.6  # fazka krawędzi leżących na stole
@@ -105,6 +108,13 @@ class Params:
     back_fillet: float = 1.0        # zaokrąglenie tylnej krawędzi
     split_frame: bool = False       # True = rama z dwóch połówek (jaskółczy ogon + wkręty)
     split_x: float = 60.0           # gdzie ciąć (z dala od gniazda USB-C i pokrętła)
+    # Pokrywa 05 dzielona (Ender-3): cięcie w X między szyną (-74..-56) a oknem
+    # tulei uchwytu (-46.9..), żeby obie części miały własne wkręty do ramy
+    # (05A: górny -80, dolny -100, szyna lewa; 05B: górne 0 i 80, dolny 100,
+    # szyna prawa) — złącze tylko ustawia i usztywnia (wpusty + klej).
+    split_cover: bool = False       # True = pokrywa z dwóch części (jaskółcze ogony w płycie)
+    cover_split_x: float = -51.5    # gdzie ciąć pokrywę (patrząc z przodu, ujemne = lewa strona)
+    cover_tab_zs: tuple = (75.0, 105.0, 140.0)  # wysokości wpustów złącza pokrywy
 
     # ------------------------------------------------------------------
     # Panel przycisków (pasek pod ekranem, w ramie 03)

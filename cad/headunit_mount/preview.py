@@ -424,6 +424,18 @@ def render_all(p: Params, parts: dict, outdir: Path) -> list[Path]:
                     f"Część 2 (03+05+06) {lift:g} mm nad pozycją: szyny 05 zjeżdżają w gniazda 01 PRZED "
                     f"daszkiem (y ≤ {p.brow_y:g}, daszek w y = {p.brow_face_y:g}); przekrój x={cx:g}",
                     sec_x, sec_z, view_dir=(1, 0, 0), px_per_mm=4, cut=(0, cx)))
+    # 13) pokrywa dzielona do druku na Ender-3 (05A + 05B), widok z tyłu, rozsunięta
+    try:
+        left, right = P.build_cover_split(p)
+    except ValueError:
+        left = right = None
+    if left is not None:
+        gap = 25.0
+        ms = [pm(P.Pos(-gap / 2, 0, 0) * left, P.POKRYWA_L), pm(P.Pos(gap / 2, 0, 0) * right, P.POKRYWA_P)]
+        out.append(shot(ms, outdir / "20_pokrywa_dzielona.png",
+                        f"05A + 05B: pokrywa dzielona pod stół {p.bed_x:g} × {p.bed_y:g} (Ender-3), widok z tyłu, "
+                        f"rozsunięta o {gap:g} mm — cięcie x={p.cover_split_x:g}, wpusty w płycie, sklejane",
+                        "-X [mm]", "Z [mm]", view_dir=(0, -1, 0), px_per_mm=4))
     out += render_part_sheets(p, parts, outdir / "wymiary")
     return out
 
@@ -868,7 +880,7 @@ def _block(p: Params, nr: str, names: list[str], extra: str = "") -> list[str]:
     qty = sum(P.PARTS[n][0] for n in names)
     pose = P.PARTS[names[0]][1]
     files = ", ".join(f"{n}.stl" for n in names)
-    lines = [f"{P.PART_NUMBERS[nr]}  —  szt. {qty}  —  materiał: ASA (lub ABS)  —  pliki: {files}",
+    lines = [f"{P.PART_NUMBERS[nr]}  —  szt. {qty}  —  materiał: PETG  —  pliki: {files}",
              f"Ułożenie do druku: {pose}.",
              "Wymiary w mm, liczone z params.py i z brył build123d (nie wpisywane ręcznie). "
              "Rzuty prostokątne w jednej skali (widok z góry nad głównym, boczny obok).",

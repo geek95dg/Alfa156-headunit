@@ -13,6 +13,9 @@ Pliki (nazwa zaczyna się od numeru części = kolejność montażu, patrz parts
   out/00_zlozenie.step  — wszystkie części + makiety ekranu, panelu, kieszeni, śrub (do sprawdzania)
   out/LISTA_CZESCI.txt  — numer, nazwa, ilość, plik, ułożenie i obrys na stole
   out/opcja_rama_dzielona/03A_rama_lewa.*, 03B_rama_prawa.* — rama w dwóch połówkach
+  out/druk_ender3/      — KOMPLET STL do druku na Ender-3 (stół 220 x 220): połówki ramy
+                          03A/03B i pokrywy 05A/05B, nośnik 06 obrócony po przekątnej stołu;
+                          + STEP pokrywy dzielonej (05A/05B) do Fusion
 """
 
 from __future__ import annotations
@@ -210,7 +213,45 @@ def export_all(p: Params, parts: dict[str, Part], out: Path = OUT) -> list[Path]
     return written
 
 
-def write_parts_list(parts: dict[str, Part], out: Path, split: dict[str, Part] | None = None) -> Path:
+ENDER_BRIM = {"03": 8.0}   # brim [mm] użyty przy sprawdzaniu stołu (rama: 8 mm, reszta: brim_margin)
+
+
+def export_ender(p: Params, out: Path) -> list[Path]:
+    """out/druk_ender3/: komplet STL ułożony na stole 220 x 220 (+ STEP pokrywy dzielonej)."""
+    sub = out / P.ENDER_DIR
+    sub.mkdir(parents=True, exist_ok=True)
+    written = []
+    for name, part in P.ender_set(p).items():
+        part.label = name
+        posed = P.bed_pose(name, part, p, ENDER_BRIM.get(P.part_number(name)))
+        stl = sub / f"{name}.stl"
+        export_stl(posed, stl, tolerance=0.05, angular_tolerance=0.2)
+        written.append(stl)
+        if name in (P.POKRYWA_L, P.POKRYWA_P):
+            step = sub / f"{name}.step"
+            export_step(part, step)
+            written.append(step)
+    return written
+
+
+def ender_rows(p: Params) -> list[str]:
+    """Sekcja LISTA_CZESCI.txt: co drukować na Ender-3 i jak to leży na stole."""
+    lines = ["", f"Druk na Ender-3 (stół {p.bed_x:g} × {p.bed_y:g} mm) — pliki z {P.ENDER_DIR}/, PETG:", ""]
+    for name, part in P.ender_set(p).items():
+        qty, pose = P.PARTS[name]
+        brim = ENDER_BRIM.get(P.part_number(name), p.brim_margin)
+        flat = P.print_pose(name, part).bounding_box()
+        deg = P.bed_angle(flat.size.X, flat.size.Y, p, brim)
+        turn = f", obrócony o {deg:g}° na stole" if deg else ""
+        lines.append(f"  {P.part_tag(name):4s} {P.part_title(name)} × {qty} — {pose}{turn} "
+                     f"({flat.size.X:.0f} × {flat.size.Y:.0f} × {flat.size.Z:.0f} mm)")
+    lines += ["", "03A+03B: złącze jaskółczy ogon + wkręt 3×10 od dołu; 05A+05B: wpusty w płycie, "
+                  "sklej (każda część ma własne wkręty do ramy)."]
+    return lines
+
+
+def write_parts_list(parts: dict[str, Part], out: Path, split: dict[str, Part] | None = None,
+                     p: Params | None = None) -> Path:
     """out/LISTA_CZESCI.txt: nr, nazwa, szt., plik, ułożenie do druku i obrys na stole."""
     rows = [("Nr", "Część", "Szt.", "Plik (STL do druku / STEP do Fusion)", "Ułożenie na stole",
              "Obrys X × Y × wys. [mm]")]
@@ -234,8 +275,10 @@ def write_parts_list(parts: dict[str, Part], out: Path, split: dict[str, Part] |
         if k == 0:
             lines.append("  ".join("-" * w for w in widths))
     if split:
-        lines += ["", f"03 drukuj ALBO w całości ({P.RAMA}), ALBO jako 03A + 03B z {P.SPLIT_DIR}/ "
-                      "(zalecane przy ASA)."]
+        lines += ["", f"03 drukuj ALBO w całości ({P.RAMA}, tylko stół ≥ 270 mm), ALBO jako 03A + 03B "
+                      f"z {P.SPLIT_DIR}/."]
+    if p is not None:
+        lines += ender_rows(p)
     path = out / "LISTA_CZESCI.txt"
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path
@@ -303,7 +346,10 @@ def main(argv=None) -> int:
             export_step(part, sub / f"{name}.step")
             export_stl(P.print_pose(name, part), sub / f"{name}.stl", tolerance=0.05, angular_tolerance=0.2)
             print("  zapisano", sub.name + "/" + name + ".step/.stl")
-    print("  zapisano", write_parts_list(parts, out, split).name)
+    if not (p.split_frame or p.split_cover):
+        for f in export_ender(p, out):
+            print("  zapisano", P.ENDER_DIR + "/" + f.name)
+    print("  zapisano", write_parts_list(parts, out, split, p).name)
     if not a.no_preview:
         import preview
         for f in preview.render_all(p, parts, out / "preview"):
