@@ -295,6 +295,10 @@ skierowany do tyłu.
 
 ## Druk — Creality Ender-3, Cura, PETG
 
+> **Pierwszy raz drukujesz?** Pełny poradnik od zera (Cura, ustawienia, poziomowanie stołu,
+> kolejność wydruków z czasami, wtopki, klejenie, typowe problemy):
+> [`DRUK_KROK_PO_KROKU.md`](DRUK_KROK_PO_KROKU.md).
+
 **Drukuj pliki z `out/druk_ender3/`** — to komplet pod stół **220 × 220**: zamiast pełnej
 ramy 03 (266 mm) i pokrywy 05 (260 mm) są ich połówki **03A + 03B** i **05A + 05B**, a nośnik
 06 (251 mm) leży **po przekątnej** (obrócony o 45° już w pliku STL — Cura zachowuje ten obrót;
@@ -498,6 +502,7 @@ po zamknięciu pokrywy 05 do wtyków ekranu nie ma dostępu.
   `build_cover`, `build_spacer`, `build_carrier`, `build_all`, `print_pose`),
 - `build.py` — eksport STL/STEP + złożenie + `LISTA_CZESCI.txt`, `preview.py` — podglądy PNG
   (z etykietami numerów części),
+- `DRUK_KROK_PO_KROKU.md` — poradnik druku na Ender-3 dla początkujących,
 - `out/druk_ender3/` — **komplet STL do druku na Ender-3** (połówki ramy i pokrywy, nośnik po
   przekątnej) + STEP pokrywy dzielonej,
 - `out/` — gotowe pliki `NN_*.stl/.step` (NN = numer części), `out/LISTA_CZESCI.txt`,
