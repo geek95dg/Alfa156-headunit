@@ -8,7 +8,9 @@ Handles keycodes from:
 Entry point: start_input() is called from main.py.
 """
 
-from typing import Any, Optional
+import threading
+import time
+from typing import Any, Callable, Optional
 
 from src.core.event_bus import EventBus
 from src.core.logger import get_logger
@@ -122,6 +124,50 @@ TOPIC_REMOTE_KEYNAME = "input.raw_keyname_remote"
 #: Sources the knob gate applies to; any other source ("remote") passes.
 KNOB_GATED_SOURCES = ("evdev", "browser")
 
+#: One press of a Pro Micro button reaches the dispatcher TWICE: from evdev
+#: (src/input/arduino_hid.py) and as the kiosk browser's keydown copy
+#: (/ws/input), when Chromium has keyboard focus. For volume the knob focus
+#: filters that (knob_focus.volume_key); every other key is filtered by
+#: :class:`KeyEchoFilter` — without it one NEXT skipped two tracks and one
+#: MUTE muted and unmuted again.
+ECHO_SOURCES = ("evdev", "browser")
+#: A copy of the same key from the OTHER source within this many seconds
+#: is the echo of the press already counted. The browser copy travels
+#: X → Chromium → /ws/input → bus and can lag the evdev one by a few
+#: hundred ms on a busy kiosk; a real second press of the same button
+#: comes from the SAME source and is never compared against this window.
+KEY_ECHO_WINDOW_S = 0.5
+
+
+class KeyEchoFilter:
+    """Drop the second copy (other source, same keycode) of one press.
+
+    Only evdev and browser keys are compared; "remote" keys (a phone on
+    the AP) always count. Same-source repeats always count, so a fast
+    double press of NEXT still skips twice. Thread-safe: evdev keys come
+    from the reader threads, browser keys from the web server.
+    """
+
+    def __init__(self, window_s: float = KEY_ECHO_WINDOW_S,
+                 clock: Callable[[], float] = time.monotonic):
+        self._window = float(window_s)
+        self._clock = clock
+        self._lock = threading.Lock()
+        # keycode → (source, time) of the last COUNTED press
+        self._last: dict[int, tuple[str, float]] = {}
+
+    def counts(self, keycode: int, source: str) -> bool:
+        """True = act on this key; False = it is the other source's echo."""
+        if source not in ECHO_SOURCES:
+            return True
+        with self._lock:
+            now = self._clock()
+            last = self._last.get(keycode)
+            if last is not None and last[0] != source and 0.0 <= now - last[1] < self._window:
+                return False
+            self._last[keycode] = (source, now)
+            return True
+
 
 class ActionDispatcher:
     """Maps input keycodes to event bus actions.
@@ -137,10 +183,13 @@ class ActionDispatcher:
     steps: they stay plain keys (volume) even while the kiosk holds a lease.
     """
 
-    def __init__(self, event_bus: EventBus, knob_focus: Optional[Any] = None):
+    def __init__(self, event_bus: EventBus, knob_focus: Optional[Any] = None,
+                 echo_filter: Optional[KeyEchoFilter] = None):
         self._event_bus = event_bus
         self._keymap = dict(KEYCODE_MAP)
         self._knob_focus = knob_focus
+        # Non-volume keys: evdev + kiosk copy of one press → one action.
+        self._echo = echo_filter or KeyEchoFilter()
 
         # Subscribe to raw keycode events from input devices
         self._event_bus.subscribe("input.raw_keycode", self._on_keycode)
@@ -196,6 +245,11 @@ class ActionDispatcher:
                 return True
         action = self._keymap.get(keycode)
         if action:
+            # Volume keys were filtered above (knob focus); with no knob
+            # focus configured they count as before.
+            if delta is None and not self._echo.counts(keycode, source):
+                log.debug("Key %d (%s) → echo of the other source dropped", keycode, source)
+                return True
             self._event_bus.publish(action, True)
             log.debug("Key %d → %s", keycode, action)
             return True
