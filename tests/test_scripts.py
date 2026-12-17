@@ -1038,7 +1038,9 @@ class TestInstallOpenautoUsbPatch:
         assert "--force" in header and "BCM_AA_USB=1" in header
 
     def test_mode_is_recorded_and_checked_without_force(self):
-        assert 'echo "BCM_AA_USB=$BCM_AA_USB" > "$MODE_FILE"' in self.text
+        # The mode names every BCM patch (USB off/on + album art).
+        assert 'BUILD_MODE="BCM_AA_USB=$BCM_AA_USB ART=1"' in self.text
+        assert 'echo "$BUILD_MODE" > "$MODE_FILE"' in self.text
         early = self.text[self.text.index('if [[ -x "$BIN" && $FORCE -eq 0 ]]'):]
         early = early[:early.index("exit 0")]
         assert '"$MODE_FILE"' in early and "--force" in early
@@ -1558,3 +1560,71 @@ class TestSmallDisplayWatchWidth:
         assert '${3:-1540}' not in text and 'MAIN_W_ARG="${3:-}"' in text
         launch = _function_body(text, "launch_small")
         assert "MAIN_W=$(main_width)" in launch
+
+
+# ── autoapp album-art patch (config/scripts/openauto-patches/album_art.py) ──
+
+_MEDIA_STATUS_CPP = """#include "OpenautoLog.hpp"
+#include "openauto/Service/MediaStatusService.hpp"
+#include "openauto/Service/IAndroidAutoInterface.hpp"
+
+void MediaStatusService::onMetadataUpdate(const aasdk::proto::messages::MediaInfoChannelMetadataData& metadata)
+{
+    OPENAUTO_LOG(info) << "[MediaStatusService] Metadata update";
+    if(aa_interface_ != NULL)
+    {
+        aa_interface_->mediaMetadataUpdate(metadata);
+    }
+    channel_->receive(this->shared_from_this());
+}
+
+void MediaStatusService::onPlaybackUpdate(const aasdk::proto::messages::MediaInfoChannelPlaybackData& playback)
+{
+    if(aa_interface_ != NULL)
+    {
+        aa_interface_->mediaPlaybackUpdate(playback);
+    }
+}
+"""
+
+
+class TestAlbumArtPatch:
+    @staticmethod
+    def _mod():
+        import importlib.util
+        path = REPO / "config" / "scripts" / "openauto-patches" / "album_art.py"
+        spec = importlib.util.spec_from_file_location("bcm_album_art", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    def test_block_lands_inside_on_metadata_update_once(self):
+        mod = self._mod()
+        out = mod.patch_text(_MEDIA_STATUS_CPP)
+        assert out.count("BCM_AA_ART_PATH") >= 1
+        block = out.index("BCM_AA_ART_PATH")
+        assert out.index("onMetadataUpdate(") < block < out.index("mediaMetadataUpdate(metadata)")
+        assert block < out.index("onPlaybackUpdate(")
+        assert "#include <fstream>" in out
+        assert mod.patch_text(out) == out            # idempotent
+
+    def test_missing_anchor_refuses(self):
+        mod = self._mod()
+        with pytest.raises(ValueError):
+            mod.patch_text(_MEDIA_STATUS_CPP.replace("mediaMetadataUpdate(metadata)", "other(metadata)"))
+
+    def test_cli_on_a_source_tree(self, tmp_path):
+        mod = self._mod()
+        f = tmp_path / "openauto" / "Service" / "MediaStatusService.cpp"
+        f.parent.mkdir(parents=True)
+        f.write_text(_MEDIA_STATUS_CPP)
+        assert mod.main(["album_art.py", str(tmp_path)]) == 0
+        assert "BCM album art" in f.read_text()
+        assert mod.main(["album_art.py", str(tmp_path)]) == 0
+        assert mod.main(["album_art.py", str(tmp_path / "nope")]) == 1
+
+    def test_install_script_applies_it_before_cmake(self):
+        text = _read("install-openauto.sh")
+        patch = text.index("openauto-patches/album_art.py\" \"$PWD\"")
+        assert patch < text.index("cmake ..", patch)
+        assert "|| die" in text[patch:patch + 200]

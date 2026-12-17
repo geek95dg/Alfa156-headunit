@@ -834,6 +834,11 @@ const App = (() => {
         } catch (e) {
             if (typeof console !== "undefined" && console.error) console.error("screen update failed:", e);
         }
+        // Album art from Android Auto in every cover slot (A1 card, tiles,
+        // music layout, the app bar chip) — on any screen.
+        try {
+            if (typeof MediaPlayer !== "undefined" && MediaPlayer.syncCover) MediaPlayer.syncCover(data);
+        } catch (e) { /* never break the data loop */ }
         // Reverse / side camera now lives on the MAIN display: auto-show the
         // overlay whenever the CameraController resolves a feed (rear on
         // reverse gear, left/right on blinkers) and auto-hide when it clears.

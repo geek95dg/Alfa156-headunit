@@ -228,7 +228,7 @@ const A1Tiles = (() => {
         const artist = data.bt_media_artist || "---";
         const playIcon = data.bt_media_playing ? "pause" : "play_arrow";
         return `<section id="a1-media" class="a1t-tile a1t-media">
-            <div class="a1t-art" role="button" aria-label="Android Auto" onclick="App.navigateTo('a2')"><span class="material-symbols-outlined">music_note</span></div>
+            <div class="a1t-art" role="button" aria-label="Android Auto" onclick="App.navigateTo('a2')" data-cover-host><span class="material-symbols-outlined">music_note</span></div>
             <div class="a1t-meta" role="button" onclick="App.navigateTo('a2')">
                 <div id="media-title" class="a1t-tt">${_esc(title)}</div>
                 <div id="media-artist" class="a1t-ar">${_esc(artist)}</div>

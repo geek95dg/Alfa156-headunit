@@ -152,8 +152,10 @@ const AppBar = (() => {
 
     function _nowPlayingChip(data) {
         const np = nowPlayingView(data || {}, _screen());
-        return `<span class="np-chip" data-bind="now_playing" role="button" onclick="App.navigateTo('audio')" style="display:${np.visible ? "inline-flex" : "none"}">`
-            + `<span class="material-symbols-outlined" style="font-size:18px;font-variation-settings:'FILL' 1;">music_note</span>`
+        // Tap = the main screen A1 with the full music card (the owner's
+        // wish; EQ is one more tap from there).
+        return `<span class="np-chip" data-bind="now_playing" role="button" onclick="App.navigateTo('a1')" style="display:${np.visible ? "inline-flex" : "none"}">`
+            + `<span class="np-art" data-cover-host><span class="material-symbols-outlined" style="font-size:18px;font-variation-settings:'FILL' 1;">music_note</span></span>`
             + `<span class="np-title" data-bind="np_title"></span>`
             + `<span class="np-artist" data-bind="np_artist"></span></span>`;
     }

@@ -18,6 +18,7 @@ import os
 import re
 import select
 import shutil
+import stat
 import subprocess
 import time
 import threading
@@ -2399,6 +2400,8 @@ _READONLY_ENDPOINTS = frozenset({
     # A3 day view / frequent routes: the same trips as api_tracking_trips,
     # with place letters instead of coordinates (never on the tracking list).
     "api_trips_day", "api_trips_frequent",
+    # the album art the dashboard shows (a picture, no side effects)
+    "api_media_cover",
 })
 #: GET views deliberately kept OFF the readonly allow-list (documentation,
 #: and the test that every GET view is classified): /ws/input injects keys
@@ -2542,6 +2545,53 @@ def _load_access_policy(cfg: Any) -> tuple[str, tuple, tuple]:
         else:
             log.warning("dashboard.allowed_hosts: %r is not a host name — ignored", entry)
     return mode, tuple(networks), tuple(hosts)
+
+
+# ── Album art (GET /api/media/cover) ─────────────────────────────────────
+#: Larger files are not served (autoapp's patch writes at most 4 MiB).
+_COVER_MAX_BYTES = 4 * 1024 * 1024
+
+
+def _media_cover_version(value: Any) -> Optional[int]:
+    """The payload's ``media_cover``: a positive int, else None."""
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        return None
+    return value
+
+
+def _cover_mimetype(head: bytes) -> Optional[str]:
+    """Image type from the first bytes; None = not a picture we serve.
+    Sniffed, never trusted from a name: the file comes from the phone."""
+    if head[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if head[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+def _read_cover(path: str) -> Optional[tuple[bytes, str]]:
+    """``(bytes, mimetype)`` of the AA cover, or None (missing, too big, not
+    an image, a symlink)."""
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    except OSError:
+        return None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or not 0 < st.st_size <= _COVER_MAX_BYTES:
+            return None
+        with os.fdopen(fd, "rb", closefd=False) as f:
+            data = f.read(_COVER_MAX_BYTES + 1)
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+    if len(data) > _COVER_MAX_BYTES:
+        return None
+    mime = _cover_mimetype(data[:16])
+    return (data, mime) if mime else None
 
 
 def _access_decision(remote_addr: Any, method: str, endpoint: Optional[str],
@@ -3108,6 +3158,10 @@ class WebViewer:
             "bt_media_playing": _val("bt.media_playing", False),
             "bt_media_position": _val("bt.media_position", 0),
             "bt_media_duration": _val("bt.media_duration", 0),
+            # Album art from Android Auto (patched autoapp, openauto.py
+            # AA_COVER_*): a counter that changes with every new cover —
+            # the cache buster of GET /api/media/cover — or None.
+            "media_cover": _media_cover_version(_val("multimedia.aa_cover", None)),
             # Connectivity
             "bt_connected": _val("bt.connected", False),
             "bt_available": self._bt_manager.available if self._bt_manager else False,
@@ -6350,6 +6404,22 @@ class WebViewer:
             if viewer._event_bus:
                 viewer._event_bus.publish("bt.cmd.hangup", True)
             return jsonify({"ok": True})
+
+        @app.route("/api/media/cover")
+        def api_media_cover():
+            """Album art of the AA track (patched autoapp, see
+            src/multimedia/openauto.py AA_COVER_*). 404 when there is none.
+            The URL carries ?v=<media_cover> so a cached copy is safe."""
+            from src.multimedia.openauto import AA_COVER_PATH
+            got = _read_cover(AA_COVER_PATH)
+            if got is None:
+                return jsonify({"ok": False, "error": "no cover"}), 404
+            data, mime = got
+            resp = Response(data, mimetype=mime)
+            resp.headers["Cache-Control"] = "private, max-age=600"
+            resp.headers["X-Content-Type-Options"] = "nosniff"
+            resp.headers["Content-Security-Policy"] = "default-src 'none'"
+            return resp
 
         @app.route("/api/media/<action>", methods=["POST"])
         def api_media_control(action):
