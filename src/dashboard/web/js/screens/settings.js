@@ -1291,7 +1291,7 @@ const Settings = {
 
     pilotRowKey(wp) {
         if (!wp || typeof wp !== "object") return "null";
-        return JSON.stringify([wp.devices, wp.names, wp.locked]) + "|" + Settings._pilot.msg;
+        return JSON.stringify([wp.devices, wp.names, wp.locked, wp.pan_ip]) + "|" + Settings._pilot.msg;
     },
 
     pilotRowHtml(wp, t) {
@@ -1308,6 +1308,10 @@ const Settings = {
             : t("pilot_none", "brak sparowanych telefonów");
         const facts = names.length ? ` <span style="color:var(--text-mid)">· ${esc(names.join(", "))}</span>` : "";
         const locked = wp.locked ? `<span style="color:#dc2626;font-weight:700">· ${esc(t("pilot_locked", "parowanie zablokowane (błędne kody)"))}</span>` : "";
+        // Bluetooth tethering: the phone reaches BCM at its bnep0 address too.
+        const panIp = typeof wp.pan_ip === "string" && /^[0-9.]{7,15}$/.test(wp.pan_ip) ? wp.pan_ip : "";
+        const pan = panIp
+            ? `<span style="flex-basis:100%;padding-left:24px;color:var(--text-dim)">${esc(t("pilot_hint_pan", "albo przez Bluetooth (tethering)"))}: <span style="font-family:monospace;color:var(--text-mid)">http://${esc(panIp)}:5002/pilot</span></span>` : "";
         const confirm = Date.now() < Settings._pilot.confirmUntil;
         const btn = n > 0
             ? `<button data-pilot-forget style="margin-left:auto;padding:4px 10px;border-radius:8px;font-size:11px;font-weight:700;background:${confirm ? "#dc2626" : "var(--card-border)"};color:${confirm ? "#fff" : "var(--text-mid)"};border:none">${esc(confirm ? t("pilot_forget_confirm", "Na pewno? Stuknij znowu") : t("pilot_forget", "Odłącz wszystkie"))}</button>` : "";
@@ -1315,7 +1319,7 @@ const Settings = {
             <span class="material-symbols-outlined" style="font-size:16px;color:${color}">settings_remote</span>
             <span style="color:var(--text-dim);font-weight:700">${esc(t("pilot_title", "Pilot WWW"))}:</span>
             <span style="color:${color};font-weight:700">${esc(state)}</span>${facts}${locked}${btn}
-            <span style="flex-basis:100%;padding-left:24px;color:var(--text-dim)">${esc(t("pilot_hint", "w telefonie (Wi-Fi auta) otwórz http://10.0.0.1:5002/pilot — przyciski, touchpad i klawiatura"))}</span>
+            <span style="flex-basis:100%;padding-left:24px;color:var(--text-dim)">${esc(t("pilot_hint", "w telefonie (Wi-Fi auta) otwórz http://10.0.0.1:5002/pilot — przyciski, touchpad i klawiatura"))}</span>${pan}
             <span data-pilot-msg style="flex-basis:100%;padding-left:24px;color:var(--text-dim)">${esc(Settings._pilot.msg)}</span>
         </div>`;
     },

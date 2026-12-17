@@ -42,6 +42,10 @@ const WP = { devices: 2, names: ["iPhone", "Redmi"], pairing: false, pairing_seq
 let html = Settings.pilotRowHtml(WP, t);
 assert.ok(html.includes("Pilot WWW") && html.includes("sparowane telefony: 2"), html);
 assert.ok(html.includes("iPhone, Redmi") && html.includes("10.0.0.1:5002/pilot"), html);
+assert.ok(!html.includes("Bluetooth"), "no PAN hint without pan_ip");
+const panHtml = Settings.pilotRowHtml(Object.assign({}, WP, { pan_ip: "192.168.44.23" }));
+assert.ok(panHtml.includes("http://192.168.44.23:5002/pilot"), panHtml);
+assert.ok(!Settings.pilotRowHtml(Object.assign({}, WP, { pan_ip: "<b>x</b>" })).includes("<b>"));
 assert.ok(html.includes("data-pilot-forget") && html.includes("Odłącz wszystkie"), html);
 assert.ok(!html.includes("onclick"), "delegated listener only");
 html = Settings.pilotRowHtml({ devices: 0, names: [], locked: true }, t);

@@ -461,3 +461,13 @@ class TestRoutes:
         _post(c, "/api/pilot/pair/start", {}, PHONE)
         assert _post(c, "/api/pilot/kiosk/cancel", {}, KIOSK).status_code == 200
         assert c.get("/api/pilot/kiosk", **KIOSK).get_json()["pin"] is None
+
+
+def test_pilot_pan_ip_only_connected_private_ipv4():
+    f = wv._pilot_pan_ip
+    assert f({"state": "connected", "ip": "192.168.44.23"}) == "192.168.44.23"
+    assert f({"state": "connecting", "ip": "192.168.44.23"}) == ""
+    assert f({"state": "connected", "ip": "8.8.8.8"}) == ""
+    assert f({"state": "connected", "ip": "fe80::1"}) == ""
+    assert f({"state": "connected", "ip": "<x>"}) == ""
+    assert f(None) == "" and f({"state": "connected"}) == ""

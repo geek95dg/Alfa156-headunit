@@ -1261,6 +1261,19 @@ def _net_diag_summary(config: Any, tether: Optional[dict], car: Optional[dict],
     }
 
 
+def _pilot_pan_ip(value: Any) -> str:
+    """The head unit's IPv4 on a connected Bluetooth PAN, else "" (the
+    Settings hint "or http://<it>:5002/pilot"). Private IPv4 only."""
+    if not isinstance(value, dict) or value.get("state") != "connected":
+        return ""
+    ip = value.get("ip")
+    try:
+        addr = ipaddress.ip_address(ip) if isinstance(ip, str) else None
+    except ValueError:
+        return ""
+    return str(addr) if addr is not None and addr.version == 4 and addr.is_private else ""
+
+
 def _phone_tether_summary(value: Any) -> Optional[dict]:
     """``net.phone_tether`` → ``{state, ip, iface, hint}`` for the payload.
 
@@ -3297,7 +3310,10 @@ class WebViewer:
             # phones and whether a PIN is being shown — NEVER the PIN (this
             # payload is network-visible in readonly); the kiosk fetches it
             # from the loopback-only /api/pilot/kiosk. None = pilot off.
-            "web_pilot": (self._pilot_pairing.summary()
+            # pan_ip: the head unit's own address on the phone's Bluetooth
+            # PAN (bnep0), a second way to reach /pilot besides AA Wi-Fi.
+            "web_pilot": ({**self._pilot_pairing.summary(),
+                           "pan_ip": _pilot_pan_ip(_val("net.phone_tether"))}
                           if self._pilot_pairing is not None else None),
             # Automatic brightness (src/power/brightness.py, modules.
             # auto_brightness): the Settings row "Jasność ekranu" and the
