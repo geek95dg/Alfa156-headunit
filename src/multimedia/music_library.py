@@ -368,7 +368,15 @@ _PUB_RE = re.compile(r"[a-z0-9_-]{1,24}")
 _LANG_RE = re.compile(r"[A-Z]{1,4}")
 #: Publications offered in the UI (any other symbol can be typed in).
 JW_PRESETS = (
+    # Checked live against the pub-media API (language P), 2026-12-17.
     {"pub": "sjjm", "name": "Radośnie śpiewajmy Jehowie (pieśni)"},
+    {"pub": "sjjc", "name": "Radośnie śpiewajmy Jehowie (nagrania wokalne)"},
+    {"pub": "sjji", "name": "Radośnie śpiewajmy Jehowie (instrumentalne)"},
+    {"pub": "osg", "name": "Piosenki"},
+    {"pub": "pksjj", "name": "Zostań przyjacielem Jehowy (piosenki dla dzieci)"},
+    {"pub": "nwt", "name": "Pismo Święte (Przekład Nowego Świata, audio)"},
+    {"pub": "lff", "name": "Już zawsze ciesz się życiem! (audio)"},
+    {"pub": "bt", "name": "Składajmy dokładne świadectwo (audio)"},
 )
 MAX_API_BYTES = 4 * 1024 * 1024
 MAX_FILE_BYTES = 300 * 1024 * 1024
