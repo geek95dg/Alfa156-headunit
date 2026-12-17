@@ -735,6 +735,15 @@ audio:
   # Mikrofon na innej karcie niż wyjście => karta wyjściowa dostaje profil
   # tylko-wyjście (jej nieużywane wejście daje szum i obciąża tanią kartę).
   mic_disable_unused_inputs: true
+  # Wejście nagrywania na karcie mikrofonu (amixer, raz na mikrofon). Karty
+  # USB często nagrywają nie to wejście albo bardzo cicho — np. Sound Blaster
+  # SB1560 ma przełącznik „PCM Capture Source” (Mic / Line / What U Hear)
+  # i kontrolkę „Mic” odtwarzania, która puszcza mikrofon w głośniki (echo
+  # wraca do asystenta). Brak danej kontrolki na karcie = pominięta.
+  mic_capture_source: Mic     # '' = nie ruszaj
+  mic_capture_level: 85       # % (Mic capture + Capture); null = nie ruszaj
+  # mic_boost: 33             # % „Mic Boost”; domyślnie nie ruszany
+  mic_monitor_mute: true      # wycisz odsłuch mikrofonu w głośnikach
   # Bez mikrofonu przycisk głosu nie uruchamia asystenta (zawieszał się),
   # tylko pokazuje powiadomienie "Brak mikrofonu – sterowanie głosowe wyłączone".
   voice_require_mic: true

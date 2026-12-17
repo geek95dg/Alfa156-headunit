@@ -835,3 +835,71 @@ def test_watchdog_slows_down_when_nothing_changes():
     assert r.watchdog_interval(False, 99) == mr.WATCHDOG_INTERVAL_S, "a failed pass never slows"
     r._ever_ok = False
     assert r.watchdog_interval(False, 0) == mr.STARTUP_RETRY_S
+
+
+# ── ALSA capture setup of the mic card (SB1560 + JVC mic, 2026-12-17) ────
+
+SB_CARD = 43
+SB_SINK = "alsa_output.usb-Creative_Technology_Ltd_SB_X-Fi_Surround_5.1_Pro-00.analog-surround-40"
+SB_IN = "alsa_input.usb-Creative_Technology_Ltd_SB_X-Fi_Surround_5.1_Pro-00.analog-stereo"
+
+
+def _sb_pw():
+    fake = FakePipeWire()
+    fake.add_card(SB_CARD, "output:analog-stereo+input:mono-fallback",
+                  inputs=[SB_IN], outputs=[SB_SINK])
+    for props in fake.nodes.values():
+        props["alsa.card"] = "2"
+    fake.defaults["default.audio.source"] = SB_IN
+    return fake
+
+
+class TestMicCapture:
+    def test_settings_defaults_and_refusals(self):
+        s = mr.mic_capture_settings(Cfg())
+        assert s == {"source": "Mic", "level": 85, "boost": None, "monitor_mute": True}
+        s = mr.mic_capture_settings(Cfg({"audio.mic_capture_source": "Mic'; rm -rf /",
+                                         "audio.mic_capture_level": 250,
+                                         "audio.mic_boost": -3,
+                                         "audio.mic_monitor_mute": False}))
+        assert s == {"source": "", "level": 100, "boost": 0, "monitor_mute": False}
+        s = mr.mic_capture_settings(Cfg({"audio.mic_capture_source": "",
+                                         "audio.mic_capture_level": None}))
+        assert s["source"] == "" and s["level"] is None
+
+    def test_mic_on_the_output_card_gets_mic_source_level_and_no_monitor(self):
+        pw = _sb_pw()
+        router, _ = make_router(pw, controller=FakeController(SB_SINK), mic_phone="Creative")
+        router.tick()
+        amixer = pw.ran("amixer")
+        assert ["amixer", "-q", "-c", "2", "sset", "PCM Capture Source", "Mic"] in amixer
+        assert ["amixer", "-q", "-c", "2", "sset", "Mic", "capture", "85%", "cap"] in amixer
+        assert ["amixer", "-q", "-c", "2", "sset", "Mic", "playback", "0%", "mute"] in amixer
+        assert not any("Mic Boost" in c for c in amixer)
+        # Once per mic: the next watchdog pass leaves the mixer alone.
+        router.tick()
+        assert len(pw.ran("amixer")) == len(amixer)
+        assert router.state["state"] == "ok" and router.state["source"] == SB_IN
+
+    def test_first_accepted_source_control_wins_and_boost_when_asked(self):
+        pw = _sb_pw()
+        pw.fail_cmd.add(("amixer",))   # every amixer call refused...
+        router, _ = make_router(pw, controller=FakeController(SB_SINK), mic_phone="Creative",
+                                mic_boost=33)
+        router.tick()                  # ...routing still works
+        assert router.state["state"] == "ok"
+        assert len(pw.ran("amixer", "-q", "-c", "2", "sset")) == 3 + 2 + 1 + 1
+
+    def test_no_alsa_card_no_mixer_and_replug_sets_again(self, pw):
+        router, _ = make_router(pw, mic_phone="usb-Generic")
+        router.tick()
+        assert pw.ran("amixer") == []      # node without alsa.card
+        sb = _sb_pw()
+        router2, _ = make_router(sb, controller=FakeController(SB_SINK), mic_phone="Creative")
+        router2.tick()
+        n = len(sb.ran("amixer"))
+        router2._pattern = "nothing-matches"
+        router2.tick()                     # mic gone -> silence, memo cleared
+        router2._pattern = "Creative"
+        router2.tick()
+        assert len(sb.ran("amixer")) == 2 * n
