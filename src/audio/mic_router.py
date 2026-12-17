@@ -146,6 +146,11 @@ DEFAULT_CAPTURE_SOURCE = "Mic"
 #: Capture level in % ("Mic" capture and "Capture"); the JVC/Pioneer-style
 #: electret mics made for a car radio are quiet on a PC mic input.
 DEFAULT_CAPTURE_LEVEL = 85
+#: Simple controls that carry the mic's capture level ("Mic-In/Mic Array":
+#: Creative SB Omni / X-Fi Surround 5.1 Pro).
+CAPTURE_LEVEL_CONTROLS = ("Mic", "Mic-In/Mic Array", "Capture")
+#: An enum item read back from amixer and handed to it again.
+_SAFE_ENUM_ITEM = re.compile(r"^[A-Za-z0-9 _./+-]{1,60}$")
 #: Mixer item / control values handed to amixer: printable, no quotes.
 _SAFE_MIXER_VALUE = re.compile(r"^[A-Za-z0-9 _.+-]{1,40}$")
 
@@ -744,6 +749,28 @@ class MicRouter:
 
     # ── steps ─────────────────────────────────────────────────────────────
 
+    def _enum_item(self, card: str, ctl: str, wanted: str) -> Optional[str]:
+        """The item of enum control ``ctl`` that ``wanted`` names: exact
+        match first, then the first item starting with it (case-insensitive)
+        — the SB Omni calls its mic input "Mic-In/Mic Array", so "Mic" has
+        to find it. None when the control or a matching item is missing."""
+        rc, out, _ = self._run(["amixer", "-c", card, "sget", ctl], timeout=CMD_TIMEOUT_S)
+        if rc != 0:
+            return None
+        items: list[str] = []
+        for line in out.splitlines():
+            if line.strip().startswith("Items:"):
+                items = re.findall(r"'([^']*)'", line)
+                break
+        low = wanted.lower()
+        for item in items:
+            if item.lower() == low:
+                return item
+        for item in items:
+            if item.lower().startswith(low) and _SAFE_ENUM_ITEM.match(item):
+                return item
+        return None
+
     def _apply_capture(self, graph: PwGraph, mic_id: int) -> None:
         """Set the mic card's ALSA capture controls once per mic (module
         docstring, d). Best-effort: a control the card lacks is skipped at
@@ -766,11 +793,12 @@ class MicRouter:
 
         if cfg["source"]:
             for ctl in CAPTURE_SOURCE_CONTROLS:
-                if mixer(ctl, cfg["source"]):
-                    done.append(f"{ctl}={cfg['source']}")
+                item = self._enum_item(card, ctl, cfg["source"])
+                if item and mixer(ctl, item):
+                    done.append(f"{ctl}={item}")
                     break
         if cfg["level"] is not None:
-            for ctl in ("Mic", "Capture"):
+            for ctl in CAPTURE_LEVEL_CONTROLS:
                 if mixer(ctl, "capture", f"{cfg['level']}%", "cap"):
                     done.append(f"{ctl} capture {cfg['level']}%")
         if cfg["boost"] is not None and mixer("Mic Boost", f"{cfg['boost']}%"):

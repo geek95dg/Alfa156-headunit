@@ -844,8 +844,23 @@ SB_SINK = "alsa_output.usb-Creative_Technology_Ltd_SB_X-Fi_Surround_5.1_Pro-00.a
 SB_IN = "alsa_input.usb-Creative_Technology_Ltd_SB_X-Fi_Surround_5.1_Pro-00.analog-stereo"
 
 
+class _MixerPipeWire(FakePipeWire):
+    """FakePipeWire + `amixer sget` answering like a SB Omni Surround 5.1."""
+
+    ITEMS = {"PCM Capture Source": "  Items: 'Mic-In/Mic Array' 'Line In'\n  Item0: 'Line In'\n"}
+
+    def __call__(self, argv, **kwargs):
+        if argv[:1] == ["amixer"] and "sget" in argv and ("amixer",) not in self.fail_cmd:
+            self.calls.append(list(argv))
+            text = self.ITEMS.get(argv[-1])
+            if text is None:
+                return subprocess.CompletedProcess(argv, 1, "", "Unable to find simple control")
+            return subprocess.CompletedProcess(argv, 0, "Simple mixer control\n" + text, "")
+        return super().__call__(argv, **kwargs)
+
+
 def _sb_pw():
-    fake = FakePipeWire()
+    fake = _MixerPipeWire()
     fake.add_card(SB_CARD, "output:analog-stereo+input:mono-fallback",
                   inputs=[SB_IN], outputs=[SB_SINK])
     for props in fake.nodes.values():
@@ -872,7 +887,8 @@ class TestMicCapture:
         router, _ = make_router(pw, controller=FakeController(SB_SINK), mic_phone="Creative")
         router.tick()
         amixer = pw.ran("amixer")
-        assert ["amixer", "-q", "-c", "2", "sset", "PCM Capture Source", "Mic"] in amixer
+        # "Mic" finds the card's own item name by prefix.
+        assert ["amixer", "-q", "-c", "2", "sset", "PCM Capture Source", "Mic-In/Mic Array"] in amixer
         assert ["amixer", "-q", "-c", "2", "sset", "Mic", "capture", "85%", "cap"] in amixer
         assert ["amixer", "-q", "-c", "2", "sset", "Mic", "playback", "0%", "mute"] in amixer
         assert not any("Mic Boost" in c for c in amixer)
@@ -888,7 +904,9 @@ class TestMicCapture:
                                 mic_boost=33)
         router.tick()                  # ...routing still works
         assert router.state["state"] == "ok"
-        assert len(pw.ran("amixer", "-q", "-c", "2", "sset")) == 3 + 2 + 1 + 1
+        # sget refused -> no source item; 3 level controls, boost, monitor
+        assert len(pw.ran("amixer", "-q", "-c", "2", "sset")) == 3 + 1 + 1
+        assert len(pw.ran("amixer", "-c", "2", "sget")) == 3
 
     def test_no_alsa_card_no_mixer_and_replug_sets_again(self, pw):
         router, _ = make_router(pw, mic_phone="usb-Generic")
@@ -903,3 +921,12 @@ class TestMicCapture:
         router2._pattern = "Creative"
         router2.tick()
         assert len(sb.ran("amixer")) == 2 * n
+
+
+def test_enum_item_exact_then_prefix_and_unknown_value():
+    pw = _sb_pw()
+    router, _ = make_router(pw, controller=FakeController(SB_SINK), mic_phone="Creative")
+    assert router._enum_item("2", "PCM Capture Source", "line in") == "Line In"
+    assert router._enum_item("2", "PCM Capture Source", "mic") == "Mic-In/Mic Array"
+    assert router._enum_item("2", "PCM Capture Source", "What U Hear") is None
+    assert router._enum_item("2", "Input Source", "Mic") is None

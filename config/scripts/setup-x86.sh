@@ -1155,6 +1155,11 @@ install -m 0644 "$BCM_DIR/config/wireplumber/wireplumber.conf.d/51-bcm-hfp-ofono
 # (BCM follows the phone slider itself, see 52-bcm-bt-volume.conf).
 install -m 0644 "$BCM_DIR/config/wireplumber/wireplumber.conf.d/52-bcm-bt-volume.conf" \
     /etc/wireplumber/wireplumber.conf.d/52-bcm-bt-volume.conf
+# USB sound cards in 16-bit: playback + mic fit on a full-speed (USB 1.1)
+# card together (53-bcm-usb-audio-s16.conf; SB Omni 5.1 lost both on the
+# assistant's mic open: "Not enough bandwidth").
+install -m 0644 "$BCM_DIR/config/wireplumber/wireplumber.conf.d/53-bcm-usb-audio-s16.conf" \
+    /etc/wireplumber/wireplumber.conf.d/53-bcm-usb-audio-s16.conf
 systemctl enable ofono 2>/dev/null || true
 # Fresh install: the user's PipeWire/WirePlumber pick up the drop-in and the
 # D-Bus policy at the reboot this script ends with. Restarting them now
