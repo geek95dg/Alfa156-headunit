@@ -36,7 +36,9 @@ ramie odchylić się od pokrywy (środek ciężkości ramy jest przed pokrywą).
 
 Główne wymiary (domyślne parametry):
 
-- rama **265.94 × 174.03 mm**, głębokość 33.5 mm (+9 mm półki górnej do tyłu); front ramy
+- rama **265.94 × 174.03 mm** (wydruk: +0.4 mm zapasu na szlif na bokach i u góry,
+  `sand_allow`, patrz DRUK_KROK_PO_KROKU.md, rozdział 11.4), głębokość 33.5 mm (+9 mm półki
+  górnej do tyłu); front ramy
   **68 mm przed licem otworu** (o 13 mm dalej niż wcześniej: cała Część 2 musi zjechać po
   szynach z góry **przed daszkiem** ramki, który wystaje 20 mm przed lico),
 - dół ramy i tulei = dno kieszeni (z = 0), ekran idzie w górę i zasłania 3 zegary; pod
@@ -395,7 +397,7 @@ brimem (sprawdzają to testy `test_ender3_set_fits_220_bed`,
 | 04 | `04_tulejka` | 4 | pionowo | Ø6, wys. 11.85 | — | tak (lub kupne 12 mm) |
 | 05A + 05B | `05A_pokrywa_lewa` + `05B_pokrywa_prawa` | 1 + 1 | stroną wewnętrzną w dół | 84.7 × 168.6 i 181.7 × 168.6, wys. 16.5 | 4 mm | tak |
 | 06 | `06_nosnik_paska` | 1 | stojąco, po przekątnej (45°) | 251 × 11.4 → na stole 186 × 186, wys. 24 | 5 mm | tak |
-| 03 / 05 | `out/03_rama`, `out/05_pokrywa` (w całości) | — | — | 265.9 × 174 / 260.4 × 168.6 | — | **nie** — tylko stół ≥ 270 mm |
+| 03 / 05 | `out/03_rama`, `out/05_pokrywa` (w całości) | — | — | 265.9 × 174 / 260.4 × 168.6 | — | **nie** — tylko stół ≥ 270 mm (rama w całości: `--set sand_allow=0`, z zapasem 266.7 + brim się nie zmieści) |
 
 Na jednym stole razem: łapacze 02 + tulejki 04 + 05A albo 03B; reszta osobno.
 

@@ -83,9 +83,12 @@ BIG_BED = dict(bed_x=270.0, bed_y=205.0, bed_z=205.0)   # np. Anycubic 4Max Pro:
 
 def test_parts_fit_printer_bed_in_print_pose(parts, p):
     """Pełne części (03 rama, 05 pokrywa w całości) — na dużym stole 270 x 205; nośnik 06
-    stojąco wzdłuż X."""
+    stojąco wzdłuż X. Pełna rama mieści się tam tylko BEZ zapasu na szlif (sand_allow = 0):
+    266 + 2 x 2 mm brimu = 270 mm."""
     big = p.with_(**BIG_BED)
-    for name, part in parts.items():
+    full = P.build_all(p.with_(sand_allow=0.0))
+    for name in parts:
+        part = full[name]
         posed = P.print_pose(name, part)
         bb = posed.bounding_box()
         assert abs(bb.min.Z) < 1e-6, name
@@ -950,9 +953,31 @@ def test_bumpers_on_brow_preset_and_slide(parts, dash, p):
 def test_frame_position(frame, p):
     bb = frame.bounding_box()
     assert bb.min.Z == pytest.approx(0.0, abs=1e-6)
-    assert bb.size.X == pytest.approx(p.frame_w) and 265 < p.frame_w < 267
+    assert bb.size.X == pytest.approx(p.frame_w + 2 * p.sand_allow) and 265 < p.frame_w < 267
+    assert bb.max.Z == pytest.approx(p.frame_h + p.sand_allow)
     assert bb.min.Y == pytest.approx(p.frame_y0) and p.frame_y0 == pytest.approx(-68.0)
     assert bb.max.Y <= p.brow_y
+
+
+def test_sand_allowance_only_on_outside(p):
+    """Zapas na szlif powiększa tylko obrys zewnętrzny ramy: wnętrze (kieszeń szyby, okno,
+    otwory, pasowania) jest identyczne jak w ramie bez zapasu."""
+    assert 0.3 <= p.sand_allow <= 0.5
+    sanded = P.build_frame_whole(p)
+    plain = P.build_frame_whole(p.with_(sand_allow=0.0, sand_allow_bottom=0.0))
+    # różnica = tylko skorupka na obwodzie (boki + góra), nic w środku ramy
+    extra = sanded - plain
+    # rama z zapasem zawiera ramę nominalną; wyjątek: fazka lica na DOLE (bez zapasu) jest
+    # i w dolnych narożnikach większa o sand_allow (płaszczyzna fazki wspólna dla całego lica)
+    missing = plain - sanded
+    assert inter(missing, P.box(-500, 500, -500, 500, p.corner_r + p.sand_allow + 0.01, 500)) < EPS
+    assert vol(missing) < 300.0  # ~0.2 cm³ na całej dolnej krawędzi
+    # wnętrze obrysu nominalnego (krzyż omija zaokrąglone narożniki i tylną krawędź)
+    r, b = p.corner_r + 0.01, p.back_fillet + 0.01
+    for inner in (P.box(-p.frame_w / 2 + r, p.frame_w / 2 - r, -500, 500, 0.01, p.frame_h - r),
+                  P.box(-p.frame_w / 2 + b, p.frame_w / 2 - b, -500, 500, r, p.frame_h - r)):
+        assert inter(extra, inner) < EPS
+    assert vol(extra) > 0
 
 
 # ----------------------------------------------------------------------

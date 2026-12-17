@@ -106,6 +106,14 @@ class Params:
     corner_r: float = 4.0           # promień narożników ramy (widok z przodu)
     front_chamfer: float = 1.5      # fazka obwodu frontu (leży na stole przy druku)
     back_fillet: float = 1.0        # zaokrąglenie tylnej krawędzi
+    # Zapas na szlif (wygładzanie warstw, DRUK_KROK_PO_KROKU.md, „Gładkie krawędzie”):
+    # rama rośnie NA ZEWNĄTRZ o tyle na bokach (±X) i u góry; po szlifie wraca do frame_w.
+    # Tylko obrys zewnętrzny — kieszeń szyby, okno, otwory i pasowania się nie zmieniają.
+    # Lico (-Y) leży na stole (bez warstw), dół (z = 0) = dno kieszeni, więc tam bez zapasu
+    # (sand_allow_bottom > 0 tylko, gdy dół ramy jest widoczny i jest pod nim miejsce).
+    # 0 = rama dokładnie na wymiar (bez szlifowania).
+    sand_allow: float = 0.4
+    sand_allow_bottom: float = 0.0
     split_frame: bool = False       # True = rama z dwóch połówek (jaskółczy ogon + wkręty)
     split_x: float = 60.0           # gdzie ciąć (z dala od gniazda USB-C i pokrętła)
     # Pokrywa 05 dzielona (Ender-3): cięcie w X między szyną (-74..-56) a oknem
