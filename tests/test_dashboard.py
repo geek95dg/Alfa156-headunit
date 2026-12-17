@@ -296,7 +296,7 @@ class TestSettingsScreen:
         settings.toggle()
         settings.cycle_value(1)
         new_theme = cfg.get("display.dashboard.theme")
-        assert new_theme in ["heritage", "modern", "autodelta"]
+        assert new_theme in ["heritage", "modern", "autodelta", "cannocchiale", "studio", "corsa"]
 
     def test_all_settings_have_valid_config_keys(self):
         cfg = BCMConfig(platform_override="x86")

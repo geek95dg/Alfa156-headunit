@@ -166,6 +166,20 @@ const push = (data) => dataListener(Object.assign({ bt_call_state: undefined }, 
     assert.strictEqual(App.getTheme(), "modern");
     assert.strictEqual(el("body").attrs["data-theme"], "modern");
 
+    // A skin (new theme): <body> gets the base palette in data-theme and
+    // the skin in data-skin; getBaseTheme() is the palette.
+    for (const [skin, base] of [["cannocchiale", "heritage"], ["studio", "modern"], ["corsa", "autodelta"]]) {
+        await App.setTheme(skin);
+        assert.strictEqual(App.getTheme(), skin);
+        assert.strictEqual(App.getBaseTheme(), base);
+        assert.strictEqual(el("body").attrs["data-theme"], base);
+        assert.strictEqual(el("body").attrs["data-skin"], skin);
+        assert.deepStrictEqual(posts[posts.length - 1], ["/api/config", { theme: skin }]);
+    }
+    await App.setTheme("modern");
+    push({ ui_theme: "modern" });
+    assert.strictEqual(el("body").attrs["data-skin"], "modern");
+
     // A tap whose POST never reached the server: after 5 s the server's
     // theme is the truth again.
     await App.setTheme("autodelta");

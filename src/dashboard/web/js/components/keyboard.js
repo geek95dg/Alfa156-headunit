@@ -266,7 +266,7 @@ const OnScreenKeyboard = (() => {
     }
 
     function _render(overlay) {
-        const theme = (typeof App !== "undefined" && App && App.getTheme) ? App.getTheme() : "heritage";
+        const theme = (typeof App !== "undefined" && App && App.getBaseTheme) ? App.getBaseTheme() : "heritage";
         const bg = theme === "autodelta" ? "bg-[#111] border-[#FF5F00]/20"
                  : theme === "modern" ? "bg-zinc-900 border-zinc-700"
                  : "bg-[#1a0f0a] border-amber-900/40";

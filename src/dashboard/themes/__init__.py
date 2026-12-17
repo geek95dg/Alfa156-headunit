@@ -15,11 +15,28 @@ THEMES = {
     "autodelta": AutodeltaTheme,
 }
 
+# Skins (web dashboard only): new screen layouts on top of a base palette.
+# The pygame renderer and every screen without its own layout for a skin
+# use the base theme (web/js/app.js SKIN_BASE is the same table).
+SKIN_BASE = {
+    "cannocchiale": "heritage",
+    "studio": "modern",
+    "corsa": "autodelta",
+}
+
+
+def base_theme(name: str) -> str:
+    """The base palette of a theme or skin name ("heritage" for anything unknown)."""
+    if name in THEMES:
+        return name
+    return SKIN_BASE.get(name, "heritage")
+
+
 # Instantiated theme list for settings screen iteration
 ALL_THEMES = [cls() for cls in THEMES.values()]
 
 __all__ = [
     "ThemeBase",
     "HeritageTheme", "ModernTheme", "AutodeltaTheme",
-    "THEMES", "ALL_THEMES",
+    "THEMES", "ALL_THEMES", "SKIN_BASE", "base_theme",
 ]

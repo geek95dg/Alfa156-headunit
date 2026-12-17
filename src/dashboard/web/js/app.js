@@ -35,7 +35,22 @@ const App = (() => {
     }
 
     // The only themes there are (themes.css; web_viewer _CONFIG_THEMES).
-    const THEMES = ["heritage", "modern", "autodelta"];
+    // The last three are SKINS: new screen layouts (docs/design) on top of
+    // a base palette. body[data-theme] is always the BASE (every theme
+    // token in themes.css keys on it), body[data-skin] the chosen name.
+    // A screen that has its own layout for a skin lists it in its
+    // renderer's ``skins``; every other screen gets the base theme, so it
+    // looks exactly as in that base (python themes.SKIN_BASE: same table).
+    const THEMES = ["heritage", "modern", "autodelta", "cannocchiale", "studio", "corsa"];
+    const SKIN_BASE = { cannocchiale: "heritage", studio: "modern", corsa: "autodelta" };
+    const baseOf = (t) => SKIN_BASE[t] || t;
+    /** The theme a screen renders with: the skin if it has a layout for
+     *  it, else the base palette. */
+    function _themeFor(screen) {
+        const r = _renderers[screen];
+        return r && Array.isArray(r.skins) && r.skins.includes(_currentTheme)
+            ? _currentTheme : baseOf(_currentTheme);
+    }
 
     let _currentScreen = "init";
     let _currentTheme = "heritage";
@@ -180,10 +195,12 @@ const App = (() => {
         // Settings highlights the tile of App.getTheme(); keep the config
         // copy in step too, for anything else that reads getConfig().theme.
         _config.theme = theme;
-        document.body.setAttribute("data-theme", theme);
+        const base = baseOf(theme);
+        document.body.setAttribute("data-theme", base);
+        document.body.setAttribute("data-skin", theme);
         // Remove old theme classes
         document.body.classList.remove("theme-heritage", "theme-modern", "theme-autodelta");
-        document.body.classList.add(`theme-${theme}`);
+        document.body.classList.add(`theme-${base}`);
     }
 
     /** Persist the last user-visible screen to localStorage so we can
@@ -217,7 +234,7 @@ const App = (() => {
 
         // Render new screen
         _appEl.innerHTML = "";
-        _renderers[screen].render(_appEl, _currentTheme, DataStore.getAll());
+        _renderers[screen].render(_appEl, _themeFor(screen), DataStore.getAll());
         // Fill the fresh AppBar at once instead of on the next clock tick:
         // the phone operator name only ever arrives through AppBar.update()
         // (textContent — untrusted text never goes into the markup).
@@ -812,7 +829,7 @@ const App = (() => {
         // follows: the reverse-camera overlay and the toasts are safety UI.
         try {
             if (_renderers[_currentScreen] && _renderers[_currentScreen].update) {
-                _renderers[_currentScreen].update(data, _currentTheme);
+                _renderers[_currentScreen].update(data, _themeFor(_currentScreen));
             }
         } catch (e) {
             if (typeof console !== "undefined" && console.error) console.error("screen update failed:", e);
@@ -884,6 +901,9 @@ const App = (() => {
 
         /** Get current theme */
         getTheme() { return _currentTheme; },
+        /** The base palette of the current theme (heritage / modern /
+         *  autodelta; a skin maps to its base). */
+        getBaseTheme() { return baseOf(_currentTheme); },
 
         /** Get config */
         getConfig() { return _config; },
@@ -943,9 +963,20 @@ const App = (() => {
                 const result = await res.json();
                 if (el) {
                     if (result.codes && result.codes.length > 0) {
-                        el.innerHTML = result.codes.map(c =>
-                            `<div class="flex justify-between py-0.5"><span class="text-amber-500 font-bold">${c.code}</span><span>${c.desc || ''}</span></div>`
-                        ).join("");
+                        // Codes and descriptions come from the ECU: text
+                        // nodes only, never markup.
+                        el.textContent = "";
+                        for (const c of result.codes) {
+                            const row = document.createElement("div");
+                            row.className = "flex justify-between py-0.5";
+                            const code = document.createElement("span");
+                            code.className = "text-amber-500 font-bold";
+                            code.textContent = String((c && c.code) || "");
+                            const desc = document.createElement("span");
+                            desc.textContent = String((c && c.desc) || "");
+                            row.append(code, desc);
+                            el.appendChild(row);
+                        }
                     } else {
                         el.textContent = App.t("dtc_none", "No error codes");
                     }

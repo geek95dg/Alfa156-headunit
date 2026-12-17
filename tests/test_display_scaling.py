@@ -885,11 +885,32 @@ class TestScaledCss:
         assert m and "height: 0 !important" in m.group(1) and "flex: 0 1 calc(36px" in m.group(1)
         assert "height: auto" not in m.group(1)
         assert ".a1m > * { flex-shrink: 0; }" in CSS
-        main = (WEB / "js" / "screens" / "main.js").read_text(encoding="utf-8")
-        assert main.count('<div class="a1c-col">') == 2
-        assert "max-w-2xl" not in main and "a1-eq" not in main
+        cann = (WEB / "js" / "screens" / "a1_cannocchiale.js").read_text(encoding="utf-8")
+        assert cann.count('<div class="a1c-col">') == 2
         player = (WEB / "js" / "components" / "media-player.js").read_text(encoding="utf-8")
         assert 'id="spectrum-canvas" class="a1m-spec"' in player
+
+    def test_wide_a1_classic_layout(self):
+        """Classic A1 (heritage / modern / autodelta): media card beside the
+        spectrum strip on the 2:1 panel, the canvas never sizing the row."""
+        assert re.search(r"@media \(min-aspect-ratio: 2/1\) \{\s*\.a1-media \{ max-width: 60rem; "
+                         r"flex-direction: row;", CSS)
+        m = re.search(r"\.a1-media > \.a1-eq canvas \{([^}]*)\}", CSS)
+        assert m and "flex: 1 1 0;" in m.group(1) and "height: 0 !important" in m.group(1)
+        assert "height: auto" not in m.group(1) and "1 1 auto" not in m.group(1)
+        assert re.search(r"\.a1-media > \.a1-eq \{[^}]*min-height: 0;", CSS)
+        main = (WEB / "js" / "screens" / "main.js").read_text(encoding="utf-8")
+        assert main.count('<div class="a1-media">') == 3
+        assert "max-w-2xl" not in main
+        assert 'class="a1-eq ' in main and 'class="a1-gauge a1-gauge--' in main
+
+    def test_a1_tiles_layout(self):
+        """A1 tile board (skin studio): 4 columns, 5 on the 2:1 panel, rows
+        share the height (no scroll)."""
+        m = re.search(r"\.a1t-grid \{([^}]*)\}", CSS)
+        assert m and "repeat(4, minmax(0, 1fr))" in m.group(1) and "repeat(3, minmax(0, 1fr))" in m.group(1)
+        assert re.search(r"@media \(min-aspect-ratio: 2/1\) \{[^@]*\.a1t-grid \{ grid-template-columns: "
+                         r"repeat\(5, minmax\(0, 1fr\)\); \}", CSS)
 
 
 class TestSettingsMarkup:

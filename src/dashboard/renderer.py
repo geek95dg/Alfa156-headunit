@@ -14,7 +14,7 @@ import pygame
 from src.core.config import BCMConfig
 from src.core.event_bus import EventBus
 from src.core.logger import get_logger
-from src.dashboard.themes import THEMES
+from src.dashboard.themes import THEMES, base_theme
 from src.dashboard.themes.theme_base import ThemeBase
 from src.dashboard.screens import (
     SCREEN_ORDER, SCREEN_CLASSES, DashboardData, BaseScreen,
@@ -97,7 +97,8 @@ class DashboardRenderer:
 
         # Load theme — prefer heritage for card-based themes
         theme_name = config.get("display.dashboard.theme", "heritage")
-        theme_cls = THEMES.get(theme_name, THEMES.get("heritage", list(THEMES.values())[0]))
+        # A web-only skin (cannocchiale / studio / corsa) draws here in its base palette.
+        theme_cls = THEMES.get(base_theme(theme_name), THEMES.get("heritage", list(THEMES.values())[0]))
         self.theme: ThemeBase = theme_cls()
 
         # Dashboard data (shared state for all screens)
@@ -314,8 +315,8 @@ class DashboardRenderer:
         self.data.bt_media_position = int(value) if value else 0
 
     def _switch_theme(self, theme_name: str) -> None:
-        theme_cls = THEMES.get(theme_name)
-        if theme_cls:
+        theme_cls = THEMES.get(base_theme(theme_name))
+        if theme_cls and theme_cls.name != self.theme.name:
             self.theme = theme_cls()
             log.info("Theme switched to: %s", theme_name)
 
@@ -426,7 +427,7 @@ class DashboardRenderer:
     def _apply_config_changes(self) -> None:
         """Apply theme/language changes after settings close."""
         new_theme = self.config.get("display.dashboard.theme")
-        if new_theme and new_theme != self.theme.name:
+        if new_theme and base_theme(new_theme) != self.theme.name:
             self._switch_theme(new_theme)
         self._update_lang_from_config()
 

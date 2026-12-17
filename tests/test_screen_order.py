@@ -120,6 +120,19 @@ class TestApi:
     def test_ui_theme_without_config(self):
         assert _ui_theme(None) == "heritage"
 
+    def test_skins_pass_and_map_to_a_base(self):
+        """The three newer themes (skins) are valid config values; the
+        pygame renderer and every screen without its own skin layout draw
+        them with the base palette."""
+        from src.dashboard.themes import THEMES, SKIN_BASE, base_theme
+        for skin, base in (("cannocchiale", "heritage"), ("studio", "modern"), ("corsa", "autodelta")):
+            cfg = SimpleNamespace(get=lambda key, default=None, v=skin: v)
+            assert _ui_theme(cfg) == skin
+            assert SKIN_BASE[skin] == base and base_theme(skin) == base
+        for name in THEMES:
+            assert base_theme(name) == name
+        assert base_theme("neon") == "heritage"
+
 
 class TestCopiesInStep:
     """The order is written in three places; they must agree."""

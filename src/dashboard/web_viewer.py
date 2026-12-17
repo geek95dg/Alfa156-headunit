@@ -186,7 +186,8 @@ _AA_FALLBACK_CANVAS = (1024, 600)
 # persist to config/local.yaml, a bogus theme or a string brightness would
 # survive restarts. Allowed values mirror the Settings screen
 # (web/js/screens/settings.js) and settings_screen.py.
-_CONFIG_THEMES = ("heritage", "modern", "autodelta")
+# The last three are skins: new layouts on a base palette (themes.SKIN_BASE).
+_CONFIG_THEMES = ("heritage", "modern", "autodelta", "cannocchiale", "studio", "corsa")
 _CONFIG_SPEED_UNITS = ("km/h", "mph")
 
 

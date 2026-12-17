@@ -126,7 +126,7 @@ async function tiles(page) {
 
 async function expectActive(page, theme, where) {
     const t = await tiles(page);
-    check(t.count === 3, `${where}: ${t.count} theme tiles`);
+    check(t.count === 6, `${where}: ${t.count} theme tiles`);
     check(t.body === theme, `${where}: body theme ${t.body}, expected ${theme}`);
     check(t.pressed.length === 1 && t.pressed[0] === theme,
           `${where}: highlighted ${JSON.stringify(t.pressed)}, expected ${theme}`);

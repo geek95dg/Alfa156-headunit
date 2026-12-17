@@ -120,6 +120,20 @@ html {
     background: var(--color-primary, #ef4444); color: #fff;
 }
 
+/* Now-playing chip in the app bar (components/appbar.js): title bold,
+   artist dimmer, one line with an ellipsis; narrower while the phone
+   cluster widens the side blocks. */
+.np-chip {
+    align-items: center; gap: 6px; margin-left: 14px; padding: 4px 12px 4px 10px; min-width: 0;
+    max-width: min(26rem, 32vw); border-radius: 9999px; white-space: nowrap; overflow: hidden; cursor: pointer;
+    background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .14); color: #e4e4e7;
+    font-size: 14px; line-height: 1.2;
+}
+.np-chip .material-symbols-outlined { color: var(--color-primary, #f59e0b); flex: 0 0 auto; }
+.np-title { font-weight: 700; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
+.np-artist { color: #a1a1aa; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 2 auto; }
+.np-artist::before { content: "· "; }
+
 /* Utilities used by the rebuilt A1 media card that aren't in the precompiled
  * Tailwind sheet (node was unavailable to re-run build-frontend.sh). Standard
  * Tailwind values — a later CSS rebuild produces the same rule. */
@@ -163,7 +177,146 @@ html {
  * window (wider than the old 340 px on the 7" panel, so no change there). */
 header [data-bind="bar_left"], header [data-bind="bar_right"] { max-width: 34vw; }
 
-/* ---- A1 "Cannocchiale" (screens/main.js, components/media-player.js) ----
+/* ---- A1 on a wide panel (main.js) ----
+ * The media column (media card + equalizer strip) is 42rem wide at most,
+ * as before, on the 7" 1024x600 (1.7:1). On a 2:1-or-wider screen
+ * (1540x720 = 2.14:1) the column takes the width instead (60rem) and puts
+ * the equalizer BESIDE the media card: the width is spare there, the
+ * 720 px height is not (stacked, card + strip need ~555 px, while the
+ * content area = 720 - 7rem is ~563 px at 110 % (car default) and only
+ * ~520 px at 140 %). The spectrum canvas then fills the strip's height
+ * (its renderer follows clientWidth/clientHeight every frame). The canvas
+ * gets flex-basis 0 and height 0 so its intrinsic size (the width/height
+ * attributes the renderer rewrote last frame, 2:1 by default) never feeds
+ * the row height: the media card alone sets it and the strip stretches to
+ * match - and the row can shrink back after a ui_scale decrease. */
+.a1-media { width: 100%; min-width: 0; max-width: 42rem; display: flex; flex-direction: column; gap: 1rem; }
+@media (min-aspect-ratio: 2/1) {
+    .a1-media { max-width: 60rem; flex-direction: row; align-items: stretch; }
+    .a1-media > :first-child { flex: 1.7 1 0; min-width: 0; }
+    .a1-media > .a1-eq { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+    .a1-media > .a1-eq canvas { flex: 1 1 0; height: 0 !important; min-height: calc(44px * var(--ui-k, 1)); }
+}
+/* A1 side gauges (fuel / engine temperature, screens/main.js _gauges):
+   inline SVG in the theme's style — heritage arc, modern ring, autodelta
+   tube. The column width is scaled by k but capped at 14vw, so the media
+   card keeps >= 560 px at the largest interface scale on the 7" panel; the
+   10.1" panel (2:1 or wider) has width to spare and gets wider dials.
+   Text sizes are px literals scaled by k. */
+.a1-gauge {
+    flex: 0 0 auto !important;
+    width: min(calc(132px * var(--ui-k, 1)), 14vw) !important;
+    align-self: stretch;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: calc(4px * var(--ui-k, 1));
+    padding: 4px 0;
+    text-align: center;
+}
+@media (min-aspect-ratio: 2/1) {
+    .a1-gauge { width: min(calc(184px * var(--ui-k, 1)), 14vw) !important; }
+}
+.a1-gauge--tube { justify-content: flex-start; }
+.a1-gauge .a1-gauge-dial { width: 100%; flex: 0 0 auto; position: relative; }
+.a1-gauge .a1-gauge-dial > svg { display: block; width: 100%; height: auto; overflow: visible; }
+/* The tube takes the column's remaining height; its SVG is drawn for the
+   host's pixel size and laid over it, so it never sizes the host itself. */
+.a1-gauge--tube .a1-gauge-dial { flex: 1 1 auto; min-height: calc(60px * var(--ui-k, 1)); }
+.a1-gauge--tube .a1-gauge-dial > svg { position: absolute; inset: 0; height: 100%; }
+.a1-gauge .a1-gauge-ringwrap { position: relative; width: 100%; }
+/* Icon + value inside the ring's disc (centre 75,75 of the 150x136 box). */
+.a1-gauge .a1-gauge-center {
+    position: absolute; left: 50%; top: 55.15%;
+    transform: translate(-50%, -50%);
+    display: flex; flex-direction: column; align-items: center; line-height: 1;
+}
+.a1-gauge .a1-gauge-head { display: flex; align-items: center; justify-content: center; gap: calc(3px * var(--ui-k, 1)); }
+.a1-gauge .a1-gauge-label {
+    font-size: calc(10px * var(--ui-k, 1)) !important;
+    font-weight: 700; letter-spacing: .1em; text-transform: uppercase; line-height: 1.2;
+}
+.a1-gauge .a1-gauge-val {
+    font-size: calc(19px * var(--ui-k, 1)) !important;
+    font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.15;
+}
+.a1-gauge--ring .a1-gauge-val { font-size: calc(17px * var(--ui-k, 1)) !important; }
+@media (min-aspect-ratio: 2/1) {
+    .a1-gauge .a1-gauge-val { font-size: calc(22px * var(--ui-k, 1)) !important; }
+    .a1-gauge--ring .a1-gauge-val { font-size: calc(21px * var(--ui-k, 1)) !important; }
+}
+/* The icon is recoloured from JS (style.color), which re-serialises its
+   style attribute, so the [style*="font-size:20px"] rules would stop
+   matching: size it by class instead. */
+.a1-gauge .a1-gauge-icon { font-size: calc(23px * var(--ui-k, 1)) !important; }
+.a1-gauge--arc .a1-gauge-icon { font-size: calc(16px * var(--ui-k, 1)) !important; }
+.a1-gauge--ring .a1-gauge-icon { font-size: calc(24px * var(--ui-k, 1)) !important; }
+/* The note and the range are fixed two-line boxes (10px x 1.15, scaled like
+   their font): a text that changes length (no data / estimate / reserve /
+   overheating, a range that appears) never moves the dial, and the two
+   gauges stay aligned. */
+.a1-gauge .a1-gauge-note, .a1-gauge .a1-gauge-range {
+    font-size: calc(10px * var(--ui-k, 1)) !important;
+    line-height: 1.15 !important;
+    height: calc(10px * 1.15 * 2 * var(--ui-k, 1)) !important;
+    min-height: 0 !important;
+    width: 100%;
+    overflow: hidden;
+    flex-shrink: 0;
+}
+.a1-gauge .a1-gauge-range { font-variant-numeric: tabular-nums; }
+/* Smooth needle / fill (off under reduced motion, below). */
+.a1-gauge .a1g-needle { transition: transform .6s ease, opacity .3s ease; }
+.a1-gauge .a1g-fill { transition: stroke-dasharray .6s ease, stroke .6s ease, opacity .3s ease; }
+.a1-gauge .a1g-tubefill { transform-box: fill-box; transform-origin: 50% 100%; transition: transform .6s ease; }
+.a1-gauge .a1g-wave { transition: transform .6s ease, opacity .3s ease; }
+.a1-gauge .a1g-zone { transition: stroke-opacity .4s ease, opacity .4s ease; }
+/* The refuel-log estimate (a guess, not a reading): dashed track / outline
+   (ring, tube) or a dashed hairline outside the rim (arc — its thick zone
+   segments stay solid so the lit zone keeps its full strength). */
+.a1-gauge[data-estimate="1"] .a1g-est { stroke-dasharray: 4 3; }
+.a1-gauge .a1g-esthair { opacity: 0; }
+.a1-gauge[data-estimate="1"] .a1g-esthair { opacity: .8; }
+
+/* A1 gauge colours by level (screens/main.js _gauges: data-level and
+   var(--gauge-<level>) / var(--gauge-<level>-text)). Discrete zones read at
+   a glance; the fill eases between them (.6 s transition). Dark themes
+   (heritage, autodelta) use the bright colours for text too; the light
+   "modern" theme overrides the text tokens with darker shades (contrast
+   >= 4.5:1 on its light background). Auto-brightness is a black overlay
+   over everything, so night needs no separate palette. */
+:root, body {
+    --gauge-bad: #ef4444;       --gauge-bad-text: #ef4444;
+    --gauge-warn: #f59e0b;      --gauge-warn-text: #f59e0b;
+    --gauge-ok: #22c55e;        --gauge-ok-text: #22c55e;
+    --gauge-warming: #22d3ee;   --gauge-warming-text: #22d3ee;
+    --gauge-cold: #3b82f6;      --gauge-cold-text: #60a5fa;
+}
+body[data-theme="modern"] {
+    --gauge-bad-text: #991b1b;
+    --gauge-warn-text: #92400e;
+    --gauge-ok-text: #166534;
+    --gauge-warming-text: #155e75;
+    --gauge-cold-text: #1d4ed8;
+}
+/* Critical (fuel below the reserve, overheating) is never colour-only: the
+   icon pulses (opacity/scale only — no layout shift) and the note says it. */
+@keyframes a1-gauge-pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.35; transform: scale(1.15); }
+}
+.a1-gauge[data-level="bad"] .a1-gauge-icon { animation: a1-gauge-pulse 1.2s ease-in-out infinite; }
+.a1-gauge[data-level="bad"] .a1-gauge-note { font-weight: 700; }
+@media (prefers-reduced-motion: reduce) {
+    .a1-gauge[data-level="bad"] .a1-gauge-icon { animation: none; }
+    .a1-gauge .a1g-needle, .a1-gauge .a1g-fill, .a1-gauge .a1g-tubefill,
+    .a1-gauge .a1g-wave, .a1-gauge .a1g-zone { transition: none; }
+}
+
+/* ---- A1 "Cannocchiale" — skins cannocchiale / corsa (screens/a1_cannocchiale.js,
+ * components/media-player.js renderA1c) ----
  * docs/design/a1/PROPOZYCJE.md, koncepcja 1: two big cowled dials (fuel
  * left, engine right) frame a full-height now-playing card, like the tubes
  * of the 156 cluster frame its centre. Three full-height columns:
@@ -197,33 +350,33 @@ header [data-bind="bar_left"], header [data-bind="bar_right"] { max-width: 34vw;
 /* One dial (fuel or coolant): the SVG fills the free height of the
    column, the caption sits under it. The whole dial is a button (fuel →
    A3 refuel log, engine → A5 service). */
-.a1-gauge {
+.a1d-gauge {
     flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; align-items: center;
     gap: calc(4px * var(--ui-k, 1)); cursor: pointer; -webkit-tap-highlight-color: transparent;
 }
 /* Natural size = the column width (viewBox 224x228); when the column is
    short it shrinks in height only and the SVG ("meet") stays centred. */
-.a1-gauge .a1-gauge-dial { flex: 0 1 auto; aspect-ratio: 224 / 228; min-height: 0; width: 100%; position: relative; }
-.a1-gauge .a1-gauge-dial > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; display: block; }
-.a1-gauge .a1-gauge-label {
+.a1d-gauge .a1d-gauge-dial { flex: 0 1 auto; aspect-ratio: 224 / 228; min-height: 0; width: 100%; position: relative; }
+.a1d-gauge .a1d-gauge-dial > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; display: block; }
+.a1d-gauge .a1d-gauge-label {
     flex: 0 0 auto; font-size: calc(15px * var(--ui-k, 1)); font-weight: 700; line-height: 1.2;
     letter-spacing: .06em; text-transform: uppercase; color: var(--a1-mid);
 }
-.a1-gauge:active .a1-gauge-dial { transform: scale(.985); }
+.a1d-gauge:active .a1d-gauge-dial { transform: scale(.985); }
 /* Needle: drawn along +x, rotated round the hub (100,100 of the viewBox)
    by CSS, so a new value sweeps smoothly. */
-.a1-gauge .a1g-needle { transform-box: view-box; transform-origin: 100px 100px;
+.a1d-gauge .a1d-needle { transform-box: view-box; transform-origin: 100px 100px;
     transition: transform .6s ease, opacity .3s ease; }
-.a1-gauge .a1g-zone { transition: stroke-opacity .4s ease; }
-.a1-gauge .a1g-icon { font-family: 'Material Symbols Outlined'; font-weight: normal; }
+.a1d-gauge .a1d-zone { transition: stroke-opacity .4s ease; }
+.a1d-gauge .a1d-icon { font-family: 'Material Symbols Outlined'; font-weight: normal; }
 /* Critical (fuel below the reserve, overheating) is never colour-only:
    the readout's word says it and the dial icon pulses (opacity only). */
-@keyframes a1-gauge-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
-.a1-gauge[data-level="bad"] .a1g-icon { animation: a1-gauge-pulse 1.2s ease-in-out infinite; }
-.a1-gauge[data-level="bad"] .a1g-note { font-weight: 800; }
+@keyframes a1d-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+.a1d-gauge[data-level="bad"] .a1d-icon { animation: a1d-pulse 1.2s ease-in-out infinite; }
+.a1d-gauge[data-level="bad"] .a1d-note { font-weight: 800; }
 @media (prefers-reduced-motion: reduce) {
-    .a1-gauge[data-level="bad"] .a1g-icon { animation: none; }
-    .a1-gauge .a1g-needle, .a1-gauge .a1g-zone { transition: none; }
+    .a1d-gauge[data-level="bad"] .a1d-icon { animation: none; }
+    .a1d-gauge .a1d-needle, .a1d-gauge .a1d-zone { transition: none; }
 }
 /* Data chip under a dial ("6,2 l/100 średnio", "14,1 V akumulator"). */
 .a1-chip {
@@ -349,27 +502,258 @@ header [data-bind="bar_left"], header [data-bind="bar_right"] { max-width: 34vw;
     --a1-carbon: .9; --a1-zone-off: .3;
 }
 
-/* A1 gauge colours by level (screens/main.js _gauges: data-level and
-   var(--gauge-<level>) / var(--gauge-<level>-text)). Discrete zones read at
-   a glance; the needle sweeps between them (.6 s transition). Dark themes
-   (heritage, autodelta) use the bright colours for text too; the light
-   "modern" theme overrides the text tokens with darker shades (contrast
-   >= 4.5:1 on its light background). Auto-brightness is a black overlay
-   over everything, so night needs no separate palette. */
-:root, body {
-    --gauge-bad: #ef4444;       --gauge-bad-text: #ef4444;
-    --gauge-warn: #f59e0b;      --gauge-warn-text: #f59e0b;
-    --gauge-ok: #22c55e;        --gauge-ok-text: #22c55e;
-    --gauge-warming: #22d3ee;   --gauge-warming-text: #22d3ee;
-    --gauge-cold: #3b82f6;      --gauge-cold-text: #60a5fa;
+/* ---- A1 "Plansza kafelków" (screens/a1_tiles.js, skin studio) ----
+ * docs/design/a1/PROPOZYCJE.md koncepcja 3: a fixed grid of tiles, one fact
+ * per tile, each a shortcut to its screen. 4 x 3 on the 7" panel, 5 x 3 on
+ * a 2:1-or-wider one (the phone tile joins in). Every row shares the free
+ * height (1fr), so at 140 % on 1540x720 nothing scrolls. Colours: --a1t-*
+ * tokens per base palette; the range tile is filled with the primary
+ * colour. Level colours reuse --gauge-* (data-level on the tile).
+ * Legibility: notes >= 14 px, contrast >= 4.5:1, touch targets >= 48 px. */
+.a1t { padding: calc(12px * var(--ui-k, 1)); color: var(--a1t-text); }
+.a1t-grid {
+    height: 100%; display: grid; gap: calc(10px * var(--ui-k, 1));
+    grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(3, minmax(0, 1fr));
 }
-body[data-theme="modern"] {
-    --gauge-bad-text: #991b1b;
-    --gauge-warn-text: #92400e;
-    --gauge-ok-text: #166534;
-    --gauge-warming-text: #155e75;
-    --gauge-cold-text: #1d4ed8;
+.a1t-tile {
+    background: var(--a1t-card); border: 1.5px solid var(--a1t-border);
+    border-radius: calc(16px * var(--ui-k, 1)); min-width: 0; min-height: 0; overflow: hidden;
+    padding: calc(10px * var(--ui-k, 1)) calc(14px * var(--ui-k, 1));
+    display: flex; flex-direction: column; justify-content: space-between; cursor: pointer;
 }
+.a1t-wide-only { display: none; }
+.a1t-h {
+    display: flex; align-items: center; gap: calc(6px * var(--ui-k, 1));
+    font-size: calc(14px * var(--ui-k, 1)); font-weight: 600; color: var(--a1t-mid);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.a1t-h .material-symbols-outlined { font-size: calc(20px * var(--ui-k, 1)); color: var(--a1t-primary); }
+.a1t-v {
+    font-size: calc(34px * var(--ui-k, 1)); font-weight: 700; line-height: 1; letter-spacing: -.01em;
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.a1t-v small, .a1t-hero-v small {
+    font-size: calc(16px * var(--ui-k, 1)); font-weight: 600; color: var(--a1t-mid);
+    margin-left: calc(3px * var(--ui-k, 1));
+}
+.a1t-s {
+    font-size: calc(14px * var(--ui-k, 1)); color: var(--a1t-mid);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+/* Level colours: the value turns amber / red, "none" greys it out. */
+.a1t-tile[data-level="warn"] .a1t-v, .a1t-tile[data-level="warn"] .a1t-s { color: var(--gauge-warn-text); }
+.a1t-tile[data-level="bad"] .a1t-v, .a1t-tile[data-level="bad"] .a1t-s { color: var(--gauge-bad-text); }
+.a1t-tile[data-level="bad"] { border-color: var(--gauge-bad); }
+.a1t-tile[data-level="none"] .a1t-v { color: var(--a1t-dim); }
+.a1t-tile[data-level="ice"] { background: var(--a1t-ice-bg); border-color: var(--a1t-ice-border); }
+.a1t-tile[data-level="ice"] .a1t-h, .a1t-tile[data-level="ice"] .a1t-h .material-symbols-outlined,
+.a1t-tile[data-level="ice"] .a1t-s { color: var(--a1t-ice-text); }
+/* Range hero (2 x 2), filled with the primary colour. */
+.a1t-hero {
+    grid-column: 1 / span 2; grid-row: 1 / span 2;
+    background: var(--a1t-hero-bg); border-color: var(--a1t-hero-bg); color: var(--a1t-hero-fg);
+}
+.a1t-hero .a1t-h, .a1t-hero .a1t-s, .a1t-hero .a1t-hero-v small { color: var(--a1t-hero-mid); }
+.a1t-hero .a1t-h .material-symbols-outlined { color: var(--a1t-hero-fg); }
+.a1t-hero-v {
+    font-size: min(calc(88px * var(--ui-k, 1)), 15vh); font-weight: 700; line-height: .95;
+    letter-spacing: -.03em; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.a1t-hero-v small { font-size: calc(28px * var(--ui-k, 1)); letter-spacing: 0; }
+.a1t-hero[data-level="bad"] .a1t-hero-v { color: var(--a1t-hero-fg); }
+.a1t-seg { display: flex; gap: calc(4px * var(--ui-k, 1)); height: calc(20px * var(--ui-k, 1)); flex-shrink: 0; }
+.a1t-seg i {
+    flex: 1; border-radius: calc(4px * var(--ui-k, 1));
+    background: color-mix(in srgb, var(--a1t-hero-fg) 20%, transparent);
+}
+.a1t-seg i[data-on="1"] { background: var(--a1t-hero-fg); }
+.a1t-seg i.a1t-res { box-shadow: inset 0 calc(-5px * var(--ui-k, 1)) 0 var(--gauge-bad); }
+.a1t-hero[data-level="bad"] .a1t-seg i[data-on="1"] { background: var(--gauge-bad); }
+.a1t-row { display: flex; justify-content: space-between; align-items: center; gap: calc(8px * var(--ui-k, 1)); }
+.a1t-pill {
+    min-height: calc(48px * var(--ui-k, 1)); padding: 0 calc(16px * var(--ui-k, 1)); border-radius: 999px;
+    display: inline-flex; align-items: center; gap: calc(6px * var(--ui-k, 1)); white-space: nowrap;
+    background: color-mix(in srgb, var(--a1t-hero-fg) 12%, transparent);
+    border: 1.5px solid color-mix(in srgb, var(--a1t-hero-fg) 45%, transparent);
+    font-size: calc(15px * var(--ui-k, 1)); font-weight: 600;
+}
+/* Media tile (2 columns, 3 on the wide panel). */
+.a1t-media {
+    grid-column: 3 / span 2; flex-direction: row; align-items: center; gap: calc(10px * var(--ui-k, 1)); cursor: default;
+}
+.a1t-art {
+    flex: 0 0 auto; height: min(100%, calc(96px * var(--ui-k, 1))); aspect-ratio: 1; border-radius: calc(10px * var(--ui-k, 1));
+    display: grid; place-items: center; cursor: pointer; color: var(--a1t-on-brand);
+    background: radial-gradient(circle at 70% 30%, var(--a1t-art-hi) 0, transparent 45%),
+                linear-gradient(135deg, var(--a1t-art-a), var(--a1t-art-b));
+}
+.a1t-art .material-symbols-outlined { font-size: calc(34px * var(--ui-k, 1)); font-variation-settings: 'FILL' 1; }
+.a1t-meta { flex: 1; min-width: 0; }
+.a1t-tt { font-size: calc(19px * var(--ui-k, 1)); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.a1t-ar { font-size: calc(14px * var(--ui-k, 1)); color: var(--a1t-mid); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.a1t-prog { display: flex; align-items: center; gap: calc(6px * var(--ui-k, 1)); margin-top: calc(8px * var(--ui-k, 1));
+    font-size: calc(13px * var(--ui-k, 1)); color: var(--a1t-mid); font-variant-numeric: tabular-nums; }
+.a1t-prog[data-empty="1"] { visibility: hidden; }
+.a1t-bar { flex: 1; height: calc(5px * var(--ui-k, 1)); background: var(--a1t-progress-bg); border-radius: 4px; overflow: hidden; }
+.a1t-bar i { display: block; height: 100%; background: var(--a1t-progress-fill); border-radius: 4px; }
+.a1t-mb {
+    flex: 0 0 auto; width: calc(52px * var(--ui-k, 1)); height: calc(52px * var(--ui-k, 1));
+    border-radius: 50%; display: grid; place-items: center; cursor: pointer;
+}
+.a1t-mb .material-symbols-outlined { font-size: calc(30px * var(--ui-k, 1)); }
+.a1t-play { background: var(--a1t-brand); color: var(--a1t-on-brand); }
+/* Coolant mini scale under the engine tile, zones from --gauge-*. */
+.a1t-scale { position: relative; display: flex; height: calc(10px * var(--ui-k, 1)); border-radius: 6px; flex-shrink: 0; }
+.a1t-scale span { height: 100%; opacity: .55; }
+.a1t-scale span:first-child { border-radius: 6px 0 0 6px; }
+.a1t-scale span:nth-last-child(2) { border-radius: 0 6px 6px 0; }
+.a1t-scale [data-zone="cold"] { background: var(--gauge-cold); }
+.a1t-scale [data-zone="warming"] { background: var(--gauge-warming); }
+.a1t-scale [data-zone="ok"] { background: var(--gauge-ok); opacity: 1; }
+.a1t-scale [data-zone="warn"] { background: var(--gauge-warn); }
+.a1t-scale [data-zone="bad"] { background: var(--gauge-bad); }
+.a1t-scale b {
+    position: absolute; top: calc(-3px * var(--ui-k, 1)); width: calc(4px * var(--ui-k, 1));
+    height: calc(16px * var(--ui-k, 1)); margin-left: calc(-2px * var(--ui-k, 1));
+    background: var(--a1t-text); border-radius: 2px; transition: left .6s ease;
+}
+.a1t-scale b[data-hidden="1"] { display: none; }
+@media (min-aspect-ratio: 2/1) {
+    .a1t { padding: calc(12px * var(--ui-k, 1)) calc(20px * var(--ui-k, 1)); }
+    .a1t-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+    .a1t-media { grid-column: 3 / span 3; }
+    .a1t-wide-only { display: flex; }
+    .a1t-wide-span { grid-column: span 2; }
+}
+@media (max-height: 520px) {
+    .a1t-tile { padding: calc(8px * var(--ui-k, 1)) calc(12px * var(--ui-k, 1)); }
+    .a1t-v { font-size: calc(28px * var(--ui-k, 1)); }
+}
+/* Tokens per base palette. Studio = modern base: light cards, blue hero. */
+[data-theme="modern"] .a1t {
+    --a1t-card: #ffffff; --a1t-border: #cbd5e1; --a1t-text: #0f172a; --a1t-mid: #475569; --a1t-dim: #64748b;
+    --a1t-primary: #005596; --a1t-brand: #005596; --a1t-on-brand: #ffffff;
+    --a1t-hero-bg: #005596; --a1t-hero-fg: #ffffff; --a1t-hero-mid: #dbeafe;
+    --a1t-progress-bg: #e2e8f0; --a1t-progress-fill: #005596;
+    --a1t-art-hi: #93c5fd; --a1t-art-a: #005596; --a1t-art-b: #0e7490;
+    --a1t-ice-bg: #e0f2fe; --a1t-ice-border: #38bdf8; --a1t-ice-text: #075985;
+}
+[data-theme="heritage"] .a1t {
+    --a1t-card: #18181b; --a1t-border: #3f3f46; --a1t-text: #f4f4f5; --a1t-mid: #a1a1aa; --a1t-dim: #71717a;
+    --a1t-primary: #f59e0b; --a1t-brand: #f59e0b; --a1t-on-brand: #000000;
+    --a1t-hero-bg: #b45309; --a1t-hero-fg: #ffffff; --a1t-hero-mid: #fde68a;
+    --a1t-progress-bg: #27272a; --a1t-progress-fill: #f59e0b;
+    --a1t-art-hi: #fde68a; --a1t-art-a: #78350f; --a1t-art-b: #18181b;
+    --a1t-ice-bg: #082f49; --a1t-ice-border: #0ea5e9; --a1t-ice-text: #7dd3fc;
+}
+[data-theme="autodelta"] .a1t {
+    --a1t-card: #0a0a0a; --a1t-border: #27272a; --a1t-text: #ffffff; --a1t-mid: #a1a1aa; --a1t-dim: #71717a;
+    --a1t-primary: #FF5F00; --a1t-brand: #FF5F00; --a1t-on-brand: #000000;
+    --a1t-hero-bg: #c2410c; --a1t-hero-fg: #ffffff; --a1t-hero-mid: #fed7aa;
+    --a1t-progress-bg: #222222; --a1t-progress-fill: #FF5F00;
+    --a1t-art-hi: #fdba74; --a1t-art-a: #7c2d12; --a1t-art-b: #0a0a0a;
+    --a1t-ice-bg: #082f49; --a1t-ice-border: #0ea5e9; --a1t-ice-text: #7dd3fc;
+}
+
+/* ---- A5 "Auto" (screens/a5_car.js) ----
+ * The 156 render fills the stage; its uniform backdrop colour is the
+ * stage background (inline, per paint). Tiles in two columns with leader
+ * lines, tyre badges on the wheels, an alert chip + "Odczytaj kody" at the
+ * bottom. Positions of the car, badges and lines come from layout() in
+ * px; everything else is CSS, scaled with --ui-k. A wheel that is not OK
+ * is shown in red (the clipped, colour-matrixed copy of the render, made
+ * visible by data-level); "bad" pulses (opacity only). */
+.a5c { position: relative; color: var(--a5c-text); }
+.a5c-stage { position: absolute; inset: 0; overflow: hidden; }
+.a5c-carbox {
+    position: absolute;
+    /* Fade the render's edges into the stage (its backdrop is nearly, not
+       exactly, uniform); the car body sits well inside the fade. */
+    -webkit-mask-image: linear-gradient(to right, transparent 0, #000 7%, #000 93%, transparent 100%),
+                        linear-gradient(to bottom, transparent 0, #000 8%, #000 92%, transparent 100%);
+    -webkit-mask-composite: source-in;
+    mask-image: linear-gradient(to right, transparent 0, #000 7%, #000 93%, transparent 100%),
+                linear-gradient(to bottom, transparent 0, #000 8%, #000 92%, transparent 100%);
+    mask-composite: intersect;
+}
+.a5c-carbox svg { display: block; width: 100%; height: 100%; }
+.a5c-wheel { opacity: 0; transition: opacity .4s ease; }
+.a5c-wheel[data-level="warn"], .a5c-wheel[data-level="bad"] { opacity: 1; }
+.a5c-wheel[data-level="bad"] { animation: a5c-pulse 1.6s ease-in-out infinite; }
+@keyframes a5c-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .7; } }
+@media (prefers-reduced-motion: reduce) { .a5c-wheel[data-level="bad"] { animation: none; } }
+.a5c-leads { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.a5c-ln { fill: none; stroke: var(--a5c-line); stroke-width: 1.3; }
+.a5c-ln-bad { stroke: var(--gauge-bad); stroke-width: 1.8; }
+.a5c-dot { fill: var(--a5c-primary); }
+.a5c-dot-bad { fill: #ffffff; stroke: var(--gauge-bad); stroke-width: 1.5; }
+.a5c-col {
+    position: absolute; top: calc(12px * var(--ui-k, 1)); bottom: calc(76px * var(--ui-k, 1));
+    width: calc(190px * var(--ui-k, 1)); display: flex; flex-direction: column; justify-content: center;
+    gap: calc(10px * var(--ui-k, 1));
+}
+.a5c-l { left: calc(12px * var(--ui-k, 1)); }
+.a5c-r { right: calc(12px * var(--ui-k, 1)); }
+.a5c-tile {
+    background: var(--a5c-card); border: 1.5px solid var(--a5c-border); border-radius: calc(14px * var(--ui-k, 1));
+    padding: calc(9px * var(--ui-k, 1)) calc(12px * var(--ui-k, 1)); min-height: 0;
+    backdrop-filter: blur(6px);
+}
+.a5c-h { display: flex; align-items: center; gap: calc(6px * var(--ui-k, 1)); font-size: calc(14px * var(--ui-k, 1));
+    font-weight: 700; color: var(--a5c-mid); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.a5c-h .material-symbols-outlined { font-size: calc(20px * var(--ui-k, 1)); color: var(--a5c-primary); }
+.a5c-v { font-size: calc(28px * var(--ui-k, 1)); font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.a5c-v small { font-size: calc(15px * var(--ui-k, 1)); font-weight: 600; color: var(--a5c-mid); margin-left: calc(4px * var(--ui-k, 1)); }
+.a5c-s { font-size: calc(14px * var(--ui-k, 1)); color: var(--a5c-mid); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.a5c-tile[data-level="none"] .a5c-v { color: var(--a5c-dim); }
+.a5c-tile[data-level="warn"] .a5c-s { color: var(--gauge-warn-text); }
+.a5c-tile[data-level="bad"] { border-color: var(--gauge-bad); }
+.a5c-tile[data-level="bad"] .a5c-v, .a5c-tile[data-level="bad"] .a5c-s { color: var(--gauge-bad-text); }
+.a5c-tyre {
+    position: absolute; left: -999px; top: 0; transform: translate(-50%, -50%); text-align: center;
+    min-width: calc(78px * var(--ui-k, 1)); padding: calc(5px * var(--ui-k, 1)) calc(10px * var(--ui-k, 1));
+    background: var(--a5c-card); border: 1.5px solid var(--a5c-border); border-radius: calc(12px * var(--ui-k, 1));
+}
+.a5c-tyre b { display: block; font-size: calc(20px * var(--ui-k, 1)); font-variant-numeric: tabular-nums; }
+.a5c-tyre span { font-size: calc(13px * var(--ui-k, 1)); color: var(--a5c-mid); white-space: nowrap; }
+.a5c-tyre[data-level="none"] b { color: var(--a5c-dim); }
+.a5c-tyre[data-level="warn"], .a5c-tyre[data-level="bad"] {
+    background: #7f1d1d; border-color: #ef4444; box-shadow: 0 0 18px rgba(239, 68, 68, .5);
+}
+.a5c-tyre[data-level="warn"] b, .a5c-tyre[data-level="warn"] span,
+.a5c-tyre[data-level="bad"] b, .a5c-tyre[data-level="bad"] span { color: #ffffff; }
+.a5c-foot {
+    position: absolute; left: 0; right: 0; bottom: calc(12px * var(--ui-k, 1)); display: flex;
+    justify-content: center; gap: calc(10px * var(--ui-k, 1)); pointer-events: none;
+}
+.a5c-foot > * { pointer-events: auto; }
+.a5c-alert, .a5c-act {
+    min-height: calc(52px * var(--ui-k, 1)); display: inline-flex; align-items: center; gap: calc(8px * var(--ui-k, 1));
+    padding: 0 calc(16px * var(--ui-k, 1)); border-radius: calc(14px * var(--ui-k, 1));
+    font-size: calc(15px * var(--ui-k, 1)); white-space: nowrap;
+}
+.a5c-alert { background: var(--a5c-card); border: 1.5px solid #ef4444; color: var(--a5c-mid); }
+.a5c-alert[hidden] { display: none; }
+.a5c-alert .material-symbols-outlined, .a5c-alert b { color: var(--gauge-bad-text); }
+.a5c-alert b { font-size: calc(20px * var(--ui-k, 1)); }
+.a5c-act .material-symbols-outlined, .a5c-alert .material-symbols-outlined { font-size: calc(22px * var(--ui-k, 1)); }
+.a5c-act { background: var(--a5c-brand); color: #ffffff; border: 0; font-weight: 700; cursor: pointer; }
+/* Tokens per base palette. */
+[data-theme="heritage"] .a5c {
+    --a5c-card: rgba(24, 24, 27, .82); --a5c-border: #3f3f46; --a5c-text: #f4f4f5; --a5c-mid: #a1a1aa;
+    --a5c-dim: #71717a; --a5c-primary: #f59e0b; --a5c-line: rgba(161, 161, 170, .6); --a5c-brand: #b91c1c;
+}
+[data-theme="modern"] .a5c {
+    --a5c-card: rgba(255, 255, 255, .88); --a5c-border: #cbd5e1; --a5c-text: #0f172a; --a5c-mid: #475569;
+    --a5c-dim: #64748b; --a5c-primary: #005596; --a5c-line: rgba(71, 85, 105, .6); --a5c-brand: #b91c1c;
+}
+[data-theme="autodelta"] .a5c {
+    --a5c-card: rgba(10, 10, 10, .85); --a5c-border: #27272a; --a5c-text: #ffffff; --a5c-mid: #a1a1aa;
+    --a5c-dim: #71717a; --a5c-primary: #FF5F00; --a5c-line: rgba(161, 161, 170, .55); --a5c-brand: #b91c1c;
+}
+[data-theme="autodelta"] .a5c-tile { border-top: 2px solid #FF5F00; }
+[data-theme="autodelta"] .a5c-v { font-style: italic; }
+
 /* ---- ON-SCREEN KEYBOARD (components/keyboard.js) ----
  * Sized in px from the window height by oskLayout() in keyboard.js, which
  * sets --osk-h (panel height), --osk-pad, --osk-gap and --osk-font on <html>

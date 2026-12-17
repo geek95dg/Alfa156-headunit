@@ -8,12 +8,27 @@
  * "brak danych z auta" until at least one reading exists — the old screen
  * claimed "All OK" with 12.6 V and 2.4 bar tyres made up from defaults.
  * Everything fits in 1024x600 — no scrolling.
+ *
+ * The themes in CAR_THEMES show A5 as the car render instead
+ * (screens/a5_car.js); the cards below stay as the fallback.
  */
 
 App.registerScreen("a5", (() => {
     const TIRES = ["fl", "fr", "rl", "rr"];
+    // Themes that show A5 as the car render (screens/a5_car.js, one paint
+    // per theme); any other name keeps the classic cards below. The skins
+    // are listed in `skins` so app.js passes their own name (the paint
+    // differs from their base theme's).
+    const CAR_THEMES = ["heritage", "modern", "autodelta", "cannocchiale", "studio", "corsa"];
+    let _car = false;
 
     function render(container, theme, data) {
+        _car = CAR_THEMES.includes(theme) && typeof A5Car !== "undefined";
+        if (_car) {
+            A5Car.render(container, theme, data);
+            return;
+        }
+        if (typeof App !== "undefined" && App.getBaseTheme) theme = App.getBaseTheme();
         if (theme === "modern") container.innerHTML = _renderModern(data);
         else if (theme === "autodelta") container.innerHTML = _renderAutodelta(data);
         else container.innerHTML = _renderHeritage(data);
@@ -39,6 +54,10 @@ App.registerScreen("a5", (() => {
     }
 
     function update(data) {
+        if (_car) {
+            A5Car.update(data);
+            return;
+        }
         const v = _vals(data);
         _text("svc-temp", v.temp);
         _text("svc-oil", v.oil);
@@ -219,5 +238,10 @@ App.registerScreen("a5", (() => {
         </div>`;
     }
 
-    return { render, update };
+    function unmount() {
+        if (_car) A5Car.unmount();
+        _car = false;
+    }
+
+    return { render, update, unmount, skins: ["cannocchiale", "studio", "corsa"] };
 })());

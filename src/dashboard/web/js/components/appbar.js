@@ -16,6 +16,12 @@
  * second). Inline styles only: Tailwind is precompiled, new classes would
  * not exist.
  *
+ * Now-playing chip (centre, after the logo): the phone's track title and
+ * artist while something is playing and the screen does not already show
+ * it (A1, Android Auto, Audio). The title / artist come from the phone
+ * (AVRCP — untrusted): the spans are rendered empty and filled with
+ * textContent in update(), like the operator name. A tap opens Audio.
+ *
  * Weather warning icon (right block, before the temperature): shown while
  * data.weather_alerts (modules.weather_alerts, sanitised in web_viewer) holds
  * an alert — the glyph of the most severe one's kind, coloured by severity;
@@ -84,6 +90,7 @@ const AppBar = (() => {
             </div>
             <div class="flex-1 flex justify-center items-center">
                 ${_logoImg(theme)}
+                ${_nowPlayingChip(data)}
                 ${_knobChip()}
             </div>
             <div class="flex items-center gap-4 w-[220px] justify-end" data-bind="bar_right"${sideStyle}>
@@ -120,6 +127,47 @@ const AppBar = (() => {
         const text = _knobChipText();
         _setStyle(chip, "display", text ? "inline-flex" : "none");
         _setText(chip.querySelector ? chip.querySelector('[data-bind="knob_chip_text"]') : null, text);
+    }
+
+    // --- Now-playing chip ---------------------------------------------------
+    // Screens that already show the track themselves.
+    const NP_OWN_SCREENS = ["a1", "a2", "audio", "init"];
+    const NP_MAX = 80;
+    const NP_HIDDEN = Object.freeze({ visible: false, title: "", artist: "" });
+
+    /** Pure: what the chip shows for this payload on `screen`. Never throws. */
+    function nowPlayingView(data, screen) {
+        if (NP_OWN_SCREENS.indexOf(screen) !== -1) return NP_HIDDEN;
+        const title = data && typeof data.bt_media_title === "string" ? data.bt_media_title.trim().slice(0, NP_MAX) : "";
+        if (!title) return NP_HIDDEN;
+        const artist = typeof data.bt_media_artist === "string" ? data.bt_media_artist.trim().slice(0, NP_MAX) : "";
+        return { visible: true, title, artist: artist === "---" ? "" : artist };
+    }
+
+    function _screen() {
+        try {
+            return (typeof App !== "undefined" && App.getCurrentScreen) ? App.getCurrentScreen() : "";
+        } catch (e) { return ""; }
+    }
+
+    function _nowPlayingChip(data) {
+        const np = nowPlayingView(data || {}, _screen());
+        return `<span class="np-chip" data-bind="now_playing" role="button" onclick="App.navigateTo('audio')" style="display:${np.visible ? "inline-flex" : "none"}">`
+            + `<span class="material-symbols-outlined" style="font-size:18px;font-variation-settings:'FILL' 1;">music_note</span>`
+            + `<span class="np-title" data-bind="np_title"></span>`
+            + `<span class="np-artist" data-bind="np_artist"></span></span>`;
+    }
+
+    function _updateNowPlaying(container, data) {
+        const chip = container.querySelector('[data-bind="now_playing"]');
+        if (!chip) return;
+        const np = nowPlayingView(data, _screen());
+        _setStyle(chip, "display", np.visible ? "inline-flex" : "none");
+        if (!np.visible || typeof chip.querySelector !== "function") return;
+        _setText(chip.querySelector('[data-bind="np_title"]'), np.title);         // textContent: untrusted
+        const artist = chip.querySelector('[data-bind="np_artist"]');
+        _setText(artist, np.artist);
+        _setStyle(artist, "display", np.artist ? "inline" : "none");
     }
 
     function _formatTime() {
@@ -321,10 +369,11 @@ const AppBar = (() => {
         _setText(container.querySelector('[data-bind="date"]'), _formatDate());
         _setText(container.querySelector('[data-bind="ext_temp"]'), _formatTemp(data || {}));
         _updatePhone(container, data || {});
+        _updateNowPlaying(container, data || {});
         _updateKnobChip(container);
     }
 
-    return { render, update, phoneView, signalIcon, batteryIcon, alertView, ALERT_GLYPHS };
+    return { render, update, phoneView, signalIcon, batteryIcon, alertView, nowPlayingView, ALERT_GLYPHS };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = AppBar;

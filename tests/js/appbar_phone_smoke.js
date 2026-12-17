@@ -214,4 +214,25 @@ AppBar.update({ querySelector: () => null }, { phone_status: AVAILABLE });
 AppBar.update(null, {});
 AppBar.update({}, {});
 
+// ── now-playing chip ─────────────────────────────────────────────────────
+const NP = AppBar.nowPlayingView;
+const npOf = (v) => JSON.parse(JSON.stringify(v));
+assert.deepStrictEqual(npOf(NP({ bt_media_title: "Song", bt_media_artist: "Band" }, "a3")),
+                       { visible: true, title: "Song", artist: "Band" });
+assert.deepStrictEqual(npOf(NP({ bt_media_title: "Song", bt_media_artist: "---" }, "a5")),
+                       { visible: true, title: "Song", artist: "" });
+for (const scr of ["a1", "a2", "audio", "init"]) {
+    assert.strictEqual(NP({ bt_media_title: "Song" }, scr).visible, false, scr + " shows it itself");
+}
+for (const d of [{}, null, { bt_media_title: "" }, { bt_media_title: "   " }, { bt_media_title: 5 }]) {
+    assert.strictEqual(NP(d, "a3").visible, false, JSON.stringify(d));
+}
+assert.strictEqual(NP({ bt_media_title: "x".repeat(500) }, "a3").title.length, 80);
+// Phone text never reaches the markup: the spans are rendered empty.
+global.App.getCurrentScreen = () => "a3";
+const npHtml = AppBar.render("heritage", { bt_media_title: "<img src=x onerror=alert(1)>", bt_media_artist: "<b>x</b>" });
+assert.ok(!npHtml.includes("<img src=x") && !npHtml.includes("<b>x</b>"), "AVRCP text in the markup");
+assert.ok(npHtml.includes('data-bind="now_playing"') && npHtml.includes("display:inline-flex"));
+delete global.App.getCurrentScreen;
+
 process.stdout.write(JSON.stringify([...glyphs].sort()) + "\nok");

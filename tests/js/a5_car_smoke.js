@@ -1,0 +1,121 @@
+// screens/a5_car.js A5 "Auto" (the 156 render with tiles and tyre badges)
+// for tests/test_frontend_gestures.py. Checked in a node vm with DOM stubs:
+//  - carFor(): one paint per theme / skin, rosso for anything unknown;
+//  - tileView(): coolant / battery / oil / service from data.live through
+//    Live ("—" + "brak danych" without a reading, never a placeholder),
+//    "wpisz przebieg" without the service counter, overdue → "bad";
+//  - tyreView(): FL/FR/RL/RR → LP/PP/LT/PT, < 2,0 bar warn, < 1,6 bad, the
+//    worst tyre for the alert chip, nothing without TPMS;
+//  - render + update on stub elements: wheel data-level (the red wheel),
+//    badge texts, the alert chip; the render path is fixed per paint;
+//  - service.js hands A5 to this module for every theme in CAR_THEMES and
+//    keeps the classic cards otherwise.
+// Plain node + assert. Prints "ok" on success.
+"use strict";
+const assert = require("assert");
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+
+const same = (a, b, msg) => assert.strictEqual(JSON.stringify(a), JSON.stringify(b), msg);
+const WEB = path.join(__dirname, "..", "..", "src", "dashboard", "web", "js");
+const els = {};
+const screens = {};
+function el(id) {
+    if (!els[id]) {
+        const attrs = {};
+        els[id] = { id, textContent: "", style: {}, innerHTML: "", hidden: false,
+                    getAttribute: (k) => (k in attrs ? attrs[k] : null),
+                    setAttribute: (k, v) => { attrs[k] = String(v); } };
+    }
+    return els[id];
+}
+const host = { _h: "", get innerHTML() { return this._h; },
+               set innerHTML(h) { this._h = h; for (const k of Object.keys(els)) delete els[k]; } };
+const sandbox = {
+    console, Math, Number, Array, Object, String, JSON, Date,
+    App: { registerScreen(n, impl) { screens[n] = impl; }, navigateTo() {}, t: (k, d) => d,
+           getLang: () => "pl", getBaseTheme: () => "heritage" },
+    AppBar: { render: () => "" },
+    NavBar: { render: () => "" },
+    document: { getElementById: (id) => (/^a5c-/.test(id) ? el(id) : null), documentElement: null },
+};
+vm.createContext(sandbox);
+for (const f of ["components/live.js", "screens/a5_car.js", "screens/service.js"]) {
+    vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, { filename: f });
+}
+vm.runInContext("this.Live = Live; this.A5Car = A5Car;", sandbox);
+const C = sandbox.A5Car;
+
+// ── paints ───────────────────────────────────────────────────────────────
+same(["heritage", "modern", "autodelta", "cannocchiale", "studio", "corsa", "neon", "__proto__"].map(C.carFor),
+     ["rosso", "bianco", "nero", "argento", "blucosmo", "grigio", "rosso", "rosso"]);
+for (const car of Object.values(C.CARS)) {
+    assert.ok(fs.existsSync(path.join(WEB, "..", "assets", "cars", `alfa156_${car}.webp`)), car);
+}
+
+// ── tiles ────────────────────────────────────────────────────────────────
+const live = (o) => ({ live: o });
+let v = C.tileView(live({ coolant: { v: 88, src: "obd" } }), "engine");
+same([v.value, v.unit, v.level, v.note], ["88", "°C", "ok", "w normie · OBD"]);
+v = C.tileView(live({ coolant: { v: 112, src: "obd" } }), "engine");
+assert.strictEqual(v.level, "bad");
+v = C.tileView(live({ battery_v: { v: 14.1, src: "batt" } }), "battery");
+same([v.value, v.unit], ["14,1", "V"]);
+v = C.tileView(live({ oil_pressure: { v: 3.2, src: "obd" } }), "oil");
+same([v.value, v.unit], ["3,2", "bar"], "oil pressure when no level");
+for (const id of ["engine", "battery", "oil"]) {
+    v = C.tileView({}, id);
+    same([v.value, v.note, v.level], ["—", "brak danych", "none"], id);
+    assert.strictEqual(C.tileView(live({ coolant: { v: "88" }, battery_v: { v: null } }), id).value, "—", id);
+}
+v = C.tileView({}, "service");
+same([v.value, v.note], ["—", "wpisz przebieg w Ustawieniach"]);
+v = C.tileView(live({ service_km: { v: -300, src: "service" } }), "service");
+same([v.level, v.note], ["bad", "przegląd po terminie"]);
+v = C.tileView({}, "dtc");
+same([v.value, v.note], ["—", "naciśnij Odczytaj kody"]);
+
+// ── tyres ────────────────────────────────────────────────────────────────
+let tv = C.tyreView(live({ tpms: { v: [1.5, 2.3, 1.9, 2.3], src: "tpms" } }));
+same(tv.tyres.map((t) => [t.label, t.value, t.level]),
+     [["LP", "1,5", "bad"], ["PP", "2,3", "ok"], ["LT", "1,9", "warn"], ["PT", "2,3", "ok"]]);
+same([tv.worst.k, tv.worst.level], ["fl", "bad"]);
+tv = C.tyreView(live({ tpms: { v: [2.3, 2.3, 2.2, 2.3] } }));
+assert.strictEqual(tv.worst, null);
+tv = C.tyreView({});
+same(tv.tyres.map((t) => t.level), ["none", "none", "none", "none"]);
+assert.strictEqual(C.tyreView(live({ tpms: { v: [2, 2, "x", 2] } })).tyres[0].level, "none", "garbage → none");
+
+// ── render + update ──────────────────────────────────────────────────────
+C.render(host, "corsa", {});
+assert.ok(host.innerHTML.includes('data-a5-layout="car"'));
+assert.ok(host.innerHTML.includes('href="/assets/cars/alfa156_grigio.webp"'));
+assert.ok(host.innerHTML.includes('id="a5c-wheel-fl"') && host.innerHTML.includes('id="a5c-wheel-rl"'));
+assert.strictEqual(el("a5c-wheel-fl").getAttribute("data-level"), "none");
+assert.strictEqual(el("a5c-alert").hidden, true);
+C.update(live({ tpms: { v: [2.3, 2.3, 1.5, 2.3], src: "tpms" }, coolant: { v: 90, src: "gauge" } }));
+assert.strictEqual(el("a5c-wheel-rl").getAttribute("data-level"), "bad", "rear wheel red");
+assert.strictEqual(el("a5c-wheel-fl").getAttribute("data-level"), "ok");
+assert.strictEqual(el("a5c-tyre-rl-val").textContent, "1,5");
+assert.strictEqual(el("a5c-tyre-rl").getAttribute("data-level"), "bad");
+assert.strictEqual(el("a5c-alert").hidden, false);
+assert.strictEqual(el("a5c-alert-val").textContent, "LT 1,5 bar");
+assert.strictEqual(el("a5c-engine-val").textContent, "90");
+// Only fixed handlers in the markup.
+const handlers = host.innerHTML.match(/\son[a-z]+="[^"]*"/g) || [];
+same(handlers, [' onclick="A5Car.readCodes()"']);
+
+// ── service.js dispatch ──────────────────────────────────────────────────
+const A5 = screens.a5;
+same(A5.skins, ["cannocchiale", "studio", "corsa"]);
+for (const th of ["heritage", "modern", "autodelta", "cannocchiale", "studio", "corsa"]) {
+    A5.render(host, th, {});
+    assert.ok(host.innerHTML.includes('data-a5-layout="car"'), th);
+    A5.update({});
+    A5.unmount();
+}
+A5.render(host, "neon", {});
+assert.ok(!host.innerHTML.includes("data-a5-layout"), "unknown theme → classic cards");
+
+process.stdout.write("ok\n");
