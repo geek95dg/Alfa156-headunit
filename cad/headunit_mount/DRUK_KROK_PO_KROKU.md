@@ -159,6 +159,29 @@ najmniej 220 × 220 mm i wszystkie pliki się w nim mieszczą.
    settings/overrides…** → nazwa np. `PETG obudowa`. Przy kolejnych wydrukach wybierasz ten
    profil i zmieniasz tylko `Brim Width` (i `Infill Density` przy wydruku nr 1).
 
+### 6.1 Profil „PETG rama gładka” (tylko wydruki 5 i 6: rama 03A / 03B)
+
+Rama 03 to jedyna część widoczna w aucie. Drukuje się **licem do stołu**, więc lico
+(przód) nie ma warstw: wychodzi z fakturą stołu (rozdział 7). Warstwy są widoczne tylko na
+**bokach, górze i dole ramy** (krawędzie zewnętrzne). Ten profil robi je możliwie drobne,
+a resztę załatwia szlif (rozdział 11.4).
+
+1. Wybierz profil **PETG obudowa**, zmień poniższe pola i zapisz jako nowy profil
+   `PETG rama gładka` (tak samo jak w kroku 4 wyżej).
+
+| Ustawienie w Curze | Wartość | Dlaczego |
+|---|---|---|
+| `Layer Height` | **0.12** mm | Drobniejsze warstwy = płytsze prążki, mniej szlifowania. 0,12 to wielokrotność 0,04 mm (pełny krok silnika osi Z w Ender-3), więc warstwy są równe. Druk trwa ok. 1,6× dłużej. |
+| `Initial Layer Height` | **0.28** mm | Bez zmian (pierwsza warstwa = lico na stole). |
+| `Outer Wall Speed` | **25** mm/s | Wolna ściana zewnętrzna = równiejsza, bez falowania. |
+| `Z Seam Alignment` | **User Specified** | Szew (miejsce, gdzie każda warstwa zaczyna obrys, widoczny jako rząd kropek) w jednym, wybranym miejscu… |
+| `Z Seam Position` | **Back** | …z tyłu stołu. W plikach 03A/03B z tyłu stołu leży **dół ramy** (krawędź z otworem pod wkręt nośnika), niewidoczny z fotela. |
+| `Enable Ironing` | **✘ wyłączone** | Prasowanie wygładza tylko górne powierzchnie wydruku, a górą przy druku jest **tył ramy** (schowany w desce). Nic by nie dało, a wydłuża druk. |
+
+2. Po `Slice` w **Preview** sprawdź szew: przełącz `Color scheme` na `Line Type` i obejrzyj
+   ramę od tyłu stołu — rząd kropek/zgrubień ma być na krawędzi dolnej ramy (tej z otworem),
+   nie na boku ani na górze.
+
 ---
 
 ## 7. Stół: przyczepność PETG
@@ -171,6 +194,26 @@ wyrwać kawałek szkła.
 | **Szyba** (gładka lub z powłoką „carborundum”, Ender-3 V2) | IPA, potem **cienka warstwa kleju w sztyfcie** w miejscu druku (klej działa tu jak **separator**, ułatwia zdjęcie). Zdejmuj część dopiero po ostygnięciu stołu. |
 | **Mata** (czarna, chropowata; Ender-3 / Pro) | IPA, bez kleju. Mata magnetyczna: po ostygnięciu zdejmij ją i lekko wygnij, część odskoczy. Mata naklejona na stałe: szpachelka pod brim, płasko i delikatnie. |
 | **Blacha sprężynowa PEI/PC** (S1, V2 Neo, V3) | IPA, bez kleju na PEI strukturalnym; na gładkim PEI cienka warstwa kleju (separator). Po ostygnięciu wygnij blachę. |
+
+**Fabryczny Ender-3 (pierwsza wersja, bez dopisków) ma matę magnetyczną**, czarną,
+chropowatą, którą da się zdjąć i wygiąć. To **nie jest PEI** (PEI to cienka powłoka na
+stalowej, sprężystej blasze; w Ender-3 dochodzi dopiero w nowszych modelach).
+
+**Jak wyjdzie lico ramy na tej macie:** bez warstw, ale z drobną, równą, matową fakturą
+(odbicie powierzchni maty). Wygląda jak fabryczny plastik z fakturą i jest równe na całym
+licu. Nie da się z tej maty dostać lustrzanej gładkości.
+
+**Opcja: szyba na gładkie, błyszczące lico.** Szyba hartowana do Ender-3 (235 × 235 mm,
+kilkadziesiąt zł) kładzie się na macie albo zamiast niej i trzyma 4 biurowymi klipsami
+do papieru (z przodu i z tyłu stołu, poza polem druku). Lico wyjdzie wtedy gładkie jak
+szkło. Uwagi:
+- szyba ma ok. 4 mm: po założeniu **wypoziomuj stół od nowa** (10.2); jeśli pokrętła
+  nie dają rady, podnieś krańcówkę osi Z o grubość szyby,
+- PETG na szybie: **zawsze klej w sztyfcie jako separator** (tabela wyżej), zdejmuj po
+  ostygnięciu,
+- **nie musisz jej kupować**, jeśli ramę będziesz malować (11.4): złącze połówek 03A/03B
+  wypada na licu i i tak trzeba je zaszpachlować, więc lico dostaje podkład i farbę,
+  które przykryją fakturę maty.
 
 ---
 
@@ -186,10 +229,15 @@ w aucie (przymiarka po wydruku nr 3).
 | **2** | `05A_pokrywa_lewa` | 1 | 4 mm | 30 % | ~5 h 20 min | ~70 g |
 | **3** | `01_wkladka_din` | 1 | 5 mm | 30 % | **~28 h** | ~325 g |
 | **4** | `05B_pokrywa_prawa` | 1 | 4 mm | 30 % | ~10 h | ~130 g |
-| **5** | `03B_rama_prawa` | 1 | 8 mm | 30 % | ~4 h 20 min | ~60 g |
-| **6** | `03A_rama_lewa` | 1 | 8 mm | 30 % | ~8 h 30 min | ~115 g |
+| **5** | `03B_rama_prawa` (profil **PETG rama gładka**, 6.1) | 1 | 8 mm | 30 % | ~7 h | ~60 g |
+| **6** | `03A_rama_lewa` (profil **PETG rama gładka**, 6.1) | 1 | 8 mm | 30 % | ~14 h | ~115 g |
 | **7** | `06_nosnik_paska` | 1 | 5 mm | 30 % | ~3 h 20 min | ~45 g |
-| | **Razem** | | | | **~60 h** | **~750 g** |
+| | **Razem** | | | | **~68 h** | **~750 g** |
+
+Czasy ramy (5 i 6) są szacunkiem dla warstwy 0,12 mm (ok. 1,6× dłużej niż przy 0,2 mm);
+dokładny czas pokaże Cura. Rama ma w plikach **0,4 mm zapasu na szlif** na bokach i u góry
+(rozdział 11.4); jeśli nie zamierzasz szlifować, nic się nie stanie, rama będzie po prostu
+o 0,8 mm szersza i 0,4 mm wyższa.
 
 **Zanim wydrukujesz duże części (nr 2–7):** sprawdź listę pomiarów
 [README → „Lista pomiarów”](README.md#lista-pomiarów--zmierz-w-paramspy). Jeśli zmieniasz
@@ -209,8 +257,8 @@ starą wersję.
    Potem `Ctrl+R` (`Arrange All Models`) rozłoży wszystko równo na stole.
 4. **Sprawdź kolor części:** żółta = OK. **Szara w paski** = część wystaje poza pole druku
    (najczęściej zła drukarka wybrana w Curze albo za szeroki brim).
-5. Wybierz profil **PETG obudowa**, ustaw `Brim Width` (i przy wydruku nr 1 `Infill Density`
-   100 %) wg tabeli z rozdziału 8.
+5. Wybierz profil **PETG obudowa** (przy ramie 03A/03B: **PETG rama gładka**, 6.1), ustaw
+   `Brim Width` (i przy wydruku nr 1 `Infill Density` 100 %) wg tabeli z rozdziału 8.
 6. Kliknij **Slice** (prawy dolny róg). Po chwili Cura pokaże **czas druku i gramy
    filamentu**.
 7. Zakładka **Preview** (u góry): suwakiem po prawej przejdź przez warstwy. Sprawdź, że:
@@ -294,7 +342,7 @@ Przerwanie i ponowny start to normalna rzecz, nie porażka. Lepiej stracić 5 mi
 | 1 (02, 04) | Nakrętka M4 wchodzi w sześciokątne gniazdo łapacza, śruba M4 przechodzi przez piastę. Tulejki 04 mają ok. **11,85 mm** długości. |
 | 2 + 4 (05A, 05B) | Złóż je **na sucho** (bez kleju) na płaskim stole: wpusty mają wejść z lekkim oporem. Za ciasno → przeszlifuj boki wpustów papierem 240. |
 | 3 (01) | Suwmiarką: tuleja ok. **181,0 × 54,0 mm** (na żeberkach 182,0 / 55,2). **Przymierz 01 w kieszeni auta** (bez wtopek i łapaczy). Szynę 05A przymierz w gnieździe w czole 01 dopiero po wtopieniu wtopki w szynę (11.2): ma zjechać z lekkim oporem. |
-| 5 + 6 (03A, 03B) | Złóż połówki na sucho: złącze jaskółczy ogon wsuwa się pionowo. Łącznie rama ma ok. **265,9 mm** szerokości. |
+| 5 + 6 (03A, 03B) | Złóż połówki na sucho: złącze jaskółczy ogon wsuwa się pionowo. Łącznie rama ma ok. **266,7 mm** szerokości i **174,4 mm** wysokości (z zapasem 0,4 mm na szlif; po szlifie ok. 265,9 × 174,0). |
 | 7 (06) | Prosty (nie wygięty w łuk), otwory na wkręty od spodu są drożne. |
 
 **Otwory za ciasne?** To normalne w druku 3D (otwory wychodzą zwykle o 0,1–0,2 mm mniejsze).
@@ -325,6 +373,65 @@ Daje mocny gwint metalowy w części z PETG. Gdzie są wtopki i jakie:
 4. Odczekaj według instrukcji kleju (pełna wytrzymałość zwykle po 24 h).
 5. Rama 03A + 03B: dodatkowo wkręt 3×10 od dołu (i opcjonalnie 3×4 od góry).
 
+### 11.4 Gładkie krawędzie ramy: szlif, podkład, malowanie
+
+Na samym druku warstwy na bokach ramy zawsze będzie trochę czuć pod palcem, nawet przy
+0,12 mm. Żeby były niewyczuwalne, trzeba je zeszlifować i przykryć podkładem. Dlatego
+pliki 03A/03B mają **0,4 mm zapasu** na zewnętrznych krawędziach (boki i góra ramy; lico
+leży na stole i nie ma warstw, dół ramy jest niewidoczny). Okno ekranu, otwór panelu,
+pokrętło, otwory i pasowania mają wymiar nominalny, ich **nie szlifujesz**.
+
+**Ważne o PETG:** szlifuje się trudniej niż PLA, bo się **mechaci** (zostają włoski)
+i **bieleje** w miejscu szlifu, szczególnie czarny. Dlatego: szlifuj **na mokro**, lekkim
+dociskiem, i planuj **malowanie** na końcu. Szlif bez malowania da jaśniejsze, matowe
+przetarcia.
+
+**Kup (market budowlany albo sklep z lakierami samochodowymi):**
+
+| Co | Po co |
+|---|---|
+| Papier wodny **180, 240, 400, 800** | Szlif na mokro (od grubego do drobnego). |
+| Twardy klocek do szlifowania (albo kawałek płaskiej deseczki) | Krawędź zostaje prosta, nie robią się „fale”. |
+| Szpachlówka wykończeniowa (akrylowa w tubce albo samochodowa 2K) | Szczelina złącza 03A/03B na licu i bokach. |
+| Podkład do tworzyw sztucznych (spray, „promotor przyczepności”) | Farba trzyma się PETG. |
+| **Podkład wypełniający** (spray, akrylowy, „filler”) | Wypełnia resztki prążków i rysy po papierze. |
+| Farba w sprayu: **czarny mat albo satyna** (akrylowa, do plastików/wnętrz auta) | Kolor końcowy; opcjonalnie lakier bezbarwny mat. |
+| Taśma malarska | Maskowanie otworów. |
+
+**Kolejno:**
+
+1. **Najpierw sklej połówki** (11.3) i odczekaj 24 h. Szlifujesz i malujesz ramę już
+   w całości.
+2. **Złącze 03A/03B:** szczelinę na licu i bokach wypełnij szpachlówką (z lekkim
+   nadmiarem), wysusz wg opakowania, zeszlifuj na płasko papierem 240 na klocku.
+3. **Boki i góra (zapas 0,4 mm):** papier **180** na klocku, na mokro (miska wody, papier
+   często płucz), ruchem wzdłuż krawędzi. Szlifuj, aż **znikną prążki warstw**. Kontroluj
+   suwmiarką: nie schodź poniżej ok. **265,9 mm** szerokości i **174,0 mm** wysokości (to
+   wymiar nominalny; zapas jest właśnie na to). Potem **240**, potem **400**, zawsze na mokro.
+4. **Fazka lica** (skośna krawędź dookoła przodu): ręcznie papierem 240 → 400, bez klocka,
+   tylko wygładzić, żeby nie zmienić jej kształtu.
+5. **Lico:** tylko zmatowić papierem **400** na mokro (faktura maty zostaje, podkład ją
+   przykryje). Na licu z szyby: też tylko zmatowić, inaczej farba odpadnie.
+6. **Włoski (mechacenie):** zbierz je papierem 400 na mokro, przy lekkim docisku;
+   pojedyncze odstające włókna obetnij ostrym nożykiem. Opłucz, wysusz, odtłuść **IPA**.
+7. **Maskowanie** taśmą malarską: boki otworu na panel przycisków (luz tylko 0,3 mm,
+   farba mogłaby go zablokować), wycięcie pokrętła, gniazda USB-C, rowek i wpusty pod
+   pokrywę, całe wnętrze ramy od tyłu. Malujesz tylko **lico, boki, górę i dół**.
+8. **Podkład do tworzyw:** 1 cienka warstwa, wg puszki (zwykle 10–15 min schnięcia).
+9. **Podkład wypełniający:** 2–3 cienkie warstwy co ok. 10 min, z odległości ok. 25 cm.
+   Po wyschnięciu (wg puszki, zwykle kilka godzin) szlif na mokro **400**. Jeśli widać
+   jeszcze prążek albo rysę: punktowo podkład i znów 400. Na koniec całość **800** na mokro.
+   **Nie przeszlifuj się do plastiku** na krawędziach; jeśli się stanie, punktowo podkład.
+10. **Farba:** 2–3 cienkie warstwy co 10 min (grube warstwy spływają i robią zacieki),
+    w ciepłym pomieszczeniu bez kurzu. Opcjonalnie lakier bezbarwny mat po ok. 1 h.
+11. Zdejmij taśmę, gdy farba jest jeszcze lekko świeża (równa krawędź). Odczekaj **24 h**
+    przed montażem ekranu, a ok. **tydzień**, zanim farba osiągnie pełną twardość (nie
+    zarysuj jej przy montażu w aucie).
+
+**Jeśli wolisz bez szlifu:** rama działa bez zmian, zapas 0,4 mm niczemu nie przeszkadza
+(dookoła ramy nic nie pasuje „na styk”). Plik bez zapasu: w katalogu `cad/headunit_mount`
+uruchom `python build.py --set sand_allow=0` i drukuj nowe `out/druk_ender3/03A…`/`03B…`.
+
 Dalej: montaż wg [README → „Montaż w aucie”](README.md#montaż-w-aucie).
 
 ---
@@ -341,6 +448,8 @@ Dalej: montaż wg [README → „Montaż w aucie”](README.md#montaż-w-aucie).
 | Warstwy przesunięte w bok („schodek”) | Luźny pasek, dysza zahaczyła o wydruk | Napnij paski (4.1), sprawdź Z Hop |
 | Dziury w ściankach, cienkie linie (niedoekstruzja) | Zapchana dysza, ślizgający się podajnik, mokry filament | Wyczyść dyszę; obejrzyj ramię podajnika (w starszych Ender-3 plastikowe ramię często pęka — wymiana na metalowe jest tania i prosta) |
 | Rozlana pierwsza warstwa („stopa słonia”), złącza za ciasne | Dysza za nisko | Poziomowanie luźniej; po druku zfazuj krawędź gratownikiem |
+| Przy szlifie PETG się mechaci, robi się biały | Tak ma PETG; za mocny docisk, szlif na sucho | Szlif na mokro, lekko; włoski papierem 400 albo nożykiem; biel przykryje podkład i farba (11.4) |
+| Szew (rząd kropek) wypadł na boku ramy | Inne ustawienie szwu | Profil **PETG rama gładka** (6.1): `Z Seam Position` = `Back` |
 | PETG wyrwał kawałek szyby | Brak kleju-separatora | Klej w sztyfcie przed każdym drukiem, zdejmuj po ostygnięciu |
 | Drukarka zatrzymuje się w połowie | Karta SD, długa nazwa pliku | Krótka nazwa (`05A.gcode`), inna karta |
 

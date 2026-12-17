@@ -349,10 +349,15 @@ def build_frame_whole(p: Params = DEFAULT) -> Part:
     y0, y1 = p.frame_y0, p.cover_back_y
     pw2 = p.pocket_w / 2
 
-    body = box(-W / 2, W / 2, y0, y1, 0, H)
-    body = fillet(body.edges().filter_by(Axis.Y), p.corner_r)
+    # obrys zewnętrzny powiększony o zapas na szlif (boki, góra, ew. dół); promień narożników
+    # rośnie o tyle samo, żeby po zeszlifowaniu zapasu wyszedł nominalny corner_r
+    sa, sb = p.sand_allow, p.sand_allow_bottom
+    body = box(-W / 2 - sa, W / 2 + sa, y0, y1, -sb, H + sa)
+    body = fillet(body.edges().filter_by(Axis.Y), p.corner_r + sa)
     front = body.faces().sort_by(Axis.Y)[0]
-    body = chamfer(front.edges(), p.front_chamfer)  # leży na stole -> fazka, nie zaokrąglenie
+    # leży na stole -> fazka, nie zaokrąglenie; powiększona o zapas, żeby płaszczyzna fazki
+    # była ta sama co bez zapasu (po szlifie boków fazka ma nominalne front_chamfer)
+    body = chamfer(front.edges(), p.front_chamfer + sa)
     try:
         back = body.faces().sort_by(Axis.Y)[-1]
         body = fillet(back.edges(), p.back_fillet)
