@@ -32,7 +32,7 @@ jw.org (:class:`JwOrg`)
 The site's own public media API (``b.jw-cdn.org/apis/pub-media/
 GETPUBMEDIALINKS``, the one the site's download buttons and tools such as
 Meeting Media Manager use) lists the MP3 files of a publication — e.g.
-``sjjm``, the songs "Śpiewajmy z radością" — per language (``P`` = Polish).
+``sjjm``, the songbook "Radośnie śpiewajmy Jehowie" — per language (``P`` = Polish).
 Only ``https`` files on jw.org's own CDN hosts are downloaded, each file's
 MD5 from the API is verified, and the files only go into the driver's own
 library (jw.org's terms allow downloading for personal use; nothing is
@@ -368,7 +368,7 @@ _PUB_RE = re.compile(r"[a-z0-9_-]{1,24}")
 _LANG_RE = re.compile(r"[A-Z]{1,4}")
 #: Publications offered in the UI (any other symbol can be typed in).
 JW_PRESETS = (
-    {"pub": "sjjm", "name": "Śpiewajmy z radością (pieśni)"},
+    {"pub": "sjjm", "name": "Radośnie śpiewajmy Jehowie (pieśni)"},
 )
 MAX_API_BYTES = 4 * 1024 * 1024
 MAX_FILE_BYTES = 300 * 1024 * 1024
