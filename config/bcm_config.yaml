@@ -224,6 +224,16 @@ dashboard:
   # pod adres BCM (DNS rebinding) i nie wyczyta tras z przeglądarki telefonu.
   # Nazwy, które mają działać mimo to, wpisz tutaj, np. ['bcm.local'].
   allowed_hosts: []
+  # Pilot WWW (src/dashboard/web_pilot.py): telefon jako pilot, touchpad
+  # i klawiatura. W telefonie w sieci auta otwórz http://10.0.0.1:5002/pilot
+  # (telefon z Android Auto jest w tej sieci), naciśnij „Pokaż kod” i wpisz
+  # PIN, który pojawi się na ekranie. Tylko sparowany telefon może sterować
+  # (token, nie sama sieć). Odłączanie: Ustawienia → „Pilot WWW”.
+  pilot:
+    enabled: true
+    devices_path: data/pilot_devices.json   # skróty tokenów, plik 0600
+    keyboard_layout: pl    # układ klawiatury X na BCM: pl (ą ć ę…) albo us
+    pointer_speed: 1.0     # czułość touchpada (0.2–5)
 display:
   # Ekran główny — WYKRYWANY SAM (src/core/display_profile.py). Ten sam kod
   # działa na dzisiejszym 7" 1024x600 i na docelowym 10,1" 1540x720, bez

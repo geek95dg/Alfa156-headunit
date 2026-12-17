@@ -60,6 +60,7 @@ from src.audio import voice_announce as _voice
 from src.audio import tts as _tts
 from src.weather.weather import valid_coords
 from src.dashboard import ui_scale as _ui_scale
+from src.dashboard import web_pilot as _web_pilot
 from src.dashboard import screen_order as _screen_order
 from src.core import display_profile as _display_profile
 from src.core import knob_panel as _knob_panel
@@ -2414,6 +2415,17 @@ _READONLY_DENIED_ENDPOINTS = frozenset({
     # the crash SMS recipients are personal data (phone numbers): kiosk only
     # in every mode (the view also refuses non-loopback clients itself)
     "api_crash_recipients_get",
+    # the pilot: its own token check (_PILOT_ENDPOINTS); the PIN is kiosk only
+    "pilot_page", "pilot_asset", "api_pilot_check", "ws_pilot_handler",
+    "api_pilot_kiosk",
+})
+#: The pilot (src/dashboard/web_pilot.py): reachable from allowed networks
+#: in readonly/tracking when dashboard.pilot.enabled — each view checks the
+#: phone's token itself (pairing start/pair need the PIN shown on the kiosk).
+#: The kiosk-only pilot routes (PIN, cancel, forget all) are NOT here.
+_PILOT_ENDPOINTS = frozenset({
+    "pilot_page", "pilot_asset", "api_pilot_pair_start", "api_pilot_pair",
+    "api_pilot_check", "api_pilot_unpair", "ws_pilot_handler",
 })
 _HOSTNAME_RE = re.compile(r"[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?")
 #: One "refused" log line per client address per this many seconds.
@@ -2546,11 +2558,16 @@ def _load_access_policy(cfg: Any) -> tuple[str, tuple, tuple]:
 
 def _access_decision(remote_addr: Any, method: str, endpoint: Optional[str],
                      mode: str, networks: tuple, host: Any = None,
-                     allowed_hosts: tuple = ()) -> Optional[tuple[str, str]]:
+                     allowed_hosts: tuple = (),
+                     pilot: bool = False) -> Optional[tuple[str, str]]:
     """None = allowed; else ``(config_key, reason)`` for the 403.
 
     ``host`` is the request's ``Host`` header (checked for remote clients
     in readonly/tracking; a missing one is refused, browsers always send it).
+    ``pilot`` (``dashboard.pilot.enabled``): the pilot's own routes
+    (:data:`_PILOT_ENDPOINTS`) pass in readonly/tracking too — AFTER the
+    network and Host checks; they authenticate the phone themselves (PIN
+    pairing + token, src/dashboard/web_pilot.py). ``none`` closes them too.
     """
     ip = _client_ip(remote_addr)
     if ip is not None and ip.is_loopback:
@@ -2569,6 +2586,8 @@ def _access_decision(remote_addr: Any, method: str, endpoint: Optional[str],
         return ("dashboard.allowed_hosts",
                 f"Host {_host_name(host)[:64]!r} is neither an IP address nor "
                 f"listed in dashboard.allowed_hosts (DNS rebinding guard)")
+    if pilot and endpoint in _PILOT_ENDPOINTS:
+        return None
     if mode == "readonly":
         if method not in _SAFE_METHODS:
             return ("dashboard.remote_access", "remote access is 'readonly': GET only")
@@ -2819,6 +2838,16 @@ class WebViewer:
 
         # Path to the web frontend files
         self._web_dir = os.path.join(os.path.dirname(__file__), "web")
+
+        # Pilot WWW (src/dashboard/web_pilot.py): the phone as remote,
+        # touchpad and keyboard. Pairing state lives for the viewer's life;
+        # the uinput device is created on the first pointer/key message.
+        self._pilot_settings = _web_pilot.load_settings(config)
+        self._pilot_pairing: Optional[_web_pilot.PilotPairing] = None
+        if self._pilot_settings["enabled"]:
+            self._pilot_pairing = _web_pilot.PilotPairing(
+                self._pilot_settings["devices_path"])
+        self._pilot_input = _web_pilot.VirtualInput()
 
         # AA touch injection (src/multimedia/aa_input.py), built on first use
         # so a dashboard without AA never starts the worker thread.
@@ -3200,6 +3229,12 @@ class WebViewer:
             # Where the car last stood (src/location/last_park.py,
             # park.last_position): Settings "Ostatni postój" and /trips.
             "last_park": _last_park_summary(_val(_last_park.TOPIC)),
+            # Pilot WWW (src/dashboard/web_pilot.py): number of paired
+            # phones and whether a PIN is being shown — NEVER the PIN (this
+            # payload is network-visible in readonly); the kiosk fetches it
+            # from the loopback-only /api/pilot/kiosk. None = pilot off.
+            "web_pilot": (self._pilot_pairing.summary()
+                          if self._pilot_pairing is not None else None),
             # Automatic brightness (src/power/brightness.py, modules.
             # auto_brightness): the Settings row "Jasność ekranu" and the
             # kiosk's dimming overlay (app.js → components/dim_overlay.js,
@@ -3913,7 +3948,8 @@ class WebViewer:
         def enforce_access_policy():
             decision = _access_decision(request.remote_addr, request.method,
                                         request.endpoint, access_mode, access_networks,
-                                        request.host, access_hosts)
+                                        request.host, access_hosts,
+                                        pilot=viewer._pilot_pairing is not None)
             if decision is None:
                 return None
             key, reason = decision
@@ -7184,6 +7220,22 @@ class WebViewer:
             resp.headers["X-Content-Type-Options"] = "nosniff"
             resp.headers["Cache-Control"] = "no-store"
             return resp
+
+        # --- Pilot WWW (src/dashboard/web_pilot.py) ---
+        def _pilot_publish(topic, value):
+            if viewer._event_bus is not None:
+                viewer._event_bus.publish(topic, value)
+
+        _web_pilot.register_routes(
+            app, sock, settings=viewer._pilot_settings,
+            pairing=viewer._pilot_pairing, vinput=viewer._pilot_input,
+            publish=_pilot_publish,
+            page_dir=os.path.join(viewer._web_dir, "pilot"),
+            is_kiosk=lambda: _kiosk_request(request.remote_addr, request.host,
+                                            request.headers.get("Origin")),
+            origin_ok=lambda: _ws_origin_allowed(request.headers.get("Origin"),
+                                                 request.host),
+            is_running=lambda: viewer._running)
 
         # --- WebSocket: real-time data stream ---
 

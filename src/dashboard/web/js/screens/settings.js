@@ -1282,6 +1282,87 @@ const Settings = {
         });
     },
 
+    // Pilot WWW (src/dashboard/web_pilot.py). data.web_pilot =
+    // PilotPairing.summary(): {devices, names, pairing, pairing_seq, locked}
+    // or null (pilot off: no row). The PIN itself is shown by
+    // components/pilot_pin.js; here only the address, the paired phones and
+    // "Odłącz wszystkie" (POST /api/pilot/kiosk/forget_all, kiosk only).
+    _pilot: { msg: "", listening: false, confirmUntil: 0 },
+
+    pilotRowKey(wp) {
+        if (!wp || typeof wp !== "object") return "null";
+        return JSON.stringify([wp.devices, wp.names, wp.locked]) + "|" + Settings._pilot.msg;
+    },
+
+    pilotRowHtml(wp, t) {
+        t = t || ((k, d) => d);
+        if (!wp || typeof wp !== "object") return "";
+        Settings._pilotLast = wp;       // the arm/confirm redraw reuses it
+        if (typeof document !== "undefined") Settings.pilotListen();
+        const esc = Settings._esc;
+        const n = Number.isInteger(wp.devices) && wp.devices >= 0 ? wp.devices : 0;
+        const names = Array.isArray(wp.names) ? wp.names.filter((x) => typeof x === "string").slice(0, 8) : [];
+        const color = n > 0 ? "#16a34a" : "var(--text-mid)";
+        const state = n > 0
+            ? t("pilot_paired", "sparowane telefony") + ": " + n
+            : t("pilot_none", "brak sparowanych telefonów");
+        const facts = names.length ? ` <span style="color:var(--text-mid)">· ${esc(names.join(", "))}</span>` : "";
+        const locked = wp.locked ? `<span style="color:#dc2626;font-weight:700">· ${esc(t("pilot_locked", "parowanie zablokowane (błędne kody)"))}</span>` : "";
+        const confirm = Date.now() < Settings._pilot.confirmUntil;
+        const btn = n > 0
+            ? `<button data-pilot-forget style="margin-left:auto;padding:4px 10px;border-radius:8px;font-size:11px;font-weight:700;background:${confirm ? "#dc2626" : "var(--card-border)"};color:${confirm ? "#fff" : "var(--text-mid)"};border:none">${esc(confirm ? t("pilot_forget_confirm", "Na pewno? Stuknij znowu") : t("pilot_forget", "Odłącz wszystkie"))}</button>` : "";
+        return `<div data-pilot-row style="display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;padding:8px 12px;border-radius:12px;background:var(--card-bg);border:1px solid var(--card-border);font-size:11px;line-height:1.3">
+            <span class="material-symbols-outlined" style="font-size:16px;color:${color}">settings_remote</span>
+            <span style="color:var(--text-dim);font-weight:700">${esc(t("pilot_title", "Pilot WWW"))}:</span>
+            <span style="color:${color};font-weight:700">${esc(state)}</span>${facts}${locked}${btn}
+            <span style="flex-basis:100%;padding-left:24px;color:var(--text-dim)">${esc(t("pilot_hint", "w telefonie (Wi-Fi auta) otwórz http://10.0.0.1:5002/pilot — przyciski, touchpad i klawiatura"))}</span>
+            <span data-pilot-msg style="flex-basis:100%;padding-left:24px;color:var(--text-dim)">${esc(Settings._pilot.msg)}</span>
+        </div>`;
+    },
+
+    async pilotForget() {
+        const t = (typeof App !== "undefined" && App.t) ? App.t.bind(App) : ((k, d) => d);
+        const pl = Settings._pilot;
+        const node = () => (typeof document !== "undefined" ? document.querySelector("[data-pilot-row]") : null);
+        if (Date.now() >= pl.confirmUntil) {
+            // First tap only arms the button (no browser dialogs in the kiosk).
+            pl.confirmUntil = Date.now() + 4000;
+            pl.msg = "";
+            const row = node();
+            if (row && row.parentNode) row.outerHTML = Settings.pilotRowHtml(Settings._pilotLast, t);
+            setTimeout(() => {
+                const r = node();
+                if (r && r.parentNode) r.outerHTML = Settings.pilotRowHtml(Settings._pilotLast, t);
+            }, 4100);
+            return;
+        }
+        pl.confirmUntil = 0;
+        try {
+            const res = await fetch("/api/pilot/kiosk/forget_all", {
+                method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+            });
+            pl.msg = res.ok ? t("pilot_forgot", "Wszystkie telefony odłączone")
+                : (res.status === 403 ? t("crash_kiosk_only", "Tylko z ekranu w aucie") : t("pilot_err", "nie udało się"));
+        } catch (e) {
+            pl.msg = t("pilot_err", "nie udało się");
+        }
+        const msgNode = typeof document !== "undefined" ? document.querySelector("[data-pilot-msg]") : null;
+        if (msgNode) msgNode.textContent = pl.msg;
+        setTimeout(() => { pl.msg = ""; }, 4000);
+    },
+
+    _pilotLast: null,
+
+    pilotListen() {
+        const pl = Settings._pilot;
+        if (pl.listening || typeof document === "undefined" || !document.addEventListener) return;
+        pl.listening = true;
+        document.addEventListener("click", (e) => {
+            const el = e.target && e.target.closest ? e.target.closest("[data-pilot-forget]") : null;
+            if (el) Settings.pilotForget();
+        });
+    },
+
     // Ostatni postój (src/location/last_park.py). data.last_park =
     // web_viewer._last_park_summary(park.last_position) or null. The kiosk
     // has no back button, so the map link is shown as text (the clickable
@@ -3630,6 +3711,8 @@ App.registerScreen("settings", (() => {
     /** The "Traccar" and "Ostatni postój" rows as drawn. */
     let _traccarKey = "null";
     let _lastParkKey = "null";
+    /** The "Pilot WWW" row as drawn. */
+    let _pilotKey = "null";
 
     /** The "Czuwanie kabiny" row as drawn (the whole summary). */
     let _cabinKey = "null";
@@ -3758,6 +3841,16 @@ App.registerScreen("settings", (() => {
                 _traccarKey = traccarKey;
                 if (data && data.traccar) Settings.traccarListen();
                 slot.innerHTML = Settings.traccarRowHtml(data && data.traccar, t);
+            }
+        }
+        const pilotKey = Settings.pilotRowKey(data && data.web_pilot);
+        if (pilotKey !== _pilotKey) {
+            const slot = document.querySelector("[data-pilot-slot]");
+            if (slot) {
+                _pilotKey = pilotKey;
+                Settings._pilotLast = (data && data.web_pilot) || null;
+                if (Settings._pilotLast) Settings.pilotListen();
+                slot.innerHTML = Settings.pilotRowHtml(Settings._pilotLast, t);
             }
         }
         const lastParkKey = JSON.stringify((data && data.last_park) || null);
@@ -4004,6 +4097,8 @@ App.registerScreen("settings", (() => {
                         <div data-traccar-slot style="display:contents">${Settings.traccarRowHtml(data && data.traccar, t)}</div>
                         <!-- Ostatni postój (BCM's own GPS): time, coordinates, map URL as text. -->
                         <div data-last-park-slot style="display:contents">${Settings.lastParkRowHtml(data && data.last_park, t)}</div>
+                        <!-- Pilot WWW: paired phones, address, "Odłącz wszystkie" (kiosk only). -->
+                        <div data-pilot-slot style="display:contents">${Settings.pilotRowHtml(data && data.web_pilot, t)}</div>
                         <!-- GPS source / fix + where to send NMEA (same slot idea). -->
                         <div data-gps-slot style="display:contents">${Settings.gpsRowHtml(data && data.gps_state, data && data.phone_tether, t)}</div>
                         <!-- Wi-Fi Hotspot / ALFA-NET network access. The live
