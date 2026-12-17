@@ -799,11 +799,37 @@ class TestConfigEndpointValidation:
         ({"aa_auto_restart": "yes"}, "aa_auto_restart"),
         ({"aa_auto_restart": 1}, "aa_auto_restart"),
         ({"theme": "modern", "brightness": 500}, "brightness"),
+        ({"a1_layout": "grid"}, "a1_layout"),
+        ({"a1_layout": ["tiles"]}, "a1_layout"),
+        ({"a1_layout": "<img>"}, "a1_layout"),
+        ({"theme": "corsa", "a1_layout": None}, "a1_layout"),
     ])
     def test_invalid_rejected_all_or_nothing(self, body, key):
         from src.dashboard.web_viewer import _validate_config_update
         updates, error = _validate_config_update(body)
         assert updates == [] and error is not None and error[0] == key
+
+    @pytest.mark.parametrize("value", ["auto", "classic", "dials", "tiles", "music"])
+    def test_a1_layout_saved_to_dashboard(self, value):
+        """Settings → "Układ A1": whitelisted, stored under display.dashboard."""
+        from src.dashboard.web_viewer import _validate_config_update
+        updates, error = _validate_config_update({"a1_layout": value})
+        assert error is None
+        assert updates == [("a1_layout", "display.dashboard.a1_layout", value)]
+
+    @pytest.mark.parametrize("stored, shown", [
+        ("tiles", "tiles"), ("music", "music"), (None, "auto"), ("kafelki", "auto"), (3, "auto"),
+    ])
+    def test_a1_layout_read_back_whitelisted(self, stored, shown):
+        """GET /api/config never echoes a hand-edited junk value."""
+        from src.dashboard.web_viewer import _ui_a1_layout
+
+        class Cfg:
+            def get(self, key, default=None):
+                assert key == "display.dashboard.a1_layout"
+                return default if stored is None else stored
+        assert _ui_a1_layout(Cfg()) == shown
+        assert _ui_a1_layout(None) == "auto"
 
     def test_non_object_body(self):
         from src.dashboard.web_viewer import _validate_config_update

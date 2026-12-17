@@ -276,6 +276,12 @@ display:
     fps: 15
     # Motyw i jasność przeniesione z config/local.yaml auta (23.11).
     theme: autodelta
+    # a1_layout — układ ekranu głównego A1, niezależny od motywu:
+    #   auto (domyślny układ motywu: cannocchiale/studio = kafelki,
+    #   corsa = muzyka, pozostałe = klasyczny), classic, dials (tarcze),
+    #   tiles (kafelki), music (duża okładka + pasek parametrów).
+    # Ustawienia → Motyw → „Układ A1” zapisuje go do config/local.yaml.
+    a1_layout: auto
     brightness: 62
     # ui_scale — skala interfejsu 0.8–1.5 (1.0 = 100 %). Nie ustawiona =
     # domyślna profilu ekranu (7": 1.0, 10,1": 1.1 — większe przyciski).

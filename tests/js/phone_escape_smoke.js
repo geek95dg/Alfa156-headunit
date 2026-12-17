@@ -194,10 +194,11 @@ for (const [input, want] of NUMBERS) {
     const MEDIA_HANDLERS = [
         /^MediaPlayer\.cmd\('[a-z]+', event\)$/, /^MediaPlayer\.toggleMute\(event\)$/,
         /^MediaPlayer\.setVolume\(this\.value, event\)$/,
-        // the A1 card's spectrum band opens the Audio screen
-        /^App\.navigateTo\('audio'\)$/,
+        // the A1 card's spectrum band opens the Audio screen, the track
+        // itself (art / title) Android Auto
+        /^App\.navigateTo\('audio'\)$/, /^App\.navigateTo\('a2'\)$/,
     ];
-    for (const fn of ["renderHeritage", "renderModern", "renderAutodelta"]) {
+    for (const fn of ["renderHeritage", "renderModern", "renderAutodelta", "renderA1c"]) {
         html = MediaPlayer[fn]({ bt_media_title: EVIL_NAME, bt_media_artist: '"><script>x</script>',
                                  audio_volume: '50" onfocus="alert(5)' });
         tags = assertInert(html, MEDIA_HANDLERS, "media " + fn);

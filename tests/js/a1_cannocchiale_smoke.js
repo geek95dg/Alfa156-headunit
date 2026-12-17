@@ -19,8 +19,10 @@
 //    amber below 11,8 V, "—" without a value, "." in English;
 //  - render + apply on stub elements: texts, needle rotation, the active
 //    zone lit, data-level / data-state;
-//  - screens/main.js dispatch: cannocchiale / corsa → this layout, studio
-//    → A1Tiles, heritage / modern / autodelta → the classic A1;
+//  - screens/main.js dispatch by Settings → "Układ A1" (a1_layout):
+//    auto = cannocchiale / studio → A1Tiles, corsa → A1Music, heritage /
+//    modern / autodelta → the classic A1; dials / tiles / music / classic
+//    force that layout in any theme; an unknown value reads as auto;
 //  - MediaPlayer.progress(): ms → "1:24", carried on by the clock while
 //    playing, frozen while paused, hidden without a duration.
 // Plain node + assert. Prints "ok" on success.
@@ -37,6 +39,7 @@ const WEB = path.join(__dirname, "..", "..", "src", "dashboard", "web", "js");
 const screens = {};
 const els = {};
 let lang = "pl";
+const cfg = {};
 function el(id) {
     if (!els[id]) {
         const attrs = {};
@@ -59,7 +62,7 @@ function screen() {
 const sandbox = {
     console, Math, Number, Array, Object, String, JSON, Date, setTimeout, clearTimeout,
     App: { registerScreen(name, impl) { screens[name] = impl; }, navigateTo() {},
-           t: (k, d) => d, getLang: () => lang },
+           t: (k, d) => d, getLang: () => lang, getConfig: () => cfg },
     AppBar: { render: () => "" },
     NavBar: { render: () => "" },
     document: { getElementById: (id) => (/^(a1-|media-)/.test(id) ? el(id) : null), activeElement: null },
@@ -70,10 +73,10 @@ vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(path.join(WEB, "components", "media-player.js"), "utf8"), sandbox,
                 { filename: "media-player.js" });
 vm.runInContext("this.MediaPlayer = MediaPlayer;", sandbox);
-for (const f of ["a1_cannocchiale.js", "a1_tiles.js", "main.js"]) {
+for (const f of ["a1_cannocchiale.js", "a1_tiles.js", "a1_music.js", "main.js"]) {
     vm.runInContext(fs.readFileSync(path.join(WEB, "screens", f), "utf8"), sandbox, { filename: f });
 }
-vm.runInContext("this.A1Cannocchiale = A1Cannocchiale; this.A1Tiles = A1Tiles;", sandbox);
+vm.runInContext("this.A1Cannocchiale = A1Cannocchiale; this.A1Tiles = A1Tiles; this.A1Music = A1Music;", sandbox);
 const A1 = sandbox.A1Cannocchiale;
 const G = A1._gauges;
 const view = G.view;
@@ -258,22 +261,46 @@ assert.ok(!card.includes("<img") && card.includes("&lt;img") && card.includes("a
 
 // ── main.js dispatch ─────────────────────────────────────────────────────
 const MAIN = screens.a1;
-same(MAIN.skins, ["cannocchiale", "corsa", "studio"]);
+same(MAIN.skins, ["cannocchiale", "studio", "corsa"]);
 const h2 = screen();
-for (const skin of ["cannocchiale", "corsa"]) {
-    MAIN.render(h2, skin, {});
-    assert.ok(h2.innerHTML.includes('data-a1-layout="cannocchiale"'), skin);
-    MAIN.update({ a1_gauges: { fuel: F(50), coolant: C(90) } }, skin);
-    MAIN.unmount();
+const ALL = ["heritage", "modern", "autodelta", "cannocchiale", "studio", "corsa"];
+const AUTO = { cannocchiale: "tiles", studio: "tiles", corsa: "music" };
+const MARK = { dials: 'data-a1-layout="cannocchiale"', tiles: 'data-a1-layout="tiles"',
+               music: 'data-a1-layout="music"' };
+// Pure choice: the setting wins, "auto" / missing / junk = the theme's default.
+for (const th of ALL) {
+    for (const v of [undefined, "auto", "<img>", "constructor", "__proto__"]) {
+        assert.strictEqual(MAIN.layoutFor(th, v), AUTO[th] || "classic", th + " " + v);
+    }
+    for (const v of ["classic", "dials", "tiles", "music"]) assert.strictEqual(MAIN.layoutFor(th, v), v);
 }
-MAIN.render(h2, "studio", {});
-assert.ok(h2.innerHTML.includes('data-a1-layout="tiles"'), "studio → tiles");
-MAIN.unmount();
-for (const th of ["heritage", "modern", "autodelta"]) {
-    MAIN.render(h2, th, {});
-    assert.ok(!h2.innerHTML.includes("data-a1-layout"), th + " keeps the classic A1");
-    assert.ok(h2.innerHTML.includes('id="spectrum-canvas"'), th);
-    MAIN.unmount();
+for (const setting of [undefined, "auto", "classic", "dials", "tiles", "music"]) {
+    cfg.a1_layout = setting;
+    for (const th of ALL) {
+        const want = setting && setting !== "auto" ? setting : (AUTO[th] || "classic");
+        MAIN.render(h2, th, {});
+        if (want === "classic") {
+            assert.ok(!h2.innerHTML.includes("data-a1-layout"), th + " classic");
+            assert.ok(h2.innerHTML.includes('id="spectrum-canvas"'), th);
+        } else {
+            assert.ok(h2.innerHTML.includes(MARK[want]), `${th} / ${setting} → ${want}`);
+        }
+        MAIN.update({ a1_gauges: { fuel: F(50), coolant: C(90) } }, th);
+        MAIN.unmount();
+    }
 }
+delete cfg.a1_layout;
+
+// ── A1Music ──────────────────────────────────────────────────────────────
+const MU = sandbox.A1Music;
+same(MU.CELLS.map((c) => [c.id, c.go]), [["fuel", "a3"], ["coolant", "a5"], ["outside", "a4"], ["batt", "a5"], ["trip", "a3"]]);
+const mh = MU.html({ bt_media_title: "<img src=x onerror=alert(1)>", bt_media_artist: "a&b" });
+assert.ok(!mh.includes("<img") && mh.includes("&lt;img") && mh.includes("a&amp;b"), "AVRCP text escaped");
+// The cover and the title open Android Auto; only the spectrum and the EQ
+// button open Audio.
+assert.ok(/class="a1u-cover"[^>]*onclick="App\.navigateTo\('a2'\)"/.test(mh), "cover → a2");
+assert.ok(/class="a1u-meta"[^>]*onclick="App\.navigateTo\('a2'\)"/.test(mh), "title → a2");
+assert.ok(/id="spectrum-canvas"[^>]*onclick="App\.navigateTo\('audio'\)"/.test(mh), "spectrum → audio");
+assert.strictEqual((mh.match(/navigateTo\('audio'\)/g) || []).length, 2, "spectrum + EQ button only");
 
 process.stdout.write("ok\n");

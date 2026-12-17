@@ -3362,6 +3362,20 @@ const Settings = {
         } catch (e) {}
     },
 
+    /** Settings → Motyw → "Układ A1": the main screen's layout, saved to
+     *  display.dashboard.a1_layout (the server whitelists the value, see
+     *  web_viewer._CONFIG_A1_LAYOUTS). The tile is re-highlighted from
+     *  App.getConfig(), so the accepted value is copied there too; A1
+     *  picks it up on its next render (screens/main.js). */
+    async setA1Layout(value) {
+        const body = { a1_layout: value };
+        try {
+            const res = await fetch("/api/config", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify(body) });
+            if (res && res.ok) Object.assign(App.getConfig(), body);
+            App.navigateTo("settings");
+        } catch (e) {}
+    },
+
     async btMakeDiscoverable() {
         try {
             await fetch("/bt/discoverable", { method: "POST" });
@@ -3908,6 +3922,13 @@ App.registerScreen("settings", (() => {
                                 ${UI_SCALE_STEPS.map((v) => _uiScaleBtn(v, App.getUiScale ? App.getUiScale() : 1)).join("")}
                             </div>
                             <p class="text-xs mt-2" style="color:#f87171" data-ui-scale-note role="status"></p>
+                            <!-- Układ A1 (display.dashboard.a1_layout): the
+                                 main screen's layout, independent of the
+                                 theme; Auto = the theme's own default. -->
+                            <p class="text-[10px] font-bold uppercase tracking-wider mt-3 mb-2" style="color:var(--text-dim)">${t("a1_layout", "Układ A1")}</p>
+                            <div class="flex flex-wrap gap-2" data-a1-layout-row>
+                                ${A1_LAYOUTS.map(([v, k, d]) => _a1LayoutBtn(v, t(k, d), (config && config.a1_layout) || "auto")).join("")}
+                            </div>
                         </div>
                         <!-- Ekran (display.profile): detected / forced main
                              screen, Auto / 7" / 10,1", restore the screen's
@@ -4374,6 +4395,24 @@ App.registerScreen("settings", (() => {
             : `background:var(--card-bg);color:var(--text-mid);border:1px solid var(--card-border)`;
         // v is one of the constants above — a plain number in the markup.
         return `<button class="px-3 py-2 rounded-lg text-xs font-bold hover:opacity-80" style="${style}" data-ui-scale="${v}" onclick="App.setUiScale(${v})">${Math.round(v * 100)}%</button>`;
+    }
+    // Settings → Motyw → "Układ A1" choices: [value, i18n key, fallback].
+    // Same list as web_viewer._CONFIG_A1_LAYOUTS.
+    const A1_LAYOUTS = [
+        ["auto", "a1_layout_auto", "Auto"],
+        ["classic", "a1_layout_classic", "Klasyczny"],
+        ["dials", "a1_layout_dials", "Tarcze"],
+        ["tiles", "a1_layout_tiles", "Kafelki"],
+        ["music", "a1_layout_music", "Muzyka"],
+    ];
+    function _a1LayoutBtn(v, label, current) {
+        const isActive = v === current;
+        const style = isActive
+            ? `background:var(--color-primary);color:#fff;border:1px solid var(--color-primary)`
+            : `background:var(--card-bg);color:var(--text-mid);border:1px solid var(--card-border)`;
+        // v is one of the constants above; the label is an i18n string.
+        const safe = String(label).replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
+        return `<button type="button" class="px-3 py-2 rounded-lg text-xs font-bold hover:opacity-80" style="${style}" data-a1-layout-btn="${v}" aria-pressed="${isActive}" onclick="Settings.setA1Layout('${v}')">${safe}</button>`;
     }
     function _langBtn(v, label, current) {
         const isActive = v === current;

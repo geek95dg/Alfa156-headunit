@@ -189,6 +189,21 @@ _AA_FALLBACK_CANVAS = (1024, 600)
 # The last three are skins: new layouts on a base palette (themes.SKIN_BASE).
 _CONFIG_THEMES = ("heritage", "modern", "autodelta", "cannocchiale", "studio", "corsa")
 _CONFIG_SPEED_UNITS = ("km/h", "mph")
+# Settings → Motyw → "Układ A1": the main screen's layout, independent of
+# the theme. "auto" = the theme's own default (screens/main.js A1_AUTO);
+# classic = media card + side gauges, dials = two big dials (A1
+# "Cannocchiale"), tiles = tile board, music = big cover + vitals strip.
+_CONFIG_A1_LAYOUTS = ("auto", "classic", "dials", "tiles", "music")
+
+
+def _ui_a1_layout(cfg: Any) -> str:
+    """The A1 layout (``display.dashboard.a1_layout``), whitelisted the same
+    way as the theme: anything unknown in local.yaml reads as "auto"."""
+    try:
+        value = cfg.get("display.dashboard.a1_layout", "auto") if cfg is not None else None
+    except Exception:
+        value = None
+    return value if value in _CONFIG_A1_LAYOUTS else "auto"
 
 
 def _ui_theme(cfg: Any) -> str:
@@ -205,6 +220,7 @@ _CONFIG_TEMP_UNITS = ("C", "F")
 # request key → config dot-path, in the order they are applied
 _CONFIG_FIELDS = (
     ("theme", "display.dashboard.theme"),
+    ("a1_layout", "display.dashboard.a1_layout"),
     ("language", "language"),
     ("speed_unit", "units.speed"),
     ("temp_unit", "units.temperature"),
@@ -371,6 +387,9 @@ def _validate_config_update(data: Any) -> tuple[list[tuple[str, str, Any]], Opti
         if key == "theme":
             if value not in _CONFIG_THEMES:
                 return [], (key, f"theme must be one of {list(_CONFIG_THEMES)}")
+        elif key == "a1_layout":
+            if not isinstance(value, str) or value not in _CONFIG_A1_LAYOUTS:
+                return [], (key, f"a1_layout must be one of {list(_CONFIG_A1_LAYOUTS)}")
         elif key == "language":
             languages = _available_languages()
             if value not in languages:
@@ -3971,6 +3990,7 @@ class WebViewer:
                 return jsonify({})
             return jsonify({
                 "theme": _ui_theme(cfg),
+                "a1_layout": _ui_a1_layout(cfg),
                 "language": cfg.get("language", "pl"),
                 "speed_unit": cfg.get("units.speed", "km/h"),
                 "temp_unit": cfg.get("units.temperature", "C"),

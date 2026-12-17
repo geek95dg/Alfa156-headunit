@@ -12,32 +12,50 @@
  */
 
 App.registerScreen("a1", (() => {
-    // Skins with their own A1 layout (app.js passes the skin name instead of
-    // the base theme only for skins listed here):
-    //   - cannocchiale / corsa → screens/a1_cannocchiale.js (two dials);
-    //   - studio → screens/a1_tiles.js (tile board).
-    // heritage / modern / autodelta keep the classic layout below. The
-    // spectrum loop stays here: every layout that has a #spectrum-canvas
-    // gets it drawn by the same _spectrum.
-    const SKIN_LAYOUTS = {
-        cannocchiale: () => (typeof A1Cannocchiale !== "undefined" ? A1Cannocchiale : null),
-        corsa: () => (typeof A1Cannocchiale !== "undefined" ? A1Cannocchiale : null),
-        studio: () => (typeof A1Tiles !== "undefined" ? A1Tiles : null),
+    // A1 layouts. Which one is on screen is Settings → Motyw → "Układ A1"
+    // (display.dashboard.a1_layout, App.getConfig().a1_layout), independent
+    // of the theme; "auto" (or nothing saved) = the theme's default below:
+    //   - dials → screens/a1_cannocchiale.js (two big dials);
+    //   - tiles → screens/a1_tiles.js (tile board);
+    //   - music → screens/a1_music.js (big cover + vitals strip);
+    //   - classic → the media card + side gauges below.
+    // The spectrum loop stays here: every layout that has a
+    // #spectrum-canvas gets it drawn by the same _spectrum.
+    const LAYOUTS = {
+        dials: () => (typeof A1Cannocchiale !== "undefined" ? A1Cannocchiale : null),
+        tiles: () => (typeof A1Tiles !== "undefined" ? A1Tiles : null),
+        music: () => (typeof A1Music !== "undefined" ? A1Music : null),
     };
+    // "auto": the dark skins get the new layouts (cannocchiale = amber tile
+    // board, corsa = music first), studio the light tiles; the three base
+    // themes keep the classic A1.
+    const A1_AUTO = { cannocchiale: "tiles", studio: "tiles", corsa: "music" };
+    // app.js passes the skin name (not its base) only for skins listed in
+    // ``skins``; the base themes arrive as themselves anyway.
+    const SKINS = ["cannocchiale", "studio", "corsa"];
+    /** The layout name for a theme + the saved setting (pure). */
+    function layoutFor(theme, setting) {
+        if (setting === "classic" || Object.prototype.hasOwnProperty.call(LAYOUTS, setting)) return setting;
+        return A1_AUTO[theme] || "classic";
+    }
     // The layout module currently on screen (null = classic).
     let _layout = null;
     const _base = (theme) => (typeof App !== "undefined" && App.getBaseTheme ? App.getBaseTheme() : theme);
+    const _setting = () => {
+        const cfg = typeof App !== "undefined" && App.getConfig ? App.getConfig() : null;
+        return cfg ? cfg.a1_layout : undefined;
+    };
 
     function render(container, theme, data) {
-        const pick = SKIN_LAYOUTS[theme];
+        const name = layoutFor(theme, _setting());
+        const pick = LAYOUTS[name];
         _layout = pick ? pick() : null;
         if (_layout) {
             _layout.render(container, theme, data);
             return;
         }
-        // A skin without its own module (or a missing script) falls back
-        // to the classic A1 of its base palette.
-        const base = SKIN_LAYOUTS[theme] ? _base(theme) : theme;
+        // Classic (or a missing script): the classic A1 of the base palette.
+        const base = SKINS.includes(theme) ? _base(theme) : theme;
         if (base === "modern") container.innerHTML = _renderModern(data);
         else if (base === "autodelta") container.innerHTML = _renderAutodelta(data);
         else container.innerHTML = _renderHeritage(data);
@@ -72,8 +90,9 @@ App.registerScreen("a1", (() => {
         // strip moves smoothly at the display rate instead of jumping.
         _spectrum.setTarget(data.audio_spectrum);
 
-        // Side gauges (fuel / engine temperature), drawn in the theme's style.
-        _gauges.apply(data, theme);
+        // Side gauges (fuel / engine temperature), drawn in the theme's style
+        // (a skin on the classic layout draws with its base palette).
+        _gauges.apply(data, SKINS.includes(theme) ? _base(theme) : theme);
     }
 
     function unmount() {
@@ -749,5 +768,5 @@ App.registerScreen("a1", (() => {
                                                    peak: peak.slice(), running: !!raf }) };
     })();
 
-    return { render, update, unmount, _spectrum, _gauges, skins: Object.keys(SKIN_LAYOUTS) };
+    return { render, update, unmount, _spectrum, _gauges, layoutFor, skins: SKINS };
 })());

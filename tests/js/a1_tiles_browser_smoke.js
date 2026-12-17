@@ -1,5 +1,5 @@
 // Headless-Chromium check of A1 "Plansza kafelków" (screens/a1_tiles.js,
-// skin studio; docs/design/a1/PROPOZYCJE.md concept 3) on the real
+// skins studio + cannocchiale; docs/design/a1/PROPOZYCJE.md concept 3) on the real
 // dashboard, for tests/test_frontend_gestures.py. Needs the `playwright`
 // package and its Chromium; without either it prints "SKIP: <reason>" and
 // exits 0. Nothing leaves the process (requests answered here, the data
@@ -179,15 +179,17 @@ async function check(page) {
     });
 }
 
-async function run(browser, W, H, scale, shotDir) {
+// The skins whose "auto" A1 layout is the tile board, with their base:
+// studio (light) and cannocchiale (dark, amber hero).
+async function run(browser, skin, baseTheme, W, H, scale, shotDir) {
     const errors = [];
-    const { ctx, page } = await open(browser, "studio", errors, W, H, scale, "#a1t-fuel");
-    const tag = `studio ${W}x${H} @${scale}`;
+    const { ctx, page } = await open(browser, skin, errors, W, H, scale, "#a1t-fuel");
+    const tag = `${skin} ${W}x${H} @${scale}`;
     const shot = async (name) => {
-        if (shotDir) await page.screenshot({ path: path.join(shotDir, `a1_studio_${W}x${H}_${scale}_${name}.png`) });
+        if (shotDir) await page.screenshot({ path: path.join(shotDir, `a1_${skin}_${W}x${H}_${scale}_${name}.png`) });
     };
     const base = await page.evaluate(() => [document.body.dataset.theme, document.body.dataset.skin]);
-    if (base[0] !== "modern" || base[1] !== "studio") fail(`${tag}: body theme/skin ${base}`);
+    if (base[0] !== baseTheme || base[1] !== skin) fail(`${tag}: body theme/skin ${base}`);
     await push(page, { a1_gauges: { fuel: { source: "none" }, coolant: { source: "none" } } });
     await page.waitForTimeout(80);
     let r = await check(page);
@@ -207,11 +209,11 @@ async function run(browser, W, H, scale, shotDir) {
     }
 
     // Back to the base theme: the classic A1 again.
-    await page.evaluate(() => App.setTheme("modern"));
+    await page.evaluate((t) => App.setTheme(t), baseTheme);
     await page.waitForTimeout(150);
     const classic = await page.evaluate(() => !document.querySelector("main.a1t")
         && !!document.getElementById("a1-fuel-gauge"));
-    if (!classic) fail(`${tag}: modern did not bring back the classic A1`);
+    if (!classic) fail(`${tag}: ${baseTheme} did not bring back the classic A1`);
 
     if (errors.length) fail(`${tag}: page errors: ${errors.join("; ")}`);
     await ctx.close();
@@ -229,7 +231,9 @@ async function run(browser, W, H, scale, shotDir) {
     if (shotDir) fs.mkdirSync(shotDir, { recursive: true });
     try {
         for (const [W, H, scale] of [[1024, 600, 1], [1024, 600, 1.15], [1540, 720, 1.1], [1540, 720, 1.4]]) {
-            await run(browser, W, H, scale, shotDir);
+            for (const [skin, baseTheme] of [["studio", "modern"], ["cannocchiale", "heritage"]]) {
+                await run(browser, skin, baseTheme, W, H, scale, shotDir);
+            }
         }
     } finally {
         await browser.close();
