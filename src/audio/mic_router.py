@@ -32,6 +32,16 @@ c) optional echo cancellation (``audio.mic_echo_cancel: true``, or ``auto``
    with libpipewire-module-echo-cancel, exactly like the EQ child. Any failure
    falls back to the raw mic with one ERROR in the log. Off by default.
 
+d) ALSA capture setup of the mic's own card (``audio.mic_capture_*``,
+   on by default): many USB cards come up recording the wrong input or at
+   a whisper. The Creative SB1560 (X-Fi Surround 5.1 Pro) has a "PCM
+   Capture Source" switch (Mic / Line / IEC958 In / What U Hear), a quiet
+   default mic level, and a "Mic" PLAYBACK control that monitors the mic
+   into the speakers (echo straight back into the assistant). Once per mic
+   the router selects ``Mic``, sets the capture level, optionally the mic
+   boost, and mutes the monitoring — each control best-effort with amixer
+   (a card without it is simply skipped), see :func:`mic_capture_settings`.
+
 A watchdog re-checks every 10 s: default source drifted (WirePlumber or a
 user changed it), mic unplugged (-> silent mode) or plugged back (-> mic).
 It publishes ``audio.mic_state`` ``{state: ok|none|error, source, aec}`` and
@@ -126,6 +136,64 @@ CMD_TIMEOUT_S = 8.0
 _SAFE_NODE_NAME = re.compile(r"^[A-Za-z0-9_.:+@-]{1,200}$")
 
 _MAX_PATTERN_LEN = 200
+
+
+# ALSA capture setup of the mic card (see d) in the module docstring).
+#: Enum controls that pick what the card records, tried in this order; the
+#: first one amixer accepts wins.
+CAPTURE_SOURCE_CONTROLS = ("PCM Capture Source", "Capture Source", "Input Source")
+DEFAULT_CAPTURE_SOURCE = "Mic"
+#: Capture level in % ("Mic" capture and "Capture"); the JVC/Pioneer-style
+#: electret mics made for a car radio are quiet on a PC mic input.
+DEFAULT_CAPTURE_LEVEL = 85
+#: Mixer item / control values handed to amixer: printable, no quotes.
+_SAFE_MIXER_VALUE = re.compile(r"^[A-Za-z0-9 _.+-]{1,40}$")
+
+
+def _pct(value: Any, default: Optional[int]) -> Optional[int]:
+    """0..100 from config; None = leave the control alone."""
+    if value is None or value == "" or value is False:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return default
+    return max(0, min(100, int(value)))
+
+
+def mic_capture_settings(config: Any) -> dict[str, Any]:
+    """``audio.mic_capture_*`` → what to set on the mic card.
+
+    * ``audio.mic_capture_source`` (default "Mic"; '' = do not touch);
+    * ``audio.mic_capture_level`` % (default 85; '' / null = do not touch);
+    * ``audio.mic_boost`` % of "Mic Boost" (default: not touched);
+    * ``audio.mic_monitor_mute`` (default true): mute the mic's PLAYBACK
+      path, so the car does not play the mic back into itself.
+    """
+    get = config.get if config is not None and callable(getattr(config, "get", None)) \
+        else (lambda k, d=None: d)
+    src = get("audio.mic_capture_source", DEFAULT_CAPTURE_SOURCE)
+    src = str(src).strip() if isinstance(src, str) else ""
+    if src and not _SAFE_MIXER_VALUE.match(src):
+        log.warning("audio.mic_capture_source=%r refused (letters, digits, space . _ + -)", src)
+        src = ""
+    return {
+        "source": src,
+        "level": _pct(get("audio.mic_capture_level", DEFAULT_CAPTURE_LEVEL), DEFAULT_CAPTURE_LEVEL),
+        "boost": _pct(get("audio.mic_boost", None), None),
+        "monitor_mute": bool(get("audio.mic_monitor_mute", True)),
+    }
+
+
+def _alsa_card_of(props: dict) -> Optional[str]:
+    """ALSA card index of a node ("2"), or None when it is not an ALSA node."""
+    for key in ("alsa.card", "api.alsa.card"):
+        v = props.get(key)
+        if isinstance(v, bool):
+            continue
+        if isinstance(v, int) and v >= 0:
+            return str(v)
+        if isinstance(v, str) and v.strip().isdigit():
+            return v.strip()
+    return None
 
 
 def _as_int(value: Any) -> Optional[int]:
@@ -470,6 +538,10 @@ class MicRouter:
         self._pattern = str(get("audio.mic_phone", "") or "").strip()[:_MAX_PATTERN_LEN]
         self._aec_mode = aec_mode(get("audio.mic_echo_cancel", False))
         self._disable_unused = bool(get("audio.mic_disable_unused_inputs", True))
+        self._capture = mic_capture_settings(config)
+        # (card, mic node name) whose capture controls were already set: once
+        # per mic; cleared when the mic is gone, so a replug sets them again.
+        self._capture_done: set[tuple[str, str]] = set()
 
         # _lock: one routing pass at a time (tick() holds it for the whole
         # pass, which can take seconds when PipeWire is slow). stop() never
@@ -626,6 +698,7 @@ class MicRouter:
 
     def _route_none(self, graph: PwGraph, out_dev: Optional[int]) -> None:
         self._stop_aec(restore_eq=True)
+        self._capture_done.clear()
         if self._pattern:
             self._warn_once(f"nomic:{self._pattern}",
                             f"Mic router: no input matches audio.mic_phone={self._pattern!r} "
@@ -653,6 +726,8 @@ class MicRouter:
                 and mic_dev != out_dev and self._output_ready():
             self._make_output_only(graph, out_dev, mic)
 
+        self._apply_capture(graph, mic_id)
+
         source = mic
         aec = False
         if self._aec_wanted() and out_sink and _SAFE_NODE_NAME.match(mic) \
@@ -668,6 +743,44 @@ class MicRouter:
             self._publish("error", source, aec)
 
     # ── steps ─────────────────────────────────────────────────────────────
+
+    def _apply_capture(self, graph: PwGraph, mic_id: int) -> None:
+        """Set the mic card's ALSA capture controls once per mic (module
+        docstring, d). Best-effort: a control the card lacks is skipped at
+        debug level; nothing here changes the routing."""
+        props = graph.nodes.get(mic_id) or {}
+        card = _alsa_card_of(props)
+        mic = graph.node_name(mic_id)
+        if card is None or not mic or (card, mic) in self._capture_done:
+            return
+        self._capture_done.add((card, mic))
+        cfg = self._capture
+        base = ["amixer", "-q", "-c", card, "sset"]
+        done: list[str] = []
+
+        def mixer(*args: str) -> bool:
+            rc, _, err = self._run(base + list(args), timeout=CMD_TIMEOUT_S)
+            if rc != 0:
+                log.debug("amixer -c %s sset %s: %s", card, " ".join(args), err.strip())
+            return rc == 0
+
+        if cfg["source"]:
+            for ctl in CAPTURE_SOURCE_CONTROLS:
+                if mixer(ctl, cfg["source"]):
+                    done.append(f"{ctl}={cfg['source']}")
+                    break
+        if cfg["level"] is not None:
+            for ctl in ("Mic", "Capture"):
+                if mixer(ctl, "capture", f"{cfg['level']}%", "cap"):
+                    done.append(f"{ctl} capture {cfg['level']}%")
+        if cfg["boost"] is not None and mixer("Mic Boost", f"{cfg['boost']}%"):
+            done.append(f"Mic Boost {cfg['boost']}%")
+        if cfg["monitor_mute"] and mixer("Mic", "playback", "0%", "mute"):
+            done.append("Mic monitor muted")
+        if done:
+            log.info("Mic capture setup on card %s (%s): %s", card, mic, ", ".join(done))
+        else:
+            log.info("Mic capture setup on card %s (%s): no matching ALSA controls", card, mic)
 
     def _ensure_default(self, graph: PwGraph, name: str) -> bool:
         """Make ``name`` the default source (re-assert after drift)."""
