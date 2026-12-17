@@ -53,6 +53,7 @@ from src.safety import parking_guard as _parking_guard
 from src.sensors import phone_sensors as _phone_sensors
 from src.trip import fuel_log as _fuel_log
 from src.trip import trip_history as _trip_history
+from src.trip import place_names as _place_names
 from src.vehicle import coolant_gauge as _coolant_gauge
 from src.vehicle import fuel_sender as _fuel_sender
 from src.network._proc import clean_error
@@ -2848,6 +2849,8 @@ class WebViewer:
             self._pilot_pairing = _web_pilot.PilotPairing(
                 self._pilot_settings["devices_path"])
         self._pilot_input = _web_pilot.VirtualInput()
+        # Trip history addresses (src/trip/place_names.py), built with the app.
+        self._place_names = None
 
         # AA touch injection (src/multimedia/aa_input.py), built on first use
         # so a dashboard without AA never starts the worker thread.
@@ -7164,7 +7167,13 @@ class WebViewer:
             # the tracker lock, which fuel.stats() takes itself).
             return fuel.list_refuels(_fuel_log.MAX_LIST_LIMIT), fuel.stats()
 
-        history = _trip_history.TripHistory(viewer._tracker, _history_fuel)
+        # Street addresses of the places (trip_history.addresses, opt-in:
+        # src/trip/place_names.py sends place centres to ORS once each).
+        if viewer._place_names is None:
+            viewer._place_names = _place_names.from_config(viewer._config)
+        history = _trip_history.TripHistory(
+            viewer._tracker, _history_fuel,
+            address=viewer._place_names.lookup if viewer._place_names is not None else None)
 
         def _history_reply(compute):
             try:
