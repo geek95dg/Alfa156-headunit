@@ -1522,6 +1522,24 @@ class TestDspApi:
         assert res.status_code == 400 and res.get_json()["fields"] == fields
         assert env.pw.dsp_settings == before
 
+    def test_eq_reserve_round_trip(self, env):
+        """Audio → Głośność → "Zapas na korektor" (whole dB 0..12)."""
+        body = env.client.get("/api/audio/dsp").get_json()
+        assert body["eq_headroom_db"] == 0 and body["eq_headroom_max"] == 12
+        res = env.client.post("/api/audio/dsp", json={"eq_headroom_db": 6})
+        assert res.status_code == 200 and res.get_json()["ok"] is True
+        assert env.pw.eq_reserve_db == 6.0
+        assert env.client.get("/api/audio/dsp").get_json()["eq_headroom_db"] == 6
+        env.client.post("/api/audio/dsp", json={"eq_headroom_db": 0})
+        assert env.pw.eq_reserve_db == 0.0
+
+    @pytest.mark.parametrize("bad", [True, "6", None, -1, 13, 2.5, [6], {"x": 1}])
+    def test_eq_reserve_rejects_garbage(self, env, bad):
+        before = env.pw.eq_reserve_db
+        res = env.client.post("/api/audio/dsp", json={"eq_headroom_db": bad, "loudness": 1})
+        assert res.status_code == 400 and res.get_json()["fields"] == ["eq_headroom_db"]
+        assert env.pw.eq_reserve_db == before
+
     def test_post_reset(self, env):
         env.client.post("/api/audio/dsp", json={"dta_position": "driver",
                                                 "dta_gains": {"driver": {"fl": -4}}})

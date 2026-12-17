@@ -65,7 +65,7 @@ from src.audio.audio_state import (
     BALANCE_MAX, BALANCE_MIN, DEFAULT_REAR_DELAY_MS, DEFAULT_REAR_WIDTH, EQ_BANDS,
     FADER_MAX, FADER_MIN, REAR_DELAY_MAX_MS, REAR_DELAY_MIN_MS, REAR_SHELF_FREQ_HZ,
     REAR_WIDTH_MAX, REAR_WIDTH_MIN, TONE_MAX, TONE_MIN, clamp_float, clamp_int,
-    compute_startup_volume, default_startup_volume, effective_output_mode,
+    compute_startup_volume, default_startup_volume, effective_output_mode, eq_reserve_key,
     fader_balance_gains,
     load_dsp_settings, output_mode_changes, output_profile, parse_dsp_changes,
     rear_matrix_params, valid_output_mode, valid_rear_mode, validate_custom_gains,
@@ -3401,6 +3401,42 @@ class PipeWireController:
         for key in changed:
             self._persist(key, copy.deepcopy(new[key]))
         log.info("DSP settings changed: %s", ", ".join(changed) or "nothing")
+        return True
+
+    @property
+    def eq_reserve_db(self) -> float:
+        """The active output mode's fixed EQ reserve as configured (dB,
+        whole steps; shown on the Audio screen even while the DSP stages
+        are off — :meth:`_eq_reserve_db` is what the graph uses)."""
+        return dsp.valid_eq_reserve(self._profile.get("eq_headroom_db", 0.0))
+
+    def set_eq_reserve(self, value: Any) -> bool:
+        """Audio → Głośność → "Zapas na korektor": the active output mode's
+        fixed EQ reserve (``eq_headroom_db``, see "EQ headroom reserve" in
+        src/audio/dsp.py), applied live and saved; True when applied.
+
+        Only a whole number 0..dsp.EQ_RESERVE_MAX_DB is accepted (bool,
+        text, NaN, fractions or out-of-range values are refused, nothing
+        changes). The value is stored as the per-mode profile override
+        ``audio.output_profiles.<mode>.eq_headroom_db`` (the local.yaml
+        place a hand edit uses), so a switch to the other mode and back
+        finds it again. Only the preamp moves: a reserve shifts the level,
+        never the tilt of the EQ (the bands stay as they are).
+        """
+        if isinstance(value, bool) or not isinstance(value, (int, float)) \
+                or not math.isfinite(value) or float(value) != int(value) \
+                or not 0 <= value <= dsp.EQ_RESERVE_MAX_DB:
+            log.warning("Ignoring an invalid EQ reserve")
+            return False
+        new = float(int(value))
+        if self._profile.get("eq_headroom_db") == new:
+            return True
+        self._profile["eq_headroom_db"] = new
+        # Preamp only (pre_ is always in the update; no other prefix).
+        self._update_dsp(only=_dsp_prefixes([]))
+        self._persist(eq_reserve_key(self._output_mode), new)
+        self._event_bus.publish("audio.dsp", self.dsp_settings)
+        log.info("EQ reserve (%s): %.0f dB", self._output_mode, new)
         return True
 
     def dta_reset(self) -> bool:

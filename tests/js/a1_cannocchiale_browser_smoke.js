@@ -78,7 +78,7 @@ async function open(browser, theme, errors, W, H, scale) {
         const json = (obj) => route.fulfill({ status: 200, contentType: "application/json",
                                               body: JSON.stringify(obj) });
         if (p === "/api/config" && req.method() === "GET") {
-            return json({ theme, language: "pl", speed_unit: "km/h", temp_unit: "C" });
+            return json({ theme, a1_layout: "dials", language: "pl", speed_unit: "km/h", temp_unit: "C" });
         }
         if (p.startsWith("/api/") || p.startsWith("/bt/") || p.startsWith("/aa/")) {
             return json(p === "/api/boot_mode" ? { boot_mode: "cold" } : {});

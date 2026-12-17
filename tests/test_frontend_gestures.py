@@ -211,8 +211,13 @@
   data, range segments, icing, escaped phone metadata, fixed handlers only;
 * a1_tiles_browser_smoke.js: the tile board at the same sizes in headless
   Chromium — no scroll, no overlap, nothing sticking out, the phone tile
-  only on the wide panel, legibility, a switch back to the classic A1.
-  Skipped without playwright;
+  only on the wide panel, legibility, a switch back to the classic A1;
+  studio and cannocchiale (dark, amber hero). Skipped without playwright;
+* a1_music_browser_smoke.js: A1 "Muzyka" (screens/a1_music.js, corsa's
+  default and Settings → "Układ A1" = music in the base themes) — no
+  scroll or overlap, strip legibility, 48 px targets, the cover opens
+  Android Auto and only the spectrum opens Audio. Skipped without
+  playwright;
 * a5_car_smoke.js: A5 "Auto" (screens/a5_car.js) — paint per theme, tiles
   from data.live ("—" without a reading), tyre levels LP/PP/LT/PT, the red
   wheel and the alert chip, service.js handing A5 to it;
@@ -769,6 +774,14 @@ def test_a1_tiles_in_chromium():
     overlap, legibility, phone tile only when wide, back to the classic A1
     on the base theme (see the harness)."""
     _run_browser_harness("a1_tiles_browser_smoke.js")
+
+
+@pytest.mark.timeout(240)
+def test_a1_music_in_chromium():
+    """A1 "Muzyka" (big cover + vitals strip) in corsa and, through the
+    a1_layout setting, the base themes: layout, legibility, cover → A2,
+    spectrum → Audio (see the harness)."""
+    _run_browser_harness("a1_music_browser_smoke.js")
 
 
 @pytest.mark.timeout(200)

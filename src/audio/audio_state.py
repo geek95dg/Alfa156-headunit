@@ -190,6 +190,19 @@ OUTPUT_PROFILES: dict[str, dict[str, Any]] = {
 #: store by the first-start migration (a WARNING says so).
 _LEGACY_LAYOUT_KEYS = ("channels", "hw_volume")
 
+#: The one profile flag the UI may change (Audio → Głośność → "Zapas na
+#: korektor", :meth:`PipeWireController.set_eq_reserve`): stored as the
+#: per-mode override ``audio.output_profiles.<mode>.eq_headroom_db`` — the
+#: same place a hand-edited local.yaml puts it (BCMConfig.save writes only
+#: the difference against the base YAML).
+EQ_RESERVE_KEYS = tuple(f"output_profiles.{m}.eq_headroom_db" for m in OUTPUT_MODES)
+
+
+def eq_reserve_key(mode: Any) -> str:
+    """The persisted key of the EQ reserve of ``mode`` (unknown = legacy)."""
+    return f"output_profiles.{valid_output_mode(mode, LEGACY_MODE)}.eq_headroom_db"
+
+
 #: Keys this module persists (all under ``audio.``). The MODE_KEYS and the
 #: output mode keys are written by a mode switch / the first-start
 #: migration (startup_volume* also by the web API through BCMConfig).
@@ -199,7 +212,7 @@ PERSISTED_KEYS = ("eq_preset", "eq_custom_gains", "bass", "treble",
                   "output_mode", "output_mode_applied", "output_mode_applied_profile",
                   "output_mode_store",
                   "channels", "hw_volume", "startup_volume", "startup_volume_max",
-                  "master_volume")
+                  "master_volume") + EQ_RESERVE_KEYS
 
 SAVE_DELAY_S = 3.0
 SAVE_MAX_WAIT_S = 10.0

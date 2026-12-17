@@ -383,6 +383,11 @@ const AudioSettings = {
             dta_distances: AudioSettings._table(r.dta_distances, D.dist[0], D.dist[1], 0),
             dta_gains: AudioSettings._table(r.dta_gains, D.gain[0], D.gain[1], 0),
             volume_adjust: volumeAdjust,
+            // The active output mode's fixed EQ reserve (whole dB) and its
+            // top (dsp.EQ_RESERVE_MAX_DB; 12 without a server value).
+            eq_headroom_max: AudioSettings._clampInt(r.eq_headroom_max, 0, 12, 12),
+            eq_headroom_db: AudioSettings._clampInt(r.eq_headroom_db, 0,
+                AudioSettings._clampInt(r.eq_headroom_max, 0, 12, 12), 0),
             status: AudioSettings.validStatus(r.status),
             // Server lists (filtered through the whitelists in options()).
             choices: {
@@ -774,6 +779,25 @@ const AudioSettings = {
         return AudioSettings._settleDsp(
             AudioSettings._postQuiet({ volume_adjust: { [src]: n } }, AudioSettings.DSP_URL),
             st, dsp, c => c.volume_adjust, src, n, `vol_adj_${src}`);
+    },
+
+    /** "Zapas na korektor" (the active output mode's fixed EQ reserve,
+     *  whole dB): optimistic like the other knobs, a rejected POST puts the
+     *  confirmed value back; then the status is re-read (the preamp line
+     *  and its hint follow the reserve). */
+    async setEqReserve(val) {
+        const st = AudioSettings._state;
+        if (!st || !st.dsp) return;
+        const v = parseInt(val, 10);
+        if (!Number.isFinite(v)) return;
+        const n = Math.max(0, Math.min(st.dsp.eq_headroom_max, v));
+        const dsp = st.dsp;
+        dsp.eq_headroom_db = n;
+        const ok = await AudioSettings._settleDsp(
+            AudioSettings._postQuiet({ eq_headroom_db: n }, AudioSettings.DSP_URL),
+            st, dsp, c => c, "eq_headroom_db", n, "preamp_reserve");
+        AudioSettings.refreshStatus();
+        return ok;
     },
 
     /** DTA RESET ("Przywróć preset 156", after the confirmation): the car
@@ -1546,6 +1570,23 @@ const AudioScreen = (() => {
             </div>`;
     }
 
+    /** "Zapas na korektor" (its own card on the Głośność tab): a fixed
+     *  part of the preamp cut kept for the EQ, so a bass boost no longer
+     *  turns the rest down (the JVC is turned up by the same dB once).
+     *  The hint first, then the knob row, like "Głośność źródła". Off
+     *  while the effect stages are not live (there is no preamp then). */
+    function _eqReserveHtml(dsp) {
+        if (!dsp) return "";
+        return `<p style="${HINT};margin:0">${_esc(_t("eq_reserve_hint", "Tyle dB BCM gra ciszej na stałe; o tyle samo podgłośnij JVC. Wtedy podbicie basu do tej wartości nie ścisza reszty."))}</p>` +
+            _cRow("preamp_reserve", _t("eq_reserve_short", "Zapas"), _t("eq_reserve_sub", "podbicie bez ściszania"),
+                  dsp.eq_headroom_db, 0, dsp.eq_headroom_max, !_dspLive(dsp),
+                  { fmt: _reserveDb, center: false, dflt: 0 });
+    }
+
+    function _reserveDb(v) {
+        return v > 0 ? `${v} dB` : _t("eq_reserve_off", "wył.");
+    }
+
     /** Polish plural of "krok" for a count (1 krok, 2-4 kroki, 5+ kroków;
      *  12-14 kroków). English: one / many through the same keys. */
     function _stepWord(n) {
@@ -1619,6 +1660,10 @@ const AudioScreen = (() => {
                         <p style="${TITLE}">${_esc(_t("volume_step", "Krok głośności"))}</p>
                         ${_volumeStepHtml(st)}
                     </section>
+                    ${st.dsp ? `<section style="${CARD}">
+                        <p style="${TITLE}">${_esc(_t("eq_reserve", "Zapas na korektor"))}</p>
+                        ${_eqReserveHtml(st.dsp)}
+                    </section>` : ""}
                     <button type="button" class="audio-btn" data-audio-reboot style="font-size:14px;gap:6px;padding:0 12px;background:#dc2626;color:#fff;border-color:#dc2626"
                             title="${_esc(_t("system_reboot_desc", "Pełny reboot OS (np. przy braku karty dźwiękowej)"))}">
                         <span class="material-symbols-outlined" style="font-size:18px;">power_settings_new</span>
@@ -1892,6 +1937,13 @@ const AudioScreen = (() => {
                     commit: v => AudioSettings.setDta("gain", sp, v),
                 };
             }
+            defs.preamp_reserve = {
+                label: _t("eq_reserve", "Zapas na korektor"),
+                min: 0, max: st.dsp.eq_headroom_max, format: _reserveDb, disabled: !_dspLive(st.dsp),
+                get: () => dsp().eq_headroom_db,
+                preview: v => { dsp().eq_headroom_db = v; },
+                commit: v => AudioSettings.setEqReserve(v),
+            };
             for (const src of D.sources) {
                 defs[`vol_adj_${src}`] = {
                     label: `${_t("volume_adjust", "Głośność źródła")}: ${_t(`source_${src}`, src)}`,
@@ -2164,6 +2216,7 @@ const AudioScreen = (() => {
             const t = `vol_adj_${src}`;
             if (t !== driven) _showRow(root, t, dsp.volume_adjust[src], _db);
         }
+        if (driven !== "preamp_reserve") _showRow(root, "preamp_reserve", dsp.eq_headroom_db, _reserveDb);
         refreshStatus();
         if (typeof KnobFocus !== "undefined" && KnobFocus && KnobFocus.revalidate) KnobFocus.revalidate();
     }

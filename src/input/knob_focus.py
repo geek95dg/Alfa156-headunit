@@ -84,12 +84,13 @@ log = get_logger("input.knob_focus")
 #: drift (the JS regexes in knob_focus.js / websocket.js must match them).
 #: The startup volume and its cap ("Głośność" tab) are continuous sliders
 #: too; the knob only moves the SAVED number there, never the live volume.
+#: "preamp_reserve" is the output mode profile's fixed EQ reserve (whole dB, same tab).
 TARGETS: tuple[str, ...] = ("bass", "treble", "fader", "balance") + tuple(
     f"eq{i}" for i in range(10)) + ("rear_width", "rear_delay", "mid") + tuple(
     f"dta_dist_{sp}" for sp in SPEAKERS) + tuple(
     f"dta_gain_{sp}" for sp in SPEAKERS) + tuple(
     f"vol_adj_{src}" for src in VOLUME_ADJUST_SOURCES) + (
-    "startup_volume", "startup_volume_max")
+    "startup_volume", "startup_volume_max", "preamp_reserve")
 #: Idle time after which the lease ends by itself (seconds).
 DEFAULT_TTL_S = 5.0
 #: Cross-source echo window (seconds), see the module docstring.
