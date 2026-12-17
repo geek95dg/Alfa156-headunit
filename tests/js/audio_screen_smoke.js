@@ -826,7 +826,7 @@ const flush = () => new Promise(r => setImmediate(r));
         const rows = new Set([...html.matchAll(/data-knob-row="([^"]+)"/g)].map(m => m[1]));
         for (const t of rows) assert.ok(K.isTarget(t), `row ${t} is not a knob target`);
         const all = ["bass", "treble", "fader", "balance", "rear_width", "rear_delay", "mid",
-                     "startup_volume", "startup_volume_max"]
+                     "startup_volume", "startup_volume_max", "preamp_reserve"]
             .concat([0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => `eq${i}`))
             .concat(["fl", "fr", "rl", "rr"].flatMap(sp => [`dta_dist_${sp}`, `dta_gain_${sp}`]))
             .concat(["android_auto", "bluetooth", "fm_radio"].map(s => `vol_adj_${s}`));

@@ -1191,3 +1191,53 @@ def test_base_config_mode_and_limiter():
     assert {k: audio[k] for k in ast.MODE_KEYS} == {
         k: ast.OUTPUT_PROFILES["tda"][k] for k in ast.MODE_KEYS}
 
+
+
+# ── EQ reserve from the Audio screen (owner: "dodaj to jako suwak") ─────────
+
+class TestEqReserveSetting:
+    """Audio → Głośność → "Zapas na korektor": set_eq_reserve() changes the
+    active mode's reserve live (preamp only) and persists it as the
+    per-mode profile override; the web API validates the same way."""
+
+    def test_valid_value_applies_and_persists(self, monkeypatch):
+        c, calls = _controller(monkeypatch, _jvc_cfg())
+        saver = mock.Mock()
+        c._saver = saver
+        events = []
+        c._event_bus.subscribe("audio.dsp", lambda *a, **k: events.append(a))
+        assert c.eq_reserve_db == 0.0
+        assert c.set_eq_reserve(6) is True
+        assert c.eq_reserve_db == 6.0 and c.output_profile["eq_headroom_db"] == 6.0
+        saver.update.assert_called_once_with("output_profiles.jvc_aux.eq_headroom_db", 6.0)
+        assert events, "the Audio screen hears about it"
+        # The same value again: nothing saved twice.
+        assert c.set_eq_reserve(6.0) is True
+        assert saver.update.call_count == 1
+
+    @pytest.mark.parametrize("bad", [True, "6", None, float("nan"), float("inf"), -1, 13, 2.5, [6]])
+    def test_invalid_value_changes_nothing(self, monkeypatch, bad):
+        c, _ = _controller(monkeypatch, _reserve_cfg(3))
+        c._saver = mock.Mock()
+        assert c.set_eq_reserve(bad) is False
+        assert c.eq_reserve_db == 3.0
+        c._saver.update.assert_not_called()
+
+    def test_key_is_persisted(self):
+        assert "output_profiles.jvc_aux.eq_headroom_db" in ast.PERSISTED_KEYS
+        assert "output_profiles.tda.eq_headroom_db" in ast.PERSISTED_KEYS
+        assert ast.eq_reserve_key("tda") == "output_profiles.tda.eq_headroom_db"
+        assert ast.eq_reserve_key("bogus") == f"output_profiles.{ast.LEGACY_MODE}.eq_headroom_db"
+
+    def test_saved_override_is_read_back_and_only_the_diff_reaches_local_yaml(self, tmp_path):
+        local = tmp_path / "local.yaml"
+        cfg = _bcm(local)
+        cfg.set("audio.output_profiles.jvc_aux.eq_headroom_db", 6.0)
+        assert ast.output_profile(cfg, "jvc_aux")["eq_headroom_db"] == 6.0
+        # The rest of the base profile is untouched in memory ...
+        assert ast.output_profile(cfg, "jvc_aux")["volume_ref_offset_db"] == -12.0
+        assert cfg.save() is True
+        # ... and on disk only the changed value is in the overlay.
+        saved = yaml.safe_load(local.read_text())
+        assert saved["audio"]["output_profiles"] == {"jvc_aux": {"eq_headroom_db": 6.0}}
+        assert ast.output_profile(_bcm(local), "jvc_aux")["eq_headroom_db"] == 6.0

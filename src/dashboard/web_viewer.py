@@ -4673,6 +4673,7 @@ class WebViewer:
 
         @app.route("/api/audio/dsp", methods=["GET"])
         def api_audio_dsp_get():
+            from src.audio import dsp as _dsp
             from src.audio import audio_state as _as
             pw = _get_audio_ctrl()
             settings = getattr(pw, "dsp_settings", None) if pw else None
@@ -4684,10 +4685,16 @@ class WebViewer:
                 if isinstance(settings, dict) else {})
             body["status"] = status if isinstance(status, dict) else None
             body["choices"] = _audio_dsp_choices()
+            # Audio → Głośność → "Zapas na korektor": the active output
+            # mode's fixed EQ reserve (whole dB, re-clamped here too).
+            reserve = getattr(pw, "eq_reserve_db", 0.0) if pw else 0.0
+            body["eq_headroom_db"] = int(_dsp.valid_eq_reserve(reserve))
+            body["eq_headroom_max"] = int(_dsp.EQ_RESERVE_MAX_DB)
             return jsonify(body)
 
         @app.route("/api/audio/dsp", methods=["POST"])
         def api_audio_dsp_set():
+            from src.audio import dsp as _dsp
             from src.audio import audio_state as _as
             data, err = _audio_body()
             if err:
@@ -4696,6 +4703,15 @@ class WebViewer:
             # /api/audio/eq); everything validated before anything changes.
             fields = {k: data[k] for k in _as.DSP_KEYS if k in data}
             errors = _as.dsp_change_errors(fields)
+            # The EQ reserve: a whole number 0..EQ_RESERVE_MAX_DB (the
+            # controller checks it again; a bool / text / fraction is 400).
+            reserve = None
+            if "eq_headroom_db" in data:
+                reserve = data["eq_headroom_db"]
+                if isinstance(reserve, bool) or not isinstance(reserve, (int, float)) \
+                        or not math.isfinite(reserve) or float(reserve) != int(reserve) \
+                        or not 0 <= reserve <= _dsp.EQ_RESERVE_MAX_DB:
+                    errors.append("eq_headroom_db")
             reset = None
             if "dta_reset" in data:
                 reset = data["dta_reset"]
@@ -4704,11 +4720,14 @@ class WebViewer:
             if errors:
                 return jsonify({"ok": False, "error": "invalid", "fields": errors}), 400
             pw = _get_audio_ctrl()
-            if (fields or reset) and not pw:
+            if (fields or reset or reserve is not None) and not pw:
                 return jsonify({"ok": False, "error": "audio not available"}), 503
             ok = True
             if fields:
                 ok = pw.set_dsp(**fields) and ok
+            if reserve is not None:
+                setter = getattr(pw, "set_eq_reserve", None)
+                ok = bool(callable(setter) and setter(int(reserve))) and ok
             if reset:
                 ok = pw.dta_reset() and ok
             return jsonify({"ok": bool(ok)})
