@@ -37,6 +37,18 @@ Only ``https`` files on jw.org's own CDN hosts are downloaded, each file's
 MD5 from the API is verified, and the files only go into the driver's own
 library (jw.org's terms allow downloading for personal use; nothing is
 redistributed).
+
+Browser downloads (:class:`DownloadInbox`)
+------------------------------------------
+On the BCM screen jw.org itself opens in a Chromium popup of the kiosk
+(``music_overlay.js``). The kiosk Chromium runs as the desktop user, not
+root, and the managed policy points its downloads at one folder
+(:data:`DEFAULT_INBOX`). BCM sweeps that folder: finished audio files are
+moved into ``<library>/jw.org/Pobrane``, the audio inside a ``.zip`` (jw.org
+offers whole albums as ZIP) is unpacked into a folder named after the
+archive. The folder is writable by an unprivileged process, so root never
+follows a link there (``O_NOFOLLOW`` + regular-file check), copies the
+bytes instead of renaming, and takes only flat, size-capped ZIP entries.
 """
 
 from __future__ import annotations
@@ -46,6 +58,7 @@ import json
 import os
 import re
 import shutil
+import stat as _stat
 import subprocess
 import threading
 import time
@@ -686,3 +699,195 @@ class Jobs:
             return {"ok": False, "error": "busy"}
         return {"ok": True, "files": len(tracks), "bytes": total,
                 "folder": rel_of(self._lib.root, dest)}
+
+
+# ── browser downloads (jw.org on the BCM screen) ─────────────────────────
+#: Chromium's download folder (``DownloadDirectory`` in chromium-policy.json).
+DEFAULT_INBOX = "/var/lib/bcm-pobrane"
+#: Where swept files land, relative to the library.
+INBOX_DEST = "jw.org/Pobrane"
+#: A file must be this old (s, mtime) — Chromium has finished renaming it.
+INBOX_SETTLE_S = 5.0
+#: ZIP guards: entries, one entry, the whole archive (uncompressed).
+ZIP_MAX_ENTRIES = 500
+ZIP_MAX_ENTRY = MAX_FILE_BYTES
+ZIP_MAX_TOTAL = 4 * 1024 * 1024 * 1024
+#: Chromium's partial-download suffixes (never touched).
+_PARTIAL = (".crdownload", ".part", ".tmp")
+
+
+class DownloadInbox:
+    """Moves files the kiosk browser downloaded into the library.
+
+    ``sweep()`` is cheap and idempotent; :meth:`start` runs it every
+    ``interval`` seconds in a daemon thread. Non-audio files are left
+    alone (the driver may delete them from a file manager; nothing here
+    deletes what it did not import)."""
+
+    def __init__(self, library: MusicLibrary, inbox: str = DEFAULT_INBOX, *,
+                 clock: Callable[[], float] = time.time):
+        self._lib = library
+        self.inbox = Path(inbox)
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._thread: Optional[threading.Thread] = None
+        self._stop = threading.Event()
+        #: Names of the last imported files (newest last), for the UI.
+        self.recent: list[str] = []
+
+    # -- public ------------------------------------------------------------
+    def start(self, interval: float = 5.0) -> None:
+        if self._thread is not None:
+            return
+        self._thread = threading.Thread(target=self._loop, args=(interval,),
+                                        name="music-inbox", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    def sweep(self) -> list[str]:
+        """Import every settled file; returns library paths of new tracks."""
+        with self._lock:
+            try:
+                entries = list(os.scandir(self.inbox))
+            except OSError:
+                return []
+            dest = safe_join(self._lib.root, INBOX_DEST)
+            if dest is None:
+                return []
+            added: list[str] = []
+            now = self._clock()
+            for e in sorted(entries, key=lambda x: x.name):
+                name = e.name
+                if name.startswith(".") or name.lower().endswith(_PARTIAL):
+                    continue
+                try:
+                    st = e.stat(follow_symlinks=False)
+                except OSError:
+                    continue
+                # Only regular files, never a link someone planted.
+                if not _stat.S_ISREG(st.st_mode) or now - st.st_mtime < INBOX_SETTLE_S:
+                    continue
+                ext = Path(name).suffix.lower()
+                if ext in AUDIO_EXTS:
+                    added += self._import_file(Path(e.path), dest)
+                elif ext == ".zip":
+                    added += self._import_zip(Path(e.path), dest)
+            if added:
+                self.recent = (self.recent + added)[-20:]
+                log.info("Browser downloads: %d track(s) added to the library", len(added))
+            return added
+
+    # -- internals ---------------------------------------------------------
+    def _loop(self, interval: float) -> None:
+        while not self._stop.wait(interval):
+            try:
+                self.sweep()
+            except Exception:
+                log.exception("Download inbox sweep failed")
+
+    def _space_ok(self, need: int) -> bool:
+        free = self._lib.free_bytes()
+        return free is None or free - need >= FREE_MARGIN_BYTES
+
+    @staticmethod
+    def _open_regular(path: Path):
+        """A read handle on ``path`` only if it is a regular file (no link)."""
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        try:
+            if not _stat.S_ISREG(os.fstat(fd).st_mode):
+                raise OSError("not a regular file")
+            return os.fdopen(fd, "rb")
+        except Exception:
+            os.close(fd)
+            raise
+
+    @staticmethod
+    def _park(path: Path) -> None:
+        """Hide a file that cannot be imported (``.name.pominiety``), so the
+        sweep does not retry it every few seconds."""
+        try:
+            os.replace(path, path.with_name(f".{path.name}.pominiety"))
+        except OSError:
+            pass
+
+    @staticmethod
+    def _free_name(folder: Path, name: str) -> Path:
+        """``name`` in ``folder``, or ``stem (2).ext`` … if it exists."""
+        target = folder / name
+        stem, ext = Path(name).stem, Path(name).suffix
+        n = 2
+        while target.exists() and n < 1000:
+            target = folder / f"{stem} ({n}){ext}"
+            n += 1
+        return target
+
+    def _write(self, src, folder: Path, name: str, limit: int) -> Path:
+        """Copy the stream ``src`` into ``folder/name`` via a ``.part`` file."""
+        folder.mkdir(parents=True, exist_ok=True)
+        dst = self._free_name(folder, name)
+        part = folder / f".{dst.name}.part"
+        got = 0
+        try:
+            with open(part, "wb") as out:
+                while True:
+                    chunk = src.read(COPY_CHUNK)
+                    if not chunk:
+                        break
+                    got += len(chunk)
+                    if got > limit:
+                        raise ValueError("file too large")
+                    out.write(chunk)
+                out.flush()
+                os.fsync(out.fileno())
+            os.replace(part, dst)
+        except Exception:
+            part.unlink(missing_ok=True)
+            raise
+        return dst
+
+    def _import_file(self, path: Path, dest: Path) -> list[str]:
+        try:
+            with self._open_regular(path) as src:
+                size = os.fstat(src.fileno()).st_size
+                if size > MAX_FILE_BYTES or not self._space_ok(size):
+                    log.warning("Browser download %s skipped (size/space)", path.name)
+                    self._park(path)
+                    return []
+                dst = self._write(src, dest, clean_filename(path.name), MAX_FILE_BYTES)
+            path.unlink()
+        except (OSError, ValueError) as e:
+            log.warning("Importing %s failed: %s", path.name, type(e).__name__)
+            self._park(path)
+            return []
+        return [rel_of(self._lib.root, dst)]
+
+    def _import_zip(self, path: Path, dest: Path) -> list[str]:
+        import zipfile
+        added: list[str] = []
+        try:
+            with self._open_regular(path) as fh, zipfile.ZipFile(fh) as zf:
+                infos = [i for i in zf.infolist()
+                         if not i.is_dir() and Path(i.filename).suffix.lower() in AUDIO_EXTS]
+                total = sum(i.file_size for i in infos)
+                if (not infos or len(infos) > ZIP_MAX_ENTRIES or total > ZIP_MAX_TOTAL
+                        or any(i.file_size > ZIP_MAX_ENTRY for i in infos)
+                        or not self._space_ok(total)):
+                    log.warning("Browser ZIP %s skipped (no audio, too big or no space)",
+                                path.name)
+                    raise ValueError("zip refused")
+                folder = dest / clean_filename(Path(path.name).stem, "album")
+                for info in infos:
+                    # Flatten: only the entry's own file name, cleaned — a
+                    # ZIP path ("../x", "/etc/x") never reaches the disk.
+                    name = clean_filename(info.filename.replace("\\", "/").rsplit("/", 1)[-1])
+                    with zf.open(info) as src:
+                        # The header's size may lie: cap the real bytes too.
+                        dst = self._write(src, folder, name, info.file_size)
+                    added.append(rel_of(self._lib.root, dst))
+            path.unlink()
+        except (OSError, ValueError, zipfile.BadZipFile, RuntimeError) as e:
+            log.warning("Unpacking %s failed: %s", path.name, type(e).__name__)
+            self._park(path)
+        return added

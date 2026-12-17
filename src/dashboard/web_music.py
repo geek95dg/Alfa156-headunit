@@ -19,6 +19,7 @@ Configuration (``music``)::
 
     enabled: true
     library_dir: data/music
+    inbox_dir: /var/lib/bcm-pobrane   # downloads of the kiosk browser (jw.org)
 """
 
 from __future__ import annotations
@@ -52,7 +53,11 @@ def load_settings(cfg: Any) -> dict:
     path = get("music.library_dir", ml.DEFAULT_LIBRARY)
     if not isinstance(path, str) or not path.strip():
         path = ml.DEFAULT_LIBRARY
-    return {"enabled": get("music.enabled", False) is True, "library_dir": path.strip()}
+    inbox = get("music.inbox_dir", ml.DEFAULT_INBOX)
+    if not isinstance(inbox, str) or not inbox.strip():
+        inbox = ""      # "" = no sweeping of browser downloads
+    return {"enabled": get("music.enabled", False) is True, "library_dir": path.strip(),
+            "inbox_dir": inbox.strip()}
 
 
 class MusicService:
@@ -60,12 +65,15 @@ class MusicService:
 
     def __init__(self, library: ml.MusicLibrary, player: Any, *,
                  usb: Optional[ml.UsbSticks] = None, jw: Optional[ml.JwOrg] = None,
-                 jobs: Optional[ml.Jobs] = None):
+                 jobs: Optional[ml.Jobs] = None,
+                 inbox: Optional[ml.DownloadInbox] = None):
         self.library = library
         self.player = player
         self.usb = usb or ml.UsbSticks()
         self.jw = jw or ml.JwOrg()
         self.jobs = jobs or ml.Jobs(library)
+        #: Browser downloads (jw.org opened on the BCM screen), or None.
+        self.inbox = inbox
 
 
 def register_routes(app: Any, *, service: Optional[MusicService],
@@ -101,7 +109,9 @@ def register_routes(app: Any, *, service: Optional[MusicService],
             return refused
         return reply({"ok": True, "player": service.player.state() if service.player else None,
                       "job": service.jobs.state(),
-                      "free_bytes": service.library.free_bytes()})
+                      "free_bytes": service.library.free_bytes(),
+                      "inbox": ({"recent": service.inbox.recent[-5:]}
+                                if service.inbox is not None else None)})
 
     @app.route("/api/music/list")
     def api_music_list():

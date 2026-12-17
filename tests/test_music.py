@@ -501,6 +501,86 @@ class TestMusicRoutes:
 def test_load_settings():
     cfg = BCMConfig(platform_override="x86")
     cfg._data.pop("music", None)
-    assert wm.load_settings(cfg) == {"enabled": False, "library_dir": ml.DEFAULT_LIBRARY}
-    cfg.set("music", {"enabled": True, "library_dir": " /srv/m "})
-    assert wm.load_settings(cfg) == {"enabled": True, "library_dir": "/srv/m"}
+    assert wm.load_settings(cfg) == {"enabled": False, "library_dir": ml.DEFAULT_LIBRARY,
+                                     "inbox_dir": ml.DEFAULT_INBOX}
+    cfg.set("music", {"enabled": True, "library_dir": " /srv/m ", "inbox_dir": ""})
+    assert wm.load_settings(cfg) == {"enabled": True, "library_dir": "/srv/m",
+                                     "inbox_dir": ""}
+
+
+# ── browser downloads (jw.org on the BCM screen) ────────────────────────
+class TestDownloadInbox:
+    @pytest.fixture
+    def env(self, tmp_path):
+        lib = ml.MusicLibrary(str(tmp_path / "lib"))
+        lib.ensure()
+        inbox = tmp_path / "inbox"
+        inbox.mkdir()
+        box = ml.DownloadInbox(lib, str(inbox), clock=lambda: time.time() + 60)
+        return lib, inbox, box
+
+    def test_moves_settled_audio(self, env):
+        lib, inbox, box = env
+        _write(inbox / "001 Pieśń.mp3", b"a" * 100)
+        added = box.sweep()
+        assert added == ["jw.org/Pobrane/001 Pieśń.mp3"]
+        assert (lib.root / added[0]).read_bytes() == b"a" * 100
+        assert not (inbox / "001 Pieśń.mp3").exists()
+        assert box.recent == added
+
+    def test_skips_partial_fresh_hidden_and_other(self, env, tmp_path):
+        lib, inbox, _ = env
+        _write(inbox / "a.mp3.crdownload")
+        _write(inbox / ".ukryty.mp3")
+        _write(inbox / "ulotka.pdf")
+        fresh = ml.DownloadInbox(lib, str(inbox), clock=time.time)
+        _write(inbox / "nowy.mp3")
+        assert fresh.sweep() == []          # just written: not settled yet
+        assert (inbox / "nowy.mp3").exists() and (inbox / "ulotka.pdf").exists()
+
+    def test_never_follows_a_symlink(self, env, tmp_path):
+        lib, inbox, box = env
+        secret = _write(tmp_path / "secret.mp3", b"tajne")
+        (inbox / "link.mp3").symlink_to(secret)
+        assert box.sweep() == []
+        assert secret.read_bytes() == b"tajne"
+        assert not (lib.root / "jw.org" / "Pobrane" / "link.mp3").exists()
+
+    def test_name_clash_gets_suffix(self, env):
+        lib, inbox, box = env
+        _write(lib.root / "jw.org" / "Pobrane" / "a.mp3", b"old")
+        _write(inbox / "a.mp3", b"new")
+        assert box.sweep() == ["jw.org/Pobrane/a (2).mp3"]
+        assert (lib.root / "jw.org/Pobrane/a.mp3").read_bytes() == b"old"
+
+    def test_zip_unpacks_audio_flat(self, env):
+        import zipfile
+        lib, inbox, box = env
+        with zipfile.ZipFile(inbox / "sjjm_P.zip", "w") as zf:
+            zf.writestr("sjjm_P_001.mp3", b"1")
+            zf.writestr("../../evil.mp3", b"2")
+            zf.writestr("sub/dir/003.mp3", b"3")
+            zf.writestr("readme.txt", b"x")
+        added = sorted(box.sweep())
+        assert added == ["jw.org/Pobrane/sjjm_P/003.mp3", "jw.org/Pobrane/sjjm_P/evil.mp3",
+                         "jw.org/Pobrane/sjjm_P/sjjm_P_001.mp3"]
+        assert not (lib.root.parent / "evil.mp3").exists()
+        assert not (inbox / "sjjm_P.zip").exists()
+
+    def test_bad_zip_is_parked(self, env):
+        _, inbox, box = env
+        _write(inbox / "zly.zip", b"not a zip")
+        assert box.sweep() == []
+        assert (inbox / ".zly.zip.pominiety").exists()
+        assert box.sweep() == []            # not retried
+
+    def test_no_space_parks_file(self, env, monkeypatch):
+        lib, inbox, box = env
+        monkeypatch.setattr(lib, "free_bytes", lambda: 10)
+        _write(inbox / "a.mp3")
+        assert box.sweep() == []
+        assert (inbox / ".a.mp3.pominiety").exists()
+
+    def test_missing_inbox(self, tmp_path):
+        lib = ml.MusicLibrary(str(tmp_path / "lib"))
+        assert ml.DownloadInbox(lib, str(tmp_path / "brak")).sweep() == []

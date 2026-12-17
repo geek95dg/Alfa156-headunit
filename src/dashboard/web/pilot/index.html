@@ -145,6 +145,12 @@
 
       <div data-subpanel="jw" hidden>
         <p class="hint">Oficjalne pliki MP3 z jw.org, pobierane do biblioteki BCM (folder „jw.org”).</p>
+        <!-- Tylko na ekranie BCM: cała strona jw.org (odtwarzacze, pobieranie).
+             Pobrane pliki BCM sam przenosi do biblioteki: jw.org/Pobrane. -->
+        <div id="jw-site-row" class="row" hidden>
+          <button id="jw-site" class="primary">Otwórz stronę jw.org</button>
+          <span class="hint">Pobrane tam pliki trafią do folderu „jw.org/Pobrane”.</span>
+        </div>
         <div class="row2">
           <select id="jw-pub"></select>
           <input id="jw-code" maxlength="24" placeholder="albo kod, np. sjjm">

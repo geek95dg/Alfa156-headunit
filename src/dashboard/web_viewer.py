@@ -2903,9 +2903,15 @@ class WebViewer:
             try:
                 from src.multimedia.local_player import LocalPlayer
                 from src.multimedia.music_library import MusicLibrary
+                from src.multimedia.music_library import DownloadInbox
                 lib = MusicLibrary(music["library_dir"])
+                # jw.org opened on the BCM screen downloads into the kiosk
+                # browser's folder; this sweeps it into the library.
+                inbox = DownloadInbox(lib, music["inbox_dir"]) if music["inbox_dir"] else None
+                if inbox is not None:
+                    inbox.start()
                 self._music = _web_music.MusicService(
-                    lib, LocalPlayer(event_bus, lib.root))
+                    lib, LocalPlayer(event_bus, lib.root), inbox=inbox)
             except Exception:
                 log.exception("Local music player unavailable")
 

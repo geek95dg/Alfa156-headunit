@@ -314,6 +314,15 @@
             boxes.forEach((c) => { c.checked = !all; });
         });
         $("#job-cancel").addEventListener("click", () => api().post("/api/music/job/cancel", {}));
+        // Kiosk: the whole jw.org site opens in a browser window over the
+        // dashboard — the top page does it (music_overlay.js), this frame
+        // only asks (same-origin postMessage).
+        if (api().kiosk) {
+            $("#jw-site-row").hidden = false;
+            $("#jw-site").addEventListener("click", () => {
+                window.parent.postMessage({ type: "bcm-jw-open" }, location.origin);
+            });
+        }
     }
 
     window.Music = {

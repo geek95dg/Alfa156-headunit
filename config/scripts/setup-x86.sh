@@ -590,6 +590,8 @@ chmod +x "$BCM_HOME/.xinitrc"
 # Chromium policy
 mkdir -p /etc/chromium/policies/managed
 cp "$BCM_DIR/config/scripts/chromium-policy.json" /etc/chromium/policies/managed/bcm.json
+# Downloads of the kiosk browser (jw.org → music library, DownloadInbox).
+install -d -o "$BCM_USER" -g "$BCM_USER" -m 0750 /var/lib/bcm-pobrane
 
 systemctl daemon-reload
 ok

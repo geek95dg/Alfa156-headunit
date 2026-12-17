@@ -352,6 +352,15 @@ else
     echo "             Fix: sudo apt-get install unclutter-xfixes, then re-run this script."
 fi
 
+# Music: jw.org opened on the BCM screen downloads through the kiosk
+# Chromium (runs as $BCM_USER). The managed policy sends every download to
+# /var/lib/bcm-pobrane; BCM (src/multimedia/music_library.py DownloadInbox)
+# moves MP3s / unpacked ZIPs from there into its library.
+echo "    Music: browser download folder /var/lib/bcm-pobrane + Chromium policy"
+install -d -o "$BCM_USER" -g "$BCM_USER" -m 0750 /var/lib/bcm-pobrane
+mkdir -p /etc/chromium/policies/managed
+install -m 0644 "$BCM_DIR/config/scripts/chromium-policy.json" /etc/chromium/policies/managed/bcm.json
+
 echo "==> 7/8  Reloading systemd + enabling units"
 systemctl daemon-reload
 systemctl enable bcm-nat.service 2>/dev/null || true
