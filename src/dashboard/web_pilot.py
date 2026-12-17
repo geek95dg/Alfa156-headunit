@@ -700,11 +700,11 @@ def load_settings(cfg: Any) -> dict:
 
 # ── Routes (registered by web_viewer._build_app) ─────────────────────────
 #: Files of the phone page (src/dashboard/web/pilot/); anything else is 404.
-PAGE_FILES = ("pilot.js", "pilot.css")
+PAGE_FILES = ("pilot.js", "pilot.css", "music.js")
 #: The page loads only its own files and talks only to this server.
 PAGE_CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; "
             "connect-src 'self'; img-src 'self' data:; base-uri 'none'; "
-            "form-action 'none'; frame-ancestors 'none'")
+            "form-action 'none'; frame-ancestors 'self'")
 
 
 def _bearer(header: Any) -> str:
@@ -793,6 +793,10 @@ def register_routes(app: Any, sock: Any, *, settings: dict,
     def api_pilot_check():
         if not enabled:
             return off()
+        if is_kiosk():
+            # The kiosk's own overlay (/pilot?kiosk=1): the music tab only.
+            return secured(jsonify({"ok": True, "id": "kiosk", "kiosk": True,
+                                    "actions": [], "mouse": False}))
         dev = pairing.verify(_bearer(request.headers.get("Authorization")))
         if dev is None:
             return jsonify({"ok": False, "error": "unpaired"}), 401

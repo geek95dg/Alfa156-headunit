@@ -12,11 +12,13 @@
   <title>Pilot BCM</title>
   <link rel="stylesheet" href="/pilot/pilot.css">
   <script defer src="/pilot/pilot.js"></script>
+  <script defer src="/pilot/music.js"></script>
 </head>
 <body>
   <header>
     <span class="brand">Alfa 156 · pilot</span>
     <span id="status" class="status">łączę…</span>
+    <button id="kiosk-close" class="close" hidden>Zamknij ✕</button>
   </header>
 
   <!-- Parowanie: telefon prosi o PIN, ekran BCM go pokazuje. -->
@@ -35,6 +37,7 @@
       <button data-tab="buttons" class="active">Przyciski</button>
       <button data-tab="pad">Touchpad</button>
       <button data-tab="keys">Klawiatura</button>
+      <button data-tab="music">Muzyka</button>
     </nav>
 
     <section data-panel="buttons">
@@ -86,6 +89,79 @@
         <button data-k="enter" class="primary">Enter</button>
       </div>
       <p id="keys-msg" class="msg"></p>
+    </section>
+
+    <section data-panel="music" hidden>
+      <!-- Teraz gra (lokalny odtwarzacz) -->
+      <div class="np">
+        <div id="np-title" class="np-title">—</div>
+        <div id="np-sub" class="np-sub"></div>
+        <div class="np-bar"><div id="np-fill"></div></div>
+        <div class="row5">
+          <button data-m="previous">⏮</button>
+          <button data-m="seek:-10">−10 s</button>
+          <button data-m="playpause" class="primary">⏯</button>
+          <button data-m="seek:10">+10 s</button>
+          <button data-m="next">⏭</button>
+        </div>
+        <button data-m="stop" class="link">Zatrzymaj odtwarzacz BCM</button>
+      </div>
+
+      <nav class="subtabs">
+        <button data-sub="lib" class="active">Biblioteka</button>
+        <button data-sub="usb">Pendrive</button>
+        <button data-sub="jw">jw.org</button>
+      </nav>
+
+      <div id="job" class="job" hidden>
+        <div id="job-text"></div>
+        <div class="np-bar"><div id="job-fill"></div></div>
+        <button id="job-cancel" class="link">Przerwij</button>
+      </div>
+
+      <div data-subpanel="lib">
+        <div class="crumbs" id="lib-crumbs"></div>
+        <div class="row2">
+          <button id="lib-play" class="primary">▶ Odtwórz folder</button>
+          <button id="lib-play-all">▶ Z podfolderami</button>
+        </div>
+        <ul id="lib-list" class="list"></ul>
+        <p id="lib-msg" class="msg"></p>
+      </div>
+
+      <div data-subpanel="usb" hidden>
+        <button id="usb-scan" class="wide">Szukaj pendrive'a</button>
+        <ul id="usb-sticks" class="list"></ul>
+        <div id="usb-browser" hidden>
+          <div class="crumbs" id="usb-crumbs"></div>
+          <ul id="usb-list" class="list"></ul>
+          <div class="row2">
+            <button id="usb-copy" class="primary">Kopiuj zaznaczone</button>
+            <button id="usb-eject">Wysuń</button>
+          </div>
+        </div>
+        <p id="usb-msg" class="msg"></p>
+      </div>
+
+      <div data-subpanel="jw" hidden>
+        <p class="hint">Oficjalne pliki MP3 z jw.org, pobierane do biblioteki BCM (folder „jw.org”).</p>
+        <div class="row2">
+          <select id="jw-pub"></select>
+          <input id="jw-code" maxlength="24" placeholder="albo kod, np. sjjm">
+        </div>
+        <div class="row2">
+          <input id="jw-lang" maxlength="4" value="P" placeholder="język (P = polski)">
+          <button id="jw-load">Pokaż utwory</button>
+        </div>
+        <div id="jw-box" hidden>
+          <div class="row2">
+            <button id="jw-all">Zaznacz wszystkie</button>
+            <button id="jw-get" class="primary">Pobierz zaznaczone</button>
+          </div>
+          <ul id="jw-list" class="list"></ul>
+        </div>
+        <p id="jw-msg" class="msg"></p>
+      </div>
     </section>
 
     <footer>

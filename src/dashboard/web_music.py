@@ -1,0 +1,258 @@
+"""HTTP API of the local music player and library (``/api/music/*``).
+
+Used by the "Muzyka" tab of the Pilot WWW page — on a paired phone, and in
+the kiosk (the same page in an overlay, ``/pilot?kiosk=1``). Who may call:
+
+* the kiosk on this machine (web_viewer ``_kiosk_request``: loopback with a
+  loopback Host/Origin), or
+* a phone paired with the pilot (``Authorization: Bearer <token>``,
+  src/dashboard/web_pilot.py).
+
+The network policy lets these routes through only when the pilot is
+enabled (they are in web_viewer ``_PILOT_ENDPOINTS``), and every view
+checks one of the two above itself. POSTs must be JSON (CORS preflight =
+no CSRF from a foreign page). Every path in a request is relative to the
+library or to a mounted stick and goes through
+:func:`src.multimedia.music_library.safe_join`.
+
+Configuration (``music``)::
+
+    enabled: true
+    library_dir: data/music
+"""
+
+from __future__ import annotations
+
+from typing import Any, Callable, Optional
+
+from src.core.logger import get_logger
+from src.multimedia import music_library as ml
+
+log = get_logger("dashboard.web_music")
+
+#: Endpoint names (for the network policy and the readonly classification).
+GET_ENDPOINTS = frozenset({"api_music_state", "api_music_list", "api_music_usb",
+                           "api_music_usb_browse", "api_music_jw"})
+POST_ENDPOINTS = frozenset({"api_music_play", "api_music_control", "api_music_delete",
+                            "api_music_usb_copy", "api_music_usb_eject",
+                            "api_music_jw_download", "api_music_job_cancel"})
+ENDPOINTS = GET_ENDPOINTS | POST_ENDPOINTS
+CONTROL_ACTIONS = ("play", "pause", "playpause", "next", "previous", "stop",
+                   "seek:-30", "seek:-10", "seek:10", "seek:30")
+
+
+def load_settings(cfg: Any) -> dict:
+    def get(key, default):
+        try:
+            v = cfg.get(key, default) if cfg is not None else default
+        except Exception:
+            return default
+        return default if v is None else v
+
+    path = get("music.library_dir", ml.DEFAULT_LIBRARY)
+    if not isinstance(path, str) or not path.strip():
+        path = ml.DEFAULT_LIBRARY
+    return {"enabled": get("music.enabled", False) is True, "library_dir": path.strip()}
+
+
+class MusicService:
+    """Library + USB + jw.org + jobs + player, built once per viewer."""
+
+    def __init__(self, library: ml.MusicLibrary, player: Any, *,
+                 usb: Optional[ml.UsbSticks] = None, jw: Optional[ml.JwOrg] = None,
+                 jobs: Optional[ml.Jobs] = None):
+        self.library = library
+        self.player = player
+        self.usb = usb or ml.UsbSticks()
+        self.jw = jw or ml.JwOrg()
+        self.jobs = jobs or ml.Jobs(library)
+
+
+def register_routes(app: Any, *, service: Optional[MusicService],
+                    authorized: Callable[[], bool]) -> None:
+    """Add ``/api/music/*``. ``authorized()`` = kiosk or a paired phone
+    (evaluated per request by web_viewer). ``service`` None = feature off:
+    every route answers 404."""
+    from flask import jsonify, request
+
+    def gate():
+        """None = go on; else the error response."""
+        if service is None:
+            return jsonify({"ok": False, "error": "disabled"}), 404
+        if not authorized():
+            return jsonify({"ok": False, "error": "unpaired"}), 401
+        return None
+
+    def body() -> Optional[dict]:
+        if not request.is_json or (request.content_length or 0) > 64 * 1024:
+            return None
+        data = request.get_json(silent=True)
+        return data if isinstance(data, dict) else None
+
+    def reply(obj, status=200):
+        resp = jsonify(obj)
+        resp.headers["Cache-Control"] = "no-store"
+        return resp, status
+
+    @app.route("/api/music/state")
+    def api_music_state():
+        refused = gate()
+        if refused:
+            return refused
+        return reply({"ok": True, "player": service.player.state() if service.player else None,
+                      "job": service.jobs.state(),
+                      "free_bytes": service.library.free_bytes()})
+
+    @app.route("/api/music/list")
+    def api_music_list():
+        refused = gate()
+        if refused:
+            return refused
+        out = service.library.list(request.args.get("path", ""))
+        if out is None:
+            return reply({"ok": False, "error": "not_found"}, 404)
+        return reply({"ok": True, **out})
+
+    @app.route("/api/music/play", methods=["POST"])
+    def api_music_play():
+        refused = gate()
+        if refused:
+            return refused
+        b = body()
+        if b is None:
+            return reply({"ok": False, "error": "json"}, 400)
+        rel = b.get("path", "")
+        target = ml.safe_join(service.library.root, rel) if isinstance(rel, str) else None
+        if target is None or not target.exists():
+            return reply({"ok": False, "error": "not_found"}, 404)
+        recursive = b.get("recursive") is True
+        if target.is_file():
+            # A file: play its whole folder, starting at it.
+            folder_rel = ml.rel_of(service.library.root, target.parent)
+            files = ml.walk_audio(service.library.root, folder_rel, recursive=False)
+            start = next((i for i, f in enumerate(files) if f.resolve() == target), 0)
+        else:
+            folder_rel = ml.rel_of(service.library.root, target)
+            files = ml.walk_audio(service.library.root, folder_rel, recursive=recursive)
+            start = 0
+        if not files:
+            return reply({"ok": False, "error": "no_audio"}, 404)
+        if service.player is None or not service.player.play_files(files, start, folder_rel):
+            return reply({"ok": False, "error": "player"}, 503)
+        return reply({"ok": True, "count": len(files), "index": start})
+
+    @app.route("/api/music/control", methods=["POST"])
+    def api_music_control():
+        refused = gate()
+        if refused:
+            return refused
+        b = body()
+        action = b.get("action") if b else None
+        if action not in CONTROL_ACTIONS:
+            return reply({"ok": False, "error": "action"}, 400)
+        ok = bool(service.player and service.player.control(action))
+        return reply({"ok": ok}, 200 if ok else 409)
+
+    @app.route("/api/music/delete", methods=["POST"])
+    def api_music_delete():
+        refused = gate()
+        if refused:
+            return refused
+        b = body()
+        if b is None or not isinstance(b.get("path"), str) or not b["path"].strip("/ "):
+            return reply({"ok": False, "error": "path"}, 400)
+        return reply({"ok": service.library.delete(b["path"])})
+
+    # -- USB stick --
+    @app.route("/api/music/usb")
+    def api_music_usb():
+        refused = gate()
+        if refused:
+            return refused
+        return reply({"ok": True, "sticks": [
+            {k: s[k] for k in ("id", "label", "size", "fstype", "mounted")}
+            for s in service.usb.scan()]})
+
+    @app.route("/api/music/usb/browse")
+    def api_music_usb_browse():
+        refused = gate()
+        if refused:
+            return refused
+        out = service.usb.browse(request.args.get("id"), request.args.get("path", ""))
+        if out is None:
+            return reply({"ok": False, "error": "not_found"}, 404)
+        return reply({"ok": True, **out})
+
+    @app.route("/api/music/usb/copy", methods=["POST"])
+    def api_music_usb_copy():
+        refused = gate()
+        if refused:
+            return refused
+        b = body()
+        paths = b.get("paths") if b else None
+        if not isinstance(paths, list) or not all(isinstance(p, str) for p in paths) or not paths:
+            return reply({"ok": False, "error": "paths"}, 400)
+        root = service.usb.root(b.get("id"))
+        if root is None:
+            return reply({"ok": False, "error": "no_stick"}, 404)
+        dest = b.get("dest", "")
+        if not isinstance(dest, str):
+            return reply({"ok": False, "error": "dest"}, 400)
+        try:
+            out = service.jobs.start_copy(root, paths, dest)
+        except ValueError:
+            return reply({"ok": False, "error": "dest"}, 400)
+        return reply(out, 200 if out.get("ok") else 409)
+
+    @app.route("/api/music/usb/eject", methods=["POST"])
+    def api_music_usb_eject():
+        refused = gate()
+        if refused:
+            return refused
+        b = body()
+        if b is None:
+            return reply({"ok": False, "error": "json"}, 400)
+        if service.jobs.state().get("state") == "running" and \
+                service.jobs.state().get("kind") == "copy":
+            return reply({"ok": False, "error": "busy"}, 409)
+        return reply({"ok": service.usb.eject(b.get("id"))})
+
+    # -- jw.org --
+    @app.route("/api/music/jw")
+    def api_music_jw():
+        refused = gate()
+        if refused:
+            return refused
+        if not request.args.get("pub"):
+            return reply({"ok": True, "presets": list(ml.JW_PRESETS)})
+        out = service.jw.tracks(request.args.get("pub"), request.args.get("lang", "P"))
+        if not out.get("ok"):
+            return reply(out, 502 if out.get("error") in ("network", "bad_response") else 404)
+        # The URLs stay on BCM: the phone downloads nothing itself.
+        return reply({**out, "tracks": [{k: t[k] for k in ("track", "title", "size", "duration")}
+                                        for t in out["tracks"]]})
+
+    @app.route("/api/music/jw/download", methods=["POST"])
+    def api_music_jw_download():
+        refused = gate()
+        if refused:
+            return refused
+        b = body()
+        if b is None:
+            return reply({"ok": False, "error": "json"}, 400)
+        tracks = b.get("tracks", [])
+        if not isinstance(tracks, list) or len(tracks) > 2000:
+            return reply({"ok": False, "error": "tracks"}, 400)
+        listing = service.jw.tracks(b.get("pub"), b.get("lang", "P"))
+        if not listing.get("ok"):
+            return reply(listing, 502)
+        out = service.jobs.start_download(listing, tracks)
+        return reply(out, 200 if out.get("ok") else 409)
+
+    @app.route("/api/music/job/cancel", methods=["POST"])
+    def api_music_job_cancel():
+        refused = gate()
+        if refused:
+            return refused
+        service.jobs.cancel()
+        return reply({"ok": True})

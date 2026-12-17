@@ -1478,6 +1478,13 @@ tracking:
   geofence_lat: 0
   geofence_lon: 0
   geofence_radius_km: 0
+music:
+  # Lokalny odtwarzacz MP3 (mpv) i biblioteka na dysku BCM. Ekran: przycisk
+  # „library_music” na dolnym pasku; telefon: Pilot WWW → zakładka „Muzyka”.
+  # Muzykę wrzucasz z pendrive'a (kopiowanie, pendrive montowany tylko do
+  # odczytu) albo pobierasz z jw.org (oficjalne pliki MP3).
+  enabled: true
+  library_dir: data/music
 trip_history:
   # Adresy miejsc w historii tras (A3: „A · Długa 5, Kraków → Dom”).
   # Środek każdego miejsca (dom, A, B…) idzie RAZ do OpenRouteService

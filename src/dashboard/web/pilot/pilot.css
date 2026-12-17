@@ -17,7 +17,7 @@ button.wide { width: 100%; margin: 6px 0; }
 button.link { background: none; border: none; color: #999; text-decoration: underline; padding: 8px; }
 input, textarea { width: 100%; font: inherit; color: #eee; background: #1c1c1c; border: 1px solid #333;
   border-radius: 12px; padding: 12px; margin: 6px 0; }
-.tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 10px; }
+.tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 10px; }
 .tabs button.active { background: #c8102e; border-color: #c8102e; }
 .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .grid button { min-height: 58px; }
@@ -28,3 +28,32 @@ input, textarea { width: 100%; font: inherit; color: #eee; background: #1c1c1c; 
 .msg { min-height: 1.4em; color: #f59e0b; font-size: 14px; }
 footer { text-align: center; margin-top: 16px; }
 [hidden] { display: none !important; }
+
+/* Muzyka */
+button.close { padding: 6px 10px; font-size: 14px; }
+.np { background: #1a1a1a; border: 1px solid #333; border-radius: 14px; padding: 10px; margin-bottom: 10px; }
+.np-title { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.np-sub { font-size: 13px; color: #999; min-height: 1.2em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.np-bar { height: 4px; background: #333; border-radius: 2px; margin: 8px 0; overflow: hidden; }
+.np-bar > div { height: 100%; width: 0; background: #c8102e; }
+.row5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 6px 0; }
+.row2 select, .row2 input { margin: 0; }
+select { width: 100%; font: inherit; color: #eee; background: #1c1c1c; border: 1px solid #333; border-radius: 12px; padding: 12px; }
+.subtabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 6px 0; }
+.subtabs button { padding: 10px 6px; }
+.subtabs button.active { border-color: #c8102e; color: #fff; }
+.crumbs { font-size: 13px; color: #bbb; margin: 6px 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.crumbs button { padding: 6px 8px; font-size: 13px; }
+.list { list-style: none; margin: 0; padding: 0; }
+.list li { display: flex; align-items: center; gap: 8px; padding: 10px 4px; border-bottom: 1px solid #262626; }
+.list li .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.list li .meta { font-size: 12px; color: #888; white-space: nowrap; }
+.list li button { padding: 8px 10px; }
+.list li.dir .name::before { content: "📁 "; }
+.list li.file .name::before { content: "♪ "; color: #c8102e; }
+.list li.playing { background: #2a1116; }
+.list input[type=checkbox] { width: 22px; height: 22px; margin: 0; flex: none; }
+.job { background: #10223f; border: 1px solid #1d4ed8; border-radius: 12px; padding: 10px; margin: 8px 0; font-size: 14px; }
+.hint { font-size: 13px; color: #999; }
+body.kiosk { max-width: none; padding: 16px 24px; }

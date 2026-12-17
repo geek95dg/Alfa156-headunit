@@ -62,6 +62,7 @@ from src.audio import tts as _tts
 from src.weather.weather import valid_coords
 from src.dashboard import ui_scale as _ui_scale
 from src.dashboard import web_pilot as _web_pilot
+from src.dashboard import web_music as _web_music
 from src.dashboard import screen_order as _screen_order
 from src.core import display_profile as _display_profile
 from src.core import knob_panel as _knob_panel
@@ -1823,6 +1824,48 @@ def _traccar_summary(value: Any) -> Optional[dict]:
     }
 
 
+def _music_summary(value: Any) -> Optional[dict]:
+    """``music.state`` (src/multimedia/local_player.py) → payload, or None."""
+    if not isinstance(value, dict):
+        return None
+    out = {}
+    for k in ("title", "artist", "album", "folder", "file"):
+        v = value.get(k)
+        out[k] = _clean_text(v, 120) if isinstance(v, str) else ""
+    for k in ("active", "playing"):
+        out[k] = value.get(k) is True
+    for k in ("position", "duration"):
+        v = value.get(k)
+        out[k] = float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) \
+            and math.isfinite(v) and v >= 0 else 0.0
+    for k in ("index", "count"):
+        v = value.get(k)
+        out[k] = v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
+    return out
+
+
+def _media_fields(val: Callable[..., Any], music_state: Any) -> dict:
+    """The ``bt_media_*`` payload fields: the phone's (AVRCP), or the local
+    player's while it is active. ``media_source`` says which ("bt"/"local")."""
+    m = _music_summary(music_state)
+    if m is not None and m["active"]:
+        return {
+            "bt_media_title": m["title"], "bt_media_artist": m["artist"],
+            "bt_media_album": m["album"], "bt_media_playing": m["playing"],
+            "bt_media_position": m["position"], "bt_media_duration": m["duration"],
+            "media_source": "local",
+        }
+    return {
+        "bt_media_title": val("bt.media_title", ""),
+        "bt_media_artist": val("bt.media_artist", ""),
+        "bt_media_album": val("bt.media_album", ""),
+        "bt_media_playing": val("bt.media_playing", False),
+        "bt_media_position": val("bt.media_position", 0),
+        "bt_media_duration": val("bt.media_duration", 0),
+        "media_source": "bt",
+    }
+
+
 def _last_park_summary(value: Any) -> Optional[dict]:
     """``park.last_position`` → Settings "Ostatni postój" and /trips: the
     two numbers (validated), the time and map links built HERE from the
@@ -2419,7 +2462,7 @@ _READONLY_DENIED_ENDPOINTS = frozenset({
     # the pilot: its own token check (_PILOT_ENDPOINTS); the PIN is kiosk only
     "pilot_page", "pilot_asset", "api_pilot_check", "ws_pilot_handler",
     "api_pilot_kiosk",
-})
+}) | _web_music.GET_ENDPOINTS
 #: The pilot (src/dashboard/web_pilot.py): reachable from allowed networks
 #: in readonly/tracking when dashboard.pilot.enabled — each view checks the
 #: phone's token itself (pairing start/pair need the PIN shown on the kiosk).
@@ -2427,7 +2470,7 @@ _READONLY_DENIED_ENDPOINTS = frozenset({
 _PILOT_ENDPOINTS = frozenset({
     "pilot_page", "pilot_asset", "api_pilot_pair_start", "api_pilot_pair",
     "api_pilot_check", "api_pilot_unpair", "ws_pilot_handler",
-})
+}) | _web_music.ENDPOINTS
 _HOSTNAME_RE = re.compile(r"[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?")
 #: One "refused" log line per client address per this many seconds.
 _ACCESS_LOG_EVERY_S = 60.0
@@ -2852,6 +2895,20 @@ class WebViewer:
         # Trip history addresses (src/trip/place_names.py), built with the app.
         self._place_names = None
 
+        # Local music: library + mpv player (src/multimedia/, web_music.py).
+        # The player subscribes to the media keys at once (music.enabled).
+        self._music: Optional[_web_music.MusicService] = None
+        music = _web_music.load_settings(config)
+        if music["enabled"]:
+            try:
+                from src.multimedia.local_player import LocalPlayer
+                from src.multimedia.music_library import MusicLibrary
+                lib = MusicLibrary(music["library_dir"])
+                self._music = _web_music.MusicService(
+                    lib, LocalPlayer(event_bus, lib.root))
+            except Exception:
+                log.exception("Local music player unavailable")
+
         # AA touch injection (src/multimedia/aa_input.py), built on first use
         # so a dashboard without AA never starts the worker thread.
         self._aa_injector = None
@@ -3133,13 +3190,11 @@ class WebViewer:
                                       _val("promicro.connected"), _now),
             # A5 / A7: real, fresh readings only (None = "brak danych").
             "live": _live_metrics(bus.get_last, _simulation, _now),
-            # BT Media
-            "bt_media_title": _val("bt.media_title", ""),
-            "bt_media_artist": _val("bt.media_artist", ""),
-            "bt_media_album": _val("bt.media_album", ""),
-            "bt_media_playing": _val("bt.media_playing", False),
-            "bt_media_position": _val("bt.media_position", 0),
-            "bt_media_duration": _val("bt.media_duration", 0),
+            # BT Media — or the local MP3 player while it owns the music
+            # (src/multimedia/local_player.py): every now-playing card reads
+            # these, and its buttons (bt.cmd.media) reach the local player.
+            **_media_fields(_val, _val("music.state")),
+            "music": _music_summary(_val("music.state")),
             # Connectivity
             "bt_connected": _val("bt.connected", False),
             "bt_available": self._bt_manager.available if self._bt_manager else False,
@@ -7245,6 +7300,17 @@ class WebViewer:
             origin_ok=lambda: _ws_origin_allowed(request.headers.get("Origin"),
                                                  request.host),
             is_running=lambda: viewer._running)
+
+        # --- Local music API (src/dashboard/web_music.py): the kiosk, or a
+        # phone paired with the pilot (Bearer token) ---
+        def _music_authorized() -> bool:
+            if _kiosk_request(request.remote_addr, request.host, request.headers.get("Origin")):
+                return True
+            pairing = viewer._pilot_pairing
+            return pairing is not None and pairing.verify(
+                _web_pilot._bearer(request.headers.get("Authorization"))) is not None
+
+        _web_music.register_routes(app, service=viewer._music, authorized=_music_authorized)
 
         # --- WebSocket: real-time data stream ---
 

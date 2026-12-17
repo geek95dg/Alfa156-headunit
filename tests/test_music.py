@@ -1,0 +1,506 @@
+"""Local music: library, USB sticks, jw.org, jobs, mpv player, /api/music/*."""
+
+import hashlib
+import io
+import json
+import socket
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from src.core.config import BCMConfig
+from src.core.event_bus import EventBus
+from src.dashboard import web_music as wm
+from src.dashboard import web_viewer as wv
+from src.dashboard.web_viewer import WebViewer
+from src.multimedia import local_player as lp
+from src.multimedia import music_library as ml
+
+
+def _write(p: Path, data=b"x" * 10):
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(data)
+    return p
+
+
+# ── paths and listing ────────────────────────────────────────────────────
+class TestPaths:
+    def test_safe_join(self, tmp_path):
+        root = tmp_path / "lib"
+        root.mkdir()
+        assert ml.safe_join(root, "") == root.resolve()
+        assert ml.safe_join(root, "a/b.mp3") == (root / "a" / "b.mp3").resolve()
+        for bad in ("../x", "a/../../x", "/etc/passwd", "\\etc", "a\x00b", 5, "x" * 2000):
+            assert ml.safe_join(root, bad) is None, bad
+
+    def test_symlink_out_is_refused(self, tmp_path):
+        root = tmp_path / "lib"
+        root.mkdir()
+        outside = tmp_path / "secret"
+        outside.mkdir()
+        _write(outside / "s.mp3")
+        (root / "link").symlink_to(outside)
+        assert ml.safe_join(root, "link/s.mp3") is None
+        assert ml.list_dir(root, "")["dirs"] == []          # the link is not listed
+        assert ml.walk_audio(root, "") == []
+
+    def test_clean_filename(self):
+        assert ml.clean_filename("a/b\\c:d*?\"<>|e") == "a b c d e"
+        assert ml.clean_filename("..") == "plik"
+        assert ml.clean_filename(".hidden") == "hidden"
+        assert len(ml.clean_filename("x" * 500)) == ml.MAX_NAME
+
+    def test_list_and_walk_natural_order(self, tmp_path):
+        root = tmp_path / "lib"
+        for n in ("10 Ten.mp3", "2 Two.mp3", "1 One.MP3", "notes.txt", ".part.mp3"):
+            _write(root / "Album" / n)
+        _write(root / "Album" / "CD2" / "1 x.flac")
+        lib = ml.MusicLibrary(str(root))
+        out = lib.list("Album")
+        assert [f["name"] for f in out["files"]] == ["1 One.MP3", "2 Two.mp3", "10 Ten.mp3"]
+        assert out["dirs"] == [{"name": "CD2"}] and out["path"] == "Album"
+        assert lib.tracks("Album") == ["Album/1 One.MP3", "Album/2 Two.mp3", "Album/10 Ten.mp3"]
+        assert lib.tracks("Album", recursive=True)[-1] == "Album/CD2/1 x.flac"
+        assert lib.list("nope") is None and lib.list("../") is None
+
+    def test_delete(self, tmp_path):
+        root = tmp_path / "lib"
+        _write(root / "A" / "1.mp3")
+        lib = ml.MusicLibrary(str(root))
+        assert lib.delete("") is False and lib.delete("..") is False
+        assert lib.delete("A/1.mp3") is True and not (root / "A" / "1.mp3").exists()
+        assert lib.delete("A") is True and not (root / "A").exists()
+        assert root.exists()
+
+
+# ── USB ──────────────────────────────────────────────────────────────────
+LSBLK = {"blockdevices": [
+    {"name": "nvme0n1", "type": "disk", "tran": "nvme", "children": [
+        {"name": "nvme0n1p2", "fstype": "ext4", "mountpoint": "/"}]},
+    {"name": "sdb", "type": "disk", "tran": "usb", "label": None, "children": [
+        {"name": "sdb1", "fstype": "vfat", "label": "MUZYKA", "size": 16_000_000_000,
+         "mountpoint": None},
+        {"name": "sdb2", "fstype": "swap", "mountpoint": None}]},
+    {"name": "sdc", "type": "disk", "tran": "usb", "fstype": "exfat", "label": "BIG",
+     "size": 64, "mountpoint": "/media/big"},
+    {"name": "sdd", "type": "disk", "tran": "usb", "children": [
+        {"name": "sdd1", "fstype": "ext4", "mountpoint": "/"}]},
+    {"name": "sde; rm -rf /", "type": "disk", "tran": "usb", "fstype": "vfat"},
+]}
+
+
+class FakeRun:
+    def __init__(self, mount_rc=0):
+        self.calls = []
+        self.mount_rc = mount_rc
+        self.data = json.loads(json.dumps(LSBLK))
+
+    def __call__(self, argv, **kw):
+        assert not kw.get("shell")
+        self.calls.append(list(argv))
+        if argv[0] == "lsblk":
+            return SimpleNamespace(returncode=0, stdout=json.dumps(self.data), stderr="")
+        if argv[0] == "mount":
+            if self.mount_rc == 0:
+                self.data["blockdevices"][1]["children"][0]["mountpoint"] = argv[-1]
+            return SimpleNamespace(returncode=self.mount_rc, stdout="", stderr="bad")
+        if argv[0] == "umount":
+            self.data["blockdevices"][1]["children"][0]["mountpoint"] = None
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        raise AssertionError(argv)
+
+
+class TestUsb:
+    def test_scan_skips_system_and_bad_names(self, tmp_path):
+        usb = ml.UsbSticks(runner=FakeRun(), mount_base=str(tmp_path / "m"))
+        ids = [s["id"] for s in usb.scan()]
+        assert ids == ["sdb1", "sdc"]
+        assert usb.scan()[0]["label"] == "MUZYKA"
+
+    def test_mount_readonly_browse_eject(self, tmp_path):
+        run = FakeRun()
+        usb = ml.UsbSticks(runner=run, mount_base=str(tmp_path / "m"))
+        root = usb.root("sdb1")
+        mount = [c for c in run.calls if c[0] == "mount"][0]
+        assert mount == ["mount", "-o", "ro,nosuid,nodev,noexec", "/dev/sdb1",
+                         str(tmp_path / "m" / "sdb1")]
+        _write(root / "Pop" / "a.mp3")
+        assert usb.browse("sdb1", "")["dirs"] == [{"name": "Pop"}]
+        assert usb.eject("sdb1") is True
+        assert ["umount", str(root)] in run.calls
+
+    def test_foreign_mount_is_not_ejected(self, tmp_path):
+        run = FakeRun()
+        usb = ml.UsbSticks(runner=run, mount_base=str(tmp_path / "m"))
+        assert usb.root("sdc") == Path("/media/big")
+        assert usb.eject("sdc") is False
+        assert not any(c[0] in ("mount", "umount") for c in run.calls)
+
+    @pytest.mark.parametrize("dev", ["sda", "../sdb1", "sdb1; reboot", None, "nvme0n1p2"])
+    def test_unknown_devices_refused(self, tmp_path, dev):
+        run = FakeRun()
+        usb = ml.UsbSticks(runner=run, mount_base=str(tmp_path / "m"))
+        assert usb.root(dev) is None
+        assert not any(c[0] == "mount" for c in run.calls)
+
+    def test_mount_failure(self, tmp_path):
+        usb = ml.UsbSticks(runner=FakeRun(mount_rc=32), mount_base=str(tmp_path / "m"))
+        assert usb.root("sdb1") is None
+
+
+# ── jw.org ───────────────────────────────────────────────────────────────
+def _jw_body(lang="P", extra=None):
+    files = [
+        {"title": "Pieśń 2", "track": 2, "filesize": 5, "duration": 120.5,
+         "file": {"url": "https://cfp2.jw-cdn.org/a/sjjm_P_002.mp3",
+                  "checksum": hashlib.md5(b"22222").hexdigest()}},
+        {"title": "Pieśń 1", "track": 1, "filesize": 5,
+         "file": {"url": "https://cfp2.jw-cdn.org/a/sjjm_P_001.mp3",
+                  "checksum": hashlib.md5(b"11111").hexdigest()}},
+        {"title": "dup", "track": 1, "file": {"url": "https://cfp2.jw-cdn.org/dup.mp3"}},
+        {"title": "evil", "track": 3, "file": {"url": "https://evil.example/x.mp3"}},
+        {"title": "http", "track": 4, "file": {"url": "http://cfp2.jw-cdn.org/x.mp3"}},
+    ] + (extra or [])
+    return json.dumps({"pubName": "Śpiewajmy z radością", "files": {lang: {"MP3": files}}}).encode()
+
+
+class TestJwOrg:
+    def test_parse_filters_hosts_and_dupes(self):
+        seen = []
+        jw = ml.JwOrg(fetch=lambda url: (seen.append(url), _jw_body())[1])
+        out = jw.tracks("sjjm", "P")
+        assert out["ok"] and out["name"] == "Śpiewajmy z radością"
+        assert [t["track"] for t in out["tracks"]] == [1, 2]
+        assert out["tracks"][0]["url"].endswith("sjjm_P_001.mp3")
+        assert "pub=sjjm" in seen[0] and "langwritten=P" in seen[0] and "fileformat=MP3" in seen[0]
+        jw.tracks("sjjm", "P")
+        assert len(seen) == 1                                 # cached
+
+    @pytest.mark.parametrize("pub,lang,err", [("SJJM", "P", "bad_pub"), ("a/b", "P", "bad_pub"),
+                                              ("sjjm", "p", "bad_lang"), (None, "P", "bad_pub")])
+    def test_bad_input(self, pub, lang, err):
+        assert ml.JwOrg(fetch=lambda u: b"").tracks(pub, lang)["error"] == err
+
+    def test_errors(self):
+        def boom(url):
+            raise OSError("down")
+        assert ml.JwOrg(fetch=boom).tracks("sjjm")["error"] == "network"
+        assert ml.JwOrg(fetch=lambda u: b"<html>").tracks("sjjm")["error"] == "bad_response"
+        assert ml.JwOrg(fetch=lambda u: _jw_body("E")).tracks("sjjm", "P")["error"] == "not_found"
+
+
+# ── jobs ─────────────────────────────────────────────────────────────────
+def _wait(jobs, timeout=5.0):
+    end = time.time() + timeout
+    while jobs.state().get("state") == "running" and time.time() < end:
+        time.sleep(0.02)
+    return jobs.state()
+
+
+class TestJobs:
+    def test_copy_keeps_structure_and_skips_existing(self, tmp_path):
+        stick = tmp_path / "stick"
+        _write(stick / "Rock" / "1.mp3", b"a" * 100)
+        _write(stick / "Rock" / "cover.jpg")
+        _write(stick / "Rock" / "CD2" / "2.mp3", b"b" * 50)
+        _write(stick / "single.mp3", b"c" * 10)
+        lib = ml.MusicLibrary(str(tmp_path / "lib"))
+        jobs = ml.Jobs(lib, free_fn=lambda p: 10 ** 12)
+        out = jobs.start_copy(stick, ["Rock", "single.mp3"], "")
+        assert out == {"ok": True, "files": 3, "bytes": 160}
+        st = _wait(jobs)
+        assert st["state"] == "done" and st["files_done"] == 3
+        assert (tmp_path / "lib" / "Rock" / "CD2" / "2.mp3").read_bytes() == b"b" * 50
+        assert not (tmp_path / "lib" / "Rock" / "cover.jpg").exists()
+        assert jobs.start_copy(stick, ["Rock"], "")["ok"]
+        assert _wait(jobs)["skipped"] == 2
+
+    def test_copy_refusals(self, tmp_path):
+        stick = tmp_path / "stick"
+        _write(stick / "a.mp3", b"x" * 100)
+        _write(stick / "b.txt")
+        lib = ml.MusicLibrary(str(tmp_path / "lib"))
+        assert ml.Jobs(lib, free_fn=lambda p: 10).start_copy(stick, ["a.mp3"])["error"] == "no_space"
+        jobs = ml.Jobs(lib, free_fn=lambda p: 10 ** 12)
+        assert jobs.start_copy(stick, ["b.txt", "../x"])["error"] == "no_audio"
+        with pytest.raises(ValueError):
+            jobs.start_copy(stick, ["a.mp3"], "../out")
+
+    def test_download_verifies_md5_and_names(self, tmp_path):
+        bodies = {"https://cfp2.jw-cdn.org/a/sjjm_P_001.mp3": b"11111",
+                  "https://cfp2.jw-cdn.org/a/sjjm_P_002.mp3": b"XXXXX"}     # wrong md5
+
+        class Resp(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                self.close()
+
+        lib = ml.MusicLibrary(str(tmp_path / "lib"))
+        jobs = ml.Jobs(lib, stream=lambda url: Resp(bodies[url]), free_fn=lambda p: 10 ** 12)
+        listing = ml.JwOrg(fetch=lambda u: _jw_body()).tracks("sjjm")
+        out = jobs.start_download(listing, [])
+        assert out["ok"] and out["folder"] == "jw.org/Śpiewajmy z radością"
+        st = _wait(jobs)
+        assert st["state"] == "done" and st["error"] == "download"
+        folder = tmp_path / "lib" / "jw.org" / "Śpiewajmy z radością"
+        assert sorted(p.name for p in folder.iterdir()) == ["01 Pieśń 1.mp3"]   # no .part left
+
+    def test_one_job_at_a_time(self, tmp_path):
+        import threading
+        gate = threading.Event()
+        lib = ml.MusicLibrary(str(tmp_path / "lib"))
+
+        class Slow(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                pass
+
+            def read(self, n=-1):
+                gate.wait(2)
+                return b""
+
+        jobs = ml.Jobs(lib, stream=lambda url: Slow(), free_fn=lambda p: 10 ** 12)
+        listing = ml.JwOrg(fetch=lambda u: _jw_body()).tracks("sjjm")
+        assert jobs.start_download(listing, [1])["ok"]
+        assert jobs.start_download(listing, [2]) == {"ok": False, "error": "busy"}
+        jobs.cancel()
+        gate.set()
+        assert _wait(jobs)["state"] == "cancelled"
+
+
+# ── player ───────────────────────────────────────────────────────────────
+class FakeProc:
+    def __init__(self):
+        self.terminated = False
+
+    def poll(self):
+        return None
+
+    def terminate(self):
+        self.terminated = True
+
+
+@pytest.fixture
+def player(tmp_path):
+    bus = EventBus()
+    a, b = socket.socketpair()
+    procs = []
+    p = lp.LocalPlayer(bus, tmp_path, ipc_path=str(tmp_path / "mpv.sock"),
+                       popen=lambda argv, **kw: (procs.append(argv), FakeProc())[1],
+                       connect=lambda path: a)
+    b.settimeout(2)
+    yield SimpleNamespace(p=p, bus=bus, mpv=b, procs=procs, root=tmp_path)
+    a.close()
+    b.close()
+
+
+def _commands(sock):
+    data = b""
+    sock.settimeout(0.3)
+    try:
+        while True:
+            chunk = sock.recv(65536)
+            if not chunk:
+                break
+            data += chunk
+    except OSError:
+        pass
+    return [json.loads(line)["command"] for line in data.splitlines() if line.strip()]
+
+
+class TestPlayer:
+    def test_play_takes_the_keys_and_pauses_the_phone(self, player):
+        seen = []
+        player.bus.subscribe("bt.cmd.media", lambda t, v, ts: seen.append(v))
+        f1, f2 = _write(player.root / "A" / "1.mp3"), _write(player.root / "A" / "2.mp3")
+        assert player.p.play_files([f1, f2], 1, "A")
+        argv = player.procs[0]
+        assert argv[0] == "mpv" and "--no-video" in argv and "--idle=yes" in argv
+        cmds = _commands(player.mpv)
+        assert ["loadfile", str(f1), "replace"] in cmds and ["loadfile", str(f2), "append"] in cmds
+        assert ["set_property", "playlist-pos", 1] in cmds
+        assert seen == ["pause"]          # phone paused BEFORE taking the keys
+        assert player.p.active
+        # Now the wheel's NEXT goes to mpv.
+        player.bus.publish("bt.cmd.media", "next")
+        assert ["playlist-next", "weak"] in _commands(player.mpv)
+
+    def test_state_from_mpv_events(self, player):
+        f = _write(player.root / "Album" / "song.mp3")
+        player.p.play_files([f])
+        _commands(player.mpv)
+        for name, data in (("path", str(f)), ("pause", False), ("duration", 200.0),
+                           ("time-pos", 12.34), ("metadata", {"TITLE": "Pieśń", "Artist": "Chór"}),
+                           ("playlist-pos", 0), ("playlist-count", 1), ("idle-active", False)):
+            player.p.handle_event({"event": "property-change", "name": name, "data": data})
+        st = player.bus.get_last(lp.TOPIC_STATE)[0]
+        assert st["active"] and st["playing"] and st["title"] == "Pieśń"
+        assert st["artist"] == "Chór" and st["album"] == "Album" and st["file"] == "Album/song.mp3"
+        assert st["position"] == 12.3 and st["duration"] == 200.0
+
+    def test_phone_playing_hands_keys_back(self, player):
+        f = _write(player.root / "1.mp3")
+        player.p.play_files([f])
+        player.bus.publish("bt.media_playing", True)
+        assert not player.p.active
+        assert ["set_property", "pause", True] in _commands(player.mpv)
+
+    def test_previous_restarts_track_after_3s(self, player):
+        f = _write(player.root / "1.mp3")
+        player.p.play_files([f])
+        _commands(player.mpv)
+        player.p.handle_event({"event": "property-change", "name": "time-pos", "data": 20})
+        player.p.control("previous")
+        assert ["seek", 0, "absolute"] in _commands(player.mpv)
+        assert player.p.control("seek:abc") is False
+
+    def test_inactive_player_ignores_media_keys(self, player):
+        player.bus.publish("bt.cmd.media", "next")
+        assert player.procs == []
+
+
+def test_bluetooth_leaves_keys_to_active_local_player():
+    from src.multimedia.bluetooth import BluetoothManager
+    calls = []
+    fake = SimpleNamespace(_event_bus=EventBus(), _avrcp_control=lambda a: calls.append(a))
+    fake._event_bus.publish("music.state", {"active": True})
+    BluetoothManager._on_cmd_media(fake, "bt.cmd.media", "next", 0)
+    assert calls == []
+    fake._event_bus.publish("music.state", {"active": False})
+    BluetoothManager._on_cmd_media(fake, "bt.cmd.media", "next", 0)
+    assert calls == ["next"]
+
+
+# ── routes ───────────────────────────────────────────────────────────────
+def _as(addr, host="10.0.0.1:5002"):
+    return {"environ_base": {"REMOTE_ADDR": addr}, "environ_overrides": {"HTTP_HOST": host}}
+
+
+KIOSK = _as("127.0.0.1", host="localhost:5002")
+PHONE = _as("10.0.0.23")
+
+
+class FakePlayer:
+    def __init__(self):
+        self.played = None
+        self.actions = []
+
+    def play_files(self, files, start, folder):
+        self.played = ([Path(f).name for f in files], start, folder)
+        return True
+
+    def control(self, action):
+        self.actions.append(action)
+        return True
+
+    def state(self):
+        return {"active": False}
+
+
+@pytest.fixture
+def music_app(tmp_path, monkeypatch):
+    monkeypatch.setattr(wv, "subprocess", SimpleNamespace(
+        run=None, Popen=None, PIPE=-1, DEVNULL=-3, STDOUT=-2, TimeoutExpired=Exception))
+    bus = EventBus()
+    cfg = BCMConfig(platform_override="x86")
+    cfg.save = lambda path=None: None
+    cfg._data.pop("dashboard", None)
+    cfg._data.pop("music", None)
+    cfg.set("dashboard.remote_access", "tracking")
+    cfg.set("dashboard.pilot", {"enabled": True, "devices_path": str(tmp_path / "p.json")})
+    viewer = WebViewer(host="127.0.0.1", port=5099, event_bus=bus, config=cfg)
+    lib = ml.MusicLibrary(str(tmp_path / "lib"))
+    player = FakePlayer()
+    viewer._music = wm.MusicService(lib, player, usb=ml.UsbSticks(runner=FakeRun(),
+                                                                  mount_base=str(tmp_path / "m")),
+                                    jw=ml.JwOrg(fetch=lambda u: _jw_body()),
+                                    jobs=ml.Jobs(lib, free_fn=lambda p: 10 ** 12))
+    client = viewer._build_app().test_client()
+    viewer._pilot_pairing.start()
+    token = viewer._pilot_pairing.pair(viewer._pilot_pairing.kiosk_pin()["pin"])["token"]
+    return SimpleNamespace(client=client, viewer=viewer, player=player, root=tmp_path / "lib",
+                           token=token, bus=bus)
+
+
+def _post(c, url, body, who, token=None):
+    headers = {"Authorization": "Bearer " + token} if token else {}
+    return c.post(url, data=json.dumps(body), content_type="application/json",
+                  headers=headers, **who)
+
+
+class TestMusicRoutes:
+    def test_auth(self, music_app):
+        c = music_app.client
+        assert c.get("/api/music/list", **KIOSK).status_code == 200
+        assert c.get("/api/music/list", **PHONE).status_code == 401
+        hdr = {"Authorization": "Bearer " + music_app.token}
+        assert c.get("/api/music/list", headers=hdr, **PHONE).status_code == 200
+        assert c.get("/api/music/list", headers=hdr, **_as("8.8.8.8")).status_code == 403
+
+    def test_play_file_plays_its_folder(self, music_app):
+        for n in ("1 a.mp3", "2 b.mp3", "3 c.mp3"):
+            _write(music_app.root / "Album" / n)
+        r = _post(music_app.client, "/api/music/play", {"path": "Album/2 b.mp3"}, KIOSK)
+        assert r.status_code == 200 and r.get_json()["index"] == 1
+        assert music_app.player.played == (["1 a.mp3", "2 b.mp3", "3 c.mp3"], 1, "Album")
+        assert _post(music_app.client, "/api/music/play", {"path": "../x"}, KIOSK).status_code == 404
+        r = _post(music_app.client, "/api/music/control", {"action": "rm -rf"}, KIOSK)
+        assert r.status_code == 400
+        assert _post(music_app.client, "/api/music/control", {"action": "next"},
+                     PHONE, music_app.token).status_code == 200
+        assert music_app.player.actions == ["next"]
+
+    def test_usb_copy_flow(self, music_app):
+        c = music_app.client
+        sticks = c.get("/api/music/usb", **KIOSK).get_json()["sticks"]
+        assert [s["id"] for s in sticks] == ["sdb1", "sdc"] and "mountpoint" not in sticks[0]
+        root = music_app.viewer._music.usb.root("sdb1")
+        _write(root / "Pop" / "x.mp3")
+        assert c.get("/api/music/usb/browse?id=sdb1", **KIOSK).get_json()["dirs"] == [{"name": "Pop"}]
+        r = _post(c, "/api/music/usb/copy", {"id": "sdb1", "paths": ["Pop"]}, KIOSK)
+        assert r.get_json()["ok"]
+        _wait(music_app.viewer._music.jobs)
+        assert (music_app.root / "Pop" / "x.mp3").exists()
+        assert _post(c, "/api/music/usb/copy", {"id": "sdz9", "paths": ["Pop"]}, KIOSK).status_code == 404
+
+    def test_jw_listing_hides_urls(self, music_app):
+        r = music_app.client.get("/api/music/jw?pub=sjjm&lang=P", **KIOSK).get_json()
+        assert r["ok"] and r["tracks"][0] == {"track": 1, "title": "Pieśń 1", "size": 5,
+                                              "duration": None}
+        presets = music_app.client.get("/api/music/jw", **KIOSK).get_json()["presets"]
+        assert presets[0]["pub"] == "sjjm"
+
+    def test_post_requires_json(self, music_app):
+        r = music_app.client.post("/api/music/control", data='{"action":"next"}',
+                                  content_type="text/plain", **KIOSK)
+        assert r.status_code == 400
+
+    def test_disabled_is_404(self, music_app):
+        music_app.viewer._music = None
+        c = music_app.viewer._build_app().test_client()
+        assert c.get("/api/music/list", **KIOSK).status_code == 404
+
+    def test_payload_uses_local_player_while_active(self, music_app):
+        bus = music_app.bus
+        bus.publish("bt.media_title", "Phone song")
+        data = music_app.viewer._get_dashboard_data()
+        assert data["bt_media_title"] == "Phone song" and data["media_source"] == "bt"
+        bus.publish("music.state", {"active": True, "playing": True, "title": "Lokalny",
+                                    "artist": "<b>x</b>", "position": 3.0, "duration": 9.0})
+        data = music_app.viewer._get_dashboard_data()
+        assert data["bt_media_title"] == "Lokalny" and data["media_source"] == "local"
+        assert data["bt_media_playing"] is True and data["music"]["duration"] == 9.0
+
+
+def test_load_settings():
+    cfg = BCMConfig(platform_override="x86")
+    cfg._data.pop("music", None)
+    assert wm.load_settings(cfg) == {"enabled": False, "library_dir": ml.DEFAULT_LIBRARY}
+    cfg.set("music", {"enabled": True, "library_dir": " /srv/m "})
+    assert wm.load_settings(cfg) == {"enabled": True, "library_dir": "/srv/m"}

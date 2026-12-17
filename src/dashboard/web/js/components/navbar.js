@@ -105,6 +105,10 @@ const NavBar = (() => {
             onmouseleave="App.kickNavBar(false)">
             ${items}
             <div class="flex items-center justify-center text-zinc-600 w-14 h-14 cursor-pointer hover:text-zinc-400 transition-all"
+                 title="Muzyka z dysku BCM" data-nav-music onclick="MusicOverlay.open()">
+                <span class="material-symbols-outlined" style="font-size:28px;">library_music</span>
+            </div>
+            <div class="flex items-center justify-center text-zinc-600 w-14 h-14 cursor-pointer hover:text-zinc-400 transition-all"
                  title="Settings" onclick="App.navigateTo('settings')">
                 <span class="material-symbols-outlined" style="font-size:28px;">settings</span>
             </div>

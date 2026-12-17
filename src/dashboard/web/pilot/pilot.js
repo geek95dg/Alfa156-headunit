@@ -26,6 +26,9 @@
     let ws = null;
     let wsReady = false;
     let retryMs = 1000;
+    // ?kiosk=1: the BCM screen's own overlay (components/music_overlay.js):
+    // no pairing (the server trusts loopback), music tab only.
+    const KIOSK = /[?&]kiosk=1(&|$)/.test(location.search);
 
     function status(text, cls) {
         const el = $("#status");
@@ -49,6 +52,19 @@
         try { out = await res.json(); } catch (e) { /* nie JSON */ }
         return { status: res.status, out };
     }
+
+    /** Shared with music.js: authenticated GET/POST (token as Bearer). */
+    window.PilotApi = {
+        kiosk: KIOSK,
+        async get(url) {
+            const headers = token ? { Authorization: "Bearer " + token } : {};
+            const res = await fetch(url, { headers });
+            let out = {};
+            try { out = await res.json(); } catch (e) { /* nie JSON */ }
+            return { status: res.status, out };
+        },
+        post(url, body) { return postJson(url, body, true); },
+    };
 
     // ── Parowanie ──────────────────────────────────────────────────────
     function showPair(msg) {
@@ -97,7 +113,7 @@
 
     // ── Połączenie ─────────────────────────────────────────────────────
     async function start() {
-        if (!token) { showPair(""); return; }
+        if (!token && !KIOSK) { showPair(""); return; }
         try {
             const res = await fetch("/api/pilot/check", { headers: { Authorization: "Bearer " + token } });
             if (res.status === 401) { saveToken(""); showPair("Ten telefon został odłączony — sparuj ponownie."); return; }
@@ -109,6 +125,15 @@
         }
         $("#pair").hidden = true;
         $("#app").hidden = false;
+        if (KIOSK) {
+            // Ekran BCM: tylko muzyka, bez WebSocketu pilota.
+            document.body.classList.add("kiosk");
+            $$(".tabs, footer").forEach((el) => { el.hidden = true; });
+            $("#kiosk-close").hidden = false;
+            status("ekran BCM", "ok");
+            showTab("music");
+            return;
+        }
         connect();
     }
 
@@ -154,6 +179,7 @@
         document.addEventListener("click", (e) => {
             const el = e.target.closest ? e.target.closest("button") : null;
             if (!el) return;
+            if (el.dataset.m || el.dataset.sub) return;     // music.js
             if (el.dataset.a) send({ t: "a", a: el.dataset.a });
             else if (el.dataset.k) send({ t: "k", k: el.dataset.k });
             else if (el.dataset.click) send({ t: "c", b: el.dataset.click });
@@ -167,6 +193,10 @@
             $("#keys-msg").textContent = "";
             send({ t: "txt", s: s.slice(0, 200) });
             $("#text").value = "";
+        });
+        $("#kiosk-close").addEventListener("click", () => {
+            // The overlay in the dashboard closes itself (same origin).
+            try { window.parent.postMessage({ type: "bcm-music-close" }, location.origin); } catch (e) { /* brak rodzica */ }
         });
         $("#unpair").addEventListener("click", async () => {
             try { await postJson("/api/pilot/unpair", {}, true); } catch (e) { /* i tak zapominamy */ }
@@ -184,6 +214,7 @@
     function showTab(name) {
         $$(".tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
         $$("[data-panel]").forEach((p) => { p.hidden = p.dataset.panel !== name; });
+        if (window.Music) { if (name === "music") window.Music.show(); else window.Music.hide(); }
     }
 
     // ── Touchpad ───────────────────────────────────────────────────────

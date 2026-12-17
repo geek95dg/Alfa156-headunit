@@ -1,0 +1,327 @@
+/**
+ * Zakładka „Muzyka” Pilota WWW: lokalny odtwarzacz BCM, biblioteka,
+ * kopiowanie z pendrive'a i pobieranie z jw.org.
+ *
+ * Serwer: src/dashboard/web_music.py (/api/music/*). Zapytania idą przez
+ * window.PilotApi (pilot.js): z telefonu z tokenem parowania, w kiosku
+ * (?kiosk=1) bez niego. Stan odtwarzacza i zadania (kopiowanie/pobieranie)
+ * odpytywany co sekundę, tylko gdy zakładka jest widoczna. Wszystkie nazwy
+ * plików wstawiane przez textContent (nigdy innerHTML).
+ */
+(() => {
+    "use strict";
+    const $ = (sel) => document.querySelector(sel);
+    const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+    const api = () => window.PilotApi;
+    let timer = 0;
+    let libPath = "";
+    let usbId = "";
+    let usbPath = "";
+    let jwListing = null;
+    let lastFile = "";
+    let lastJobState = "";
+
+    function el(tag, cls, text) {
+        const e = document.createElement(tag);
+        if (cls) e.className = cls;
+        if (text !== undefined) e.textContent = text;
+        return e;
+    }
+
+    function size(n) {
+        if (typeof n !== "number" || !isFinite(n)) return "";
+        if (n >= 1e9) return (n / 1e9).toFixed(1) + " GB";
+        if (n >= 1e6) return (n / 1e6).toFixed(1) + " MB";
+        return Math.max(1, Math.round(n / 1e3)) + " kB";
+    }
+
+    function mmss(s) {
+        if (typeof s !== "number" || !isFinite(s) || s < 0) return "0:00";
+        const m = Math.floor(s / 60);
+        return m + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+    }
+
+    const ERRORS = {
+        no_space: "Za mało miejsca na dysku BCM.",
+        busy: "Trwa inne kopiowanie/pobieranie — poczekaj albo przerwij.",
+        no_audio: "Brak plików muzycznych w zaznaczeniu.",
+        no_stick: "Nie widzę tego pendrive'a — wyjęty?",
+        network: "Brak połączenia z jw.org (internet w aucie?).",
+        not_found: "Nie znaleziono.",
+        bad_pub: "Zły kod publikacji (małe litery i cyfry, np. sjjm).",
+        bad_lang: "Zły kod języka (np. P = polski, E = angielski).",
+        player: "Odtwarzacz BCM nie wystartował (mpv).",
+        unpaired: "Telefon nie jest sparowany.",
+        disabled: "Muzyka jest wyłączona w konfiguracji BCM (music.enabled).",
+    };
+    const err = (out, fallback) => ERRORS[out && out.error] || fallback || "Nie udało się.";
+
+    function crumbs(box, path, onGo, rootName) {
+        box.textContent = "";
+        const parts = path ? path.split("/") : [];
+        const home = el("button", "", rootName);
+        home.addEventListener("click", () => onGo(""));
+        box.appendChild(home);
+        parts.forEach((p, i) => {
+            const b = el("button", "", p);
+            b.addEventListener("click", () => onGo(parts.slice(0, i + 1).join("/")));
+            box.appendChild(b);
+        });
+    }
+
+    // ── Teraz gra + zadanie ────────────────────────────────────────────
+    async function poll() {
+        let r;
+        try { r = await api().get("/api/music/state"); } catch (e) { return; }
+        if (r.status !== 200) return;
+        const p = r.out.player || {};
+        $("#np-title").textContent = p.active ? (p.title || "—") : "Odtwarzacz BCM nie gra";
+        const sub = [p.artist, p.album].filter(Boolean).join(" · ");
+        $("#np-sub").textContent = p.active
+            ? `${sub}${sub ? " · " : ""}${mmss(p.position)} / ${mmss(p.duration)}${p.count ? ` · ${(p.index || 0) + 1}/${p.count}` : ""}`
+            : "Wybierz folder albo utwór w bibliotece.";
+        $("#np-fill").style.width = p.duration > 0 ? Math.min(100, (p.position / p.duration) * 100) + "%" : "0";
+        if (p.file !== lastFile) { lastFile = p.file || ""; markPlaying(); }
+        const j = r.out.job || {};
+        const box = $("#job");
+        if (j.state && j.state !== "idle") {
+            box.hidden = false;
+            const what = j.kind === "download" ? "Pobieranie z jw.org" : "Kopiowanie z pendrive'a";
+            const states = { running: "", done: " — gotowe", cancelled: " — przerwane", failed: " — błąd" };
+            const skipped = j.skipped ? `, pominięte (już są): ${j.skipped}` : "";
+            const errNote = j.error ? " (część plików z błędem)" : "";
+            $("#job-text").textContent = `${what}${states[j.state] || ""}: ${j.files_done}/${j.files_total} plików, ${size(j.bytes_done)} z ${size(j.bytes_total)}${skipped}${errNote}${j.state === "running" && j.current ? " · " + j.current : ""}`;
+            $("#job-fill").style.width = j.bytes_total > 0 ? Math.min(100, (j.bytes_done / j.bytes_total) * 100) + "%" : "0";
+            $("#job-cancel").hidden = j.state !== "running";
+            if (lastJobState === "running" && j.state !== "running") loadLib(libPath);
+        } else {
+            box.hidden = true;
+        }
+        lastJobState = j.state || "";
+    }
+
+    function markPlaying() {
+        $$("#lib-list li.file").forEach((li) => {
+            li.classList.toggle("playing", li.dataset.path === lastFile);
+        });
+    }
+
+    async function control(action) {
+        try { await api().post("/api/music/control", { action }); } catch (e) { /* następny odczyt pokaże stan */ }
+        setTimeout(poll, 300);
+    }
+
+    // ── Biblioteka ─────────────────────────────────────────────────────
+    async function loadLib(path) {
+        let r;
+        try { r = await api().get("/api/music/list?path=" + encodeURIComponent(path)); } catch (e) {
+            $("#lib-msg").textContent = "Brak połączenia z BCM."; return;
+        }
+        if (r.status !== 200) { $("#lib-msg").textContent = err(r.out); if (path) loadLib(""); return; }
+        libPath = r.out.path || "";
+        crumbs($("#lib-crumbs"), libPath, loadLib, "Biblioteka");
+        const ul = $("#lib-list");
+        ul.textContent = "";
+        const join = (n) => (libPath ? libPath + "/" : "") + n;
+        r.out.dirs.forEach((d) => {
+            const li = el("li", "dir");
+            const name = el("span", "name", d.name);
+            name.addEventListener("click", () => loadLib(join(d.name)));
+            const del = el("button", "", "🗑");
+            del.addEventListener("click", () => remove(join(d.name), d.name, true));
+            li.append(name, del);
+            ul.appendChild(li);
+        });
+        r.out.files.forEach((f) => {
+            const li = el("li", "file");
+            li.dataset.path = join(f.name);
+            const name = el("span", "name", f.name.replace(/\.[^.]+$/, ""));
+            name.addEventListener("click", () => play(join(f.name), false));
+            const del = el("button", "", "🗑");
+            del.addEventListener("click", () => remove(join(f.name), f.name, false));
+            li.append(name, el("span", "meta", size(f.size)), del);
+            ul.appendChild(li);
+        });
+        const free = typeof r.out.free_bytes === "number" ? `Wolne miejsce: ${size(r.out.free_bytes)}` : "";
+        $("#lib-msg").textContent = (!r.out.dirs.length && !r.out.files.length)
+            ? "Pusto. Skopiuj muzykę z pendrive'a albo pobierz z jw.org." + (free ? " " + free : "")
+            : free;
+        markPlaying();
+    }
+
+    async function play(path, recursive) {
+        const r = await api().post("/api/music/play", { path, recursive });
+        $("#lib-msg").textContent = r.status === 200 ? "" : err(r.out);
+        setTimeout(poll, 400);
+    }
+
+    const pendingDelete = { path: "", until: 0 };
+    async function remove(path, name, isDir) {
+        // Dwa stuknięcia w 4 s (bez okien dialogowych — w kiosku ich nie ma).
+        if (pendingDelete.path !== path || Date.now() > pendingDelete.until) {
+            pendingDelete.path = path;
+            pendingDelete.until = Date.now() + 4000;
+            $("#lib-msg").textContent = `Stuknij 🗑 jeszcze raz, żeby usunąć ${isDir ? "folder" : "plik"} „${name}”.`;
+            return;
+        }
+        pendingDelete.path = "";
+        const r = await api().post("/api/music/delete", { path });
+        $("#lib-msg").textContent = r.out.ok ? `Usunięto „${name}”.` : "Nie udało się usunąć.";
+        loadLib(libPath);
+    }
+
+    // ── Pendrive ───────────────────────────────────────────────────────
+    async function scanUsb() {
+        $("#usb-msg").textContent = "Szukam…";
+        const r = await api().get("/api/music/usb");
+        const ul = $("#usb-sticks");
+        ul.textContent = "";
+        const sticks = (r.out && r.out.sticks) || [];
+        $("#usb-msg").textContent = sticks.length ? "" : "Nie widzę pendrive'a. Włóż go do USB BCM i szukaj ponownie.";
+        sticks.forEach((s) => {
+            const li = el("li", "dir");
+            const name = el("span", "name", s.label || s.id);
+            name.addEventListener("click", () => { usbId = s.id; browseUsb(""); });
+            li.append(name, el("span", "meta", `${size(s.size)} · ${s.fstype}`));
+            ul.appendChild(li);
+        });
+        if (sticks.length === 1) { usbId = sticks[0].id; browseUsb(""); }
+    }
+
+    async function browseUsb(path) {
+        const r = await api().get(`/api/music/usb/browse?id=${encodeURIComponent(usbId)}&path=${encodeURIComponent(path)}`);
+        if (r.status !== 200) { $("#usb-msg").textContent = err(r.out, "Nie mogę otworzyć pendrive'a."); return; }
+        usbPath = r.out.path || "";
+        $("#usb-browser").hidden = false;
+        crumbs($("#usb-crumbs"), usbPath, browseUsb, "Pendrive");
+        const ul = $("#usb-list");
+        ul.textContent = "";
+        const join = (n) => (usbPath ? usbPath + "/" : "") + n;
+        const row = (cls, label, rel, meta, open) => {
+            const li = el("li", cls);
+            const cb = el("input");
+            cb.type = "checkbox";
+            cb.dataset.path = rel;
+            const name = el("span", "name", label);
+            name.addEventListener("click", open || (() => { cb.checked = !cb.checked; }));
+            li.append(cb, name);
+            if (meta) li.appendChild(el("span", "meta", meta));
+            ul.appendChild(li);
+        };
+        r.out.dirs.forEach((d) => row("dir", d.name, join(d.name), "", () => browseUsb(join(d.name))));
+        r.out.files.forEach((f) => row("file", f.name, join(f.name), size(f.size)));
+        $("#usb-msg").textContent = (r.out.dirs.length || r.out.files.length)
+            ? "Zaznacz foldery/pliki i „Kopiuj zaznaczone”. Folder skopiuje się z całą zawartością."
+            : "Ten folder nie ma muzyki.";
+    }
+
+    async function copyUsb() {
+        const paths = $$("#usb-list input:checked").map((c) => c.dataset.path);
+        if (!paths.length) { $("#usb-msg").textContent = "Najpierw zaznacz, co skopiować."; return; }
+        const r = await api().post("/api/music/usb/copy", { id: usbId, paths, dest: libPath });
+        $("#usb-msg").textContent = r.out.ok
+            ? `Kopiuję ${r.out.files} plików (${size(r.out.bytes)}) do „${libPath || "Biblioteka"}”.`
+            : err(r.out);
+        poll();
+    }
+
+    async function ejectUsb() {
+        const r = await api().post("/api/music/usb/eject", { id: usbId });
+        if (r.out.ok) {
+            $("#usb-browser").hidden = true;
+            $("#usb-sticks").textContent = "";
+            $("#usb-msg").textContent = "Pendrive odłączony — można wyjąć.";
+        } else {
+            $("#usb-msg").textContent = err(r.out, "Nie udało się odłączyć.");
+        }
+    }
+
+    // ── jw.org ─────────────────────────────────────────────────────────
+    async function loadPresets() {
+        const r = await api().get("/api/music/jw");
+        const sel = $("#jw-pub");
+        sel.textContent = "";
+        ((r.out && r.out.presets) || []).forEach((p) => {
+            const o = el("option", "", p.name);
+            o.value = p.pub;
+            sel.appendChild(o);
+        });
+    }
+
+    function jwParams() {
+        const code = $("#jw-code").value.trim().toLowerCase();
+        return { pub: code || $("#jw-pub").value, lang: ($("#jw-lang").value.trim() || "P").toUpperCase() };
+    }
+
+    async function loadJw() {
+        const { pub, lang } = jwParams();
+        $("#jw-msg").textContent = "Pobieram listę…";
+        const r = await api().get(`/api/music/jw?pub=${encodeURIComponent(pub)}&lang=${encodeURIComponent(lang)}`);
+        if (r.status !== 200) { $("#jw-msg").textContent = err(r.out); $("#jw-box").hidden = true; return; }
+        jwListing = { pub, lang };
+        const ul = $("#jw-list");
+        ul.textContent = "";
+        r.out.tracks.forEach((t) => {
+            const li = el("li", "file");
+            const cb = el("input");
+            cb.type = "checkbox";
+            cb.dataset.track = String(t.track);
+            const name = el("span", "name", `${t.track}. ${t.title}`);
+            name.addEventListener("click", () => { cb.checked = !cb.checked; });
+            li.append(cb, name, el("span", "meta", size(t.size)));
+            ul.appendChild(li);
+        });
+        $("#jw-box").hidden = false;
+        $("#jw-msg").textContent = `${r.out.name}: ${r.out.tracks.length} utworów.`;
+    }
+
+    async function downloadJw() {
+        if (!jwListing) return;
+        const tracks = $$("#jw-list input:checked").map((c) => Number(c.dataset.track));
+        if (!tracks.length) { $("#jw-msg").textContent = "Zaznacz utwory (albo „Zaznacz wszystkie”)."; return; }
+        const r = await api().post("/api/music/jw/download", { ...jwListing, tracks });
+        $("#jw-msg").textContent = r.out.ok
+            ? `Pobieram ${r.out.files} plików (${size(r.out.bytes)}) do „${r.out.folder}”.`
+            : err(r.out);
+        poll();
+    }
+
+    // ── Zakładki ───────────────────────────────────────────────────────
+    function showSub(name) {
+        $$(".subtabs button").forEach((b) => b.classList.toggle("active", b.dataset.sub === name));
+        $$("[data-subpanel]").forEach((p) => { p.hidden = p.dataset.subpanel !== name; });
+        if (name === "jw" && !$("#jw-pub").options.length) loadPresets();
+        if (name === "usb" && !usbId) scanUsb();
+    }
+
+    function bind() {
+        document.addEventListener("click", (e) => {
+            const b = e.target.closest ? e.target.closest("button") : null;
+            if (!b) return;
+            if (b.dataset.m) control(b.dataset.m);
+            else if (b.dataset.sub) showSub(b.dataset.sub);
+        });
+        $("#lib-play").addEventListener("click", () => play(libPath, false));
+        $("#lib-play-all").addEventListener("click", () => play(libPath, true));
+        $("#usb-scan").addEventListener("click", scanUsb);
+        $("#usb-copy").addEventListener("click", copyUsb);
+        $("#usb-eject").addEventListener("click", ejectUsb);
+        $("#jw-load").addEventListener("click", loadJw);
+        $("#jw-get").addEventListener("click", downloadJw);
+        $("#jw-all").addEventListener("click", () => {
+            const boxes = $$("#jw-list input");
+            const all = boxes.every((c) => c.checked);
+            boxes.forEach((c) => { c.checked = !all; });
+        });
+        $("#job-cancel").addEventListener("click", () => api().post("/api/music/job/cancel", {}));
+    }
+
+    window.Music = {
+        show() {
+            if (!timer) { poll(); timer = setInterval(poll, 1000); }
+            loadLib(libPath);
+        },
+        hide() { if (timer) { clearInterval(timer); timer = 0; } },
+    };
+    document.addEventListener("DOMContentLoaded", bind);
+})();
