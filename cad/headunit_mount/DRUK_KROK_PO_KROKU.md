@@ -5,11 +5,17 @@ Ten poradnik prowadzi od rozpakowanego filamentu do gotowych części, zakładaj
 [README → „Druk — Creality Ender-3, Cura, PETG”](README.md#druk--creality-ender-3-cura-petg);
 tutaj jest to samo, tylko z wyjaśnieniem każdego kroku.
 
-**W skrócie:** drukujesz 9 plików z [`out/druk_ender3/`](out/druk_ender3/) w 7 osobnych
-wydrukach, z filamentu **PETG 1,75 mm**. Komplet to ok. **750 g** filamentu i ok. **60 godzin**
-pracy drukarki (najdłuższa część, wkładka 01, ok. 28 h). Pliki są już obrócone i ułożone
+**W skrócie:** drukujesz 14 plików z [`out/druk_ender3/`](out/druk_ender3/) w 12 osobnych
+wydrukach, z filamentu **PETG 1,75 mm**. Komplet to ok. **800 g** filamentu i ok. **73 godzin**
+pracy drukarki, ale pocięty na krótkie wydruki: wkładka 01 w 5 częściach, pokrywa 05 w 3,
+rama 03 w 2. Wkładka i pokrywa drukują się **po maks. ~6½ h**, połówki ramy w profilu
+gładkim po ~12 h (z warstwą 0,2 mm ~7 h, patrz 6.1). Pliki są już obrócone i ułożone
 do druku, niczego w nich nie zmieniasz. Do „pocięcia” (slicowania) używasz darmowej
 **UltiMaker Cura**.
+
+> **Najpierw próbny komplet z PLA?** Osobny, krótszy poradnik:
+> [`DRUK_PLA_PRZYMIARKA.md`](DRUK_PLA_PRZYMIARKA.md) (profil PLA, czasy, co sprawdzić w aucie,
+> jak nanieść poprawki). Ten poradnik (PETG) jest do kompletu docelowego.
 
 > Czasy i gramy w tym poradniku pochodzą z próbnego pocięcia tych plików z takimi samymi
 > ustawieniami (PrusaSlicer, profil Ender-3). Cura pokaże własne liczby, zwykle podobne
@@ -41,7 +47,7 @@ do druku, niczego w nich nie zmieniasz. Do „pocięcia” (slicowania) używasz
 | Nożyk (typu „skalpel”/nóż do tapet) i gratownik (deburring tool) | 1 + 1 | Odcinanie brimu i fazowanie krawędzi. |
 | Papier ścierny 240 | kilka arkuszy | Dopasowanie złączy, przygotowanie do klejenia. |
 | Lutownica z regulacją temperatury | 1 | Do **wtopek** (gwintowanych tulejek wtapianych w plastik). Najlepiej z końcówką do wtopek. |
-| Klej: cyjanoakryl w **żelu** albo epoksyd 5-minutowy | 1 | Sklejanie połówek ramy 03A + 03B i pokrywy 05A + 05B. |
+| Klej: cyjanoakryl w **żelu** albo epoksyd 5-minutowy | 1 | Sklejanie części wkładki 01A–01E, połówek ramy 03A + 03B i pokrywy 05A–05C. |
 | Suszarka do filamentu | opcjonalnie | PETG chłonie wilgoć z powietrza. Bardzo przydatna, patrz rozdział 4. |
 
 Śruby, wtopki i resztę drobnicy znajdziesz w [README → „Lista zakupów”](README.md#lista-zakupów-śruby-i-drobnica).
@@ -159,7 +165,13 @@ najmniej 220 × 220 mm i wszystkie pliki się w nim mieszczą.
    settings/overrides…** → nazwa np. `PETG obudowa`. Przy kolejnych wydrukach wybierasz ten
    profil i zmieniasz tylko `Brim Width` (i `Infill Density` przy wydruku nr 1).
 
-### 6.1 Profil „PETG rama gładka” (tylko wydruki 5 i 6: rama 03A / 03B)
+**Wkładka 01A–01D: 4 obrysy, 20 %.** Części wkładki są szerokie i pełne, więc z 6 obrysami
+i 30 % drukują się do ~8 h. Wkładka w kieszeni pracuje na ściskanie i nie ma wtopek
+(oprócz 01E), więc przy wydrukach 2–5 ustaw `Wall Line Count` **4** i `Infill Density`
+**20 %**: każda część wychodzi wtedy w ~5½–6½ h. 01E drukuj w zwykłym profilu (wtopka M4
+rozpórki siedzi w pełnych 6 obrysach).
+
+### 6.1 Profil „PETG rama gładka” (tylko wydruki 10 i 11: rama 03A / 03B)
 
 Rama 03 to jedyna część widoczna w aucie. Drukuje się **licem do stołu**, więc lico
 (przód) nie ma warstw: wychodzi z fakturą stołu (rozdział 7). Warstwy są widoczne tylko na
@@ -171,7 +183,7 @@ a resztę załatwia szlif (rozdział 11.4).
 
 | Ustawienie w Curze | Wartość | Dlaczego |
 |---|---|---|
-| `Layer Height` | **0.12** mm | Drobniejsze warstwy = płytsze prążki, mniej szlifowania. 0,12 to wielokrotność 0,04 mm (pełny krok silnika osi Z w Ender-3), więc warstwy są równe. Druk trwa ok. 1,6× dłużej. |
+| `Layer Height` | **0.12** mm | Drobniejsze warstwy = płytsze prążki, mniej szlifowania. 0,12 to wielokrotność 0,04 mm (pełny krok silnika osi Z w Ender-3), więc warstwy są równe. Druk trwa ok. 1,6× dłużej: **~12 h na połówkę**. Jeśli wydruk ma się zamknąć w ~7 h: **0.2** mm + `Wall Line Count` **4** (więcej szlifowania prążków; 0.16 mm to ~8½ h). |
 | `Initial Layer Height` | **0.28** mm | Bez zmian (pierwsza warstwa = lico na stole). |
 | `Outer Wall Speed` | **25** mm/s | Wolna ściana zewnętrzna = równiejsza, bez falowania. |
 | `Z Seam Alignment` | **User Specified** | Szew (miejsce, gdzie każda warstwa zaczyna obrys, widoczny jako rząd kropek) w jednym, wybranym miejscu… |
@@ -219,27 +231,33 @@ szkło. Uwagi:
 
 ## 8. Plan wydruków (kolejność ma znaczenie)
 
-Zaczynasz od małych części, żeby nauczyć się drukarki na czymś, co drukuje się godzinę,
-a nie dobę. Wkładkę 01 drukujesz wcześnie, bo od niej zależy, czy całość pasuje do kieszeni
-w aucie (przymiarka po wydruku nr 3).
+Zaczynasz od małych części, żeby nauczyć się drukarki na czymś, co drukuje się godzinę.
+Potem wkładka 01 (5 części), bo od niej zależy, czy całość pasuje do kieszeni w aucie
+(przymiarka po wydruku nr 6, po sklejeniu). Jeśli najpierw drukowałeś próbny komplet z PLA
+([`DRUK_PLA_PRZYMIARKA.md`](DRUK_PLA_PRZYMIARKA.md)), przymiarkę masz już za sobą.
 
 | Nr | Pliki z `out/druk_ender3/` | Szt. | `Brim Width` | `Infill Density` | Czas (ok.) | Filament (ok.) |
 |---|---|---|---|---|---|---|
 | **1** | `02L_lapacz_lewy`, `02P_lapacz_prawy`, `04_tulejka` | 1 + 1 + **4** | 3 mm | **100 %** | ~1 h | ~7 g |
-| **2** | `05A_pokrywa_lewa` | 1 | 4 mm | 30 % | ~5 h 20 min | ~70 g |
-| **3** | `01_wkladka_din` | 1 | 5 mm | 30 % | **~28 h** | ~325 g |
-| **4** | `05B_pokrywa_prawa` | 1 | 4 mm | 30 % | ~10 h | ~130 g |
-| **5** | `03B_rama_prawa` (profil **PETG rama gładka**, 6.1) | 1 | 8 mm | 30 % | ~7 h | ~60 g |
-| **6** | `03A_rama_lewa` (profil **PETG rama gładka**, 6.1) | 1 | 8 mm | 30 % | ~14 h | ~115 g |
-| **7** | `06_nosnik_paska` | 1 | 5 mm | 30 % | ~3 h 20 min | ~45 g |
-| | **Razem** | | | | **~68 h** | **~750 g** |
+| **2** | `01A_wkladka_czolo` (4 obrysy) | 1 | 5 mm | 20 % | ~5 h 40 min | ~63 g |
+| **3** | `01B_wkladka_kolnierz` (4 obrysy) | 1 | 5 mm | 20 % | ~6 h 20 min | ~70 g |
+| **4** | `01C_wkladka_tuleja_przod` (4 obrysy) | 1 | 5 mm | 20 % | ~6 h 25 min | ~77 g |
+| **5** | `01D_wkladka_lapacze` (4 obrysy) | 1 | 5 mm | 20 % | ~5 h 50 min | ~64 g |
+| **6** | `01E_wkladka_tyl` | 1 | 5 mm | 30 % | ~4 h | ~46 g |
+| **7** | `05A_pokrywa_lewa` | 1 | 4 mm | 30 % | ~5 h 30 min | ~68 g |
+| **8** | `05B_pokrywa_srodek` | 1 | 4 mm | 30 % | ~5 h 40 min | ~73 g |
+| **9** | `05C_pokrywa_prawa` | 1 | 4 mm | 30 % | ~5 h | ~60 g |
+| **10** | `03B_rama_prawa` (profil **PETG rama gładka**, 6.1) | 1 | 8 mm | 30 % | ~12 h 40 min | ~94 g |
+| **11** | `03A_rama_lewa` (profil **PETG rama gładka**, 6.1) | 1 | 8 mm | 30 % | ~11 h 50 min | ~88 g |
+| **12** | `06_nosnik_paska` | 1 | 5 mm | 30 % | ~3 h 30 min | ~44 g |
+| | **Razem** | | | | **~73 h** | **~800 g** |
 
-Czasy ramy (5 i 6) są szacunkiem dla warstwy 0,12 mm (ok. 1,6× dłużej niż przy 0,2 mm);
-dokładny czas pokaże Cura. Rama ma w plikach **0,4 mm zapasu na szlif** na bokach i u góry
-(rozdział 11.4); jeśli nie zamierzasz szlifować, nic się nie stanie, rama będzie po prostu
-o 0,8 mm szersza i 0,4 mm wyższa.
+Czasy ramy (10 i 11) są dla warstwy 0,12 mm z profilu 6.1. Z warstwą 0,2 mm i 4 obrysami
+każda połówka to ~7 h (więcej szlifowania). Rama ma w plikach **0,4 mm zapasu na szlif** na
+bokach i u góry (rozdział 11.4); jeśli nie zamierzasz szlifować, nic się nie stanie, rama
+będzie po prostu o 0,8 mm szersza i 0,4 mm wyższa.
 
-**Zanim wydrukujesz duże części (nr 2–7):** sprawdź listę pomiarów
+**Zanim wydrukujesz duże części (nr 2–12):** sprawdź listę pomiarów
 [README → „Lista pomiarów”](README.md#lista-pomiarów--zmierz-w-paramspy). Jeśli zmieniasz
 wartość w `params.py`, trzeba przegenerować pliki (`python build.py`), inaczej wydrukujesz
 starą wersję.
@@ -268,7 +286,7 @@ starą wersję.
 8. **Zapisz G-code na kartę:** włóż kartę microSD do komputera → przycisk
    `Save to Removable Drive` (albo `Save to Disk` i skopiuj plik na kartę). Nazwa pliku:
    **krótka, bez polskich znaków i spacji**, np. `05A.gcode` (stary wyświetlacz Ender-3
-   ma problem z długimi nazwami). Bezpiecznie wysuń kartę.
+   ma problem z długimi nazwami, np. `01C.gcode`). Bezpiecznie wysuń kartę.
 
 ---
 
@@ -277,10 +295,10 @@ starą wersję.
 ### 10.1 Lista kontrolna przed **każdym** wydrukiem
 
 - [ ] Na szpuli jest dość filamentu (Cura pokazała gramy; zważ szpulę i odejmij wagę pustej
-      szpuli, zwykle 150–250 g, często podaną na etykiecie). **Przed wkładką 01 potrzebujesz
-      ≥ 350 g.**
+      szpuli, zwykle 150–250 g, często podaną na etykiecie). Na każdą część wkładki i ramy
+      wystarczy **≥ 100 g**.
 - [ ] Stół przetarty IPA (+ klej, jeśli szyba).
-- [ ] Stół wypoziomowany (10.2) — **zawsze przed dużą częścią** (01, 03A, 05B).
+- [ ] Stół wypoziomowany (10.2) — **zawsze przed szeroką częścią** (01A–01E, 03A, 03B).
 - [ ] Właściwy plik na karcie.
 - [ ] Będziesz przy drukarce przez **pierwsze 10–15 minut**.
 
@@ -317,7 +335,7 @@ Ender-3 S1 / V3: drukarka mierzy stół sama czujnikiem; ty ustawiasz tylko `Z-O
 | Linie przezroczyste, cienkie, z grzbietami; dysza szoruje, zbiera plastik w kulki | Dysza **za nisko** | Przerwij, stół niżej, ponów. |
 | W jednym rogu dobrze, w drugim źle | Stół krzywo wypoziomowany | Przerwij, poprawiaj ten róg. |
 
-Przerwanie i ponowny start to normalna rzecz, nie porażka. Lepiej stracić 5 minut niż 28 h.
+Przerwanie i ponowny start to normalna rzecz, nie porażka. Lepiej stracić 5 minut niż 6 h.
 
 4. Potem zaglądaj co jakiś czas. Długie wydruki (01: ponad doba) zostawiaj na noc dopiero,
    gdy kilka krótszych udało się bez problemu.
@@ -340,10 +358,10 @@ Przerwanie i ponowny start to normalna rzecz, nie porażka. Lepiej stracić 5 mi
 | Wydruk | Co sprawdzić |
 |---|---|
 | 1 (02, 04) | Nakrętka M4 wchodzi w sześciokątne gniazdo łapacza, śruba M4 przechodzi przez piastę. Tulejki 04 mają ok. **11,85 mm** długości. |
-| 2 + 4 (05A, 05B) | Złóż je **na sucho** (bez kleju) na płaskim stole: wpusty mają wejść z lekkim oporem. Za ciasno → przeszlifuj boki wpustów papierem 240. |
-| 3 (01) | Suwmiarką: tuleja ok. **181,0 × 54,0 mm** (na żeberkach 182,0 / 55,2). **Przymierz 01 w kieszeni auta** (bez wtopek i łapaczy). Szynę 05A przymierz w gnieździe w czole 01 dopiero po wtopieniu wtopki w szynę (11.2): ma zjechać z lekkim oporem. |
-| 5 + 6 (03A, 03B) | Złóż połówki na sucho: złącze jaskółczy ogon wsuwa się pionowo. Łącznie rama ma ok. **266,7 mm** szerokości i **174,4 mm** wysokości (z zapasem 0,4 mm na szlif; po szlifie ok. 265,9 × 174,0). |
-| 7 (06) | Prosty (nie wygięty w łuk), otwory na wkręty od spodu są drożne. |
+| 2–6 (01A–01E) | Złóż części **na sucho** czołem 01A w dół: pióro każdej części wchodzi we wpust następnej z lekkim oporem, styki bez szczeliny, śruba M4 łapacza przechodzi od czoła do obudowy w 01D. Za ciasno → przeszlifuj pióro z zewnątrz papierem 240 albo zeskrob „stopę słonia” z krawędzi wpustu. Po sklejeniu (11.3) suwmiarką: tuleja ok. **181,0 × 54,0 mm** (na żeberkach 182,0 / 55,2). **Przymierz 01 w kieszeni auta** (bez wtopek i łapaczy). Szynę 05A przymierz w gnieździe w czole 01A dopiero po wtopieniu wtopki w szynę (11.2): ma zjechać z lekkim oporem. |
+| 7–9 (05A–05C) | Złóż je **na sucho** (bez kleju) na płaskim stole: wpusty mają wejść z lekkim oporem. Za ciasno → przeszlifuj boki wpustów papierem 240. |
+| 10 + 11 (03A, 03B) | Złóż połówki na sucho: złącze jaskółczy ogon wsuwa się pionowo. Łącznie rama ma ok. **266,7 mm** szerokości i **174,4 mm** wysokości (z zapasem 0,4 mm na szlif; po szlifie ok. 265,9 × 174,0). |
+| 12 (06) | Prosty (nie wygięty w łuk), otwory na wkręty od spodu są drożne. |
 
 **Otwory za ciasne?** To normalne w druku 3D (otwory wychodzą zwykle o 0,1–0,2 mm mniejsze).
 Rozwierć je **ręcznie** wiertłem odpowiedniej średnicy (np. Ø3,4 dla śrub M3, Ø4,5 dla M4),
@@ -365,13 +383,18 @@ Daje mocny gwint metalowy w części z PETG. Gdzie są wtopki i jakie:
 6. Wtopki w szynach 05 wtapiaj **przed** przymiarką szyn w gniazdach 01 (wtopka może lekko
    wypchnąć ściankę szyny).
 
-### 11.3 Sklejanie połówek
+### 11.3 Sklejanie części
 
 1. Powierzchnie złącza przeszlifuj papierem 240 i odtłuść IPA.
 2. Klej: **cyjanoakryl w żelu** (szybki) albo **epoksyd 5-min** (więcej czasu na ułożenie).
 3. Złóż **na płaskim stole** (np. na szybie), dociśnij, sprawdź, że płyta/rama leży płasko.
 4. Odczekaj według instrukcji kleju (pełna wytrzymałość zwykle po 24 h).
 5. Rama 03A + 03B: dodatkowo wkręt 3×10 od dołu (i opcjonalnie 3×4 od góry).
+6. Wkładka 01A–01E: klej po kolei (01A + 01B, potem + 01C, + 01D, + 01E), **czołem 01A w
+   dół** na płaskim stole; po każdej części sprawdź kątownikiem, że tuleja stoi prosto.
+   Klej na czoło pióra i na pełne powierzchnie styku (01A/01B to prawie pełny przekrój).
+7. Pokrywa 05A + 05B + 05C: wpusty dociskaj prostopadle do płyty, wszystko na raz albo po
+   kolei od lewej.
 
 ### 11.4 Gładkie krawędzie ramy: szlif, podkład, malowanie
 

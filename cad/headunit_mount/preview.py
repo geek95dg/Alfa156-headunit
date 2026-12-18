@@ -424,18 +424,36 @@ def render_all(p: Params, parts: dict, outdir: Path) -> list[Path]:
                     f"Część 2 (03+05+06) {lift:g} mm nad pozycją: szyny 05 zjeżdżają w gniazda 01 PRZED "
                     f"daszkiem (y ≤ {p.brow_y:g}, daszek w y = {p.brow_face_y:g}); przekrój x={cx:g}",
                     sec_x, sec_z, view_dir=(1, 0, 0), px_per_mm=4, cut=(0, cx)))
-    # 13) pokrywa dzielona do druku na Ender-3 (05A + 05B), widok z tyłu, rozsunięta
+    # 13) części dzielone do druku na Ender-3 (krótkie wydruki ≤ ~6 h), rozsunięte
     try:
-        left, right = P.build_cover_split(p)
+        covers = P.build_cover_split(p)
+        frames = P.build_frame(p.with_(split_frame=True))
+        inserts = P.build_insert_split(p)
     except ValueError:
-        left = right = None
-    if left is not None:
+        covers = frames = inserts = None
+    if covers is not None:
         gap = 25.0
-        ms = [pm(P.Pos(-gap / 2, 0, 0) * left, P.POKRYWA_L), pm(P.Pos(gap / 2, 0, 0) * right, P.POKRYWA_P)]
+        n = len(covers)
+        ms = [pm(P.Pos((k - (n - 1) / 2) * gap, 0, 0) * c, nm) for k, (c, nm) in enumerate(zip(covers, P.POKRYWA_CZ))]
+        cuts = ", ".join(f"{x:g}" for x in p.cover_split_xs)
         out.append(shot(ms, outdir / "20_pokrywa_dzielona.png",
-                        f"05A + 05B: pokrywa dzielona pod stół {p.bed_x:g} × {p.bed_y:g} (Ender-3), widok z tyłu, "
-                        f"rozsunięta o {gap:g} mm — cięcie x={p.cover_split_x:g}, wpusty w płycie, sklejane",
+                        f"05A–05C: pokrywa dzielona pod stół {p.bed_x:g} × {p.bed_y:g} (Ender-3), widok z tyłu, "
+                        f"rozsunięta o {gap:g} mm — cięcia x = {cuts}, wpusty w płycie, sklejane",
                         "-X [mm]", "Z [mm]", view_dir=(0, -1, 0), px_per_mm=4))
+        ms = [pm(P.Pos((k - 0.5) * gap, 0, 0) * c, nm) for k, (c, nm) in enumerate(zip(frames, P.RAMA_CZ))]
+        out.append(shot(ms, outdir / "21_rama_dzielona.png",
+                        f"03A + 03B: rama dzielona, widok z przodu, rozsunięta o {gap:g} mm — cięcie "
+                        f"x = {p.frame_split_xs[0]:g}, jaskółcze ogony u dołu i u góry + wkręt 3×10 od dołu",
+                        "X [mm]", "Z [mm]", view_dir=(0, 1, 0), px_per_mm=3))
+        gap = 18.0
+        cx = 30.0      # przekrój przez górną i dolną ściankę tulei, z dala od rozpórki (x = 0)
+        keep = P.box(cx, 1000, -1000, 1000, -1000, 1000)
+        ms = [pm(P.Pos(0, k * gap, 0) * (c & keep), nm) for k, (c, nm) in enumerate(zip(inserts, P.WKLADKA_CZ))]
+        cut_ys = ", ".join(f"{y:g}" for y in p.insert_split_ys)
+        out.append(shot(ms, outdir / "22_wkladka_dzielona.png",
+                        f"01A–01E: wkładka w 5 częściach, rozsunięta o {gap:g} mm (czoło 01A z prawej), cięcia "
+                        f"y = {cut_ys}; pióro w ściance wchodzi we wpust następnej części; przekrój x = {cx:g}",
+                        "Y [mm]", "Z [mm]", view_dir=(1, 0, 0), px_per_mm=4, cut=(0, cx)))
     out += render_part_sheets(p, parts, outdir / "wymiary")
     return out
 
@@ -880,7 +898,7 @@ def _block(p: Params, nr: str, names: list[str], extra: str = "") -> list[str]:
     qty = sum(P.PARTS[n][0] for n in names)
     pose = P.PARTS[names[0]][1]
     files = ", ".join(f"{n}.stl" for n in names)
-    lines = [f"{P.PART_NUMBERS[nr]}  —  szt. {qty}  —  materiał: PETG  —  pliki: {files}",
+    lines = [f"{P.PART_NUMBERS[nr]}  —  szt. {qty}  —  materiał: PETG (przymiarka: PLA)  —  pliki: {files}",
              f"Ułożenie do druku: {pose}.",
              "Wymiary w mm, liczone z params.py i z brył build123d (nie wpisywane ręcznie). "
              "Rzuty prostokątne w jednej skali (widok z góry nad głównym, boczny obok).",
@@ -1047,8 +1065,8 @@ def _spec_03(p: Params, parts: dict) -> dict:
 
     return {"nr": "03", "title": f"03 — {P.PART_NUMBERS['03']}: rysunek wymiarowy",
             "views": views, "place": [("S", "R", "F"), ("T", "T", "F")], "dims": dims,
-            "block": _block(p, "03", [nm], "Wariant dzielony 03A + 03B: out/opcja_rama_dzielona/ "
-                            f"(cięcie w x = {fmt_mm(p.split_x)}).")}
+            "block": _block(p, "03", [nm], "Na Ender-3 drukuj 03A + 03B z out/druk_ender3/ "
+                            f"(cięcie w x = {fmt_mm(p.frame_split_xs[0])}).")}
 
 
 def _spec_04(p: Params, parts: dict) -> dict:

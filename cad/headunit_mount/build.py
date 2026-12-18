@@ -2,7 +2,7 @@
 
 Użycie (z katalogu cad/headunit_mount, w venv z requirements.txt):
     python build.py                 # wszystko -> out/ i out/preview/
-    python build.py --split         # rama w dwóch połówkach (split_frame=True)
+    python build.py --split         # rama, pokrywa i wkładka od razu w częściach (jak w druk_ender3/)
     python build.py --no-preview    # bez renderowania PNG (szybciej)
     python build.py --set side_edge_y=33 --set usb_c_x=-40   # nadpisanie parametrów
     python build.py --set ear_low_xs=-42,49                  # krotki: wartości po przecinku
@@ -12,10 +12,9 @@ Pliki (nazwa zaczyna się od numeru części = kolejność montażu, patrz parts
   out/NN_<część>.stl    — w ORIENTACJI DO DRUKU (prosto do Cury)
   out/00_zlozenie.step  — wszystkie części + makiety ekranu, panelu, kieszeni, śrub (do sprawdzania)
   out/LISTA_CZESCI.txt  — numer, nazwa, ilość, plik, ułożenie i obrys na stole
-  out/opcja_rama_dzielona/03A_rama_lewa.*, 03B_rama_prawa.* — rama w dwóch połówkach
-  out/druk_ender3/      — KOMPLET STL do druku na Ender-3 (stół 220 x 220): połówki ramy
-                          03A/03B i pokrywy 05A/05B, nośnik 06 obrócony po przekątnej stołu;
-                          + STEP pokrywy dzielonej (05A/05B) do Fusion
+  out/druk_ender3/      — KOMPLET STL do druku na Ender-3 (stół 220 x 220), każdy wydruk ≤ ~6 h:
+                          wkładka 01A–01E (5 części), rama 03A/03B, pokrywa 05A–05C,
+                          nośnik 06 obrócony po przekątnej stołu; + STEP części dzielonych do Fusion
 """
 
 from __future__ import annotations
@@ -227,7 +226,7 @@ def export_ender(p: Params, out: Path) -> list[Path]:
         stl = sub / f"{name}.stl"
         export_stl(posed, stl, tolerance=0.05, angular_tolerance=0.2)
         written.append(stl)
-        if name in (P.POKRYWA_L, P.POKRYWA_P):
+        if name in P.WKLADKA_CZ + P.RAMA_CZ + P.POKRYWA_CZ:   # części dzielone: STEP do Fusion
             step = sub / f"{name}.step"
             export_step(part, step)
             written.append(step)
@@ -236,7 +235,7 @@ def export_ender(p: Params, out: Path) -> list[Path]:
 
 def ender_rows(p: Params) -> list[str]:
     """Sekcja LISTA_CZESCI.txt: co drukować na Ender-3 i jak to leży na stole."""
-    lines = ["", f"Druk na Ender-3 (stół {p.bed_x:g} × {p.bed_y:g} mm) — pliki z {P.ENDER_DIR}/, PETG:", ""]
+    lines = ["", f"Druk na Ender-3 (stół {p.bed_x:g} × {p.bed_y:g} mm) — pliki z {P.ENDER_DIR}/, PETG (przymiarka: PLA), każdy wydruk ≤ ~6 h:", ""]
     for name, part in P.ender_set(p).items():
         qty, pose = P.PARTS[name]
         brim = ENDER_BRIM.get(P.part_number(name), p.brim_margin)
@@ -245,13 +244,14 @@ def ender_rows(p: Params) -> list[str]:
         turn = f", obrócony o {deg:g}° na stole" if deg else ""
         lines.append(f"  {P.part_tag(name):4s} {P.part_title(name)} × {qty} — {pose}{turn} "
                      f"({flat.size.X:.0f} × {flat.size.Y:.0f} × {flat.size.Z:.0f} mm)")
-    lines += ["", "03A+03B: złącze jaskółczy ogon + wkręt 3×10 od dołu; 05A+05B: wpusty w płycie, "
-                  "sklej (każda część ma własne wkręty do ramy)."]
+    lines += ["", "01A–01E: kolejne części wkładki (od czoła w głąb), pióro na wewnętrznej połowie ścianki "
+                  "wchodzi we wpust następnej części, sklej.",
+              "03A+03B: złącze jaskółczy ogon + wkręt 3×10 od dołu, sklej.",
+              "05A+05B+05C: wpusty w płycie, sklej (każda część ma własny wkręt do ramy)."]
     return lines
 
 
-def write_parts_list(parts: dict[str, Part], out: Path, split: dict[str, Part] | None = None,
-                     p: Params | None = None) -> Path:
+def write_parts_list(parts: dict[str, Part], out: Path, p: Params | None = None) -> Path:
     """out/LISTA_CZESCI.txt: nr, nazwa, szt., plik, ułożenie do druku i obrys na stole."""
     rows = [("Nr", "Część", "Szt.", "Plik (STL do druku / STEP do Fusion)", "Ułożenie na stole",
              "Obrys X × Y × wys. [mm]")]
@@ -264,8 +264,6 @@ def write_parts_list(parts: dict[str, Part], out: Path, split: dict[str, Part] |
 
     for name, part in parts.items():
         row(name, part, f"{name}.stl/.step")
-    for name, part in (split or {}).items():
-        row(name, part, f"{P.SPLIT_DIR}/{name}.stl/.step")
     rows.append((P.part_tag(P.ZLOZENIE), "Złożenie (wszystko + makiety, nie drukować)", "—",
                  f"{P.ZLOZENIE}.step", "—", "—"))
     widths = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]
@@ -274,9 +272,9 @@ def write_parts_list(parts: dict[str, Part], out: Path, split: dict[str, Part] |
         lines.append("  ".join(c.ljust(w) for c, w in zip(r, widths)).rstrip())
         if k == 0:
             lines.append("  ".join("-" * w for w in widths))
-    if split:
-        lines += ["", f"03 drukuj ALBO w całości ({P.RAMA}, tylko stół ≥ 270 mm), ALBO jako 03A + 03B "
-                      f"z {P.SPLIT_DIR}/."]
+    if P.RAMA in parts:
+        lines += ["", f"Pełne 01, 03 i 05 tylko na dużej drukarce (stół ≥ 270 mm, wkładka 01 drukuje się "
+                      f"~1 dobę). Na Ender-3 drukuj części z {P.ENDER_DIR}/."]
     if p is not None:
         lines += ender_rows(p)
     path = out / "LISTA_CZESCI.txt"
@@ -309,7 +307,7 @@ def parse_set(items: list[str]) -> dict:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--split", action="store_true", help="rama w dwóch połówkach")
+    ap.add_argument("--split", action="store_true", help="wkładka, rama i pokrywa w częściach")
     ap.add_argument("--no-preview", action="store_true", help="bez podglądów PNG")
     ap.add_argument("--out", default=str(OUT), help="katalog wyjściowy")
     ap.add_argument("--set", action="append", default=[], metavar="NAZWA=WARTOŚĆ",
@@ -321,7 +319,7 @@ def main(argv=None) -> int:
     except ValueError as e:
         ap.error(str(e))
     if a.split:
-        kw["split_frame"] = True
+        kw.update(split_frame=True, split_cover=True, split_insert=True)
     p = DEFAULT.with_(**kw)
     try:
         P.usb_layouts(p)
@@ -334,22 +332,10 @@ def main(argv=None) -> int:
     parts = P.build_all(p)
     for f in export_all(p, parts, out):
         print("  zapisano", f.relative_to(out.parent) if out.parent in f.parents else f)
-    split = None
-    if not p.split_frame:
-        # wariant awaryjny: rama dzielona 03A + 03B (gdy brim się nie mieści) — zawsze gotowy w podkatalogu
-        ps = p.with_(split_frame=True)
-        sub = out / P.SPLIT_DIR
-        sub.mkdir(parents=True, exist_ok=True)
-        split = dict(zip((P.RAMA_L, P.RAMA_P), P.build_frame(ps)))
-        for name, part in split.items():
-            part.label = name
-            export_step(part, sub / f"{name}.step")
-            export_stl(P.print_pose(name, part), sub / f"{name}.stl", tolerance=0.05, angular_tolerance=0.2)
-            print("  zapisano", sub.name + "/" + name + ".step/.stl")
-    if not (p.split_frame or p.split_cover):
+    if not (p.split_frame or p.split_cover or p.split_insert):
         for f in export_ender(p, out):
             print("  zapisano", P.ENDER_DIR + "/" + f.name)
-    print("  zapisano", write_parts_list(parts, out, split, p).name)
+    print("  zapisano", write_parts_list(parts, out, p).name)
     if not a.no_preview:
         import preview
         for f in preview.render_all(p, parts, out / "preview"):

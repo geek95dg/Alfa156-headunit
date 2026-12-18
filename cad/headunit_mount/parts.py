@@ -53,21 +53,22 @@ WKLADKA = "01_wkladka_din"
 LAPACZ_L = "02L_lapacz_lewy"
 LAPACZ_P = "02P_lapacz_prawy"
 RAMA = "03_rama"
-RAMA_L = "03A_rama_lewa"      # rama dzielona: połówka LEWA patrząc z przodu (x < split_x, dłuższa)
-RAMA_P = "03B_rama_prawa"     # rama dzielona: połówka PRAWA patrząc z przodu (x > split_x)
 TULEJKA = "04_tulejka"
 POKRYWA = "05_pokrywa"
-POKRYWA_L = "05A_pokrywa_lewa"   # pokrywa dzielona: część LEWA patrząc z przodu (x < cover_split_x, węższa)
-POKRYWA_P = "05B_pokrywa_prawa"  # pokrywa dzielona: część PRAWA patrząc z przodu (x > cover_split_x)
 NOSNIK = "06_nosnik_paska"
 ZLOZENIE = "00_zlozenie"
-SPLIT_DIR = "opcja_rama_dzielona"
-ENDER_DIR = "druk_ender3"     # komplet STL do druku na stole 220 x 220 (połówki ramy i pokrywy)
+ENDER_DIR = "druk_ender3"     # komplet STL do druku na stole 220 x 220, każda część ≤ ~6 h
 
-# Komplet do druku na Ender-3 (stół 220 x 220): zamiast pełnej ramy i pokrywy ich połówki
-ENDER_SET = ("01_wkladka_din", "02L_lapacz_lewy", "02P_lapacz_prawy", "03A_rama_lewa",
-             "03B_rama_prawa", "04_tulejka", "05A_pokrywa_lewa", "05B_pokrywa_prawa",
-             "06_nosnik_paska")
+# Części dzielone (krótkie wydruki). Kolejność = rosnące X (rama, pokrywa: od lewej patrząc
+# z przodu) albo rosnące Y (wkładka: od czoła w głąb kieszeni). Liczba nazw = liczba cięć + 1.
+WKLADKA_CZ = ("01A_wkladka_czolo", "01B_wkladka_kolnierz", "01C_wkladka_tuleja_przod",
+              "01D_wkladka_lapacze", "01E_wkladka_tyl")
+RAMA_CZ = ("03A_rama_lewa", "03B_rama_prawa")
+RAMA_L, RAMA_P = RAMA_CZ
+POKRYWA_CZ = ("05A_pokrywa_lewa", "05B_pokrywa_srodek", "05C_pokrywa_prawa")
+
+# Komplet do druku na Ender-3 (stół 220 x 220): zamiast pełnej wkładki, ramy i pokrywy ich części
+ENDER_SET = WKLADKA_CZ + (LAPACZ_L, LAPACZ_P) + RAMA_CZ + (TULEJKA,) + POKRYWA_CZ + (NOSNIK,)
 
 # numer -> nazwa części (do tabel, podpisów na podglądach i LISTA_CZESCI.txt)
 PART_NUMBERS: dict[str, str] = {
@@ -85,15 +86,32 @@ PARTS: dict[str, tuple[int, str]] = {
     LAPACZ_L: (1, "przodem ramienia w dół (płasko)"),
     LAPACZ_P: (1, "przodem ramienia w dół (płasko)"),
     RAMA: (1, "licem w dół"),
-    RAMA_L: (1, "licem w dół (opcja: rama dzielona)"),
-    RAMA_P: (1, "licem w dół (opcja: rama dzielona)"),
     TULEJKA: (4, "pionowo"),
     POKRYWA: (1, "stroną wewnętrzną w dół (szyny do góry)"),
-    POKRYWA_L: (1, "stroną wewnętrzną w dół (pokrywa dzielona)"),
-    POKRYWA_P: (1, "stroną wewnętrzną w dół (pokrywa dzielona)"),
     NOSNIK: (1, "stojąco, spodem (otwory pod wkręty) na stole"),
 }
+for _n in WKLADKA_CZ:
+    PARTS[_n] = (1, "stroną bliżej czoła w dół (pióro do góry)")
+PARTS[WKLADKA_CZ[0]] = (1, "czołem w dół (pióro do góry)")
+PARTS[WKLADKA_CZ[-1]] = (1, "stroną bliżej czoła w dół (wpust na stole)")
+for _n in RAMA_CZ:
+    PARTS[_n] = (1, "licem w dół (rama dzielona)")
+for _n in POKRYWA_CZ:
+    PARTS[_n] = (1, "stroną wewnętrzną w dół (pokrywa dzielona)")
 
+# opis części dzielonych (do tabel i LISTA_CZESCI.txt)
+_PIECE_TITLES = {
+    "01A": " — część 1/5: czoło z gniazdami szyn",
+    "01B": " — część 2/5: kołnierz z uszami",
+    "01C": " — część 3/5: tuleja (przód)",
+    "01D": " — część 4/5: tuleja z obudowami łapaczy",
+    "01E": " — część 5/5: tył z tuleją rozpórki",
+    "03A": " — połówka lewa (patrząc z przodu)",
+    "03B": " — połówka prawa (patrząc z przodu)",
+    "05A": " — część lewa (patrząc z przodu)",
+    "05B": " — część środkowa",
+    "05C": " — część prawa (patrząc z przodu)",
+}
 
 def part_number(name: str) -> str:
     """Numer części z nazwy pliku: '02L_lapacz_lewy' -> '02' (pierwsze dwie cyfry)."""
@@ -108,14 +126,13 @@ def part_tag(name: str) -> str:
     return name.split("_", 1)[0]
 
 
-_SUFFIX = {"L": " lewy", "P": " prawy",
-           "A": " — połówka lewa (patrząc z przodu)", "B": " — połówka prawa (patrząc z przodu)"}
+_SUFFIX = {"L": " lewy", "P": " prawy"}
 
 
 def part_title(name: str) -> str:
-    """Nazwa do opisu: '02L_lapacz_lewy' -> 'Łapacz lewy'."""
+    """Nazwa do opisu: '02L_lapacz_lewy' -> 'Łapacz lewy', '03B_rama_srodek' -> 'Rama — część środkowa…'."""
     tag = part_tag(name)
-    return PART_NUMBERS[part_number(name)] + _SUFFIX.get(tag[2:], "")
+    return PART_NUMBERS[part_number(name)] + _PIECE_TITLES.get(tag, _SUFFIX.get(tag[2:], ""))
 
 
 # ----------------------------------------------------------------------
@@ -303,8 +320,11 @@ def usb_layouts(p: Params) -> dict:
         for s in socks:
             spans += [s["slot"], s["cross"]] + ([s["lane"][:2]] if s["lane"] else [])
         spans += [(c - p.carrier_cbore_d / 2, c + p.carrier_cbore_d / 2) for c in carrier]
-        if any(sp[0] - 3 < p.split_x + 10 and sp[1] + 3 > p.split_x - 2 for sp in spans):
-            raise ValueError("USB-C: wycięcie trafia w złącze ramy dzielonej — zmień split_x")
+        # złącze: cięcie + jaskółczy ogon i kołek-wkręt na prawo od cięcia (do sx + 6)
+        for sx in p.frame_split_xs:
+            if any(sp[0] - 3 < sx + 10 and sp[1] + 3 > sx - 2 for sp in spans):
+                raise ValueError(f"USB-C: wycięcie trafia w złącze ramy dzielonej x={sx:g} "
+                                 "— zmień frame_split_xs")
     return {"sockets": socks, "screws": screws, "carrier": carrier}
 
 
@@ -424,9 +444,10 @@ def build_frame_whole(p: Params = DEFAULT) -> Part:
     return _single(body)
 
 
-def _dovetails(p: Params, grow: float = 0.0) -> list[Part]:
-    """Wypusty „jaskółczy ogon” na styku połówek ramy (wsuwane pionowo)."""
-    sx = p.split_x
+def _dovetails(p: Params, sx: float, grow: float = 0.0) -> list[Part]:
+    """Wypusty „jaskółczy ogon” na styku części ramy w x = ``sx`` (wsuwane pionowo).
+
+    Wychodzą z części po lewej (x < sx) w część po prawej."""
     yc = p.frame_y0 + 12.0
     root, tip, ln = 8.0 / 2 + grow, 12.0 / 2 + grow, 6.0 + grow
     pts = [(sx - 0.5, yc - root), (sx + ln, yc - tip), (sx + ln, yc + tip), (sx - 0.5, yc + root)]
@@ -435,28 +456,46 @@ def _dovetails(p: Params, grow: float = 0.0) -> list[Part]:
             prism_z(pts, top_in, p.frame_h + 1)]
 
 
+def _check_cuts(xs: tuple, names: tuple, what: str) -> None:
+    """Cięcia rosnąco i tyle, ile nazw części - 1."""
+    if len(xs) != len(names) - 1 or list(xs) != sorted(xs):
+        raise ValueError(f"{what}: podaj {len(names) - 1} cięcia rosnąco (są: {xs})")
+
+
 def build_frame(p: Params = DEFAULT) -> list[Part]:
-    """Rama: jedna bryła albo (split_frame=True) dwie połówki."""
+    """Rama: jedna bryła albo (split_frame=True) części RAMA_CZ od lewej (patrząc z przodu).
+
+    Na każdym cięciu: jaskółczy ogon u dołu (półka pod panelem) i u góry (nad szybą),
+    z części lewej w prawą (luz 0.15 mm na stronę), oraz otwór na wkręt 3x10 od dołu
+    (i opcjonalny 3x4 od góry) przez wypust — sklejane."""
     whole = build_frame_whole(p)
     if not p.split_frame:
         return [whole]
+    xs = tuple(p.frame_split_xs)
+    _check_cuts(xs, RAMA_CZ, "frame_split_xs")
     big = 1000
-    tongues = [t & whole for t in _dovetails(p)]
-    left = whole & box(-big, p.split_x, -big, big, -big, big)
-    for t in tongues:
-        left = left + t
-    right = whole & box(p.split_x, big, -big, big, -big, big)
-    for t in _dovetails(p, grow=0.15):
-        right = right - t
-    # otwory na wkręty-kołki M3 (2.5 mm) na styku wypustu: od dołu i od góry
-    pin_x = p.split_x + 6.0
+    edges = (-big,) + xs + (big,)
+    pieces = []
+    for k in range(len(edges) - 1):
+        a, b = edges[k], edges[k + 1]
+        piece = whole & box(a, b, -big, big, -big, big)
+        if k > 0:                       # wpust od lewej strony (cięcie a)
+            for t in _dovetails(p, a, grow=0.15):
+                piece = piece - t
+        if k < len(edges) - 2:          # wypust w prawo (cięcie b)
+            for t in _dovetails(p, b):
+                piece = piece + (t & whole)
+        pieces.append(piece)
+    # otwory na wkręty-kołki M3 (2.5 mm) w wypustach: od dołu i od góry
     pin_y = p.frame_y0 + 12.0
-    pins = [cyl_z(pin_x, pin_y, 2.5, -1, p.bar_z0 - 2),      # wkręt 3x10 od dołu
-            cyl_z(pin_x, pin_y, 2.5, p.frame_h - 3.5, p.frame_h + 1)]  # wkręt 3x4 od góry (opcja)
-    for c in pins:
-        left = left - c
-        right = right - c
-    return [_single(left), _single(right)]
+    out = []
+    for piece in pieces:
+        for sx in xs:
+            for c in (cyl_z(sx + 6.0, pin_y, 2.5, -1, p.bar_z0 - 2),                 # wkręt 3x10 od dołu
+                      cyl_z(sx + 6.0, pin_y, 2.5, p.frame_h - 3.5, p.frame_h + 1)):  # 3x4 od góry (opcja)
+                piece = piece - c
+        out.append(_single(piece))
+    return out
 
 
 # ----------------------------------------------------------------------
@@ -533,17 +572,17 @@ def build_cover(p: Params = DEFAULT) -> Part:
 COVER_TAB = (8.0, 12.0, 6.0)   # wpust złącza pokrywy: szerokość u nasady, na końcu, długość [mm]
 
 
-def _cover_tabs(p: Params, grow: float = 0.0) -> list[Part]:
-    """Wpusty „jaskółczy ogon” w płaszczyźnie pokrywy (XZ), przez całą grubość w Y.
+def _cover_tabs(p: Params, sx: float, grow: float = 0.0) -> list[Part]:
+    """Wpusty „jaskółczy ogon” w płaszczyźnie pokrywy (XZ), przez całą grubość w Y, na
+    cięciu ``sx``.
 
-    Wychodzą z części lewej (05A) w prawą (05B). Części składa się, dociskając je do
+    Wychodzą z części po lewej w część po prawej. Części składa się, dociskając je do
     siebie prostopadle do płyty (wzdłuż Y) — wpust blokuje X i Z, klej trzyma Y."""
-    s = p.cover_split_x
     root, tip, ln = COVER_TAB[0] / 2 + grow, COVER_TAB[1] / 2 + grow, COVER_TAB[2] + grow
     y0, y1 = p.cover_in_y - 1, p.cover_back_y + p.top_tab_d + 1
     out = []
     for zc in p.cover_tab_zs:
-        pts = [(s - 0.5, zc - root), (s + ln, zc - tip), (s + ln, zc + tip), (s - 0.5, zc + root)]
+        pts = [(sx - 0.5, zc - root), (sx + ln, zc - tip), (sx + ln, zc + tip), (sx - 0.5, zc + root)]
         out.append(prism_y(pts, y0, y1))
     return out
 
@@ -580,49 +619,58 @@ def cover_features(p: Params) -> list[tuple[str, tuple[float, float], tuple[floa
 
 
 def check_cover_split(p: Params) -> None:
-    """Cięcie pokrywy i wpusty z dala od szyn, otworów i wkrętów; obie części mieszczą się
-    na stole i każda ma własne wkręty do ramy. ValueError z opisem, gdy nie."""
-    s = p.cover_split_x
+    """Cięcia pokrywy i wpusty z dala od szyn, otworów i wkrętów; wszystkie części mieszczą
+    się na stole i każda ma własny wkręt do ramy. ValueError z opisem, gdy nie."""
+    xs = tuple(p.cover_split_xs)
+    _check_cuts(xs, POKRYWA_CZ, "cover_split_xs")
     cw2 = p.pocket_w / 2 - p.cover_fit
     _r, tip, ln = (v / 2 if i < 2 else v for i, v in enumerate(COVER_TAB))
     z0, z1 = p.wall + p.cover_fit, p.top_band_z1
     gap = 1.5   # min. materiał między złączem a elementem
-    for what, (a, b), (za, zb) in cover_features(p):
-        if a - gap < s < b + gap:
-            raise ValueError(f"pokrywa dzielona: cięcie x={s:g} trafia w: {what} ({a:.1f}..{b:.1f}) "
-                             "— zmień cover_split_x")
-        for zc in p.cover_tab_zs:
-            if a - gap < s + ln and b + gap > s - 0.5 and za - gap < zc + tip and zb + gap > zc - tip:
-                raise ValueError(f"pokrywa dzielona: wpust z={zc:g} trafia w: {what} — "
-                                 "zmień cover_tab_zs albo cover_split_x")
+    for s in xs:
+        for what, (a, b), (za, zb) in cover_features(p):
+            if a - gap < s < b + gap:
+                raise ValueError(f"pokrywa dzielona: cięcie x={s:g} trafia w: {what} ({a:.1f}..{b:.1f}) "
+                                 "— zmień cover_split_xs")
+            for zc in p.cover_tab_zs:
+                if a - gap < s + ln and b + gap > s - 0.5 and za - gap < zc + tip and zb + gap > zc - tip:
+                    raise ValueError(f"pokrywa dzielona: wpust z={zc:g} (cięcie x={s:g}) trafia w: {what} — "
+                                     "zmień cover_tab_zs albo cover_split_xs")
     for zc in p.cover_tab_zs:
         if not (z0 + tip + 2 <= zc <= z1 - tip - 2):
             raise ValueError(f"pokrywa dzielona: wpust z={zc:g} poza płytą pokrywy")
     u = usb_layouts(p)
-    left = [x for x in list(u["screws"]) + list(p.top_screw_xs) if x < s]
-    right = [x for x in list(u["screws"]) + list(p.top_screw_xs) if x > s]
-    if not left or not right:
-        raise ValueError("pokrywa dzielona: każda część musi mieć własny wkręt do ramy — zmień cover_split_x")
+    screws = list(u["screws"]) + list(p.top_screw_xs)
+    edges = (-cw2,) + xs + (cw2,)
     lim = max(p.bed_x, p.bed_y) - 2 * p.brim_margin
-    for w in (s + cw2, cw2 - s):
-        if w > lim:
-            raise ValueError(f"pokrywa dzielona: część {w:.1f} mm nie mieści się na stole — zmień cover_split_x")
+    for a, b in zip(edges, edges[1:]):
+        if not any(a < x < b for x in screws):
+            raise ValueError(f"pokrywa dzielona: część x {a:.1f}..{b:.1f} nie ma własnego wkrętu do ramy "
+                             "— zmień cover_split_xs")
+        if b - a + COVER_TAB[2] > lim:
+            raise ValueError(f"pokrywa dzielona: część {b - a:.1f} mm nie mieści się na stole "
+                             "— zmień cover_split_xs")
 
 
 def build_cover_split(p: Params = DEFAULT) -> list[Part]:
-    """Pokrywa w dwóch częściach: [05A lewa, 05B prawa] (patrząc z przodu), złącze z
-    jaskółczych ogonów w płycie (luz 0.15 mm na stronę, sklejane)."""
+    """Pokrywa w częściach POKRYWA_CZ od lewej (patrząc z przodu), złącza z jaskółczych
+    ogonów w płycie (luz 0.15 mm na stronę, sklejane)."""
     check_cover_split(p)
     whole = build_cover(p)
     big = 1000
-    s = p.cover_split_x
-    left = whole & box(-big, s, -big, big, -big, big)
-    for t in _cover_tabs(p):
-        left = left + (t & whole)
-    right = whole & box(s, big, -big, big, -big, big)
-    for t in _cover_tabs(p, grow=0.15):
-        right = right - t
-    return [_single(left), _single(right)]
+    edges = (-big,) + tuple(p.cover_split_xs) + (big,)
+    out = []
+    for k in range(len(edges) - 1):
+        a, b = edges[k], edges[k + 1]
+        piece = whole & box(a, b, -big, big, -big, big)
+        if k > 0:
+            for t in _cover_tabs(p, a, grow=0.15):
+                piece = piece - t
+        if k < len(edges) - 2:
+            for t in _cover_tabs(p, b):
+                piece = piece + (t & whole)
+        out.append(_single(piece))
+    return out
 
 
 def conn_windows(p: Params) -> list[tuple[tuple[float, float], tuple[float, float]]]:
@@ -820,6 +868,13 @@ def build_insert(p: Params = DEFAULT) -> Part:
     hpoly = [(hx0, hy0), (hx0, hy1), (xw, hy1), (xw, hy0 - (xw - hx0))]
     for s in (-1, 1):
         adds.append(rot_side(prism_z(hpoly, t - 0.01, Hs - t + 0.01), p, s))
+        # żebro tylne: wewnętrzna ścianka obudowy łapacza przedłużona do końca tulei (pełna
+        # wysokość wnętrza). Kanały na języczki ramki rozcinają górne narożniki tulei na całej
+        # długości, więc bez żebra górna ścianka za obudowami łapaczy wisi tylko na czole —
+        # a w wkładce dzielonej (01E) byłaby osobną bryłą. Żebro stoi do środka od śruby
+        # łapacza i nakrętki na jej końcu (x ±77..85), z dala od przelotu kabli i rozpórki.
+        adds.append(rot_side(box(hx0, hx0 + p.claw_housing_wall, hy1 - 0.01, yd,
+                                 t - 0.01, Hs - t + 0.01), p, s))
     # tuleja rozpórki: blok na dnie z przodem skośnym 45 st. (druk bez podpór)
     bz1 = p.brace_z + p.brace_boss_d / 2
     by1 = p.brace_y1
@@ -865,6 +920,83 @@ def build_insert(p: Params = DEFAULT) -> Part:
     for c in cuts:
         body = body - c
     return _single(body)
+
+
+def insert_features(p: Params) -> list[tuple[str, float, float]]:
+    """Elementy wkładki, których nie wolno przeciąć w poprzek: (opis, y0, y1)."""
+    ys = [y for _x, y in rail_poly(p, p.rail_x, grow=p.fit)]
+    hx0, hy0, hy1, _yf = claw_housing_box(p)
+    return [
+        ("gniazdo szyny", min(ys), max(ys)),
+        ("śruba blokująca szyny", p.lock_y - p.screw_m4_head_d / 2, p.lock_y + p.screw_m4_head_d / 2),
+        ("obudowa łapacza", hy0, hy1),
+        ("wtopka rozpórki", p.brace_y1 - p.lock_insert_l, p.brace_y1),
+        ("ucho dolne kołnierza", -p.flange_t - p.ear_low_drop, 0.0),
+    ]
+
+
+def check_insert_split(p: Params) -> None:
+    """Cięcia wkładki: rosnąco, wewnątrz wkładki, z dala od gniazd szyn, łapaczy i wtopek."""
+    ys = tuple(p.insert_split_ys)
+    _check_cuts(ys, WKLADKA_CZ, "insert_split_ys")
+    L = p.insert_tongue_l + p.insert_tongue_fit + p.sleeve_wall / 2 + p.insert_tongue_fit
+    edges = (p.nose_y,) + ys + (p.sleeve_depth,)
+    for a, b in zip(edges, edges[1:]):
+        if b - a < L + 2.0:
+            raise ValueError(f"wkładka dzielona: część y {a:g}..{b:g} za krótka na pióro i wpust "
+                             "— zmień insert_split_ys")
+    # pióro/wpust leżą w ściance tulei: nie mogą zahaczyć o gniazdo szyny, śrubę blokującą
+    # ani wtopkę rozpórki; obudowę łapacza i ucho dolne może minąć samo cięcie
+    tongue_ok = ("obudowa łapacza", "ucho dolne kołnierza")
+    for c in ys:
+        for what, a, b in insert_features(p):
+            if what in tongue_ok:
+                crosses = a + 1e-6 < c < b - 1e-6          # samo cięcie przez element
+            else:
+                crosses = a < c + L and b > c              # pas pióra/wpustu [c, c+L] zahacza o element
+            if crosses:
+                raise ValueError(f"wkładka dzielona: cięcie y={c:g} (z piórem do {c + L:.1f}) "
+                                 f"trafia w: {what} ({a:.1f}..{b:.1f}) — zmień insert_split_ys")
+
+
+def _insert_ring(p: Params, off_out: float, off_in: float, y0: float, y1: float,
+                 taper: float = 0.0) -> Part:
+    """Pierścień w obrysie tulei: od ``off_out`` do ``off_in`` mm do środka od zewnętrznej
+    powierzchni ścianek (boki, góra, dół), na długości y0..y1. ``taper`` > 0 ścina
+    zewnętrzny brzeg na końcu y1 pod 45 st. (sufit wpustu drukuje się bez podpór)."""
+    W2, Hs = p.sleeve_w / 2, p.sleeve_h
+    outer = box(-W2 + off_out, W2 - off_out, y0, y1, off_out, Hs - off_out)
+    if taper > 0:
+        outer = chamfer(outer.faces().sort_by(Axis.Y)[-1].edges(), taper)
+    inner = box(-W2 + off_in, W2 - off_in, y0 - 1, y1 + 1, off_in, Hs - off_in)
+    return outer - inner
+
+
+def build_insert_split(p: Params = DEFAULT) -> list[Part]:
+    """Wkładka w częściach WKLADKA_CZ (od czoła w głąb kieszeni), cięcia w poprzek tulei.
+
+    Na każdym styku y = c część bliżej czoła ma PIÓRO: wewnętrzną połowę ścianki tulei
+    wysuniętą o insert_tongue_l za c; część dalsza ma w tym miejscu WPUST (z luzem
+    insert_tongue_fit i z fazą 45 st. na końcu — w pozycji druku to sufit wpustu, bez podpór).
+    Pióro ustawia części względem siebie (otwory śrub łapaczy, rozpórki i kanały muszą się
+    pokryć), klej trzyma. Każda część drukuje się stroną bliżej czoła na stole."""
+    check_insert_split(p)
+    whole = build_insert(p)
+    t, f, L = p.sleeve_wall, p.insert_tongue_fit, p.insert_tongue_l
+    big = 1000
+    ys = tuple(p.insert_split_ys)
+    edges = (-big,) + ys + (big,)
+    out = []
+    for k in range(len(edges) - 1):
+        a, b = edges[k], edges[k + 1]
+        piece = whole & box(-big, big, a, b, -big, big)
+        if k > 0:      # wpust od strony czoła (styk a)
+            # wpust: prosto do a + L + f, dalej faza 45 st. zwężająca go do wnętrza tulei
+            piece = piece - _insert_ring(p, t / 2, t + f, a - 1, a + L + f + t / 2 + f, taper=t / 2 + f)
+        if k < len(edges) - 2:   # pióro w głąb (styk b)
+            piece = piece + (whole & _insert_ring(p, t / 2 + f, t, b - 0.01, b + L))
+        out.append(_single(piece))
+    return out
 
 
 def build_claw(p: Params = DEFAULT, side: int = 1, state: str = "clamped",
@@ -977,17 +1109,20 @@ def build_all(p: Params = DEFAULT) -> dict[str, Part]:
     """Wszystkie części w pozycji złożenia (klucz = nazwa pliku z numerem, kolejność montażu)."""
     check_tilt(p)
     parts: dict[str, Part] = {}
-    parts[WKLADKA] = build_insert(p)
+    if p.split_insert:
+        parts.update(zip(WKLADKA_CZ, build_insert_split(p)))
+    else:
+        parts[WKLADKA] = build_insert(p)
     parts[LAPACZ_L] = build_claw(p, -1)
     parts[LAPACZ_P] = build_claw(p, +1)
     frames = build_frame(p)
     if len(frames) == 1:
         parts[RAMA] = frames[0]
     else:
-        parts[RAMA_L], parts[RAMA_P] = frames
+        parts.update(zip(RAMA_CZ, frames))
     parts[TULEJKA] = build_spacer(p, *p.standoffs()[0])
     if p.split_cover:
-        parts[POKRYWA_L], parts[POKRYWA_P] = build_cover_split(p)
+        parts.update(zip(POKRYWA_CZ, build_cover_split(p)))
     else:
         parts[POKRYWA] = build_cover(p)
     parts[NOSNIK] = build_carrier(p)
@@ -1048,7 +1183,7 @@ def bed_pose(name: str, part: Part, p: Params = DEFAULT, brim: float | None = No
 
 
 def ender_set(p: Params = DEFAULT) -> dict[str, Part]:
-    """Komplet części do druku na Ender-3 (ENDER_SET) w pozycji złożenia: połówki ramy
-    (03A/03B) i pokrywy (05A/05B) zamiast pełnych."""
-    parts = build_all(p.with_(split_frame=True, split_cover=True))
+    """Komplet części do druku na Ender-3 (ENDER_SET) w pozycji złożenia: części wkładki
+    (01A–01E), ramy (03A–03C) i pokrywy (05A–05C) zamiast pełnych — każdy wydruk ≤ ~6 h."""
+    parts = build_all(p.with_(split_frame=True, split_cover=True, split_insert=True))
     return {name: parts[name] for name in ENDER_SET}

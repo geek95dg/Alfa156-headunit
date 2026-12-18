@@ -127,43 +127,53 @@ def test_whole_frame_and_cover_rejected_on_220_bed(parts, p):
 
 
 def test_split_cover_rebuilds_whole_cover(ender, cover):
-    left, right = ender[P.POKRYWA_L], ender[P.POKRYWA_P]
-    assert inter(left, right) < EPS
+    pieces = [ender[n] for n in P.POKRYWA_CZ]
+    for a, b in zip(pieces, pieces[1:]):
+        assert inter(a, b) < EPS
     # luz wpustów 0.15 mm na stronę ubywa z objętości — reszta bez zmian
-    assert left.volume + right.volume == pytest.approx(cover.volume, rel=0.002)
-    assert left.volume + right.volume < cover.volume
+    total = sum(x.volume for x in pieces)
+    assert total == pytest.approx(cover.volume, rel=0.003)
+    assert total < cover.volume
 
 
-def test_split_cover_tabs_lock_and_each_half_screwed(ender, p):
-    """05A ma wpusty wchodzące w 05B (blokują X i Z); każda część ma własną szynę i wkręty."""
-    left, right = ender[P.POKRYWA_L], ender[P.POKRYWA_P]
-    s = p.cover_split_x
-    assert left.bounding_box().max.X == pytest.approx(s + P.COVER_TAB[2], abs=0.05)
-    assert right.bounding_box().min.X == pytest.approx(s, abs=0.05)
+def test_split_cover_tabs_lock_and_each_piece_screwed(ender, p):
+    """Na każdym cięciu część lewa ma wpusty wchodzące w prawą (blokują X i Z); skrajne części
+    mają po szynie, każda część ma własny wkręt do ramy."""
+    pieces = [ender[n] for n in P.POKRYWA_CZ]
+    xs = p.cover_split_xs
+    assert len(pieces) == len(xs) + 1 == 3
     yc = (p.cover_in_y + p.cover_back_y) / 2
-    for zc in p.cover_tab_zs:
-        probe = P.box(s + 1, s + 3, yc - 0.5, yc + 0.5, zc - 1, zc + 1)
-        assert inter(left, probe) > 0.5 * vol(probe) and inter(right, probe) < EPS, zc
-    for half, sign in ((left, -1), (right, 1)):
+    for k, s in enumerate(xs):
+        left, right = pieces[k], pieces[k + 1]
+        assert left.bounding_box().max.X == pytest.approx(s + P.COVER_TAB[2], abs=0.05)
+        assert right.bounding_box().min.X == pytest.approx(s, abs=0.05)
+        for zc in p.cover_tab_zs:
+            probe = P.box(s + 1, s + 3, yc - 0.5, yc + 0.5, zc - 1, zc + 1)
+            assert inter(left, probe) > 0.5 * vol(probe) and inter(right, probe) < EPS, (s, zc)
+    for piece, sign in ((pieces[0], -1), (pieces[-1], 1)):
         rail = P.prism_z(P.rail_poly(p, sign * p.rail_x), p.rail_z0 + 5, p.rail_z1 - 5)
-        assert inter(half, rail) > 0.9 * vol(rail), sign
+        assert inter(piece, rail) > 0.9 * vol(rail), sign
     screws = list(P.usb_layouts(p)["screws"]) + list(p.top_screw_xs)
-    assert any(x < s for x in screws) and any(x > s for x in screws)
+    edges = (-1e3,) + tuple(xs) + (1e3,)
+    for a, b in zip(edges, edges[1:]):
+        assert any(a < x < b for x in screws), (a, b)
 
 
 def test_split_cover_rejects_bad_cut(p):
     with pytest.raises(ValueError, match="szyna"):
-        P.check_cover_split(p.with_(cover_split_x=-65.0))
+        P.check_cover_split(p.with_(cover_split_xs=(-65.0, 51.5)))
     with pytest.raises(ValueError, match="okno tulei"):
-        P.check_cover_split(p.with_(cover_split_x=-42.0))
+        P.check_cover_split(p.with_(cover_split_xs=(-51.5, 42.0)))
     with pytest.raises(ValueError, match="wpust"):
-        P.check_cover_split(p.with_(cover_tab_zs=(25.0,), cover_split_x=-51.5))
+        P.check_cover_split(p.with_(cover_tab_zs=(25.0,)))
+    with pytest.raises(ValueError, match="rosnąco"):
+        P.check_cover_split(p.with_(cover_split_xs=(51.5, -51.5)))
 
 
 def test_split_cover_in_build_all(p):
     parts_split = P.build_all(p.with_(split_cover=True))
     assert P.POKRYWA not in parts_split
-    assert {P.POKRYWA_L, P.POKRYWA_P} <= set(parts_split)
+    assert set(P.POKRYWA_CZ) <= set(parts_split)
 
 
 def test_split_frame_halves_fit_with_real_brim(split_frames, p):
@@ -178,14 +188,76 @@ def test_split_halves_named_left_right_from_front(p):
     parts_split = P.build_all(sp)
     assert P.RAMA not in parts_split
     left, right = parts_split[P.RAMA_L], parts_split[P.RAMA_P]
-    assert left.bounding_box().center().X < sp.split_x < right.bounding_box().center().X
-    assert left.bounding_box().min.X < 0 < sp.split_x < right.bounding_box().max.X
+    sx = sp.frame_split_xs[0]
+    assert left.bounding_box().center().X < sx < right.bounding_box().center().X
+    assert left.bounding_box().min.X < sx < 0 < right.bounding_box().max.X
 
 
 def test_split_halves_rebuild_whole_frame(split_frames, frame):
     assert inter(split_frames[0], split_frames[1]) < EPS
     total = split_frames[0].volume + split_frames[1].volume
     assert total == pytest.approx(frame.volume, rel=0.01)
+
+
+# ----------------------------------------------------------------------
+# Wkładka dzielona 01A–01E (krótkie wydruki)
+# ----------------------------------------------------------------------
+def test_split_insert_rebuilds_whole_insert(ender, insert, p):
+    pieces = [ender[n] for n in P.WKLADKA_CZ]
+    assert len(pieces) == len(p.insert_split_ys) + 1 == 5
+    for a, b in zip(pieces, pieces[1:]):
+        assert inter(a, b) < EPS
+    total = sum(x.volume for x in pieces)
+    # luz pióra i faza wpustu ubywają z objętości (~1.3 %), nic nie przybywa
+    assert total < insert.volume
+    assert total == pytest.approx(insert.volume, rel=0.02)
+    # części leżą kolejno w Y: część k kończy się na cięciu + pióro, następna zaczyna na cięciu
+    for k, c in enumerate(p.insert_split_ys):
+        assert pieces[k].bounding_box().max.Y == pytest.approx(c + p.insert_tongue_l, abs=0.05)
+        assert pieces[k + 1].bounding_box().min.Y == pytest.approx(c, abs=0.05)
+
+
+def test_split_insert_tongue_enters_groove(ender, p):
+    """Pióro (wewnętrzna połowa ścianki górnej, x = 30) części bliżej czoła siedzi we wpuście
+    następnej części; zewnętrzna połowa ścianki należy do części dalszej."""
+    pieces = [ender[n] for n in P.WKLADKA_CZ]
+    t, f = p.sleeve_wall, p.insert_tongue_fit
+    Hs = p.sleeve_h
+    for k, c in enumerate(p.insert_split_ys):
+        y0, y1 = c + 0.5, c + p.insert_tongue_l - 0.5
+        inner = P.box(25, 35, y0, y1, Hs - t + 0.1, Hs - t / 2 - f - 0.1)     # pióro
+        outer = P.box(25, 35, y0, y1, Hs - t / 2 + 0.1, Hs - 0.4)             # zewn. połowa ścianki
+        assert inter(pieces[k], inner) > 0.95 * vol(inner), c
+        assert inter(pieces[k + 1], inner) < EPS, c
+        assert inter(pieces[k + 1], outer) > 0.95 * vol(outer), c
+
+
+def test_split_insert_pieces_short_and_on_bed(ender, p):
+    """Każda część wkładki leży stroną bliżej czoła na stole i jest niska (krótki wydruk)."""
+    for n in P.WKLADKA_CZ:
+        bb = P.bed_pose(n, ender[n], p).bounding_box()
+        assert abs(bb.min.Z) < 1e-6 and bb.size.Z < 35.0, (n, bb.size.Z)
+
+
+def test_split_insert_rejects_bad_cut(p):
+    with pytest.raises(ValueError, match="gniazdo szyny"):
+        P.check_insert_split(p.with_(insert_split_ys=(-25.0, 0.0, 28.0, 56.0)))
+    with pytest.raises(ValueError, match="łapacza"):
+        P.check_insert_split(p.with_(insert_split_ys=(-17.0, 0.0, 40.0, 56.0)))
+    with pytest.raises(ValueError, match="rozpórki"):
+        P.check_insert_split(p.with_(insert_split_ys=(-17.0, 0.0, 28.0, 66.0)))
+    with pytest.raises(ValueError, match="cięcia"):
+        P.check_insert_split(p.with_(insert_split_ys=(-17.0, 0.0, 28.0)))
+
+
+def test_insert_rear_rib_holds_top_wall(insert, p):
+    """Za obudowami łapaczy górna ścianka tulei trzyma się boków przez żebra tylne
+    (kanały języczków rozcinają górne narożniki na całej długości)."""
+    hx0 = P.claw_housing_box(p)[0]
+    for s in (-1, 1):
+        rib = P.box(*sorted((s * (hx0 + 0.3), s * (hx0 + p.claw_housing_wall - 0.3))),
+                    p.sleeve_depth - 10, p.sleeve_depth - 1, p.sleeve_wall + 1, p.sleeve_h - p.sleeve_wall - 1)
+        assert inter(insert, rib) > 0.95 * vol(rib), s
 
 
 def test_glass_pocket_holds_glass_with_clearance(frame, p):
@@ -388,12 +460,12 @@ def test_usb_c_mirror_split_frame():
 def test_usb_c_bad_positions_rejected():
     with pytest.raises(ValueError):
         P.usb_layouts(DEFAULT.with_(usb_c_x=200))
-    with pytest.raises(ValueError):
-        P.usb_layouts(DEFAULT.with_(usb_c_x=60, split_frame=True))
-    # lustrzane gniazdo też trafia w złącze ramy dzielonej
-    with pytest.raises(ValueError):
-        P.usb_layouts(DEFAULT.with_(usb_c_x=-60, split_frame=True))
-    P.usb_layouts(DEFAULT.with_(usb_c_x=-60, usb_c_mirror=False, split_frame=True))
+    with pytest.raises(ValueError, match="złącze ramy"):
+        P.usb_layouts(DEFAULT.with_(usb_c_x=-20, split_frame=True))
+    # lustrzane gniazdo też trafia w złącze ramy dzielonej (cięcie x = -8)
+    with pytest.raises(ValueError, match="złącze ramy"):
+        P.usb_layouts(DEFAULT.with_(usb_c_x=20, split_frame=True))
+    P.usb_layouts(DEFAULT.with_(usb_c_x=20, usb_c_mirror=False, split_frame=True))
     # wkręty M3 nie mają gdzie uciec -> czytelny błąd
     with pytest.raises(ValueError):
         P.usb_layouts(DEFAULT.with_(usb_c_x=100, usb_c_tol=60))
@@ -651,7 +723,7 @@ NAME_RE = re.compile(r"^(\d\d)([A-Z]?)_[a-z0-9_]+$")
 
 def test_part_names_carry_numbers(parts):
     assert sorted(P.PART_NUMBERS) == ["01", "02", "03", "04", "05", "06"]
-    for name in list(parts) + [P.RAMA_L, P.RAMA_P]:
+    for name in list(parts) + list(P.ENDER_SET):
         m = NAME_RE.match(name)
         assert m and m.group(1) in P.PART_NUMBERS, name
         assert name in P.PARTS, name
@@ -671,20 +743,22 @@ def test_exported_files_start_with_part_number(parts):
         assert m and m.group(1) in P.PART_NUMBERS, f.name
         assert f.stem in P.PARTS, f.name
     stems = {f.relative_to(OUT).with_suffix("").as_posix() for f in files}
-    want = set(parts) | {P.ZLOZENIE} | {f"{P.SPLIT_DIR}/{n}" for n in (P.RAMA_L, P.RAMA_P)}
+    want = set(parts) | {P.ZLOZENIE} | {f"{P.ENDER_DIR}/{n}" for n in P.ENDER_SET}
     for n in want:
         assert n in stems, n
     for n in parts:
         assert (OUT / f"{n}.stl").exists() and (OUT / f"{n}.step").exists(), n
-    # komplet do druku na Ender-3 (STL) + STEP pokrywy dzielonej
-    for n in P.ENDER_SET:
-        assert (OUT / P.ENDER_DIR / f"{n}.stl").exists(), n
-    for n in (P.POKRYWA_L, P.POKRYWA_P):
+    # komplet do druku na Ender-3 (STL) + STEP części dzielonych; nic ponad komplet
+    ender_files = {f.stem for f in (OUT / P.ENDER_DIR).glob("*.stl")}
+    assert ender_files == set(P.ENDER_SET)
+    for n in P.WKLADKA_CZ + P.RAMA_CZ + P.POKRYWA_CZ:
         assert (OUT / P.ENDER_DIR / f"{n}.step").exists(), n
     lista = (OUT / "LISTA_CZESCI.txt").read_text(encoding="utf-8")
-    for n in list(parts) + [P.RAMA_L, P.RAMA_P]:
+    for n in parts:
         assert n in lista, n
-    assert P.ENDER_DIR in lista and "05A" in lista and "05B" in lista
+    assert P.ENDER_DIR in lista
+    for n in P.ENDER_SET:
+        assert P.part_tag(n) in lista, n
 
 
 def test_readme_parts_table_numbered():
