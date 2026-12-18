@@ -92,17 +92,25 @@
     </section>
 
     <section data-panel="music" hidden>
-      <!-- Teraz gra (lokalny odtwarzacz) -->
-      <div class="np">
+      <!-- Teraz gra (lokalny odtwarzacz): przyklejone u góry, więc
+           sterowanie jest pod ręką także przy przewijaniu biblioteki. -->
+      <div class="np" id="np">
         <div id="np-title" class="np-title">—</div>
         <div id="np-sub" class="np-sub"></div>
-        <div class="np-bar"><div id="np-fill"></div></div>
-        <div class="row5">
-          <button data-m="previous">⏮</button>
-          <button data-m="seek:-10">−10 s</button>
-          <button data-m="playpause" class="primary">⏯</button>
-          <button data-m="seek:10">+10 s</button>
-          <button data-m="next">⏭</button>
+        <div class="np-prog">
+          <span id="np-pos">0:00</span>
+          <!-- Stuknięcie w pasek = przewinięcie w to miejsce. -->
+          <div class="np-bar np-seek" id="np-seek" role="slider" aria-label="Pozycja w utworze"><div id="np-fill"></div></div>
+          <span id="np-dur">0:00</span>
+        </div>
+        <div class="row7">
+          <button data-m="shuffle" id="np-shuffle" class="toggle" aria-label="Losowo">🔀</button>
+          <button data-m="previous" aria-label="Poprzedni">⏮</button>
+          <button data-m="seek:-10" aria-label="10 s wstecz">−10</button>
+          <button data-m="playpause" id="np-play" class="primary" aria-label="Graj / pauza">▶</button>
+          <button data-m="seek:10" aria-label="10 s naprzód">+10</button>
+          <button data-m="next" aria-label="Następny">⏭</button>
+          <button data-m="repeat" id="np-repeat" class="toggle" aria-label="Powtarzanie">🔁</button>
         </div>
         <button data-m="stop" class="link">Zatrzymaj odtwarzacz BCM</button>
       </div>

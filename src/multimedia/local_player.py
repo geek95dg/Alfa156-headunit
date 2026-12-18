@@ -76,6 +76,9 @@ class LocalPlayer:
         self._props: dict[str, Any] = {}
         self._active = False
         self._folder = ""
+        #: Shuffle on/off and repeat "off" / "all" (playlist) / "one" (track).
+        self._shuffle = False
+        self._repeat = "off"
         self._last_pub = 0.0
         if event_bus is not None:
             event_bus.subscribe("bt.cmd.media", self._on_media_cmd)
@@ -238,6 +241,8 @@ class LocalPlayer:
             "count": p.get("playlist-count") if isinstance(p.get("playlist-count"), int) else 0,
             "folder": self._folder,
             "file": rel,
+            "shuffle": self._shuffle,
+            "repeat": self._repeat,
         }
 
     def _publish(self, force: bool = False) -> None:
@@ -272,8 +277,12 @@ class LocalPlayer:
         self._publish(force=True)
         return True
 
+    #: The order "repeat" cycles through (a CD player's repeat button).
+    REPEAT_CYCLE = {"off": "all", "all": "one", "one": "off"}
+
     def control(self, action: str) -> bool:
-        """play / pause / playpause / next / previous / stop / seek:+N."""
+        """play / pause / playpause / next / previous / stop / seek:+N
+        (relative s) / seekto:N (absolute s) / shuffle / repeat."""
         if action == "stop":
             ok = self._command("stop")
             self._active = False
@@ -292,6 +301,27 @@ class LocalPlayer:
             if isinstance(self._props.get("time-pos"), (int, float)) and self._props["time-pos"] > 3:
                 return self._command("seek", 0, "absolute")
             return self._command("playlist-prev", "weak")
+        if action == "shuffle":
+            # mpv reorders the playlist in place; unshuffle restores it.
+            ok = self._command("playlist-unshuffle" if self._shuffle else "playlist-shuffle")
+            if ok:
+                self._shuffle = not self._shuffle
+                self._publish(force=True)
+            return ok
+        if action == "repeat":
+            nxt = self.REPEAT_CYCLE.get(self._repeat, "off")
+            ok = (self._command("set_property", "loop-playlist", "inf" if nxt == "all" else "no")
+                  and self._command("set_property", "loop-file", "inf" if nxt == "one" else "no"))
+            if ok:
+                self._repeat = nxt
+                self._publish(force=True)
+            return ok
+        if action.startswith("seekto:"):
+            try:
+                sec = max(0, min(36000, int(action[7:])))
+            except ValueError:
+                return False
+            return self._command("seek", sec, "absolute")
         if action.startswith("seek:"):
             try:
                 sec = max(-600, min(600, int(action[5:])))

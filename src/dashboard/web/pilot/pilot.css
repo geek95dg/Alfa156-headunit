@@ -31,11 +31,22 @@ footer { text-align: center; margin-top: 16px; }
 
 /* Muzyka */
 button.close { padding: 6px 10px; font-size: 14px; }
-.np { background: #1a1a1a; border: 1px solid #333; border-radius: 14px; padding: 10px; margin-bottom: 10px; }
+.np { background: #1a1a1a; border: 1px solid #333; border-radius: 14px; padding: 10px; margin-bottom: 10px;
+      position: sticky; top: 0; z-index: 5; }
 .np-title { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .np-sub { font-size: 13px; color: #999; min-height: 1.2em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .np-bar { height: 4px; background: #333; border-radius: 2px; margin: 8px 0; overflow: hidden; }
 .np-bar > div { height: 100%; width: 0; background: #c8102e; }
+.np-prog { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #aaa;
+           font-variant-numeric: tabular-nums; }
+.np-prog .np-bar { flex: 1; }
+/* A thin bar with a tall invisible hit area: easy to tap with a thumb. */
+.np-seek { height: 6px; position: relative; overflow: visible; cursor: pointer; }
+.np-seek::before { content: ""; position: absolute; left: 0; right: 0; top: -14px; bottom: -14px; }
+.np-seek > div { border-radius: 3px; }
+.row7 { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.row7 button { padding-left: 0; padding-right: 0; }
+#np-repeat[data-mode="one"]::after { content: "1"; font-size: 11px; vertical-align: super; }
 .row5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 6px 0; }
 .row2 select, .row2 input { margin: 0; }

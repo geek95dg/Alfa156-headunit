@@ -647,11 +647,15 @@ body[data-theme="modern"] {
  * one slim strip at the bottom edge. Two rows (stage 1fr, strip auto), so
  * nothing scrolls at any --ui-k. Colours: the --a1t-* tokens of the tile
  * board (same selectors below), so both layouts match per palette. */
+/* One column that may never grow past the screen: without minmax(0, 1fr)
+   the implicit column is as wide as a long one-line title (nowrap), and
+   the title, the bar and the buttons ran off the right edge on the 7". */
 .a1u {
-    display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: calc(12px * var(--ui-k, 1));
+    display: grid; grid-template-rows: minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr);
+    gap: calc(12px * var(--ui-k, 1));
     padding: calc(12px * var(--ui-k, 1)) calc(16px * var(--ui-k, 1)); color: var(--a1t-text);
 }
-.a1u-stage { display: flex; gap: calc(20px * var(--ui-k, 1)); min-height: 0; }
+.a1u-stage { display: flex; gap: calc(20px * var(--ui-k, 1)); min-height: 0; min-width: 0; }
 .a1u-cover {
     position: relative; height: 100%; aspect-ratio: 1 / 1; max-width: 45%; flex-shrink: 0;
     border-radius: calc(18px * var(--ui-k, 1)); cursor: pointer; display: grid; place-items: center;
@@ -1441,3 +1445,32 @@ main.content-area { scrollbar-width: thin; }
     cursor: pointer;
 }
 .content-area input[type="checkbox"]:disabled { cursor: default; }
+
+/* ── „Skąd muzyka?” (components/media_source.js) ─────────────────────── */
+#media-source-sheet {
+    position: fixed; inset: 0; z-index: 238; display: none;
+    align-items: center; justify-content: center; background: rgba(0, 0, 0, .6);
+}
+.bcm-src-box {
+    width: min(560px, 92vw); padding: 20px; border-radius: 18px;
+    background: #161616; border: 1px solid #333; color: #eee;
+    display: flex; flex-direction: column; gap: 12px; font-family: inherit;
+}
+.bcm-src-h { font-size: 22px; font-weight: 800; }
+.bcm-src-opt {
+    display: flex; align-items: center; gap: 16px; min-height: 84px; padding: 0 18px;
+    border-radius: 14px; border: 1.5px solid #333; background: #222; color: inherit;
+    text-align: left; font: inherit; cursor: pointer;
+}
+.bcm-src-opt .material-symbols-outlined { font-size: 40px; }
+.bcm-src-opt.is-current { border-color: #c8102e; background: #2a1316; }
+.bcm-src-txt { display: flex; flex-direction: column; gap: 2px; }
+.bcm-src-txt b { font-size: 20px; }
+.bcm-src-txt small { font-size: 14px; opacity: .7; }
+
+/* The A1 progress row opens "Skąd muzyka?" too: a 48 px touch target made
+   of padding, cancelled by a negative margin so the layout (dials, card
+   height) does not move. */
+.a1m-prog[role="button"], .a1u-prog[role="button"] {
+    cursor: pointer; padding-block: 16px; margin-block: -16px;
+}

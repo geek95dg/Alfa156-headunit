@@ -6,8 +6,9 @@
  * module when the A1 layout is "music" (Settings → Układ A1, or the default
  * of the corsa skin).
  *
- * Taps: the cover and the track title open Android Auto (A2) — the music
- * lives there; only the spectrum band and the EQ button open Audio. Strip
+ * Taps: the cover, the track title and the progress bar ask "Skąd
+ * muzyka?" (components/media_source.js: Android Auto → A2, or the BCM's
+ * own MP3 player; straight to A2 without a local player); only the spectrum band and the EQ button open Audio. Strip
  * cells open the screen that owns the fact (range → A3, engine / battery →
  * A5, outside → A4, trip → A3).
  *
@@ -62,17 +63,17 @@ const A1Music = (() => {
         const playIcon = data.bt_media_playing ? "pause" : "play_arrow";
         const muteIcon = data.audio_muted ? "volume_off" : "volume_up";
         return `<div class="a1u-stage" id="a1-media">
-            <div class="a1u-cover" role="button" aria-label="Android Auto" onclick="App.navigateTo('a2')" data-cover-host>
+            <div class="a1u-cover" role="button" aria-label="Źródło muzyki" onclick="MediaSource.pick(event)" data-cover-host>
                 <span class="a1u-src"><span class="material-symbols-outlined">bluetooth_audio</span>${_esc(_t("a1u_phone", "Telefon"))}</span>
                 <span class="material-symbols-outlined a1u-note">music_note</span>
             </div>
             <div class="a1u-info">
-                <div class="a1u-meta" role="button" onclick="App.navigateTo('a2')">
+                <div class="a1u-meta" role="button" onclick="MediaSource.pick(event)">
                     <div id="media-title" class="a1u-title">${_esc(title)}</div>
                     <div id="media-artist" class="a1u-artist">${_esc(artist)}</div>
                 </div>
                 <canvas id="spectrum-canvas" class="a1u-spec" onclick="App.navigateTo('audio')"></canvas>
-                <div id="media-prog" class="a1u-prog" data-empty="1"><span id="media-pos"></span><div class="a1u-bar"><i id="media-bar" style="width:0%"></i></div><span id="media-dur"></span></div>
+                <div id="media-prog" class="a1u-prog" role="button" onclick="MediaSource.pick(event)" data-empty="1"><span id="media-pos"></span><div class="a1u-bar"><i id="media-bar" style="width:0%"></i></div><span id="media-dur"></span></div>
                 <div class="a1u-ctl">
                     <span class="a1u-btn" role="button" aria-label="previous" onclick="MediaPlayer.cmd('previous', event)"><span class="material-symbols-outlined">skip_previous</span></span>
                     <span class="a1u-btn a1u-play" role="button" aria-label="play/pause" onclick="MediaPlayer.cmd('playpause', event)"><span id="media-playpause" class="material-symbols-outlined">${playIcon}</span></span>

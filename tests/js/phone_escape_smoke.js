@@ -196,7 +196,7 @@ for (const [input, want] of NUMBERS) {
         /^MediaPlayer\.setVolume\(this\.value, event\)$/,
         // the A1 card's spectrum band opens the Audio screen, the track
         // itself (art / title) Android Auto
-        /^App\.navigateTo\('audio'\)$/, /^App\.navigateTo\('a2'\)$/,
+        /^App\.navigateTo\('audio'\)$/, /^App\.navigateTo\('a2'\)$/, /^MediaSource\.pick\(event\)$/,
     ];
     for (const fn of ["renderHeritage", "renderModern", "renderAutodelta", "renderA1c"]) {
         html = MediaPlayer[fn]({ bt_media_title: EVIL_NAME, bt_media_artist: '"><script>x</script>',
