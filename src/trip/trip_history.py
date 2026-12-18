@@ -25,8 +25,11 @@ counted once, on the first day, with all its kilometres.
 
 Places and names
 ----------------
-There is no reverse geocoding: coordinates never leave the car for this
-feature. Journey endpoints within :data:`PLACE_RADIUS_KM` (300 m — GPS
+By default there is no reverse geocoding: coordinates never leave the car
+for this feature. With ``trip_history.addresses: true`` the CENTRE of each
+place is turned into a street address once (src/trip/place_names.py, ORS
+Pelias, cached on disk) and every journey / route also carries
+``from_addr`` / ``to_addr`` (None until the address is known). Journey endpoints within :data:`PLACE_RADIUS_KM` (300 m — GPS
 error, both sides of a street, a different car park) are clustered into
 places. The place where the car most often spends the night (last stop of
 one day = first start of the next, at least :data:`HOME_MIN_NIGHTS` nights
@@ -354,6 +357,13 @@ class Places:
         i = self.nearest(point)
         return self.labels.get(i) if i is not None else None
 
+    def centre(self, point: Any) -> Optional[tuple[float, float]]:
+        """Centre of the place ``point`` belongs to (the point itself when
+        it is in no place) — what gets an address, so every visit of one
+        place shows the same one."""
+        i = self.nearest(point)
+        return self._centre(i) if i is not None else _point(point)
+
 
 # ── views ────────────────────────────────────────────────────────────────
 
@@ -376,12 +386,30 @@ def _sources(srcs: list) -> Optional[str]:
     return found.pop() if len(found) == 1 else "mixed"
 
 
+AddressFn = Callable[[tuple[float, float]], Optional[str]]
+
+
+def _addr(address: Optional[AddressFn], places: Optional[Places], point: Any) -> Optional[str]:
+    """Street address of the place around ``point`` (None: off / unknown yet)."""
+    if address is None or point is None:
+        return None
+    centre = places.centre(point) if places is not None else _point(point)
+    if centre is None:
+        return None
+    try:
+        return address(centre)
+    except Exception:
+        return None
+
+
 def day_view(trips: list, day: date, basis: Optional[dict] = None,
-             places: Optional[Places] = None) -> dict:
+             places: Optional[Places] = None,
+             address: Optional[AddressFn] = None) -> dict:
     """All journeys that started on ``day`` (local) with the day's totals.
 
     ``trips``: logger trips covering at least the day ± :data:`DAY_MARGIN_S`
-    (so a journey crossing a bound is merged correctly)."""
+    (so a journey crossing a bound is merged correctly). ``address``: the
+    optional reverse geocoder (src/trip/place_names.py ``lookup``)."""
     lo, hi = day_bounds(day)
     items = []
     total_km = total_s = total_fuel = 0.0
@@ -404,6 +432,8 @@ def day_view(trips: list, day: date, basis: Optional[dict] = None,
             "drive_s": round(j["drive_s"]), "distance_km": round(km, 2),
             "from": places.label(j["start"]) if places and has_gps else None,
             "to": places.label(j["end"]) if places and has_gps else None,
+            "from_addr": _addr(address, places, j["start"]) if has_gps else None,
+            "to_addr": _addr(address, places, j["end"]) if has_gps else None,
             "gps": has_gps, "ongoing": j["open"], "segments": j["segments"],
             "fuel_l": _r(fuel, 2),
             "l100": _r(fuel / km * 100.0, 1) if fuel is not None and km >= 0.5 else None,
@@ -427,7 +457,8 @@ def day_view(trips: list, day: date, basis: Optional[dict] = None,
 
 
 def frequent_routes(journeys: list, places: Places, basis: Optional[dict] = None,
-                    top: int = FREQUENT_TOP, min_count: int = FREQUENT_MIN_COUNT) -> dict:
+                    top: int = FREQUENT_TOP, min_count: int = FREQUENT_MIN_COUNT,
+                    address: Optional[AddressFn] = None) -> dict:
     """The most driven (start place → end place) pairs, directions apart
     (see the module docstring). Open (still driving) journeys are left out."""
     groups: dict[tuple[int, int], list] = {}
@@ -456,6 +487,8 @@ def frequent_routes(journeys: list, places: Places, basis: Optional[dict] = None
                       + datetime.fromtimestamp(j["start_ts"]).minute for j in js)
         routes.append({
             "from": places.labels.get(a), "to": places.labels.get(b),
+            "from_addr": _addr(address, None, places._centre(a)),
+            "to_addr": _addr(address, None, places._centre(b)),
             "count": n,
             "avg_km": round(km / n, 1),
             "avg_drive_s": round(sum(j["drive_s"] for j in js) / n),
@@ -481,9 +514,11 @@ class TripHistory:
 
     def __init__(self, tracker_fn: Callable[[], Any],
                  fuel_fn: Optional[Callable[[], Any]] = None,
-                 clock: Callable[[], float] = time.time):
+                 clock: Callable[[], float] = time.time,
+                 address: Optional[AddressFn] = None):
         self._tracker_fn = tracker_fn
         self._fuel_fn = fuel_fn
+        self._address = address
         self._clock = clock
         self._lock = threading.Lock()
         self._cache: Optional[tuple[float, int, Places, list, dict]] = None
@@ -523,7 +558,7 @@ class TripHistory:
         places, _journeys, basis = self._index(tracker)
         lo, hi = day_bounds(day)
         trips = tracker.trips_between(lo - DAY_MARGIN_S, hi + DAY_MARGIN_S)
-        out = day_view(trips, day, basis, places)
+        out = day_view(trips, day, basis, places, self._address)
         today = self.today()
         prev_d = self._neighbour_day(tracker, day, forward=False)
         next_d = self._neighbour_day(tracker, day, forward=True)
@@ -568,4 +603,4 @@ class TripHistory:
         if tracker is None:
             return None
         places, journeys, basis = self._index(tracker)
-        return frequent_routes(journeys, places, basis)
+        return frequent_routes(journeys, places, basis, address=self._address)

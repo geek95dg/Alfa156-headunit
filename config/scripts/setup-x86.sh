@@ -108,7 +108,7 @@ echo ""
 # (profile bcm-car-phone, see bcm-net-auto.sh), so with BCM stopped it may
 # need `sudo bash config/scripts/bcm-tether-up.sh` first.
 
-APT_PKGS=(python3 python3-venv python3-full python3-dev python3-serial python3-dbus python3-gi git curl wget xserver-xorg xinit x11-xserver-utils xinput xdotool xvfb matchbox-window-manager unclutter chromium intel-media-va-driver vainfo libva-drm2 pipewire pipewire-pulse wireplumber alsa-utils mpv gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav firmware-mediatek bluez bluez-tools rfkill network-manager modemmanager hostapd dnsmasq iw wireless-tools wpasupplicant iptables ffmpeg v4l-utils acpid zram-tools fonts-dejavu-core)
+APT_PKGS=(python3 python3-venv python3-full python3-dev python3-serial python3-dbus python3-gi git curl wget xserver-xorg xinit x11-xserver-utils xinput xdotool xvfb matchbox-window-manager unclutter-xfixes chromium intel-media-va-driver vainfo libva-drm2 pipewire pipewire-pulse wireplumber alsa-utils mpv gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav firmware-mediatek bluez bluez-tools rfkill network-manager modemmanager hostapd dnsmasq iw wireless-tools wpasupplicant iptables ffmpeg v4l-utils acpid zram-tools fonts-dejavu-core)
 
 # True when apt and PyPI answer (DNS + HTTPS), within a few seconds.
 net_ok() {
@@ -458,7 +458,9 @@ if [ -z "$DISPLAY" ] && [ "$(tty)" = "/dev/tty1" ]; then
     while systemctl is-active --quiet bcm-splash-main.service 2>/dev/null; do
         sleep 1
     done
-    exec startx -- -nocursor
+    # No -nocursor: the Pilot WWW touchpad moves a real pointer; unclutter
+    # (.xinitrc) hides it on touch and when idle.
+    exec startx
 fi
 BASHEOF
 chown "$BCM_USER:$BCM_USER" "$BCM_HOME/.bash_profile"
@@ -491,7 +493,13 @@ cat >> "$BCM_HOME/.xinitrc" <<'XINITRC'
 xset s off
 xset -dpms
 xset s noblank
-unclutter -idle 0.5 -root &
+# Cursor: hidden on touch and after 2 s; shown while a mouse (Pilot WWW
+# touchpad, src/dashboard/web_pilot.py) moves it. unclutter-xfixes 1.6+;
+# Debian may name its binary unclutter; the classic unclutter (no such
+# options) is the last fallback (hides after 0.5 s idle).
+unclutter-xfixes --timeout 2 --hide-on-touch --start-hidden --fork 2>/dev/null \
+    || unclutter --timeout 2 --hide-on-touch --start-hidden --fork 2>/dev/null \
+    || unclutter -idle 0.5 -root &
 
 sleep 1
 
@@ -582,6 +590,8 @@ chmod +x "$BCM_HOME/.xinitrc"
 # Chromium policy
 mkdir -p /etc/chromium/policies/managed
 cp "$BCM_DIR/config/scripts/chromium-policy.json" /etc/chromium/policies/managed/bcm.json
+# Downloads of the kiosk browser (jw.org → music library, DownloadInbox).
+install -d -o "$BCM_USER" -g "$BCM_USER" -m 0750 /var/lib/bcm-pobrane
 
 systemctl daemon-reload
 ok
