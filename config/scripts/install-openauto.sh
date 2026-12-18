@@ -47,8 +47,10 @@ MODE_FILE=/usr/local/share/bcm/autoapp-build-mode
 BCM_AA_USB="${BCM_AA_USB:-0}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Łatki BCM nakładane na każdą binarkę (zapisywane w $MODE_FILE): okładka
-# albumu z AA dla ekranu BCM (openauto-patches/album_art.py).
-BUILD_MODE="BCM_AA_USB=$BCM_AA_USB ART=1"
+# albumu z AA dla ekranu BCM (openauto-patches/album_art.py) i dźwięk bez
+# resztek po zatrzymaniu kanału + ograniczone opóźnienie muzyki
+# (openauto-patches/audio_output.py).
+BUILD_MODE="BCM_AA_USB=$BCM_AA_USB ART=1 AUDIO=1"
 
 log()  { printf '\n\033[1;32m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[uwaga]\033[0m %s\n' "$*" >&2; }
@@ -67,7 +69,7 @@ if [[ -x "$BIN" && $FORCE -eq 0 ]]; then
     built=$(cat "$MODE_FILE" 2>/dev/null || true)
     if [[ "$built" != "$BUILD_MODE" ]]; then
         warn "Binarka zbudowana z '${built:-bez łatek BCM (stara instalacja)}', a ten skrypt buduje '$BUILD_MODE'."
-        warn "Telefon w aucie na USB (car_phone) wymaga BCM_AA_USB=0; okładki albumów na ekranie BCM wymagają ART=1. Przebuduj:"
+        warn "Telefon w aucie na USB (car_phone) wymaga BCM_AA_USB=0; okładki albumów wymagają ART=1, poprawka dźwięku asystenta AUDIO=1. Przebuduj:"
         warn "  sudo BCM_AA_USB=$BCM_AA_USB bash $0 --force"
     fi
     echo "Nic do roboty. Wymuszenie przebudowy: $0 --force"
@@ -187,6 +189,11 @@ fi
 command -v python3 >/dev/null || die "Brak python3 (potrzebny do łatki okładek)."
 python3 "$SCRIPT_DIR/openauto-patches/album_art.py" "$PWD" \
     || die "autoapp: łatka okładek (openauto-patches/album_art.py) się nie nałożyła — upstream się zmienił."
+# Dźwięk AA: koniec odpowiedzi asystenta gra do końca (a nie na początku
+# następnej), muzyka po asystencie startuje od nowa, opóźnienie muzyki
+# ograniczone i logowane co 30 s ("BCM media backlog").
+python3 "$SCRIPT_DIR/openauto-patches/audio_output.py" "$PWD" \
+    || die "autoapp: łatka dźwięku (openauto-patches/audio_output.py) się nie nałożyła — upstream się zmienił."
 
 mkdir -p build && cd build
 cmake .. -DCMAKE_BUILD_TYPE=Release
