@@ -86,6 +86,10 @@
   operator / battery from data.phone_status): hidden without a phone, glyphs
   by level, the operator only ever via textContent, change-only updates;
   the glyph names it can produce are checked against the bundled font;
+* media_cover_smoke.js: album art from Android Auto — coverUrl() only for a
+  positive integer counter, syncCover() puts the picture into every
+  [data-cover-host] (icon hidden only after load, removed on None / error),
+  the app bar chip opens A1;
 * phone_escape_smoke.js: text from the phone or any Bluetooth device in range
   (PBAP contacts/history, call overlays, AVRCP title, BT device names, the
   pairing popup, notification cards) never becomes markup or script, and a
@@ -593,6 +597,7 @@ def test_call112_in_chromium():
 @pytest.mark.parametrize("harness", ["app_smoke.js", "aa_screen_smoke.js",
                                      "call_nav_smoke.js", "settings_tether_smoke.js",
                                      "appbar_phone_smoke.js", "phone_escape_smoke.js",
+                                     "media_cover_smoke.js",
                                      "caller_id_smoke.js",
                                      "gps_visibility_smoke.js", "dial_result_smoke.js",
                                      "settings_modules_smoke.js", "weather_escape_smoke.js",

@@ -45,6 +45,10 @@ BIN=/usr/local/bin/autoapp
 WORK="${OPENAUTO_WORKDIR:-/tmp/bcm-openauto-build}"
 MODE_FILE=/usr/local/share/bcm/autoapp-build-mode
 BCM_AA_USB="${BCM_AA_USB:-0}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Łatki BCM nakładane na każdą binarkę (zapisywane w $MODE_FILE): okładka
+# albumu z AA dla ekranu BCM (openauto-patches/album_art.py).
+BUILD_MODE="BCM_AA_USB=$BCM_AA_USB ART=1"
 
 log()  { printf '\n\033[1;32m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[uwaga]\033[0m %s\n' "$*" >&2; }
@@ -61,9 +65,9 @@ if [[ -x "$BIN" && $FORCE -eq 0 ]]; then
     log "autoapp już jest: $BIN"
     ls -la "$BIN"
     built=$(cat "$MODE_FILE" 2>/dev/null || true)
-    if [[ "$built" != "BCM_AA_USB=$BCM_AA_USB" ]]; then
-        warn "Binarka zbudowana z '${built:-bez łatki USB (stara instalacja)}', a wybrano BCM_AA_USB=$BCM_AA_USB."
-        warn "Telefon w aucie na USB (car_phone) wymaga BCM_AA_USB=0. Przebuduj:"
+    if [[ "$built" != "$BUILD_MODE" ]]; then
+        warn "Binarka zbudowana z '${built:-bez łatek BCM (stara instalacja)}', a ten skrypt buduje '$BUILD_MODE'."
+        warn "Telefon w aucie na USB (car_phone) wymaga BCM_AA_USB=0; okładki albumów na ekranie BCM wymagają ART=1. Przebuduj:"
         warn "  sudo BCM_AA_USB=$BCM_AA_USB bash $0 --force"
     fi
     echo "Nic do roboty. Wymuszenie przebudowy: $0 --force"
@@ -178,6 +182,12 @@ else
     warn "będzie przełączany w tryb akcesorium AA (18d1:2d00/2d01) — tethering i forward GPS padną."
 fi
 
+# Okładka albumu z Android Auto dla ekranu BCM (BCM_AA_ART_PATH). Brak
+# wzorca = błąd: lepiej przerwać niż po cichu zbudować bez okładek.
+command -v python3 >/dev/null || die "Brak python3 (potrzebny do łatki okładek)."
+python3 "$SCRIPT_DIR/openauto-patches/album_art.py" "$PWD" \
+    || die "autoapp: łatka okładek (openauto-patches/album_art.py) się nie nałożyła — upstream się zmienił."
+
 mkdir -p build && cd build
 cmake .. -DCMAKE_BUILD_TYPE=Release
 make -j"$(nproc)"
@@ -191,7 +201,7 @@ ls -la "$BIN"
 # Z jakim BCM_AA_USB zbudowano binarkę — sprawdzane przy następnym
 # uruchomieniu bez --force (ostrzeżenie, gdy wybrany tryb jest inny).
 install -d -m 0755 "$(dirname "$MODE_FILE")"
-echo "BCM_AA_USB=$BCM_AA_USB" > "$MODE_FILE"
+echo "$BUILD_MODE" > "$MODE_FILE"
 echo "Tryb: BCM_AA_USB=$BCM_AA_USB ($([[ "$BCM_AA_USB" == 0 ]] && echo 'AA tylko bezprzewodowo' || echo 'AA także po USB'))"
 
 cat <<'EOF'

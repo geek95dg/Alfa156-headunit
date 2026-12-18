@@ -1336,3 +1336,62 @@ class TestWebSocketPolicy:
         client = _policy_client(ws_env, "tracking")
         res = self._open(client, "/ws", addr="10.0.0.23", host="10.0.0.1:5002")
         assert res.status_code == 403 and len(_FakeWSServer.instances) == 1
+
+
+# ── Album art: GET /api/media/cover + payload media_cover ────────────────
+
+class TestMediaCover:
+    def test_mimetype_is_sniffed(self):
+        assert wv._cover_mimetype(b"\xff\xd8\xff\xe0rest") == "image/jpeg"
+        assert wv._cover_mimetype(b"\x89PNG\r\n\x1a\nxxxx") == "image/png"
+        assert wv._cover_mimetype(b"RIFF\x00\x00\x00\x00WEBPVP8 ") == "image/webp"
+        assert wv._cover_mimetype(b"<svg onload=alert(1)>") is None
+        assert wv._cover_mimetype(b"") is None
+
+    def test_version_only_positive_ints(self):
+        assert wv._media_cover_version(4) == 4
+        for bad in (None, 0, -2, True, 1.0, "4"):
+            assert wv._media_cover_version(bad) is None
+
+    def test_read_cover(self, tmp_path):
+        f = tmp_path / "cover"
+        assert wv._read_cover(str(f)) is None                       # missing
+        f.write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 100)
+        assert wv._read_cover(str(f)) == (f.read_bytes(), "image/png")
+        f.write_bytes(b"GIF89a....")                                 # not served
+        assert wv._read_cover(str(f)) is None
+        f.write_bytes(b"\xff\xd8\xff" + b"0" * (wv._COVER_MAX_BYTES))
+        assert wv._read_cover(str(f)) is None                        # too big
+        f.write_bytes(b"\xff\xd8\xff" + b"0" * 10)
+        link = tmp_path / "link"
+        link.symlink_to(f)
+        assert wv._read_cover(str(link)) is None                     # no symlinks
+
+    def test_route(self, env, tmp_path, monkeypatch):
+        from src.multimedia import openauto
+        f = tmp_path / "cover"
+        monkeypatch.setattr(openauto, "AA_COVER_PATH", str(f))
+        client = env.client
+        assert client.get("/api/media/cover?v=1").status_code == 404
+        f.write_bytes(b"\xff\xd8\xff" + b"jpegdata")
+        r = client.get("/api/media/cover?v=2")
+        assert r.status_code == 200 and r.mimetype == "image/jpeg"
+        assert r.headers["X-Content-Type-Options"] == "nosniff"
+        assert r.data.startswith(b"\xff\xd8\xff")
+
+    def test_readonly_mode_may_show_it(self):
+        assert "api_media_cover" in wv._READONLY_ENDPOINTS
+
+    def test_payload_carries_the_counter(self, env):
+        env.bus.publish("multimedia.aa_cover", 5)
+        assert env.viewer._get_dashboard_data()["media_cover"] == 5
+        env.bus.publish("multimedia.aa_cover", None)
+        assert env.viewer._get_dashboard_data()["media_cover"] is None
+
+    def test_hidden_while_local_player_owns_music(self, env):
+        env.bus.publish("multimedia.aa_cover", 7)
+        env.bus.publish("music.state", {"active": True, "playing": True,
+                                        "title": "Lokalny"})
+        assert env.viewer._get_dashboard_data()["media_cover"] is None
+        env.bus.publish("music.state", {"active": False})
+        assert env.viewer._get_dashboard_data()["media_cover"] == 7

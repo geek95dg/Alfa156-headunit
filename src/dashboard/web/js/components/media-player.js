@@ -96,7 +96,7 @@ const MediaPlayer = (() => {
         const muteIcon = data.audio_muted ? "volume_off" : "volume_up";
         return `<div class="rounded-2xl border p-5 flex flex-col gap-5 ${tk.card}">
             <div class="flex items-center gap-4" style="cursor:pointer;" onclick="App.navigateTo('a2')">
-                <div class="w-16 h-16 rounded-xl flex items-center justify-center shrink-0 ${tk.iconWrap}">
+                <div class="w-16 h-16 rounded-xl flex items-center justify-center shrink-0 ${tk.iconWrap}" data-cover-host>
                     <span class="material-symbols-outlined ${tk.icon}" style="font-size:34px;font-variation-settings:'FILL' 1;">music_note</span>
                 </div>
                 <div class="flex-1 overflow-hidden">
@@ -170,7 +170,7 @@ const MediaPlayer = (() => {
         return `<section class="a1m" id="a1-media">
             <div class="a1m-src"><span class="material-symbols-outlined">bluetooth_audio</span>${_esc(_t("a1_music_phone", "Muzyka z telefonu"))}</div>
             <div class="a1m-top" role="button" onclick="App.navigateTo('a2')">
-                <div class="a1m-art" aria-hidden="true"><span class="material-symbols-outlined" style="font-variation-settings:'FILL' 1;">music_note</span></div>
+                <div class="a1m-art" aria-hidden="true" data-cover-host><span class="material-symbols-outlined" style="font-variation-settings:'FILL' 1;">music_note</span></div>
                 <div class="a1m-meta">
                     <div id="media-title" class="a1m-title">${_esc(title)}</div>
                     <div id="media-artist" class="a1m-artist">${_esc(artist)}</div>
@@ -203,12 +203,58 @@ const MediaPlayer = (() => {
         if (el && el.textContent !== String(n)) el.textContent = String(n);
     }
 
+    // ── Album art (Android Auto, GET /api/media/cover) ─────────────────────
+    // Every place that shows the note icon as a cover carries the attribute
+    // data-cover-host; syncCover() (called by App on every payload, on any
+    // screen) puts the picture in it or takes it out. No cover = the icon
+    // stays: never a made-up picture.
+
+    /** Pure: the cover URL for this payload, "" = none. The payload's
+     *  media_cover is a counter that changes with every new cover, so the
+     *  URL changes too and the browser never shows a cached old one. */
+    function coverUrl(data) {
+        const v = data ? data.media_cover : null;
+        return (typeof v === "number" && Number.isInteger(v) && v > 0)
+            ? "/api/media/cover?v=" + v : "";
+    }
+
+    function _setCover(host, url) {
+        if (host.getAttribute("data-cover-url") === url) return;
+        host.setAttribute("data-cover-url", url);
+        let img = host.querySelector("img.bcm-cover");
+        if (!url) {
+            if (img) img.remove();
+            host.removeAttribute("data-has-cover");
+            return;
+        }
+        if (!img) {
+            img = document.createElement("img");
+            img.className = "bcm-cover";
+            img.alt = "";
+            img.draggable = false;
+            host.insertBefore(img, host.firstChild);
+        }
+        // The icon stays until the picture really loaded; a 404 (cover
+        // gone in between) brings it back.
+        img.onload = () => { if (img.getAttribute("src") === url) host.setAttribute("data-has-cover", "1"); };
+        img.onerror = () => { host.removeAttribute("data-has-cover"); };
+        img.setAttribute("src", url);
+    }
+
+    /** Show the AA cover in every [data-cover-host] under `root`. */
+    function syncCover(data, root) {
+        const r = root || (typeof document !== "undefined" ? document : null);
+        if (!r || typeof r.querySelectorAll !== "function") return;
+        const url = coverUrl(data);
+        r.querySelectorAll("[data-cover-host]").forEach((host) => _setCover(host, url));
+    }
+
     function renderHeritage(data) { return _card(data, THEMES.heritage); }
     function renderModern(data) { return _card(data, THEMES.modern); }
     function renderAutodelta(data) { return _card(data, THEMES.autodelta); }
 
     return { renderHeritage, renderModern, renderAutodelta, renderA1c, cmd, setVolume, toggleMute,
-             showVolume, progress, fmtTime };
+             showVolume, progress, fmtTime, coverUrl, syncCover };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = MediaPlayer;

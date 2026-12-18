@@ -10,6 +10,7 @@ Entry point: start_multimedia() is called from main.py.
 import os
 import re
 import signal
+import stat
 import subprocess
 import threading
 import time
@@ -451,6 +452,31 @@ MIC_WAIT_TIMEOUT_S = 5.0
 _SAFE_NODE_NAME = re.compile(r"^[A-Za-z0-9_.:+@-]{1,200}$")
 
 
+# ── Album art from Android Auto ───────────────────────────────────────────
+# autoapp built with config/scripts/openauto-patches/album_art.py writes the
+# cover of the playing track (MediaInfoChannelMetadataData.album_art) to
+# $BCM_AA_ART_PATH and logs "BCM album art: <n> bytes" / "... cleared".
+# BCM points the variable at a root-only tmpfs file, follows those lines and
+# publishes AA_COVER_TOPIC: an int that grows with every new cover (the
+# dashboard's cache buster for GET /api/media/cover) or None = no cover.
+#: Directory (0700, tmpfs) and file the patched autoapp writes the cover to.
+AA_COVER_DIR = "/run/bcm-aa"
+AA_COVER_PATH = AA_COVER_DIR + "/cover"
+AA_COVER_TOPIC = "multimedia.aa_cover"
+
+
+def aa_cover_event(text: str) -> Optional[str]:
+    """An autoapp log line → "set" / "cleared" / None (not about the cover)."""
+    low = text.lower()
+    i = low.find("bcm album art:")
+    if i < 0:
+        return None
+    rest = low[i + len("bcm album art:"):].strip()
+    if rest.startswith("cleared"):
+        return "cleared"
+    return "set" if rest[:1].isdigit() else None
+
+
 def _audio_backend(app_config: Any) -> tuple[int, str]:
     """``multimedia.aa_audio_backend`` -> (OutputBackendType code, name).
 
@@ -798,6 +824,10 @@ class OpenAutoController:
         # (failed to start, PipeWire never came up) must not cost every later
         # start()/auto-restart another 5 s.
         self._mic_wait_gave_up = False
+        # Album art (AA_COVER_*): cover counter and where the file lives
+        # (a test seam; None = the cover is off, e.g. /run not writable).
+        self._cover_seq = 0
+        self._cover_path: Optional[str] = AA_COVER_PATH
         # What the RUNNING autoapp was started with (set by start() just
         # before Popen, not by credential-only ini rewrites): web_viewer falls
         # back from the M key to the tap when VoiceCommandButton is off.
@@ -1159,6 +1189,9 @@ class OpenAutoController:
         mic_source = self._last("audio.input_source")
         env = _build_autoapp_env(self._config, mic_source if isinstance(mic_source, str) else "",
                                  env)
+        # Album art: a fresh, empty cover file location for this session.
+        if self._prepare_cover():
+            env["BCM_AA_ART_PATH"] = str(self._cover_path)
         if not had_server:
             if "PULSE_SERVER" in env:
                 log.info("Audio: PULSE_SERVER=%s", env["PULSE_SERVER"])
@@ -1240,6 +1273,51 @@ class OpenAutoController:
             self._event_bus.publish("multimedia.openauto_status", "error")
             return False
 
+    # ── album art (AA_COVER_*) ─────────────────────────────────────────────
+
+    def _prepare_cover(self) -> bool:
+        """Create the root-only cover directory and drop a stale cover.
+        False (cover off for this run) when it cannot be made safe."""
+        path = self._cover_path
+        if not path:
+            return False
+        directory = os.path.dirname(path)
+        try:
+            os.makedirs(directory, mode=0o700, exist_ok=True)
+            st = os.lstat(directory)
+            # Never follow a planted symlink or use someone else's directory.
+            if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
+                log.warning("Album art off: %s is not our directory", directory)
+                self._cover_path = None
+                return False
+            os.chmod(directory, 0o700)
+        except OSError as e:
+            log.warning("Album art off: cannot prepare %s: %s", directory, e)
+            self._cover_path = None
+            return False
+        self._clear_cover()
+        return True
+
+    def _clear_cover(self) -> None:
+        """No cover any more (AA session over / autoapp stopped)."""
+        path = self._cover_path
+        if path:
+            for p in (path, path + ".tmp"):
+                try:
+                    os.unlink(p)
+                except FileNotFoundError:
+                    pass
+                except OSError as e:
+                    log.debug("Album art: cannot remove %s: %s", p, e)
+        self._event_bus.publish(AA_COVER_TOPIC, None)
+
+    def _on_cover_event(self, event: str) -> None:
+        if event == "set" and self._cover_path:
+            self._cover_seq += 1
+            self._event_bus.publish(AA_COVER_TOPIC, self._cover_seq)
+        else:
+            self._event_bus.publish(AA_COVER_TOPIC, None)
+
     def stop(self) -> None:
         """Stop OpenAuto."""
         self._running = False
@@ -1259,6 +1337,7 @@ class OpenAutoController:
 
         self._process = None
         self._stop_xvfb()
+        self._clear_cover()
         self._event_bus.publish("multimedia.openauto_status", "stopped")
         self._event_bus.publish("audio.source_available", {
             "source": "android_auto", "available": False,
@@ -1728,6 +1807,11 @@ class OpenAutoController:
                     break
                 text = line.decode("utf-8", errors="replace").rstrip()
                 if text:
+                    cover = aa_cover_event(text)
+                    if cover is not None:
+                        self._on_cover_event(cover)
+                        log.debug("[autoapp] %s", text)
+                        continue
                     reason = _classify_autoapp_line(text)
                     if reason and reason != self._last_error_reason:
                         self._last_error_reason = reason
@@ -1752,6 +1836,7 @@ class OpenAutoController:
                         log.info("[AA] Device connected: %s", text)
                     elif _autoapp_line_means_disconnected(text):
                         self._device_connected.clear()
+                        self._clear_cover()
                         self._last_start_or_trigger_time = time.monotonic()
                         self._event_bus.publish("multimedia.openauto_status", "running")
                         log.info("[AA] Device disconnected: %s", text)
