@@ -1,25 +1,67 @@
-# Przymiarka z PLA: próbny komplet obudowy na Ender-3
+# Przymiarka z PLA: próbny komplet obudowy na Ender-3 (poradnik od zera)
 
 Ten poradnik jest do **pierwszego, próbnego wydruku z PLA**: sprawdzasz, czy wszystko
 pasuje w aucie (kieszeń, ramka, ekran, panel przycisków), zapisujesz, co trzeba poprawić,
 i dopiero potem drukujesz komplet docelowy z PETG
 ([`DRUK_KROK_PO_KROKU.md`](DRUK_KROK_PO_KROKU.md)).
 
-Podstawy (instalacja Cury, wybór drukarki, poziomowanie stołu kartką, zapis na kartę SD,
-przerwanie wydruku, wtopki) są w poradniku PETG, rozdziały 5, 9, 10 i 11. Tutaj jest tylko
-to, co dla PLA jest **inne**.
+Poradnik jest **kompletny sam w sobie**: od używanej drukarki i instalacji Cury, przez
+druk każdej części, po przymiarkę w aucie. Nie musisz czytać poradnika PETG.
 
 **W skrócie:** 14 plików z [`out/druk_ender3/`](out/druk_ender3/) w 12 wydrukach, filament
 **PLA 1,75 mm**, ok. **600 g** i ok. **48 h** pracy drukarki, ale **najdłuższy pojedynczy
 wydruk to ok. 5 h 20 min** (każdy zmieści się w jednym popołudniu albo jednej nocy).
 
 > Czasy i gramy pochodzą z próbnego pocięcia tych plików w PrusaSlicerze z ustawieniami
-> z rozdziału 2 (przyspieszenia fabryczne Ender-3). Cura pokaże własne liczby, zwykle
+> z rozdziału 6 (przyspieszenia fabryczne Ender-3). Cura pokaże własne liczby, zwykle
 > podobne (±20 %). Wierz Curze.
+
+**Spis:** 1. Zanim zaczniesz · 2. Co kupić · 3. PLA · 4. Filament do drukarki · 5. Cura ·
+6. Profil „PLA przymiarka” · 7. Kolejność wydruków · 8. Jeden wydruk krok po kroku ·
+9. Przy drukarce · 10. Sklejanie i wtopki · 11. Przymiarka w aucie · 12. Poprawki ·
+13. Typowe problemy
 
 ---
 
-## 1. PLA: co trzeba wiedzieć
+## 1. Zanim zaczniesz
+
+**Drukarka jest używana?** Najpierw przejdź
+[`PRZYGOTOWANIE_UZYWANEGO_ENDER3.md`](PRZYGOTOWANIE_UZYWANEGO_ENDER3.md): przegląd
+mechaniki, nowa dysza, **reset ustawień do fabrycznych**, kalibracja podajnika. Zajmie to
+1–2 h, a oszczędzi wielu nieudanych wydruków (poprzedni właściciel mógł zmienić ustawienia).
+
+Pięć słów, które musisz znać:
+
+| Słowo | Co to znaczy |
+|---|---|
+| **STL** | Plik z kształtem części. To dostajesz z projektu (`out/druk_ender3/`). Drukarka go nie rozumie. |
+| **Slicer** (Cura) | Program, który „kroi” STL na warstwy po 0,2 mm i zamienia na instrukcje dla drukarki. |
+| **G-code** (`.gcode`) | Plik z instrukcjami dla drukarki. Robi go Cura, kopiujesz go na kartę microSD. |
+| **Brim** | Cienki „rondel” z 1 warstwy dookoła części na stole. Trzyma część na stole, po druku go odcinasz. |
+| **Wypełnienie (infill)** | Ażurowa struktura w środku części. 15 % = w środku 15 % plastiku, reszta to powietrze. |
+
+---
+
+## 2. Co kupić i przygotować
+
+| Co | Ile | Uwagi |
+|---|---|---|
+| **Filament PLA 1,75 mm** | **1 szpula 1 kg** | Komplet zużyje ok. 600 g, reszta to zapas na poprawki. Dowolny kolor. |
+| Karta microSD + czytnik | 1 | Zwykle jest w zestawie z drukarką. |
+| Alkohol izopropylowy (IPA) + ręcznik papierowy | — | Odtłuszczanie stołu przed każdym drukiem. |
+| Suwmiarka cyfrowa | 1 | Sprawdzanie wymiarów i przymiarka w aucie. |
+| Nożyk (skalpel / nóż do tapet) i gratownik | 1 + 1 | Odcinanie brimu i fazowanie krawędzi. |
+| Papier ścierny 120 i 240 | kilka arkuszy | Dopasowanie złączy i żeberek. |
+| Klej: **cyjanoakryl w żelu** | 1 | Sklejanie części (PLA klei się nim bardzo dobrze). |
+| Lutownica z regulacją temperatury | 1 | Do **wtopek** (gwintowanych tulejek wtapianych w plastik). |
+| Marker, linijka | — | Kalibracja podajnika (poradnik używanej drukarki). |
+| Dysza MK8 0,4 mm | 1–2 | Zapas, w używanej drukarce warto wymienić od razu. |
+
+Śruby, wtopki i resztę drobnicy znajdziesz w [README → „Lista zakupów”](README.md#lista-zakupów-śruby-i-drobnica).
+
+---
+
+## 3. PLA: co trzeba wiedzieć
 
 | | PLA | PETG (docelowo) |
 |---|---|---|
@@ -37,17 +79,48 @@ z PLA w zaparkowanym aucie** w ciepły dzień. Docelowo te same pliki drukujesz 
 PLA jest też **sztywniejszy i bardziej kruchy** niż PETG: przy dokręcaniu łapaczy 02,
 rozpórki i wkrętów nie dociągaj „na siłę”, bo plastik pęknie zamiast się ugiąć. Żeberka
 zgniatane na wkładce (wcisk 0,2 mm) w PLA dadzą większy opór niż w PETG; jeśli wkładka
-nie wchodzi, zeszlifuj je papierem 120 (rozdział 6).
+nie wchodzi, zeszlifuj je papierem 120 (rozdział 12).
 
-Wszystko, co dla PLA jest potrzebne, masz już z listy zakupów w poradniku PETG (rozdział
-2). Dochodzi tylko szpula **PLA 1 kg** (zostanie ~400 g zapasu na poprawki).
 
 ---
 
-## 2. Profil Cury „PLA przymiarka” (ustawiasz raz i zapisujesz)
+## 4. Filament do drukarki (wkładanie i wymiana)
+
+1. `Control → Temperature → Nozzle` → **205 °C**, poczekaj, aż się nagrzeje.
+2. Jeśli w środku jest stary filament: ściśnij dźwignię podajnika (przy silniku na ramie,
+   po lewej) i wyciągnij go do końca.
+3. Nowy filament utnij **na skos** obcinaczkami, wyprostuj ostatnie 10 cm.
+4. Ściśnij dźwignię i wpychaj filament przez podajnik i białą rurkę, aż **wypłynie z dyszy**.
+   Przepchnij jeszcze kilka centymetrów, aż płynie czysty kolor nowego filamentu.
+5. Wypływ usuń pęsetą (dysza jest gorąca!). Koniec szpuli zawsze zaczepiaj w otworze na
+   jej brzegu, inaczej filament się rozwinie i splącze.
+
+PLA praktycznie nie chłonie wilgoci w ciągu kilku tygodni; przechowuj go w worku z
+saszetką silica gel i wszystko będzie dobrze.
+
+---
+
+## 5. Cura: instalacja i dodanie drukarki (raz)
+
+1. Pobierz **UltiMaker Cura** (najnowsza 5.x) ze strony
+   <https://ultimaker.com/software/ultimaker-cura/> i zainstaluj. Jest darmowa; logowanie
+   do konta UltiMaker możesz pominąć.
+2. **Język:** nazwy ustawień w tym poradniku są po angielsku, dokładnie tak, jak w Curze.
+   Jeśli Cura uruchomi się po polsku, przełącz: `Preferencje → Konfiguruj Cura… → Ogólne
+   → Język: English` i uruchom Curę ponownie.
+3. **Dodaj drukarkę:** `Add printer → Non UltiMaker printer → Add a non-networked printer →
+   Creality3D →` swój model (**Creality Ender-3 / Ender-3 v2** albo **Creality Ender-3
+   Pro**). Ustawień maszyny (`Machine Settings`) nie zmieniaj.
+4. U góry okna wybierz materiał **Generic PLA** i dyszę **0.4mm Nozzle**.
+
+---
+
+## 6. Profil Cury „PLA przymiarka” (ustawiasz raz i zapisujesz)
 
 1. W Curze wybierz drukarkę **Creality Ender-3** i materiał **Generic PLA**.
-2. Panel ustawień druku → **Custom** → ☰ → **All**, wyszukuj pola po nazwie (lupa).
+2. Otwórz panel ustawień druku (prawy górny róg), kliknij **Custom**, obok pola
+   wyszukiwania ☰ → **All** (wszystkie ustawienia). Każde pole najszybciej znajdziesz,
+   wpisując jego nazwę w wyszukiwarkę (lupa). Zmienione pola Cura oznacza ikonką ↺.
 3. Ustaw:
 
 | Ustawienie w Curze | Wartość | Dlaczego |
@@ -70,19 +143,21 @@ Wszystko, co dla PLA jest potrzebne, masz już z listy zakupów w poradniku PETG
 | `Initial Fan Speed` | **0 %**, `Regular Fan Speed at Layer` **3** | |
 | `Generate Support` | **✘ wyłączone** | Części są zaprojektowane do druku bez podpór. |
 | `Enable Bridge Settings` | ✔ | |
-| `Build Plate Adhesion Type` | **Brim**, `Brim Width` wg tabeli w rozdziale 3 | |
+| `Build Plate Adhesion Type` | **Brim**, `Brim Width` wg tabeli w rozdziale 7 | |
 | `Brim Only on Outside` | ✔ | |
 | `Initial Layer Horizontal Expansion` | **−0.15** mm | Kompensacja „stopy słonia”: pióra, wpusty i jaskółcze ogony muszą pasować. |
 
-4. Zapisz: **Profile → Create profile from current settings/overrides…** → `PLA przymiarka`.
+4. Zapisz: rozwiń listę **Profile** (u góry panelu) → **Create profile from current
+   settings/overrides…** → `PLA przymiarka`. Przy kolejnych wydrukach wybierasz ten profil
+   i zmieniasz tylko `Brim Width` (i `Infill Density` przy wydruku nr 1).
 
 **Stół (fabryczna mata magnetyczna):** przetrzyj IPA, **bez kleju**. PLA trzyma się maty
 dobrze na 60 °C. Część zdejmuj po ostygnięciu stołu: zdejmij matę i lekko ją wygnij.
-Poziomowanie kartką rób na ciepło (60 °C), tak jak w poradniku PETG (10.2).
+Poziomowanie kartką: rozdział 9.2.
 
 ---
 
-## 3. Kolejność wydruków (każdy ≤ ~5 h 20 min)
+## 7. Kolejność wydruków (każdy ≤ ~5 h 20 min)
 
 Pliki z `out/druk_ender3/` są już ułożone i obrócone na stole. **Nie obracaj ich i nie
 używaj „Lay flat”** (nośnik 06 ma leżeć po przekątnej).
@@ -95,7 +170,7 @@ używaj „Lay flat”** (nośnik 06 ma leżeć po przekątnej).
 | **4** | `01C_wkladka_tuleja_przod` | 1 | 5 mm | 15 % | **~5 h 20 min** | ~67 g |
 | **5** | `01D_wkladka_lapacze` | 1 | 5 mm | 15 % | ~4 h 50 min | ~56 g |
 | **6** | `01E_wkladka_tyl` | 1 | 5 mm | 15 % | ~3 h 15 min | ~41 g |
-| | → **sklej wkładkę i przymierz w aucie** (rozdział 4 i 5) | | | | | |
+| | → **sklej wkładkę i przymierz w aucie** (rozdział 10 i 11) | | | | | |
 | **7** | `05A_pokrywa_lewa` | 1 | 4 mm | 15 % | ~3 h 50 min | ~51 g |
 | **8** | `05B_pokrywa_srodek` | 1 | 4 mm | 15 % | ~3 h 55 min | ~55 g |
 | **9** | `05C_pokrywa_prawa` | 1 | 4 mm | 15 % | ~3 h 30 min | ~45 g |
@@ -120,7 +195,84 @@ delikatnie. Nie zrywaj części ze stołu za pióro.
 
 ---
 
-## 4. Sklejanie (PLA klei się bardzo dobrze)
+## 8. Jeden wydruk w Curze, krok po kroku
+
+1. **Otwórz plik(i):** `File → Open File(s)…` albo przeciągnij STL z folderu
+   `out/druk_ender3/` na okno Cury. Przy wydruku nr 1 otwórz trzy pliki naraz.
+2. **Nie obracaj i nie kładź części.** Pliki są już ustawione właściwą stroną do stołu.
+   Nie używaj `Lay flat` ani `Select face to align to build plate`.
+3. **Tulejki 04 ×4:** prawy przycisk na tulejce → `Multiply Selected` → `4`, potem `Ctrl+R`
+   (`Arrange All Models`).
+4. **Kolor części:** żółta = OK. **Szara w paski** = wystaje poza stół (zła drukarka
+   w Curze albo za szeroki brim).
+5. Wybierz profil **PLA przymiarka**, ustaw `Brim Width` (i przy wydruku nr 1 `Infill
+   Density` 100 %) wg tabeli z rozdziału 7.
+6. Kliknij **Slice** (prawy dolny róg). Cura pokaże **czas druku i gramy**.
+7. Zakładka **Preview**: suwakiem po prawej przejdź przez warstwy. Na pierwszej warstwie
+   jest brim dookoła części, nie ma podpór (niebieskich struktur), nic nie wisi w powietrzu.
+8. **Zapisz na kartę:** `Save to Removable Drive` (albo `Save to Disk` i skopiuj na kartę).
+   Nazwa **krótka, bez polskich znaków i spacji**, np. `01C.gcode` (stary wyświetlacz
+   Ender-3 nie lubi długich nazw). Bezpiecznie wysuń kartę.
+
+---
+
+## 9. Przy drukarce
+
+### 9.1 Lista kontrolna przed **każdym** wydrukiem
+
+- [ ] Na szpuli jest dość filamentu (każda część to < 70 g; zważ szpulę i odejmij wagę
+      pustej szpuli z etykiety, zwykle 150–250 g).
+- [ ] Stół przetarty IPA, bez odcisków palców w miejscu druku.
+- [ ] Stół wypoziomowany (9.2), **zawsze przed szeroką częścią** (01A–01E, 03A, 03B).
+- [ ] Właściwy plik na karcie.
+- [ ] Będziesz przy drukarce przez **pierwsze 10–15 minut**.
+
+### 9.2 Poziomowanie stołu kartką papieru
+
+Stół i dysza muszą być **nagrzane**, bo metal się rozszerza:
+
+1. `Control → Temperature`: stół **60 °C**, dysza **150 °C** (ciepła, ale nie cieknie);
+   odczekaj 5 minut.
+2. `Prepare → Auto Home` (głowica zjedzie do narożnika).
+3. `Prepare → Disable Steppers`: teraz głowicę i stół przesuwasz ręką.
+4. Przesuń dyszę nad pierwszy narożnik stołu (ok. 3 cm od krawędzi), wsuń pod nią
+   **zwykłą kartkę papieru do drukarki**.
+5. Kręć pokrętłem pod stołem w tym narożniku, aż kartka **przesuwa się z lekkim oporem**
+   (dysza lekko ją drapie, ale kartka się nie zgina).
+6. To samo w pozostałych 3 narożnikach, potem **drugie okrążenie** (narożniki wpływają na
+   siebie), na koniec sprawdź środek.
+
+### 9.3 Start i pierwsza warstwa (najważniejsze 10 minut)
+
+1. Włóż kartę → `Print from TF` → wybierz plik. Drukarka sama się nagrzeje, zbazuje osie
+   i narysuje linię czyszczącą przy lewej krawędzi stołu.
+2. **Obserwuj brim i pierwszą warstwę:**
+
+| Jak wygląda pierwsza warstwa | Co znaczy | Co zrobić |
+|---|---|---|
+| Linie płaskie, lekko spłaszczone, **stykają się ze sobą**, bez szpar | Dobrze | Nic, zostaw drukarkę. |
+| Okrągłe „sznurki” obok siebie, szpary, linie odrywają się i ciągną za dyszą | Dysza **za wysoko** | `Stop Print`, stół wyżej (pokrętła), ponów. |
+| Linie przezroczyste, cienkie, z grzbietami; dysza szoruje, zbiera plastik w kulki | Dysza **za nisko** | Przerwij, stół niżej, ponów. |
+| W jednym rogu dobrze, w drugim źle | Stół krzywo wypoziomowany | Przerwij, poprawiaj ten róg. |
+
+Przerwanie i ponowny start to normalna rzecz. Lepiej stracić 5 minut niż 5 h.
+
+3. Potem zaglądaj co jakiś czas. Na noc zostawiaj drukarkę dopiero wtedy, gdy kilka
+   krótszych wydruków udało się bez problemu.
+
+### 9.4 Zdejmowanie wydruku
+
+1. Poczekaj, aż stół **ostygnie** (PLA sam „puszcza” przy stygnięciu).
+2. Mata magnetyczna: zdejmij ją i lekko wygnij, część odskoczy. Szyba: szpachelka pod brim,
+   płasko i delikatnie.
+3. Brim odetnij nożykiem (**zawsze ruchem od siebie**), krawędzie przy stole wyrównaj
+   gratownikiem.
+4. Otwory wychodzą zwykle o 0,1–0,2 mm za ciasne: rozwierć je **ręcznie** wiertłem (Ø3,4
+   dla M3, Ø4,5 dla M4), trzymając wiertło w palcach albo w uchwycie ręcznym.
+
+---
+
+## 10. Sklejanie i wtopki
 
 Klej: **cyjanoakryl w żelu** (np. Loctite Super Glue Gel). Na przymiarkę wystarczy; PLA
 z CA trzyma mocno. Najpierw **wszystko na sucho**, dopiero potem klej.
@@ -146,12 +298,19 @@ z CA trzyma mocno. Najpierw **wszystko na sucho**, dopiero potem klej.
 i u góry nad oknem). Na sucho, potem CA i wkręt **3×10 od dołu** (opcjonalnie 3×4 od góry).
 Rama na przymiarkę nie musi być szlifowana ani malowana.
 
-**Wtopki w PLA:** te same co w PETG, ale lutownica na **180–200 °C** (PLA topi się niżej;
-za gorąco = wtopka „pływa” i wchodzi krzywo). Reszta jak w poradniku PETG (11.2).
+**Wtopki** (mosiężne tulejki z gwintem; gdzie są i jakie: [README → „Wtopki”](README.md#druk--creality-ender-3-cura-petg)):
+1. Przećwicz na odpadzie (nieudany wydruk, gruby brim).
+2. Lutownica na **180–200 °C** (PLA topi się niżej niż PETG; za gorąco = wtopka „pływa”
+   i wchodzi krzywo), końcówka do wtopek albo stożkowa.
+3. Połóż wtopkę na otworze węższym końcem w dół, wsuń w nią końcówkę lutownicy.
+4. **Nie pchaj na siłę**: lekki nacisk, wtopka sama się zapada (5–10 s). Lutownica pionowo.
+5. Zatrzymaj się, gdy wtopka jest równo z powierzchnią, i od razu dociśnij ją płasko czymś
+   zimnym i metalowym (płaska strona klucza) na 5–10 s.
+6. Wtopki w szynach 05 wtapiaj **przed** przymiarką szyn w gniazdach 01A.
 
 ---
 
-## 5. Przymiarka w aucie: co sprawdzić i zapisać
+## 11. Przymiarka w aucie: co sprawdzić i zapisać
 
 Weź suwmiarkę i kartkę. Przy każdym punkcie zapisz **co nie pasuje i o ile (mm)**.
 W kolumnie po prawej jest parametr z `params.py`, który to zmienia.
@@ -183,7 +342,7 @@ Zrób zdjęcia miejsc, które nie pasują (z suwmiarką w kadrze, jeśli się da
 
 ---
 
-## 6. Naniesienie poprawek
+## 12. Naniesienie poprawek
 
 1. **Drobne rzeczy popraw ręcznie na PLA** i sprawdź dalej: za ciasne otwory rozwierć,
    za ciasne żeberka zeszlifuj, zaczepiające krawędzie zeszlifuj. Zapisz, ile zebrałeś (mm),
@@ -211,7 +370,7 @@ samych plików wg [`DRUK_KROK_PO_KROKU.md`](DRUK_KROK_PO_KROKU.md).
 
 ---
 
-## 7. Typowe problemy z PLA
+## 13. Typowe problemy z PLA
 
 | Objaw | Przyczyna | Co zrobić |
 |---|---|---|
@@ -221,3 +380,5 @@ samych plików wg [`DRUK_KROK_PO_KROKU.md`](DRUK_KROK_PO_KROKU.md).
 | Nawisy 45° zwisają | za słabe chłodzenie | wentylator 100 %, sprawdź, czy kręci się wentylator części (ten z przodu głowicy) |
 | Dysza „zahacza” o wydruk, stuki | PLA podwija krawędzie na nawisach | włącz `Z Hop When Retracted` 0.2 mm |
 | Wkręt/wtopka rozsadza część | PLA kruchy | otwór rozwierć o 0,1–0,2 mm, wtopkę wtapiaj wolniej, wkręty dokręcaj z wyczuciem |
+| Filament przestaje wychodzić, podajnik klika | zatkana / zużyta dysza, pęknięte ramię podajnika | nowa dysza, sprawdź ramię ([`PRZYGOTOWANIE_UZYWANEGO_ENDER3.md`](PRZYGOTOWANIE_UZYWANEGO_ENDER3.md), rozdz. 2–3) |
+| Ścianki za cienkie / szpary między liniami, pasowania luźne | podajnik podaje za mało (zła wartość e-steps) | kalibracja e-steps ([`PRZYGOTOWANIE_UZYWANEGO_ENDER3.md`](PRZYGOTOWANIE_UZYWANEGO_ENDER3.md), rozdz. 5) |
