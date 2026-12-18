@@ -158,7 +158,7 @@ assert.ok(!html.includes("<img") && html.includes("&lt;img") && !html.includes("
 const handlers = html.match(/\son[a-z]+="[^"]*"/g) || [];
 assert.ok(handlers.length >= 10, "tiles and media buttons have handlers");
 for (const h of handlers) {
-    assert.ok(/^ onclick="(App\.navigateTo\('[a-z0-9]+'\)|MediaPlayer\.cmd\('[a-z]+', event\))"$/.test(h), h);
+    assert.ok(/^ onclick="(App\.navigateTo\('[a-z0-9]+'\)|MediaPlayer\.cmd\('[a-z]+', event\)|MediaSource\.pick\(event\))"$/.test(h), h);
 }
 
 process.stdout.write("ok\n");

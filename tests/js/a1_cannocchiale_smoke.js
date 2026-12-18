@@ -296,10 +296,12 @@ const MU = sandbox.A1Music;
 same(MU.CELLS.map((c) => [c.id, c.go]), [["fuel", "a3"], ["coolant", "a5"], ["outside", "a4"], ["batt", "a5"], ["trip", "a3"]]);
 const mh = MU.html({ bt_media_title: "<img src=x onerror=alert(1)>", bt_media_artist: "a&b" });
 assert.ok(!mh.includes("<img") && mh.includes("&lt;img") && mh.includes("a&amp;b"), "AVRCP text escaped");
-// The cover and the title open Android Auto; only the spectrum and the EQ
-// button open Audio.
-assert.ok(/class="a1u-cover"[^>]*onclick="App\.navigateTo\('a2'\)"/.test(mh), "cover → a2");
-assert.ok(/class="a1u-meta"[^>]*onclick="App\.navigateTo\('a2'\)"/.test(mh), "title → a2");
+// The cover, the title and the progress bar ask for the music source
+// (MediaSource: Android Auto or the local player); only the spectrum and
+// the EQ button open Audio.
+assert.ok(/class="a1u-cover"[^>]*onclick="MediaSource\.pick\(event\)"/.test(mh), "cover → source");
+assert.ok(/class="a1u-meta"[^>]*onclick="MediaSource\.pick\(event\)"/.test(mh), "title → source");
+assert.ok(/id="media-prog"[^>]*onclick="MediaSource\.pick\(event\)"/.test(mh), "progress → source");
 assert.ok(/id="spectrum-canvas"[^>]*onclick="App\.navigateTo\('audio'\)"/.test(mh), "spectrum → audio");
 assert.strictEqual((mh.match(/navigateTo\('audio'\)/g) || []).length, 2, "spectrum + EQ button only");
 

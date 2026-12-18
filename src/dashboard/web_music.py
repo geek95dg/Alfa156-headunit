@@ -24,6 +24,7 @@ Configuration (``music``)::
 
 from __future__ import annotations
 
+import re
 from typing import Any, Callable, Optional
 
 from src.core.logger import get_logger
@@ -39,7 +40,9 @@ POST_ENDPOINTS = frozenset({"api_music_play", "api_music_control", "api_music_de
                             "api_music_jw_download", "api_music_job_cancel"})
 ENDPOINTS = GET_ENDPOINTS | POST_ENDPOINTS
 CONTROL_ACTIONS = ("play", "pause", "playpause", "next", "previous", "stop",
-                   "seek:-30", "seek:-10", "seek:10", "seek:30")
+                   "seek:-30", "seek:-10", "seek:10", "seek:30", "shuffle", "repeat")
+#: "seekto:<s>" — tap on the progress bar (absolute position, whole seconds).
+_SEEKTO = re.compile(r"seekto:[0-9]{1,5}")
 
 
 def load_settings(cfg: Any) -> dict:
@@ -158,7 +161,8 @@ def register_routes(app: Any, *, service: Optional[MusicService],
             return refused
         b = body()
         action = b.get("action") if b else None
-        if action not in CONTROL_ACTIONS:
+        if not isinstance(action, str) or not (
+                action in CONTROL_ACTIONS or _SEEKTO.fullmatch(action)):
             return reply({"ok": False, "error": "action"}, 400)
         ok = bool(service.player and service.player.control(action))
         return reply({"ok": ok}, 200 if ok else 409)

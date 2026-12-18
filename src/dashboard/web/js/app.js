@@ -850,6 +850,10 @@ const App = (() => {
         try {
             if (typeof MediaPlayer !== "undefined" && MediaPlayer.syncCover) MediaPlayer.syncCover(data);
         } catch (e) { /* never break the data loop */ }
+        // The source sheet (cover tap on A1) highlights the current source.
+        try {
+            if (typeof MediaSource !== "undefined" && MediaSource.sync) MediaSource.sync(data);
+        } catch (e) { /* never break the data loop */ }
         // Reverse / side camera now lives on the MAIN display: auto-show the
         // overlay whenever the CameraController resolves a feed (rear on
         // reverse gear, left/right on blinkers) and auto-hide when it clears.

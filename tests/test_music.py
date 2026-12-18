@@ -360,6 +360,27 @@ class TestPlayer:
         assert ["seek", 0, "absolute"] in _commands(player.mpv)
         assert player.p.control("seek:abc") is False
 
+    def test_seekto_shuffle_and_repeat(self, player):
+        f = _write(player.root / "1.mp3")
+        player.p.play_files([f])
+        _commands(player.mpv)
+        assert player.p.control("seekto:95")
+        assert player.p.control("shuffle")
+        st = player.bus.get_last(lp.TOPIC_STATE)[0]
+        assert st["shuffle"] is True and st["repeat"] == "off"
+        assert player.p.control("shuffle")
+        modes = []
+        for _ in range(3):
+            assert player.p.control("repeat")
+            modes.append(player.bus.get_last(lp.TOPIC_STATE)[0]["repeat"])
+        assert modes == ["all", "one", "off"]
+        cmds = _commands(player.mpv)
+        assert ["seek", 95, "absolute"] in cmds
+        assert ["playlist-shuffle"] in cmds and ["playlist-unshuffle"] in cmds
+        assert ["set_property", "loop-playlist", "inf"] in cmds
+        assert ["set_property", "loop-file", "inf"] in cmds
+        assert player.p.control("seekto:x") is False
+
     def test_inactive_player_ignores_media_keys(self, player):
         player.bus.publish("bt.cmd.media", "next")
         assert player.procs == []
@@ -491,11 +512,23 @@ class TestMusicRoutes:
         bus.publish("bt.media_title", "Phone song")
         data = music_app.viewer._get_dashboard_data()
         assert data["bt_media_title"] == "Phone song" and data["media_source"] == "bt"
+        assert data["music_enabled"] is True and data["music"] is None
         bus.publish("music.state", {"active": True, "playing": True, "title": "Lokalny",
                                     "artist": "<b>x</b>", "position": 3.0, "duration": 9.0})
         data = music_app.viewer._get_dashboard_data()
         assert data["bt_media_title"] == "Lokalny" and data["media_source"] == "local"
         assert data["bt_media_playing"] is True and data["music"]["duration"] == 9.0
+        # bt_media_* are AVRCP milliseconds — mpv's seconds are converted
+        # (seconds made the A1 progress bar race and jump back).
+        assert data["bt_media_position"] == 3000 and data["bt_media_duration"] == 9000
+
+    def test_seekto_shuffle_repeat_actions(self, music_app):
+        c = music_app.client
+        for action in ("seekto:95", "shuffle", "repeat"):
+            assert _post(c, "/api/music/control", {"action": action}, KIOSK).status_code == 200
+        for bad in ("seekto:-5", "seekto:999999", "seekto:1e3", "seekto:", 5):
+            assert _post(c, "/api/music/control", {"action": bad}, KIOSK).status_code == 400
+        assert music_app.player.actions == ["seekto:95", "shuffle", "repeat"]
 
 
 def test_load_settings():

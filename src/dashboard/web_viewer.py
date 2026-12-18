@@ -1866,7 +1866,11 @@ def _media_fields(val: Callable[..., Any], music_state: Any) -> dict:
         return {
             "bt_media_title": m["title"], "bt_media_artist": m["artist"],
             "bt_media_album": m["album"], "bt_media_playing": m["playing"],
-            "bt_media_position": m["position"], "bt_media_duration": m["duration"],
+            # mpv counts seconds; the bt_media_* fields (AVRCP) are in ms —
+            # seconds here made the A1 progress bar run 1000x too fast and
+            # jump back on every update.
+            "bt_media_position": round(m["position"] * 1000),
+            "bt_media_duration": round(m["duration"] * 1000),
             "media_source": "local",
         }
     return {
@@ -3273,6 +3277,10 @@ class WebViewer:
             # these, and its buttons (bt.cmd.media) reach the local player.
             **_media_fields(_val, _val("music.state")),
             "music": _music_summary(_val("music.state")),
+            # The local player exists (music.enabled) even before it ever
+            # played: the A1 "Skąd muzyka?" sheet offers it then too. Its
+            # window is the pilot page (/pilot?kiosk=1), so both must be on.
+            "music_enabled": self._music is not None and bool(self._pilot_settings["enabled"]),
             # Album art from Android Auto (patched autoapp, openauto.py
             # AA_COVER_*): a counter that changes with every new cover —
             # the cache buster of GET /api/media/cover — or None. Hidden

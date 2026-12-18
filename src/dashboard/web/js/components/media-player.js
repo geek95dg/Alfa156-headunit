@@ -95,7 +95,7 @@ const MediaPlayer = (() => {
         const vol = (data.audio_volume != null && isFinite(volNum)) ? volNum : 70;
         const muteIcon = data.audio_muted ? "volume_off" : "volume_up";
         return `<div class="rounded-2xl border p-5 flex flex-col gap-5 ${tk.card}">
-            <div class="flex items-center gap-4" style="cursor:pointer;" onclick="App.navigateTo('a2')">
+            <div class="flex items-center gap-4" style="cursor:pointer;" onclick="MediaSource.pick(event)">
                 <div class="w-16 h-16 rounded-xl flex items-center justify-center shrink-0 ${tk.iconWrap}" data-cover-host>
                     <span class="material-symbols-outlined ${tk.icon}" style="font-size:34px;font-variation-settings:'FILL' 1;">music_note</span>
                 </div>
@@ -169,14 +169,14 @@ const MediaPlayer = (() => {
         const p = progress(data, null, Date.now());
         return `<section class="a1m" id="a1-media">
             <div class="a1m-src"><span class="material-symbols-outlined">bluetooth_audio</span>${_esc(_t("a1_music_phone", "Muzyka z telefonu"))}</div>
-            <div class="a1m-top" role="button" onclick="App.navigateTo('a2')">
+            <div class="a1m-top" role="button" onclick="MediaSource.pick(event)">
                 <div class="a1m-art" aria-hidden="true" data-cover-host><span class="material-symbols-outlined" style="font-variation-settings:'FILL' 1;">music_note</span></div>
                 <div class="a1m-meta">
                     <div id="media-title" class="a1m-title">${_esc(title)}</div>
                     <div id="media-artist" class="a1m-artist">${_esc(artist)}</div>
                 </div>
             </div>
-            <div id="media-prog" class="a1m-prog" data-empty="${p.empty ? 1 : 0}">
+            <div id="media-prog" class="a1m-prog" role="button" onclick="MediaSource.pick(event)" data-empty="${p.empty ? 1 : 0}">
                 <span id="media-pos">${p.pos}</span>
                 <div class="a1m-bar"><i id="media-bar" style="width:${(p.frac * 100).toFixed(1)}%"></i></div>
                 <span id="media-dur">${p.dur}</span>

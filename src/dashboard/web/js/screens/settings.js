@@ -4074,6 +4074,58 @@ App.registerScreen("settings", (() => {
                              last wake, refusals, Nano link — read-only; the
                              buttons are in the global banner. -->
                         <div data-remote-session-slot style="display:contents">${Settings.remoteSessionRowHtml(data && data.remote_session, t)}</div>
+                        <!-- SMS po stłuczce: status + testowy SMS (update() swaps it)
+                             and the recipients editor (render() only). -->
+                        <div data-crash-sms-slot style="display:contents">${Settings.crashSmsRowHtml(data && data.crash_sms, t)}</div>
+                        <div data-crash-editor-slot style="display:contents">${Settings.crashEditorHtml(data && data.crash_sms, t)}</div>
+                        <!-- Alarm na postoju (the phone runs it): state + Uzbrój / Rozbrój. -->
+                        <div data-parking-guard-slot style="display:contents">${Settings.parkingGuardRowHtml(data && data.parking_guard, t)}</div>
+                        <!-- Czuwanie kabiny (the phone runs it): state + last event, read-only. -->
+                        <div data-cabin-watch-slot style="display:contents">${Settings.cabinWatchRowHtml(data && data.cabin_watch, t)}</div>
+                        <!-- Traccar (the phone reports): state + "Wyślij pozycję teraz". -->
+                        <div data-traccar-slot style="display:contents">${Settings.traccarRowHtml(data && data.traccar, t)}</div>
+                        <!-- Ostatni postój (BCM's own GPS): time, coordinates, map URL as text. -->
+                        <div data-last-park-slot style="display:contents">${Settings.lastParkRowHtml(data && data.last_park, t)}</div>
+                    </div>
+                    <!-- Right column: connectivity — Bluetooth first (natural
+                         height, its device list scrolls), then the phone,
+                         network and remote-access rows. They used to sit at
+                         the bottom of the long left column while Bluetooth
+                         stretched over an empty right half. -->
+                    <div class="flex flex-col gap-3" data-settings-right>
+                        <div class="rounded-xl p-3 flex flex-col" data-bt-card style="background:var(--card-bg);border:1px solid var(--card-border)">
+                            <div class="flex justify-between items-center mb-2">
+                                <div class="flex items-center gap-2">
+                                    <p class="text-[10px] font-bold uppercase tracking-wider" style="color:var(--text-dim)">Bluetooth</p>
+                                    ${_toggle(Settings._radio.bt && Settings._radio.bt.powered, "Settings.toggleBT()")}
+                                </div>
+                                <div class="flex gap-1">
+                                    <button class="text-xs font-bold px-3 py-2 rounded hover:opacity-80 ${(Settings._radio.bt && Settings._radio.bt.powered) ? '' : 'opacity-50 cursor-not-allowed'}"
+                                            style="background:var(--card-border);color:var(--text-mid)"
+                                            ${(Settings._radio.bt && Settings._radio.bt.powered) ? 'onclick="Settings.btMakeDiscoverable()"' : 'disabled'}>
+                                        ${t("bt_discoverable","Discoverable")}
+                                    </button>
+                                    <button class="text-xs font-bold px-3 py-2 rounded hover:opacity-80 ${(Settings._radio.bt && Settings._radio.bt.powered) ? '' : 'opacity-50 cursor-not-allowed'}"
+                                            style="background:var(--card-border);color:var(--text-mid)"
+                                            ${(Settings._radio.bt && Settings._radio.bt.powered) ? 'onclick="Settings.btScan()"' : 'disabled'}>
+                                        ${scanning ? `<span class="animate-pulse">${t("bt_scanning","Scanning...")}</span>` : t("bt_scan", "Scan")}
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="flex-1 space-y-1 overflow-y-auto" style="max-height:340px">
+                                ${paired.length > 0 ? `
+                                    <p class="text-[8px] font-bold uppercase tracking-widest mt-1 mb-1" style="color:var(--text-dim)">${t("bt_paired","Paired")}</p>
+                                    ${paired.map(d => _renderDevice(d, "paired", t)).join("")}
+                                ` : ""}
+                                ${discovered.length > 0 ? `
+                                    <p class="text-[8px] font-bold uppercase tracking-widest mt-2 mb-1" style="color:var(--text-dim)">${t("bt_discovered","Discovered")}</p>
+                                    ${discovered.map(d => _renderDevice(d, "discovered", t)).join("")}
+                                ` : ""}
+                                ${paired.length === 0 && discovered.length === 0
+                                    ? `<p class="text-[10px] py-4 text-center" style="color:var(--text-dim)">${t("bt_no_devices", "No devices. Tap Scan.")}</p>`
+                                    : ""}
+                            </div>
+                        </div>
                         <!-- Internet i usługi (modules.net_diag): uplink + internet
                              probe, key presence and last result per service,
                              "Test". Empty slot = module off. -->
@@ -4089,18 +4141,6 @@ App.registerScreen("settings", (() => {
                         <div data-phone-sensors-slot style="display:contents">${Settings.sensorsRowHtml(data && data.phone_sensors, t)}</div>
                         <!-- The Termux agent on that phone (pairing, health) — same slot idea. -->
                         <div data-car-phone-agent-slot style="display:contents">${Settings.carPhoneAgentRowHtml(data && data.car_phone_agent, t)}</div>
-                        <!-- SMS po stłuczce: status + testowy SMS (update() swaps it)
-                             and the recipients editor (render() only). -->
-                        <div data-crash-sms-slot style="display:contents">${Settings.crashSmsRowHtml(data && data.crash_sms, t)}</div>
-                        <div data-crash-editor-slot style="display:contents">${Settings.crashEditorHtml(data && data.crash_sms, t)}</div>
-                        <!-- Alarm na postoju (the phone runs it): state + Uzbrój / Rozbrój. -->
-                        <div data-parking-guard-slot style="display:contents">${Settings.parkingGuardRowHtml(data && data.parking_guard, t)}</div>
-                        <!-- Czuwanie kabiny (the phone runs it): state + last event, read-only. -->
-                        <div data-cabin-watch-slot style="display:contents">${Settings.cabinWatchRowHtml(data && data.cabin_watch, t)}</div>
-                        <!-- Traccar (the phone reports): state + "Wyślij pozycję teraz". -->
-                        <div data-traccar-slot style="display:contents">${Settings.traccarRowHtml(data && data.traccar, t)}</div>
-                        <!-- Ostatni postój (BCM's own GPS): time, coordinates, map URL as text. -->
-                        <div data-last-park-slot style="display:contents">${Settings.lastParkRowHtml(data && data.last_park, t)}</div>
                         <!-- Pilot WWW: paired phones, address, "Odłącz wszystkie" (kiosk only). -->
                         <div data-pilot-slot style="display:contents">${Settings.pilotRowHtml(data && data.web_pilot, t)}</div>
                         <!-- GPS source / fix + where to send NMEA (same slot idea). -->
@@ -4193,40 +4233,6 @@ App.registerScreen("settings", (() => {
                                     ${_toggle(Settings._radio.wifi && Settings._radio.wifi.running, "Settings.toggleWiFi()")}
                                 </div>
                             </div>
-                        </div>
-                    </div>
-                    <!-- Right column: Bluetooth -->
-                    <div class="rounded-xl p-3 flex flex-col" style="background:var(--card-bg);border:1px solid var(--card-border)">
-                        <div class="flex justify-between items-center mb-2">
-                            <div class="flex items-center gap-2">
-                                <p class="text-[10px] font-bold uppercase tracking-wider" style="color:var(--text-dim)">Bluetooth</p>
-                                ${_toggle(Settings._radio.bt && Settings._radio.bt.powered, "Settings.toggleBT()")}
-                            </div>
-                            <div class="flex gap-1">
-                                <button class="text-xs font-bold px-3 py-2 rounded hover:opacity-80 ${(Settings._radio.bt && Settings._radio.bt.powered) ? '' : 'opacity-50 cursor-not-allowed'}"
-                                        style="background:var(--card-border);color:var(--text-mid)"
-                                        ${(Settings._radio.bt && Settings._radio.bt.powered) ? 'onclick="Settings.btMakeDiscoverable()"' : 'disabled'}>
-                                    ${t("bt_discoverable","Discoverable")}
-                                </button>
-                                <button class="text-xs font-bold px-3 py-2 rounded hover:opacity-80 ${(Settings._radio.bt && Settings._radio.bt.powered) ? '' : 'opacity-50 cursor-not-allowed'}"
-                                        style="background:var(--card-border);color:var(--text-mid)"
-                                        ${(Settings._radio.bt && Settings._radio.bt.powered) ? 'onclick="Settings.btScan()"' : 'disabled'}>
-                                    ${scanning ? `<span class="animate-pulse">${t("bt_scanning","Scanning...")}</span>` : t("bt_scan", "Scan")}
-                                </button>
-                            </div>
-                        </div>
-                        <div class="flex-1 space-y-1 overflow-y-auto">
-                            ${paired.length > 0 ? `
-                                <p class="text-[8px] font-bold uppercase tracking-widest mt-1 mb-1" style="color:var(--text-dim)">${t("bt_paired","Paired")}</p>
-                                ${paired.map(d => _renderDevice(d, "paired", t)).join("")}
-                            ` : ""}
-                            ${discovered.length > 0 ? `
-                                <p class="text-[8px] font-bold uppercase tracking-widest mt-2 mb-1" style="color:var(--text-dim)">${t("bt_discovered","Discovered")}</p>
-                                ${discovered.map(d => _renderDevice(d, "discovered", t)).join("")}
-                            ` : ""}
-                            ${paired.length === 0 && discovered.length === 0
-                                ? `<p class="text-[10px] py-4 text-center" style="color:var(--text-dim)">${t("bt_no_devices", "No devices. Tap Scan.")}</p>`
-                                : ""}
                         </div>
                     </div>
                 </div>

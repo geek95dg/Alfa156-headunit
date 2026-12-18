@@ -20,6 +20,7 @@
     let jwListing = null;
     let lastFile = "";
     let lastJobState = "";
+    let lastDur = 0;        // seconds of the current track (seek bar)
 
     function el(tag, cls, text) {
         const e = document.createElement(tag);
@@ -78,9 +79,16 @@
         $("#np-title").textContent = p.active ? (p.title || "—") : "Odtwarzacz BCM nie gra";
         const sub = [p.artist, p.album].filter(Boolean).join(" · ");
         $("#np-sub").textContent = p.active
-            ? `${sub}${sub ? " · " : ""}${mmss(p.position)} / ${mmss(p.duration)}${p.count ? ` · ${(p.index || 0) + 1}/${p.count}` : ""}`
+            ? `${sub}${sub && p.count ? " · " : ""}${p.count ? `${(p.index || 0) + 1}/${p.count}` : ""}`
             : "Wybierz folder albo utwór w bibliotece.";
-        $("#np-fill").style.width = p.duration > 0 ? Math.min(100, (p.position / p.duration) * 100) + "%" : "0";
+        lastDur = p.active && p.duration > 0 ? p.duration : 0;
+        $("#np-pos").textContent = mmss(p.active ? p.position : 0);
+        $("#np-dur").textContent = mmss(lastDur);
+        $("#np-fill").style.width = lastDur > 0 ? Math.min(100, (p.position / lastDur) * 100) + "%" : "0";
+        $("#np-play").textContent = p.playing ? "⏸" : "▶";
+        $("#np-shuffle").classList.toggle("on", p.shuffle === true);
+        $("#np-repeat").classList.toggle("on", p.repeat === "all" || p.repeat === "one");
+        $("#np-repeat").dataset.mode = p.repeat === "one" ? "one" : (p.repeat === "all" ? "all" : "off");
         if (p.file !== lastFile) { lastFile = p.file || ""; markPlaying(); }
         const j = r.out.job || {};
         const box = $("#job");
@@ -314,6 +322,13 @@
             boxes.forEach((c) => { c.checked = !all; });
         });
         $("#job-cancel").addEventListener("click", () => api().post("/api/music/job/cancel", {}));
+        // Tap on the progress bar: jump there (whole seconds, "seekto:N").
+        $("#np-seek").addEventListener("click", (e) => {
+            if (!(lastDur > 0)) return;
+            const r = e.currentTarget.getBoundingClientRect();
+            const frac = Math.max(0, Math.min(1, (e.clientX - r.left) / (r.width || 1)));
+            control("seekto:" + Math.floor(frac * lastDur));
+        });
         // Kiosk: the whole jw.org site opens in a browser window over the
         // dashboard — the top page does it (music_overlay.js), this frame
         // only asks (same-origin postMessage).
