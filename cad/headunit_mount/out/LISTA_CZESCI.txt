@@ -1,30 +1,35 @@
 Lista części obudowy (numer = kolejność montażu; szczegóły w README.md)
 
-Nr   Część                                        Szt.  Plik (STL do druku / STEP do Fusion)          Ułożenie na stole                             Obrys X × Y × wys. [mm]
----  -------------------------------------------  ----  --------------------------------------------  --------------------------------------------  -----------------------
-01   Wkładka DIN                                  1     01_wkladka_din.stl/.step                      czołem w dół (tuleja pionowo)                 191.5 × 67.2 × 112.0
-02L  Łapacz lewy                                  1     02L_lapacz_lewy.stl/.step                     przodem ramienia w dół (płasko)               23.3 × 12.6 × 14.0
-02P  Łapacz prawy                                 1     02P_lapacz_prawy.stl/.step                    przodem ramienia w dół (płasko)               23.3 × 12.6 × 14.0
-03   Rama                                         1     03_rama.stl/.step                             licem w dół                                   266.7 × 174.4 × 42.5
-04   Tulejka dystansowa ekranu                    4     04_tulejka.stl/.step                          pionowo                                       6.0 × 6.0 × 11.9
-05   Pokrywa tylna z szynami                      1     05_pokrywa.stl/.step                          stroną wewnętrzną w dół (szyny do góry)       260.4 × 168.6 × 16.5
-06   Nośnik paska                                 1     06_nosnik_paska.stl/.step                     stojąco, spodem (otwory pod wkręty) na stole  251.0 × 11.4 × 24.0
-03A  Rama — połówka lewa (patrząc z przodu)       1     opcja_rama_dzielona/03A_rama_lewa.stl/.step   licem w dół (opcja: rama dzielona)            199.4 × 174.4 × 42.5
-03B  Rama — połówka prawa (patrząc z przodu)      1     opcja_rama_dzielona/03B_rama_prawa.stl/.step  licem w dół (opcja: rama dzielona)            73.4 × 174.4 × 42.5
-00   Złożenie (wszystko + makiety, nie drukować)  —     00_zlozenie.step                              —                                             —
+Nr   Część                                        Szt.  Plik (STL do druku / STEP do Fusion)  Ułożenie na stole                             Obrys X × Y × wys. [mm]
+---  -------------------------------------------  ----  ------------------------------------  --------------------------------------------  -----------------------
+01   Wkładka DIN                                  1     01_wkladka_din.stl/.step              czołem w dół (tuleja pionowo)                 191.5 × 67.2 × 112.0
+02L  Łapacz lewy                                  1     02L_lapacz_lewy.stl/.step             przodem ramienia w dół (płasko)               23.3 × 12.6 × 14.0
+02P  Łapacz prawy                                 1     02P_lapacz_prawy.stl/.step            przodem ramienia w dół (płasko)               23.3 × 12.6 × 14.0
+03   Rama                                         1     03_rama.stl/.step                     licem w dół                                   266.7 × 174.4 × 42.5
+04   Tulejka dystansowa ekranu                    4     04_tulejka.stl/.step                  pionowo                                       6.0 × 6.0 × 11.9
+05   Pokrywa tylna z szynami                      1     05_pokrywa.stl/.step                  stroną wewnętrzną w dół (szyny do góry)       260.4 × 168.6 × 16.5
+06   Nośnik paska                                 1     06_nosnik_paska.stl/.step             stojąco, spodem (otwory pod wkręty) na stole  251.0 × 11.4 × 24.0
+00   Złożenie (wszystko + makiety, nie drukować)  —     00_zlozenie.step                      —                                             —
 
-03 drukuj ALBO w całości (03_rama, tylko stół ≥ 270 mm), ALBO jako 03A + 03B z opcja_rama_dzielona/.
+Pełne 01, 03 i 05 tylko na dużej drukarce (stół ≥ 270 mm, wkładka 01 drukuje się ~1 dobę). Na Ender-3 drukuj części z druk_ender3/.
 
-Druk na Ender-3 (stół 220 × 220 mm) — pliki z druk_ender3/, PETG:
+Druk na Ender-3 (stół 220 × 220 mm) — pliki z druk_ender3/, PETG (przymiarka: PLA), każdy wydruk ≤ ~6 h:
 
-  01   Wkładka DIN × 1 — czołem w dół (tuleja pionowo) (192 × 67 × 112 mm)
+  01A  Wkładka DIN — część 1/5: czoło z gniazdami szyn × 1 — czołem w dół (pióro do góry) (192 × 54 × 21 mm)
+  01B  Wkładka DIN — część 2/5: kołnierz z uszami × 1 — stroną bliżej czoła w dół (pióro do góry) (192 × 66 × 21 mm)
+  01C  Wkładka DIN — część 3/5: tuleja (przód) × 1 — stroną bliżej czoła w dół (pióro do góry) (182 × 55 × 32 mm)
+  01D  Wkładka DIN — część 4/5: tuleja z obudowami łapaczy × 1 — stroną bliżej czoła w dół (pióro do góry) (182 × 55 × 32 mm)
+  01E  Wkładka DIN — część 5/5: tył z tuleją rozpórki × 1 — stroną bliżej czoła w dół (wpust na stole) (181 × 55 × 22 mm)
   02L  Łapacz lewy × 1 — przodem ramienia w dół (płasko) (23 × 13 × 14 mm)
   02P  Łapacz prawy × 1 — przodem ramienia w dół (płasko) (23 × 13 × 14 mm)
-  03A  Rama — połówka lewa (patrząc z przodu) × 1 — licem w dół (opcja: rama dzielona) (199 × 174 × 43 mm)
-  03B  Rama — połówka prawa (patrząc z przodu) × 1 — licem w dół (opcja: rama dzielona) (73 × 174 × 43 mm)
+  03A  Rama — połówka lewa (patrząc z przodu) × 1 — licem w dół (rama dzielona) (131 × 174 × 43 mm)
+  03B  Rama — połówka prawa (patrząc z przodu) × 1 — licem w dół (rama dzielona) (141 × 174 × 43 mm)
   04   Tulejka dystansowa ekranu × 4 — pionowo (6 × 6 × 12 mm)
-  05A  Pokrywa tylna z szynami — połówka lewa (patrząc z przodu) × 1 — stroną wewnętrzną w dół (pokrywa dzielona) (85 × 169 × 17 mm)
-  05B  Pokrywa tylna z szynami — połówka prawa (patrząc z przodu) × 1 — stroną wewnętrzną w dół (pokrywa dzielona) (182 × 169 × 17 mm)
+  05A  Pokrywa tylna z szynami — część lewa (patrząc z przodu) × 1 — stroną wewnętrzną w dół (pokrywa dzielona) (85 × 169 × 17 mm)
+  05B  Pokrywa tylna z szynami — część środkowa × 1 — stroną wewnętrzną w dół (pokrywa dzielona) (109 × 169 × 13 mm)
+  05C  Pokrywa tylna z szynami — część prawa (patrząc z przodu) × 1 — stroną wewnętrzną w dół (pokrywa dzielona) (79 × 169 × 17 mm)
   06   Nośnik paska × 1 — stojąco, spodem (otwory pod wkręty) na stole, obrócony o 45° na stole (251 × 11 × 24 mm)
 
-03A+03B: złącze jaskółczy ogon + wkręt 3×10 od dołu; 05A+05B: wpusty w płycie, sklej (każda część ma własne wkręty do ramy).
+01A–01E: kolejne części wkładki (od czoła w głąb), pióro na wewnętrznej połowie ścianki wchodzi we wpust następnej części, sklej.
+03A+03B: złącze jaskółczy ogon + wkręt 3×10 od dołu, sklej.
+05A+05B+05C: wpusty w płycie, sklej (każda część ma własny wkręt do ramy).

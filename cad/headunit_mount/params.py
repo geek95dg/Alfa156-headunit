@@ -114,14 +114,19 @@ class Params:
     # 0 = rama dokładnie na wymiar (bez szlifowania).
     sand_allow: float = 0.4
     sand_allow_bottom: float = 0.0
-    split_frame: bool = False       # True = rama z dwóch połówek (jaskółczy ogon + wkręty)
-    split_x: float = 60.0           # gdzie ciąć (z dala od gniazda USB-C i pokrętła)
-    # Pokrywa 05 dzielona (Ender-3): cięcie w X między szyną (-74..-56) a oknem
-    # tulei uchwytu (-46.9..), żeby obie części miały własne wkręty do ramy
-    # (05A: górny -80, dolny -100, szyna lewa; 05B: górne 0 i 80, dolny 100,
-    # szyna prawa) — złącze tylko ustawia i usztywnia (wpusty + klej).
-    split_cover: bool = False       # True = pokrywa z dwóch części (jaskółcze ogony w płycie)
-    cover_split_x: float = -51.5    # gdzie ciąć pokrywę (patrząc z przodu, ujemne = lewa strona)
+    # Rama dzielona (Ender-3, krótkie wydruki ≤ ~6 h): 2 części 03A lewa / 03B prawa, cięcie
+    # blisko środka. Rama to „obrazek” z dużym oknem — część środkowa bez boków rozpadłaby się,
+    # więc tylko 2 części. Cięcie x = -8: między gniazdami USB-C (±13.5..±41.5), obok wkrętu
+    # M3 z góry w x = 0; przez wycięcie pokrętła (tam pusto). Złącze: jaskółczy ogon u dołu
+    # i u góry (z lewej części w prawą) + wkręt 3x10 od dołu, klej.
+    split_frame: bool = False       # True = rama z 2 części (jaskółcze ogony + wkręty)
+    frame_split_xs: tuple = (-8.0,)  # gdzie ciąć ramę (patrząc z przodu, rosnąco)
+    # Pokrywa 05 dzielona (Ender-3, krótkie wydruki): 3 części, cięcia w X między szyną
+    # (±56..±74) a oknem tulei uchwytu (±32.7..±47.3), żeby każda część miała własne wkręty
+    # do ramy (05A: górny -80, dolny -100, szyna lewa; 05B: górny 0; 05C: górny 80, dolny 100,
+    # szyna prawa) — złącza tylko ustawiają i usztywniają (wpusty + klej).
+    split_cover: bool = False       # True = pokrywa z 3 części (jaskółcze ogony w płycie)
+    cover_split_xs: tuple = (-51.5, 51.5)   # gdzie ciąć pokrywę (patrząc z przodu, rosnąco)
     cover_tab_zs: tuple = (75.0, 105.0, 140.0)  # wysokości wpustów złącza pokrywy
 
     # ------------------------------------------------------------------
@@ -266,6 +271,14 @@ class Params:
     ear_low_cb_d: float = 12.0      # kanał na łeb pod otworem (łeb Ø7 można przesunąć ±2.5)
     ear_low_w: float = 20.0         # szerokość dolnego ucha (zapas na przesunięcie otworu)
     ear_low_drop: float = 12.0      # dolne ucho sięga tyle pod dno kieszeni (z = -12)
+    # Wkładka dzielona (krótkie wydruki ≤ ~6 h): cięcia w poprzek tulei (płaszczyzny stałego Y),
+    # 5 części 01A..01E układanych jedna na drugiej. Każde cięcie z dala od gniazd szyn (do y -21),
+    # obudów łapaczy (y 28.5..54.5) i wtopki rozpórki (y 63..73). Na styku: pióro na wewnętrznej
+    # połowie ścianki (część bliżej czoła) wchodzi we wpust z fazą 45 st. (druk bez podpór), klej.
+    split_insert: bool = False      # True = wkładka z 5 części (01A czoło ... 01E tył)
+    insert_split_ys: tuple = (-17.0, 0.0, 28.0, 56.0)   # gdzie ciąć (y od lica otworu, rosnąco)
+    insert_tongue_l: float = 4.0    # długość pióra na styku części wkładki
+    insert_tongue_fit: float = 0.2   # luz pióra we wpuście (na stronę)
     # ------------------------------------------------------------------
     # Łapacze 02L/02P (typ „dog-ear”): ramię na śrubie M4 od czoła. Dokręcanie: ramię
     # obraca się (tarcie gwintu) z kanału w tulei NA ZEWNĄTRZ do ogranicznika, potem
