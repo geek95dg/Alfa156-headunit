@@ -5,6 +5,13 @@ i **panelu 6 przycisków z pokrętłem Ø40**, wsuwanego w pustą kieszeń radia
 Wszystkie wymiary są w jednym pliku: [`params.py`](params.py). Po zmianie wystarczy
 `python build.py` i masz nowe STL/STEP/podglądy (pliki ponumerowane 01–06, patrz niżej).
 
+> **Chcesz drukować? Zacznij tu (po kolei):**
+> 1. [`PRZYGOTOWANIE_UZYWANEGO_ENDER3.md`](PRZYGOTOWANIE_UZYWANEGO_ENDER3.md) — używana drukarka:
+>    przegląd, nowa dysza, **reset do ustawień fabrycznych**, kalibracja podajnika,
+> 2. [`DRUK_PLA_PRZYMIARKA.md`](DRUK_PLA_PRZYMIARKA.md) — **próbny komplet z PLA** od zera
+>    (Cura, profil PLA, kolejność z czasami, sklejanie, przymiarka w aucie, poprawki),
+> 3. [`DRUK_KROK_PO_KROKU.md`](DRUK_KROK_PO_KROKU.md) — komplet docelowy z PETG (po przymiarce).
+
 ![przód](out/preview/02_przod_z_ekranem.png)
 
 ## Z czego się składa
@@ -298,9 +305,11 @@ skierowany do tyłu.
 
 ## Druk — Creality Ender-3, Cura, PETG
 
-> **Pierwszy raz drukujesz?** Pełny poradnik od zera (Cura, ustawienia, poziomowanie stołu,
-> kolejność wydruków z czasami, wtopki, klejenie, typowe problemy):
-> [`DRUK_KROK_PO_KROKU.md`](DRUK_KROK_PO_KROKU.md).
+> **Pierwszy raz drukujesz?** Poradniki od zera: najpierw próbny komplet z PLA
+> ([`DRUK_PLA_PRZYMIARKA.md`](DRUK_PLA_PRZYMIARKA.md)), potem docelowy z PETG
+> ([`DRUK_KROK_PO_KROKU.md`](DRUK_KROK_PO_KROKU.md)). Używana drukarka:
+> [`PRZYGOTOWANIE_UZYWANEGO_ENDER3.md`](PRZYGOTOWANIE_UZYWANEGO_ENDER3.md) (reset do fabrycznych).
+> Poniżej skrót ustawień dla PETG.
 
 **Drukuj pliki z `out/druk_ender3/`** — to komplet pod stół **220 × 220**, w którym **żaden
 wydruk nie trwa dłużej niż ~5 h 20 min w PLA (~6½ h w PETG przy 4 obrysach)**: wkładka 01 jest
@@ -532,6 +541,8 @@ po zamknięciu pokrywy 05 do wtyków ekranu nie ma dostępu.
 - `build.py` — eksport STL/STEP + złożenie + `LISTA_CZESCI.txt`, `preview.py` — podglądy PNG
   (z etykietami numerów części),
 - `DRUK_KROK_PO_KROKU.md` — poradnik druku na Ender-3 dla początkujących (PETG, komplet docelowy),
+- `PRZYGOTOWANIE_UZYWANEGO_ENDER3.md` + `kalibracja/*.gcode` — używany Ender-3: przegląd,
+  reset ustawień do fabrycznych, kalibracja podajnika (e-steps) i PID dyszy,
 - `DRUK_PLA_PRZYMIARKA.md` — próbny komplet z PLA: profil Cury, kolejność i czasy, co sprawdzić
   w aucie, jak nanieść poprawki,
 - `out/druk_ender3/` — **komplet STL do druku na Ender-3**, każdy wydruk ≤ ~5 h 20 min w PLA (wkładka

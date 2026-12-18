@@ -13,7 +13,10 @@ gładkim po ~12 h (z warstwą 0,2 mm ~7 h, patrz 6.1). Pliki są już obrócone 
 do druku, niczego w nich nie zmieniasz. Do „pocięcia” (slicowania) używasz darmowej
 **UltiMaker Cura**.
 
-> **Najpierw próbny komplet z PLA?** Osobny, krótszy poradnik:
+> **Drukarka używana?** Zacznij od [`PRZYGOTOWANIE_UZYWANEGO_ENDER3.md`](PRZYGOTOWANIE_UZYWANEGO_ENDER3.md)
+> (przegląd, reset ustawień do fabrycznych, kalibracja podajnika).
+>
+> **Najpierw próbny komplet z PLA?** Osobny, kompletny poradnik od zera:
 > [`DRUK_PLA_PRZYMIARKA.md`](DRUK_PLA_PRZYMIARKA.md) (profil PLA, czasy, co sprawdzić w aucie,
 > jak nanieść poprawki). Ten poradnik (PETG) jest do kompletu docelowego.
 
