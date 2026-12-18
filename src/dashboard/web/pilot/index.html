@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<!--
+  Pilot WWW — strona dla telefonu (src/dashboard/web_pilot.py).
+  Bez skryptów i stylów w linii (CSP: tylko pliki z /pilot/). Teksty
+  wstawiane przez textContent. Token parowania w localStorage telefonu.
+-->
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#111111">
+  <title>Pilot BCM</title>
+  <link rel="stylesheet" href="/pilot/pilot.css">
+  <script defer src="/pilot/pilot.js"></script>
+  <script defer src="/pilot/music.js"></script>
+</head>
+<body>
+  <header>
+    <span class="brand">Alfa 156 · pilot</span>
+    <span id="status" class="status">łączę…</span>
+    <button id="kiosk-close" class="close" hidden>Zamknij ✕</button>
+  </header>
+
+  <!-- Parowanie: telefon prosi o PIN, ekran BCM go pokazuje. -->
+  <section id="pair" hidden>
+    <h1>Sparuj telefon z BCM</h1>
+    <p>Naciśnij „Pokaż kod”, a na ekranie w aucie pojawi się 6-cyfrowy PIN. Wpisz go poniżej.</p>
+    <button id="pair-start" class="wide">Pokaż kod na ekranie</button>
+    <input id="pair-pin" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="PIN z ekranu">
+    <input id="pair-name" maxlength="40" placeholder="Nazwa telefonu (opcjonalnie)">
+    <button id="pair-send" class="wide primary">Sparuj</button>
+    <p id="pair-msg" class="msg"></p>
+  </section>
+
+  <main id="app" hidden>
+    <nav class="tabs">
+      <button data-tab="buttons" class="active">Przyciski</button>
+      <button data-tab="pad">Touchpad</button>
+      <button data-tab="keys">Klawiatura</button>
+      <button data-tab="music">Muzyka</button>
+    </nav>
+
+    <section data-panel="buttons">
+      <div class="grid">
+        <button data-a="prev">⏮</button>
+        <button data-a="play_pause">⏯</button>
+        <button data-a="next">⏭</button>
+        <button data-a="vol_down">🔉</button>
+        <button data-a="mute">🔇</button>
+        <button data-a="vol_up">🔊</button>
+        <button data-a="back">Wstecz</button>
+        <button data-a="up">▲</button>
+        <button data-a="home">Start</button>
+        <button data-a="screen_next">Ekran ›</button>
+        <button data-a="ok" class="primary">OK</button>
+        <button data-a="media">Źródło</button>
+        <button data-a="voice">Asystent</button>
+        <button data-a="down">▼</button>
+        <button data-a="navigate">Nawigacja</button>
+        <button data-a="phone_pickup">📞 Odbierz</button>
+        <button data-a="brightness">Jasność</button>
+        <button data-a="phone_hangup">Rozłącz</button>
+      </div>
+    </section>
+
+    <section data-panel="pad" hidden>
+      <div id="pad" class="pad">
+        <span>Przesuń palcem · stuknij = klik · dwa palce = przewijanie</span>
+      </div>
+      <div class="row">
+        <button data-click="left">Lewy</button>
+        <button id="drag" class="toggle">Przytrzymaj</button>
+        <button data-click="right">Prawy</button>
+      </div>
+    </section>
+
+    <section data-panel="keys" hidden>
+      <textarea id="text" rows="3" maxlength="200" placeholder="Tekst do wpisania na ekranie BCM"></textarea>
+      <button id="text-send" class="wide primary">Wpisz</button>
+      <div class="grid keys">
+        <button data-k="esc">Esc</button>
+        <button data-k="up">↑</button>
+        <button data-k="backspace">⌫</button>
+        <button data-k="left">←</button>
+        <button data-k="down">↓</button>
+        <button data-k="right">→</button>
+        <button data-k="tab">Tab</button>
+        <button data-k="space">Spacja</button>
+        <button data-k="enter" class="primary">Enter</button>
+      </div>
+      <p id="keys-msg" class="msg"></p>
+    </section>
+
+    <section data-panel="music" hidden>
+      <!-- Teraz gra (lokalny odtwarzacz) -->
+      <div class="np">
+        <div id="np-title" class="np-title">—</div>
+        <div id="np-sub" class="np-sub"></div>
+        <div class="np-bar"><div id="np-fill"></div></div>
+        <div class="row5">
+          <button data-m="previous">⏮</button>
+          <button data-m="seek:-10">−10 s</button>
+          <button data-m="playpause" class="primary">⏯</button>
+          <button data-m="seek:10">+10 s</button>
+          <button data-m="next">⏭</button>
+        </div>
+        <button data-m="stop" class="link">Zatrzymaj odtwarzacz BCM</button>
+      </div>
+
+      <nav class="subtabs">
+        <button data-sub="lib" class="active">Biblioteka</button>
+        <button data-sub="usb">Pendrive</button>
+        <button data-sub="jw">jw.org</button>
+      </nav>
+
+      <div id="job" class="job" hidden>
+        <div id="job-text"></div>
+        <div class="np-bar"><div id="job-fill"></div></div>
+        <button id="job-cancel" class="link">Przerwij</button>
+      </div>
+
+      <div data-subpanel="lib">
+        <div class="crumbs" id="lib-crumbs"></div>
+        <div class="row2">
+          <button id="lib-play" class="primary">▶ Odtwórz folder</button>
+          <button id="lib-play-all">▶ Z podfolderami</button>
+        </div>
+        <ul id="lib-list" class="list"></ul>
+        <p id="lib-msg" class="msg"></p>
+      </div>
+
+      <div data-subpanel="usb" hidden>
+        <button id="usb-scan" class="wide">Szukaj pendrive'a</button>
+        <ul id="usb-sticks" class="list"></ul>
+        <div id="usb-browser" hidden>
+          <div class="crumbs" id="usb-crumbs"></div>
+          <ul id="usb-list" class="list"></ul>
+          <div class="row2">
+            <button id="usb-copy" class="primary">Kopiuj zaznaczone</button>
+            <button id="usb-eject">Wysuń</button>
+          </div>
+        </div>
+        <p id="usb-msg" class="msg"></p>
+      </div>
+
+      <div data-subpanel="jw" hidden>
+        <p class="hint">Oficjalne pliki MP3 z jw.org, pobierane do biblioteki BCM (folder „jw.org”).</p>
+        <!-- Tylko na ekranie BCM: cała strona jw.org (odtwarzacze, pobieranie).
+             Pobrane pliki BCM sam przenosi do biblioteki: jw.org/Pobrane. -->
+        <div id="jw-site-row" class="row" hidden>
+          <button id="jw-site" class="primary">Otwórz stronę jw.org</button>
+          <span class="hint">Pobrane tam pliki trafią do folderu „jw.org/Pobrane”.</span>
+        </div>
+        <div class="row2">
+          <select id="jw-pub"></select>
+          <input id="jw-code" maxlength="24" placeholder="albo kod, np. sjjm">
+        </div>
+        <div class="row2">
+          <input id="jw-lang" maxlength="4" value="P" placeholder="język (P = polski)">
+          <button id="jw-load">Pokaż utwory</button>
+        </div>
+        <div id="jw-box" hidden>
+          <div class="row2">
+            <button id="jw-all">Zaznacz wszystkie</button>
+            <button id="jw-get" class="primary">Pobierz zaznaczone</button>
+          </div>
+          <ul id="jw-list" class="list"></ul>
+        </div>
+        <p id="jw-msg" class="msg"></p>
+      </div>
+    </section>
+
+    <footer>
+      <button id="unpair" class="link">Odłącz ten telefon</button>
+    </footer>
+  </main>
+</body>
+</html>

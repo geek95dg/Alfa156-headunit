@@ -614,6 +614,7 @@ def test_call112_in_chromium():
                                      "weather_alerts_smoke.js",
                                      "settings_voice_smoke.js",
                                      "settings_traccar_smoke.js",
+                                     "settings_pilot_smoke.js",
                                      "a1_gauges_smoke.js", "a1_cannocchiale_smoke.js",
                                      "a1_tiles_smoke.js", "a5_car_smoke.js", "live_screens_smoke.js",
                                      "audio_screen_smoke.js", "knob_focus_smoke.js",

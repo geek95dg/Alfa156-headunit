@@ -18,6 +18,7 @@ BCM v8.5 — custom head unit for Alfa Romeo 156 1.9 JTD 8V, built on a
 - Central lock with RF 433MHz remote, alarm system
 - 3 themes: Heritage, Modern, Autodelta
 - GPS route logger (SQLite + GPX export) — `modules.tracking`
+- Pilot WWW: phone as remote, touchpad and keyboard (`http://10.0.0.1:5002/pilot`, PIN pairing) — `dashboard.pilot`, `src/dashboard/web_pilot.py`
 
 ## Auto testowe — instrukcja dla właściciela (PL)
 

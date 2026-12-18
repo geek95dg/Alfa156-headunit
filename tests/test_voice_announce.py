@@ -500,7 +500,9 @@ class TestSynthesis:
         argv, data, timeout = runner.calls[0]
         assert argv[:3] == [piper_files[0], "--model", piper_files[1]]
         joined = " ".join(argv)
-        for word in ("Uwaga", "oblodzenie", "help", "rm"):
+        # Multi-character fragments only: argv holds a random pytest tmp
+        # path, and a bare "rm" once matched inside its name (…hnlj4irm.wav).
+        for word in ("Uwaga", "oblodzenie", "--help", "rm -rf", "$("):
             assert word not in joined
         text = data.decode()
         assert "oblodzenie" in text and "<" not in text and ">" not in text

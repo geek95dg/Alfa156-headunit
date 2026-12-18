@@ -332,6 +332,35 @@ if [ -f /usr/local/bin/bcm-timesync.sh ]; then
     install -m 0755 "$BCM_DIR/config/scripts/bcm-timesync.sh" /usr/local/bin/bcm-timesync.sh
 fi
 
+# Pilot WWW (src/dashboard/web_pilot.py) moves a real mouse pointer from
+# the phone's touchpad. X used to start with -nocursor (no pointer at all),
+# so: unclutter-xfixes (hides the cursor on touch and after 2 s, shows it
+# while a mouse moves) and startx without -nocursor. Only lines written by
+# an older setup-x86.sh are changed; a hand-edited file is left alone.
+echo "    Pilot WWW: visible mouse cursor (unclutter-xfixes, startx without -nocursor)"
+apt-get install -y unclutter-xfixes || true
+BCM_HOME=$(getent passwd "$BCM_USER" | cut -d: -f6)
+if dpkg -s unclutter-xfixes >/dev/null 2>&1 && [ -n "$BCM_HOME" ]; then
+    if [ -f "$BCM_HOME/.bash_profile" ]; then
+        sed -i 's|^\([[:space:]]*\)exec startx -- -nocursor$|\1exec startx|' "$BCM_HOME/.bash_profile"
+    fi
+    if [ -f "$BCM_HOME/.xinitrc" ]; then
+        sed -i 's|^unclutter -idle 0.5 -root &$|unclutter-xfixes --timeout 2 --hide-on-touch --start-hidden --fork 2>/dev/null \|\| unclutter --timeout 2 --hide-on-touch --start-hidden --fork 2>/dev/null \|\| unclutter -idle 0.5 -root \&|' "$BCM_HOME/.xinitrc"
+    fi
+else
+    echo "    WARNING: unclutter-xfixes not installed — the cursor stays hidden (Pilot WWW touchpad invisible)."
+    echo "             Fix: sudo apt-get install unclutter-xfixes, then re-run this script."
+fi
+
+# Music: jw.org opened on the BCM screen downloads through the kiosk
+# Chromium (runs as $BCM_USER). The managed policy sends every download to
+# /var/lib/bcm-pobrane; BCM (src/multimedia/music_library.py DownloadInbox)
+# moves MP3s / unpacked ZIPs from there into its library.
+echo "    Music: browser download folder /var/lib/bcm-pobrane + Chromium policy"
+install -d -o "$BCM_USER" -g "$BCM_USER" -m 0750 /var/lib/bcm-pobrane
+mkdir -p /etc/chromium/policies/managed
+install -m 0644 "$BCM_DIR/config/scripts/chromium-policy.json" /etc/chromium/policies/managed/bcm.json
+
 echo "==> 7/8  Reloading systemd + enabling units"
 systemctl daemon-reload
 systemctl enable bcm-nat.service 2>/dev/null || true

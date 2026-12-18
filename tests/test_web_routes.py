@@ -1387,3 +1387,11 @@ class TestMediaCover:
         assert env.viewer._get_dashboard_data()["media_cover"] == 5
         env.bus.publish("multimedia.aa_cover", None)
         assert env.viewer._get_dashboard_data()["media_cover"] is None
+
+    def test_hidden_while_local_player_owns_music(self, env):
+        env.bus.publish("multimedia.aa_cover", 7)
+        env.bus.publish("music.state", {"active": True, "playing": True,
+                                        "title": "Lokalny"})
+        assert env.viewer._get_dashboard_data()["media_cover"] is None
+        env.bus.publish("music.state", {"active": False})
+        assert env.viewer._get_dashboard_data()["media_cover"] == 7

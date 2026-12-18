@@ -247,12 +247,14 @@ App.registerScreen("a3", (() => {
 
     /** The right panel's body: the refuel panel (tab "fuel") and the trip
      *  history panel (tabs "day" / "frequent") — both always in the DOM,
-     *  only one shown, so the refuel panel keeps its own refresh logic. */
+     *  only one shown, so the refuel panel keeps its own refresh logic.
+     *  The history panel has contain:inline-size: a long street address
+     *  (trip_history.addresses) must be cut with "…", not widen the page. */
     function _fuelPanelSlot(data, theme) {
         const hist = _tab !== "fuel";
         return `<div data-fuel-panel style="flex:1;min-height:0;overflow-y:auto;display:${hist ? "none" : "flex"};flex-direction:column;gap:6px;">
                     ${_fuelPanelHtml(data.fuel_log, theme)}</div>
-                <div data-trips-panel data-trips-view="${_esc(_tab)}" style="flex:1;min-height:0;overflow-y:auto;display:${hist ? "flex" : "none"};flex-direction:column;gap:6px;">
+                <div data-trips-panel data-trips-view="${_esc(_tab)}" style="flex:1;min-height:0;min-width:0;contain:inline-size;overflow-y:auto;display:${hist ? "flex" : "none"};flex-direction:column;gap:6px;">
                     ${hist ? _historyHtml(theme) : ""}</div>`;
     }
 
@@ -437,13 +439,17 @@ App.registerScreen("a3", (() => {
         return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${_p2(m % 60)} min`;
     }
 
-    /** "home" / "A".."Z" from the server → a name; anything else "—". */
-    function _place(label) {
+    /** "home" / "A".."Z" from the server → a name; anything else "—".
+     *  ``addr`` (trip_history.addresses, src/trip/place_names.py): the
+     *  street address, when known — "A · Długa 5, Kraków", or the address
+     *  alone for a place visited once; "Dom" stays "Dom". */
+    function _place(label, addr) {
+        const a = typeof addr === "string" && addr ? addr.slice(0, 80) : "";
         if (label === "home") return _tr("trips_place_home", "Dom");
         if (typeof label === "string" && /^[A-Z]$/.test(label)) {
-            return _tr("trips_place", "Miejsce {x}").replace("{x}", label);
+            return a ? `${label} · ${a}` : _tr("trips_place", "Miejsce {x}").replace("{x}", label);
         }
-        return "—";
+        return a || "—";
     }
 
     function _dayLabel(date, today) {
@@ -511,7 +517,7 @@ App.registerScreen("a3", (() => {
         const trips = Array.isArray(d.trips) ? d.trips : [];
         const rows = trips.map((r, i) => {
             const route = r.gps === false ? _tr("trips_no_gps", "bez GPS")
-                : `${_place(r.from)} → ${_place(r.to)}`;
+                : `${_place(r.from, r.from_addr)} → ${_place(r.to, r.to_addr)}`;
             const end = r.ongoing === true ? "…" : _hhmm(r.end_ts);
             const cons = typeof r.l100 === "number" ? `${_approx(r.l100, 1)} l/100`
                 : (typeof r.fuel_l === "number" ? `${_approx(r.fuel_l, 2)} l` : "");
@@ -554,7 +560,7 @@ App.registerScreen("a3", (() => {
             ].filter(Boolean).join(" · ");
             return `<div data-trips-route="${i}" style="padding:${_k(6)} 0;border-top:1px solid ${c.border};">
                         <div style="display:flex;align-items:baseline;gap:${_k(8)};">
-                            <span style="flex:1;min-width:0;font-size:${_k(15)};font-weight:800;color:${c.text};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${_esc(_place(r.from))} → ${_esc(_place(r.to))}</span>
+                            <span style="flex:1;min-width:0;font-size:${_k(15)};font-weight:800;color:${c.text};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${_esc(_place(r.from, r.from_addr))} → ${_esc(_place(r.to, r.to_addr))}</span>
                             <span data-trips-route-count style="font-size:${_k(16)};font-weight:800;color:${c.accent};white-space:nowrap;">×${_esc(_fmt(r.count, 0))}</span>
                         </div>
                         <div style="font-size:${_k(11)};color:${c.dim};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${_esc(parts)}</div>
