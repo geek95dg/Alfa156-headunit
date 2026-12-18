@@ -1680,6 +1680,40 @@ void QtAudioOutput::onStopPlayback()
 """
 
 
+_QT_AUDIO_INPUT_CPP = """void QtAudioInput::read(ReadPromise::Pointer promise)
+{
+    std::lock_guard<decltype(mutex_)> lock(mutex_);
+
+    if(ioDevice_ == nullptr)
+    {
+        promise->reject();
+    }
+    else if(readPromise_ != nullptr)
+    {
+        promise->reject();
+    }
+    else
+    {
+        readPromise_ = std::move(promise);
+    }
+}
+
+void QtAudioInput::onReadyRead()
+{
+    aasdk::common::Data data(cSampleSize, 0);
+    aasdk::common::DataBuffer buffer(data);
+    auto readSize = ioDevice_->read(reinterpret_cast<char*>(buffer.data), buffer.size);
+
+    if(readSize != -1)
+    {
+        data.resize(readSize);
+        readPromise_->resolve(std::move(data));
+        readPromise_.reset();
+    }
+}
+"""
+
+
 class TestAudioOutputPatch:
     @staticmethod
     def _mod():
@@ -1693,7 +1727,8 @@ class TestAudioOutputPatch:
     def _tree(self, root):
         for rel, text in (("include/openauto/Projection/SequentialBuffer.hpp", _SEQ_BUF_HPP),
                           ("openauto/Projection/SequentialBuffer.cpp", _SEQ_BUF_CPP),
-                          ("openauto/Projection/QtAudioOutput.cpp", _QT_AUDIO_OUTPUT_CPP)):
+                          ("openauto/Projection/QtAudioOutput.cpp", _QT_AUDIO_OUTPUT_CPP),
+                          ("openauto/Projection/QtAudioInput.cpp", _QT_AUDIO_INPUT_CPP)):
             f = root / rel
             f.parent.mkdir(parents=True, exist_ok=True)
             f.write_text(text)
@@ -1729,6 +1764,18 @@ class TestAudioOutputPatch:
         assert hpp.index("bcmBacklog") < hpp.index("protected:")    # public
         assert "drop % frameBytes" in cpp                            # whole frames only
         assert cpp.count("std::lock_guard") == 3                     # under the buffer mutex
+
+    def test_mic_reads_waiting_sound_and_never_sends_empty(self):
+        mod = self._mod()
+        out = mod.patch_input_cpp(_QT_AUDIO_INPUT_CPP)
+        read = out[out.index("QtAudioInput::read("):out.index("QtAudioInput::onReadyRead()")]
+        # a new read request looks at what is already recorded
+        assert read.index("readPromise_ = std::move(promise);") < read.index(
+            'invokeMethod(this, "onReadyRead", Qt::QueuedConnection)')
+        ready = out[out.index("QtAudioInput::onReadyRead()"):]
+        # an empty read keeps the request (no resolve before the check)
+        assert ready.index("if(readSize == 0)") < ready.index("resolve(")
+        assert mod.patch_input_cpp(out) == out          # idempotent
 
     def test_missing_anchor_refuses_without_touching_anything(self, tmp_path):
         mod = self._mod()

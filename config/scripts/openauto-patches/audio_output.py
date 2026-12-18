@@ -28,6 +28,12 @@ This patch (drive logs 2026-12-17/18, no PipeWire xruns, Wi-Fi fine):
   only;
 * every 30 s autoapp logs one line BCM's drive log keeps:
       [QtAudioOutput] BCM media backlog: min <a> ms, max <b> ms, dropped <c> ms
+* microphone (``QtAudioInput``): upstream reads one 2056-byte chunk only
+  on ``readyRead`` and only while a read is pending. Sound recorded while
+  the previous chunk was still being sent waits for the NEXT readyRead, so
+  the phone gets the voice late and in pieces, and an empty read went out
+  as an empty packet. Now a new read request picks up what is already
+  waiting at once, and an empty read keeps the request for later.
 
 Usage (install-openauto.sh):  python3 audio_output.py <openauto source dir>
 Idempotent (marker ``BCM_AUDIO_BACKLOG``); exits non-zero when upstream
@@ -42,6 +48,7 @@ MARKER = "BCM_AUDIO_BACKLOG"
 BUF_HPP = Path("include/openauto/Projection/SequentialBuffer.hpp")
 BUF_CPP = Path("openauto/Projection/SequentialBuffer.cpp")
 OUT_CPP = Path("openauto/Projection/QtAudioOutput.cpp")
+IN_CPP = Path("openauto/Projection/QtAudioInput.cpp")
 
 # ── SequentialBuffer.hpp: two public helpers ────────────────────────────────
 HPP_ANCHOR = "    bool open(OpenMode mode) override;\n"
@@ -178,6 +185,39 @@ SUSPEND_NEW = '''void QtAudioOutput::onSuspendPlayback()
 '''
 
 
+# ── QtAudioInput.cpp: read() and onReadyRead() ─────────────────────────────
+IN_READ_OLD = """    else
+    {
+        readPromise_ = std::move(promise);
+    }
+}
+"""
+
+IN_READ_NEW = """    else
+    {
+        readPromise_ = std::move(promise);
+        /* BCM_AUDIO_BACKLOG: sound may already be waiting (recorded while the
+           previous chunk was being sent) — read it now, not at the next readyRead. */
+        QMetaObject::invokeMethod(this, "onReadyRead", Qt::QueuedConnection);
+    }
+}
+"""
+
+IN_EMPTY_OLD = """    if(readSize != -1)
+    {
+        data.resize(readSize);
+"""
+
+IN_EMPTY_NEW = """    if(readSize == 0)
+    {
+        /* BCM_AUDIO_BACKLOG: nothing recorded yet — keep the request for the
+           next readyRead instead of sending an empty packet. */
+        return;
+    }
+
+""" + IN_EMPTY_OLD
+
+
 def _replace_once(text: str, old: str, new: str, what: str) -> str:
     if text.count(old) != 1:
         raise ValueError(f"{what}: anchor not found exactly once")
@@ -205,7 +245,15 @@ def patch_output_cpp(text: str) -> str:
                          "QtAudioOutput.cpp include")
 
 
-PATCHES = ((BUF_HPP, patch_buffer_hpp), (BUF_CPP, patch_buffer_cpp), (OUT_CPP, patch_output_cpp))
+def patch_input_cpp(text: str) -> str:
+    if MARKER in text:
+        return text
+    text = _replace_once(text, IN_READ_OLD, IN_READ_NEW, "QtAudioInput::read")
+    return _replace_once(text, IN_EMPTY_OLD, IN_EMPTY_NEW, "QtAudioInput::onReadyRead")
+
+
+PATCHES = ((BUF_HPP, patch_buffer_hpp), (BUF_CPP, patch_buffer_cpp),
+           (OUT_CPP, patch_output_cpp), (IN_CPP, patch_input_cpp))
 
 
 def main(argv: list) -> int:
