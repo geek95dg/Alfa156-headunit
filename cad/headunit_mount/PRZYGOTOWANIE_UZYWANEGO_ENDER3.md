@@ -126,8 +126,9 @@ drukować (tu: PLA).
    plastikowy otwór przy silniku na ramie) w górę, wzdłuż filamentu, i zrób kreskę
    markerem.
 3. Skopiuj na kartę [`kalibracja/ESTEPS_PLA.gcode`](kalibracja/ESTEPS_PLA.gcode) i uruchom
-   go. Drukarka nagrzeje dyszę do 205 °C i powoli wypchnie **100 mm** filamentu (ok.
-   1 minuta). Plastik wypływa z dyszy w powietrze, tak ma być.
+   go. Drukarka sama zbazuje osie i **podniesie głowicę 50 mm nad stół**, nagrzeje dyszę do
+   205 °C (1–3 min) i powoli wypchnie **100 mm** filamentu (ok. 1 minuta). Plastik wypływa
+   z dyszy w powietrze, tak ma być. Razem 2–4 minuty.
 4. Zmierz, ile zostało od wejścia do podajnika do kreski:
    - **20 mm** (± 1) → podajnik jest dobry, nic nie zmieniasz,
    - inna wartość → policz nowe `Esteps`:
