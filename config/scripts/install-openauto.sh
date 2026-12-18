@@ -34,7 +34,8 @@
 # skrypt kończy się błędem. Zmiana BCM_AA_USB działa dopiero po przebudowie:
 #   sudo BCM_AA_USB=0 bash config/scripts/install-openauto.sh --force
 # Tryb zbudowanej binarki zapisujemy w $MODE_FILE — bez niego (stara
-# instalacja) skrypt ostrzega, że trzeba przebudować z --force.
+# instalacja) skrypt ostrzega, że trzeba przebudować z --force. Gdy tylko
+# doszła nowa łatka BCM (ten sam BCM_AA_USB), przebudowuje sam.
 
 set -euo pipefail
 
@@ -63,10 +64,20 @@ case "$BCM_AA_USB" in
     *) die "BCM_AA_USB=$BCM_AA_USB — dozwolone tylko 0 (AA tylko bezprzewodowo) albo 1 (także USB)." ;;
 esac
 
+# Binarka z tym samym BCM_AA_USB, ale ze starszym zestawem łatek BCM (np.
+# po `git pull` doszła nowa łatka): przebudowa bez --force. Inny BCM_AA_USB
+# albo brak $MODE_FILE zostają ostrzeżeniem — to świadomy wybór właściciela.
+if [[ -x "$BIN" && $FORCE -eq 0 ]]; then
+    built=$(cat "$MODE_FILE" 2>/dev/null || true)
+    if [[ "$built" != "$BUILD_MODE" && "$built" == "BCM_AA_USB=$BCM_AA_USB "* ]]; then
+        log "autoapp zbudowany z '$built', brakuje łatek BCM ('$BUILD_MODE') — przebudowuję"
+        FORCE=1
+    fi
+fi
+
 if [[ -x "$BIN" && $FORCE -eq 0 ]]; then
     log "autoapp już jest: $BIN"
     ls -la "$BIN"
-    built=$(cat "$MODE_FILE" 2>/dev/null || true)
     if [[ "$built" != "$BUILD_MODE" ]]; then
         warn "Binarka zbudowana z '${built:-bez łatek BCM (stara instalacja)}', a ten skrypt buduje '$BUILD_MODE'."
         warn "Telefon w aucie na USB (car_phone) wymaga BCM_AA_USB=0; okładki albumów wymagają ART=1, poprawka dźwięku asystenta AUDIO=1. Przebuduj:"
