@@ -1046,6 +1046,28 @@ class TestInstallOpenautoUsbPatch:
         assert '"$MODE_FILE"' in early and "--force" in early
 
     @pytest.mark.skipif(shutil.which("bash") is None, reason="bash not installed")
+    @pytest.mark.parametrize("built,usb,force", [
+        ("BCM_AA_USB=0 ART=1", "0", "1"),            # new BCM patch since → rebuild
+        ("BCM_AA_USB=0 ART=1 AUDIO=1", "0", "0"),    # up to date
+        ("BCM_AA_USB=1 ART=1", "0", "0"),            # owner's USB choice differs → warn only
+        ("", "0", "0"),                              # no mode file (old install) → warn only
+    ])
+    def test_missing_bcm_patch_rebuilds_without_force(self, tmp_path, built, usb, force):
+        start = self.text.index("# Binarka z tym samym BCM_AA_USB")
+        block = self.text[start:self.text.index('if [[ -x "$BIN" && $FORCE -eq 0 ]]; then\n    log "autoapp już jest')]
+        binary = tmp_path / "autoapp"
+        binary.write_text("#!/bin/sh\n")
+        binary.chmod(0o755)
+        mode = tmp_path / "mode"
+        if built:
+            mode.write_text(built + "\n")
+        script = ("log() { :; }\nFORCE=0\nBIN=%s\nMODE_FILE=%s\nBCM_AA_USB=%s\n"
+                  'BUILD_MODE="BCM_AA_USB=$BCM_AA_USB ART=1 AUDIO=1"\n%s\necho "F=$FORCE"\n'
+                  % (binary, mode, usb, block))
+        out = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=True).stdout
+        assert out.strip().endswith("F=" + force)
+
+    @pytest.mark.skipif(shutil.which("bash") is None, reason="bash not installed")
     def test_patch_comments_out_both_usb_calls_once(self, autoapp_patch_lib, tmp_path):
         target = tmp_path / "App.cpp"
         target.write_text(_APP_CPP)
