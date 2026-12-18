@@ -193,10 +193,58 @@ def test_split_halves_named_left_right_from_front(p):
     assert left.bounding_box().min.X < sx < 0 < right.bounding_box().max.X
 
 
-def test_split_halves_rebuild_whole_frame(split_frames, frame):
+def test_split_halves_rebuild_whole_frame(split_frames, frame, p):
+    """03A + 03B + listwa 03C = rama w całości (bez luzów ogonów listwy)."""
+    strip = P.build_tab_strip(p.with_(split_frame=True))
     assert inter(split_frames[0], split_frames[1]) < EPS
-    total = split_frames[0].volume + split_frames[1].volume
+    for half in split_frames:
+        assert inter(half, strip) < EPS
+    total = split_frames[0].volume + split_frames[1].volume + strip.volume
     assert total == pytest.approx(frame.volume, rel=0.01)
+
+
+def test_split_frame_prints_back_down(split_frames, p):
+    """Rama dzielona leży TYŁEM na stole (płaski tył, nic nie wystaje za y = cover_back_y),
+    lico (y = frame_y0) na górze wydruku — odciski stołu nie trafią na widoczną stronę."""
+    for name, half in zip(P.RAMA_CZ, split_frames):
+        assert half.bounding_box().max.Y == pytest.approx(p.cover_back_y, abs=1e-6)
+        posed = P.print_pose(name, half)
+        bb = posed.bounding_box()
+        assert abs(bb.min.Z) < 1e-6
+        assert bb.size.Z == pytest.approx(p.cover_back_y - p.frame_y0, abs=1e-6)
+        # pierwsza warstwa: tylna ścianka ramy (pierścień), co najmniej kilka cm^2
+        first = inter(posed, P.box(-500, 500, -500, 500, 0.0, 0.2)) / 0.2
+        assert first > 500.0, (name, first)
+
+
+def test_tab_strip_tongues_lock_both_halves(split_frames, p):
+    """Listwa 03C: płaska (2.5 mm), ogony w gniazdach OBU połówek (z luzem, bez kolizji),
+    otwory na 3 wkręty M3 w osiach wkrętów pokrywy; leży spodem na stole."""
+    sp = p.with_(split_frame=True)
+    strip = P.build_tab_strip(sp)
+    top_in = p.glass_z1 + p.glass_clr
+    bb = strip.bounding_box()
+    assert bb.min.Z == pytest.approx(top_in + p.groove_depth) and bb.max.Z == pytest.approx(p.frame_h)
+    assert bb.max.Y == pytest.approx(p.cover_back_y + p.top_tab_d)
+    halves = dict(zip(P.RAMA_CZ, split_frames))
+    for x in p.tab_tongue_xs:
+        tongue = P.box(x - 1, x + 1, p.cover_back_y - p.tab_tongue_l + 0.3, p.cover_back_y - 0.3,
+                       bb.min.Z + 0.2, bb.max.Z - 0.2)
+        assert inter(strip, tongue) > 0.95 * vol(tongue), x
+        owner = P.RAMA_L if x < p.frame_split_xs[0] else P.RAMA_P
+        # za ogonem (w głąb ramy) jest materiał połówki — ogon nie wysunie się do tyłu
+        behind = P.box(x - 4.5, x + 4.5, p.cover_back_y - p.tab_tongue_l - 1.2,
+                       p.cover_back_y - p.tab_tongue_l - 0.3, bb.min.Z + 0.2, bb.max.Z - 0.2)
+        assert inter(halves[owner], behind) > 0.95 * vol(behind), x
+    for sx in p.top_screw_xs:
+        hole = P.cyl_z(sx, p.top_screw_y, p.screw_m3_clear - 0.2, bb.min.Z - 1, bb.max.Z + 1)
+        assert inter(strip, hole) < EPS, sx
+    posed = P.print_pose(P.LISTWA, strip).bounding_box()
+    assert posed.size.Z == pytest.approx(p.frame_h - top_in - p.groove_depth)
+    with pytest.raises(ValueError):
+        P.build_tab_strip(sp.with_(tab_tongue_xs=(0.0,)))      # na wkręcie M3
+    with pytest.raises(ValueError):
+        P.build_tab_strip(sp.with_(tab_tongue_xs=(-10.0,)))    # na cięciu ramy
 
 
 # ----------------------------------------------------------------------
@@ -734,7 +782,8 @@ def test_part_names_carry_numbers(parts):
 
 
 def test_exported_files_start_with_part_number(parts):
-    files = [f for f in OUT.rglob("*") if f.suffix in (".step", ".stl")]
+    files = [f for f in OUT.rglob("*") if f.suffix in (".step", ".stl")
+             and f.parent.name != "testy_pasowania"]   # próbki T1–T4 mają własne nazwy
     assert files, "brak plików w out/ — uruchom build.py"
     for f in files:
         if f.stem == P.ZLOZENIE:
@@ -1034,9 +1083,10 @@ def test_frame_position(frame, p):
 
 
 def test_sand_allowance_only_on_outside(p):
-    """Zapas na szlif powiększa tylko obrys zewnętrzny ramy: wnętrze (kieszeń szyby, okno,
-    otwory, pasowania) jest identyczne jak w ramie bez zapasu."""
-    assert 0.3 <= p.sand_allow <= 0.5
+    """Zapas na szlif (opcja, domyślnie 0 = rama na wymiar) powiększa tylko obrys zewnętrzny
+    ramy: wnętrze (kieszeń szyby, okno, otwory, pasowania) jest identyczne jak bez zapasu."""
+    assert p.sand_allow == 0.0
+    p = p.with_(sand_allow=0.4)
     sanded = P.build_frame_whole(p)
     plain = P.build_frame_whole(p.with_(sand_allow=0.0, sand_allow_bottom=0.0))
     # różnica = tylko skorupka na obwodzie (boki + góra), nic w środku ramy

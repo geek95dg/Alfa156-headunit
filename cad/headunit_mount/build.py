@@ -13,7 +13,7 @@ Pliki (nazwa zaczyna się od numeru części = kolejność montażu, patrz parts
   out/00_zlozenie.step  — wszystkie części + makiety ekranu, panelu, kieszeni, śrub (do sprawdzania)
   out/LISTA_CZESCI.txt  — numer, nazwa, ilość, plik, ułożenie i obrys na stole
   out/druk_ender3/      — KOMPLET STL do druku na Ender-3 (stół 220 x 220), każdy wydruk ≤ ~6 h:
-                          wkładka 01A–01E (5 części), rama 03A/03B, pokrywa 05A–05C,
+                          wkładka 01A–01E (5 części), rama 03A/03B + listwa 03C, pokrywa 05A–05C,
                           nośnik 06 obrócony po przekątnej stołu; + STEP części dzielonych do Fusion
 """
 
@@ -226,7 +226,7 @@ def export_ender(p: Params, out: Path) -> list[Path]:
         stl = sub / f"{name}.stl"
         export_stl(posed, stl, tolerance=0.05, angular_tolerance=0.2)
         written.append(stl)
-        if name in P.WKLADKA_CZ + P.RAMA_CZ + P.POKRYWA_CZ:   # części dzielone: STEP do Fusion
+        if name in P.WKLADKA_CZ + P.RAMA_CZ + (P.LISTWA,) + P.POKRYWA_CZ:   # części dzielone: STEP do Fusion
             step = sub / f"{name}.step"
             export_step(part, step)
             written.append(step)
@@ -246,7 +246,9 @@ def ender_rows(p: Params) -> list[str]:
                      f"({flat.size.X:.0f} × {flat.size.Y:.0f} × {flat.size.Z:.0f} mm)")
     lines += ["", "01A–01E: kolejne części wkładki (od czoła w głąb), pióro na wewnętrznej połowie ścianki "
                   "wchodzi we wpust następnej części, sklej.",
-              "03A+03B: złącze jaskółczy ogon + wkręt 3×10 od dołu, sklej.",
+              "03A+03B: złącze jaskółczy ogon + wkręt 3×10 od dołu, sklej. Leżą TYŁEM na stole "
+                  "(lico do góry): podpory od stołu (Touching Buildplate, 60°).",
+              "03C: listwa górna, ogony wsuwane z góry w gniazda 03A/03B, 3 wkręty M3 z góry.",
               "05A+05B+05C: wpusty w płycie, sklej (każda część ma własny wkręt do ramy)."]
     return lines
 

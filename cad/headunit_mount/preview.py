@@ -441,10 +441,11 @@ def render_all(p: Params, parts: dict, outdir: Path) -> list[Path]:
                         f"rozsunięta o {gap:g} mm — cięcia x = {cuts}, wpusty w płycie, sklejane",
                         "-X [mm]", "Z [mm]", view_dir=(0, -1, 0), px_per_mm=4))
         ms = [pm(P.Pos((k - 0.5) * gap, 0, 0) * c, nm) for k, (c, nm) in enumerate(zip(frames, P.RAMA_CZ))]
+        ms.append(pm(P.Pos(0, 0, gap) * P.build_tab_strip(p.with_(split_frame=True)), P.LISTWA))
         out.append(shot(ms, outdir / "21_rama_dzielona.png",
-                        f"03A + 03B: rama dzielona, widok z przodu, rozsunięta o {gap:g} mm — cięcie "
-                        f"x = {p.frame_split_xs[0]:g}, jaskółcze ogony u dołu i u góry + wkręt 3×10 od dołu",
-                        "X [mm]", "Z [mm]", view_dir=(0, 1, 0), px_per_mm=3))
+                        f"03A + 03B + 03C: rama dzielona, widok z tyłu, rozsunięta o {gap:g} mm, cięcie "
+                        f"x = {p.frame_split_xs[0]:g}; listwa 03C wsuwana z góry w gniazda połówek",
+                        "-X [mm]", "Z [mm]", view_dir=(0, -1, 0), px_per_mm=3))
         gap = 18.0
         cx = 30.0      # przekrój przez górną i dolną ściankę tulei, z dala od rozpórki (x = 0)
         keep = P.box(cx, 1000, -1000, 1000, -1000, 1000)
