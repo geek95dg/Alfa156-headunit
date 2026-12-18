@@ -224,6 +224,16 @@ dashboard:
   # pod adres BCM (DNS rebinding) i nie wyczyta tras z przeglądarki telefonu.
   # Nazwy, które mają działać mimo to, wpisz tutaj, np. ['bcm.local'].
   allowed_hosts: []
+  # Pilot WWW (src/dashboard/web_pilot.py): telefon jako pilot, touchpad
+  # i klawiatura. W telefonie w sieci auta otwórz http://10.0.0.1:5002/pilot
+  # (telefon z Android Auto jest w tej sieci), naciśnij „Pokaż kod” i wpisz
+  # PIN, który pojawi się na ekranie. Tylko sparowany telefon może sterować
+  # (token, nie sama sieć). Odłączanie: Ustawienia → „Pilot WWW”.
+  pilot:
+    enabled: true
+    devices_path: data/pilot_devices.json   # skróty tokenów, plik 0600
+    keyboard_layout: pl    # układ klawiatury X na BCM: pl (ą ć ę…) albo us
+    pointer_speed: 1.0     # czułość touchpada (0.2–5)
 display:
   # Ekran główny — WYKRYWANY SAM (src/core/display_profile.py). Ten sam kod
   # działa na dzisiejszym 7" 1024x600 i na docelowym 10,1" 1540x720, bez
@@ -1468,6 +1478,25 @@ tracking:
   geofence_lat: 0
   geofence_lon: 0
   geofence_radius_km: 0
+music:
+  # Lokalny odtwarzacz MP3 (mpv) i biblioteka na dysku BCM. Ekran: przycisk
+  # „library_music” na dolnym pasku; telefon: Pilot WWW → zakładka „Muzyka”.
+  # Muzykę wrzucasz z pendrive'a (kopiowanie, pendrive montowany tylko do
+  # odczytu) albo pobierasz z jw.org (oficjalne pliki MP3).
+  enabled: true
+  library_dir: data/music
+  # Strona jw.org otwarta na ekranie BCM (przycisk „jw.org” w Muzyce) pobiera
+  # pliki do tego folderu (polityka Chromium DownloadDirectory, tworzy go
+  # apply-fixes.sh). BCM co 5 s przenosi z niego MP3 i rozpakowane ZIP-y do
+  # biblioteki: jw.org/Pobrane. Pusty = bez przenoszenia.
+  inbox_dir: /var/lib/bcm-pobrane
+trip_history:
+  # Adresy miejsc w historii tras (A3: „A · Długa 5, Kraków → Dom”).
+  # Środek każdego miejsca (dom, A, B…) idzie RAZ do OpenRouteService
+  # (ten sam klucz co planer tras, BCM_ORS_API_KEY w /etc/bcm/bcm.env);
+  # odpowiedź zostaje w pliku poniżej. false = współrzędne nie wychodzą z auta.
+  addresses: true
+  addresses_path: data/place_names.json
 fuel_log:
   # Osobna baza (nie gps_tracks.db): skasowanie tras nie zabiera historii
   # tankowań. Pojemność baku do zasięgu: fuel_sender.tank_capacity_litres.

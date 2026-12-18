@@ -78,7 +78,11 @@ function dayReply(date) {
     ] : [
         { start_ts: T0 - 86400, end_ts: T0 - 85000, drive_s: 1400, distance_km: 41.5,
           from: "B", to: "home", gps: true, ongoing: false, segments: 3, fuel_l: 2.6, l100: 6.3,
-          fuel_source: "avg" },
+          fuel_source: "avg", from_addr: "Długa 5, Kraków", to_addr: "Domowa 1, Kraków" },
+        // place visited once: only the address (trip_history.addresses), escaped
+        { start_ts: T0 - 80000, end_ts: T0 - 79000, drive_s: 1000, distance_km: 7.0,
+          from: null, to: "B", from_addr: "<b onmouseover=window.__xss=1>Rynek</b>", to_addr: "Długa 5, Kraków",
+          gps: true, ongoing: false, segments: 1, fuel_l: null, l100: null, fuel_source: null },
     ];
     return {
         ok: true, date, today: TODAY,
@@ -235,7 +239,8 @@ async function run(browser, W, H, scale, theme) {
     if (seen[seen.length - 1] !== `/api/trips/day?date=${encodeURIComponent(YDAY)}`) fail(`${tag}: prev asked ${seen}`);
     g = await layout(page);
     checkLayout(`${tag} yesterday`, g, W);
-    if (!g.text.includes("≈2.6") || !g.text.includes("Miejsce B → Dom")) fail(`${tag}: yesterday:\n${g.text}`);
+    if (!g.text.includes("≈2.6") || !g.text.includes("B · Długa 5, Kraków → Dom")) fail(`${tag}: yesterday:\n${g.text}`);
+    if (!g.text.includes("<b onmouseover=window.__xss=1>Rynek</b> → B · Długa 5, Kraków")) fail(`${tag}: address as text:\n${g.text}`);
     const n = seen.length;
     await tap(page, '[data-trip-day="today"]', W, H);
     await page.waitForFunction(() => document.querySelectorAll("[data-trips-row]").length === 4);

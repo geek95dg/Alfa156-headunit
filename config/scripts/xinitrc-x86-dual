@@ -30,7 +30,13 @@ BCM_DISPLAY_PROFILE="auto"
 xset s off
 xset -dpms
 xset s noblank
-unclutter -idle 0.5 -root &
+# Cursor: hidden on touch and after 2 s; shown while a mouse (Pilot WWW
+# touchpad, src/dashboard/web_pilot.py) moves it. unclutter-xfixes 1.6+;
+# Debian may name its binary unclutter; the classic unclutter (no such
+# options) is the last fallback (hides after 0.5 s idle).
+unclutter-xfixes --timeout 2 --hide-on-touch --start-hidden --fork 2>/dev/null \
+    || unclutter --timeout 2 --hide-on-touch --start-hidden --fork 2>/dev/null \
+    || unclutter -idle 0.5 -root &
 
 sleep 1
 

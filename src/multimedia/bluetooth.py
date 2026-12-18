@@ -3117,6 +3117,14 @@ class BluetoothManager:
         log.info("AVRCP media command handlers registered")
 
     def _on_cmd_media(self, topic: str, value: Any, timestamp: float) -> None:
+        # While the local MP3 player owns the music (src/multimedia/
+        # local_player.py, music.state.active), it takes the media keys.
+        try:
+            last = self._event_bus.get_last("music.state")
+        except Exception:
+            last = None
+        if last and isinstance(last[0], dict) and last[0].get("active") is True:
+            return
         self._avrcp_control(str(value).strip().lower())
 
     def _avrcp_control(self, action: str) -> None:

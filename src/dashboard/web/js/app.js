@@ -789,6 +789,16 @@ const App = (() => {
         WakeBanner.sync(data ? data.remote_session : null);
     }
 
+    // --- Pilot WWW pairing PIN (src/dashboard/web_pilot.py) ---
+    // components/pilot_pin.js: when a phone asks to pair, data.web_pilot.
+    // pairing is true and the box with the PIN (fetched from the
+    // loopback-only /api/pilot/kiosk, never in this payload) shows on top
+    // of every screen. No data.web_pilot (pilot off) = nothing.
+    function _syncPilotPin(data) {
+        if (typeof PilotPin === "undefined" || !PilotPin) return;
+        PilotPin.sync(data ? data.web_pilot : null);
+    }
+
     // --- Theme from the server (data.ui_theme, web_viewer _ui_theme) ---
     // GET /api/config is read once at page load, so a theme changed from
     // another client never reached the kiosk (nor its Settings highlight).
@@ -822,6 +832,7 @@ const App = (() => {
         try { _syncCrashState(data); } catch (e) { /* never break the data loop */ }
         try { _syncDim(data); } catch (e) { /* never break the data loop */ }
         try { _syncWakeBanner(data); } catch (e) { /* never break the data loop */ }
+        try { _syncPilotPin(data); } catch (e) { /* never break the data loop */ }
         // Calls first: may switch to A8, whose update() then sees fresh state.
         try { _syncCallState(data); } catch (e) { /* never break the data loop */ }
         try { _syncTheme(data); } catch (e) { /* never break the data loop */ }

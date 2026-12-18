@@ -53,6 +53,7 @@ from src.safety import parking_guard as _parking_guard
 from src.sensors import phone_sensors as _phone_sensors
 from src.trip import fuel_log as _fuel_log
 from src.trip import trip_history as _trip_history
+from src.trip import place_names as _place_names
 from src.vehicle import coolant_gauge as _coolant_gauge
 from src.vehicle import fuel_sender as _fuel_sender
 from src.network._proc import clean_error
@@ -60,6 +61,8 @@ from src.audio import voice_announce as _voice
 from src.audio import tts as _tts
 from src.weather.weather import valid_coords
 from src.dashboard import ui_scale as _ui_scale
+from src.dashboard import web_pilot as _web_pilot
+from src.dashboard import web_music as _web_music
 from src.dashboard import screen_order as _screen_order
 from src.core import display_profile as _display_profile
 from src.core import knob_panel as _knob_panel
@@ -1258,6 +1261,19 @@ def _net_diag_summary(config: Any, tether: Optional[dict], car: Optional[dict],
     }
 
 
+def _pilot_pan_ip(value: Any) -> str:
+    """The head unit's IPv4 on a connected Bluetooth PAN, else "" (the
+    Settings hint "or http://<it>:5002/pilot"). Private IPv4 only."""
+    if not isinstance(value, dict) or value.get("state") != "connected":
+        return ""
+    ip = value.get("ip")
+    try:
+        addr = ipaddress.ip_address(ip) if isinstance(ip, str) else None
+    except ValueError:
+        return ""
+    return str(addr) if addr is not None and addr.version == 4 and addr.is_private else ""
+
+
 def _phone_tether_summary(value: Any) -> Optional[dict]:
     """``net.phone_tether`` → ``{state, ip, iface, hint}`` for the payload.
 
@@ -1818,6 +1834,48 @@ def _traccar_summary(value: Any) -> Optional[dict]:
         "agent": agent,
         "cmd": cmd_out,
         "error": error if error in _traccar.ERRORS else "",
+    }
+
+
+def _music_summary(value: Any) -> Optional[dict]:
+    """``music.state`` (src/multimedia/local_player.py) → payload, or None."""
+    if not isinstance(value, dict):
+        return None
+    out = {}
+    for k in ("title", "artist", "album", "folder", "file"):
+        v = value.get(k)
+        out[k] = _clean_text(v, 120) if isinstance(v, str) else ""
+    for k in ("active", "playing"):
+        out[k] = value.get(k) is True
+    for k in ("position", "duration"):
+        v = value.get(k)
+        out[k] = float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) \
+            and math.isfinite(v) and v >= 0 else 0.0
+    for k in ("index", "count"):
+        v = value.get(k)
+        out[k] = v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
+    return out
+
+
+def _media_fields(val: Callable[..., Any], music_state: Any) -> dict:
+    """The ``bt_media_*`` payload fields: the phone's (AVRCP), or the local
+    player's while it is active. ``media_source`` says which ("bt"/"local")."""
+    m = _music_summary(music_state)
+    if m is not None and m["active"]:
+        return {
+            "bt_media_title": m["title"], "bt_media_artist": m["artist"],
+            "bt_media_album": m["album"], "bt_media_playing": m["playing"],
+            "bt_media_position": m["position"], "bt_media_duration": m["duration"],
+            "media_source": "local",
+        }
+    return {
+        "bt_media_title": val("bt.media_title", ""),
+        "bt_media_artist": val("bt.media_artist", ""),
+        "bt_media_album": val("bt.media_album", ""),
+        "bt_media_playing": val("bt.media_playing", False),
+        "bt_media_position": val("bt.media_position", 0),
+        "bt_media_duration": val("bt.media_duration", 0),
+        "media_source": "bt",
     }
 
 
@@ -2414,7 +2472,18 @@ _READONLY_DENIED_ENDPOINTS = frozenset({
     # the crash SMS recipients are personal data (phone numbers): kiosk only
     # in every mode (the view also refuses non-loopback clients itself)
     "api_crash_recipients_get",
-})
+    # the pilot: its own token check (_PILOT_ENDPOINTS); the PIN is kiosk only
+    "pilot_page", "pilot_asset", "api_pilot_check", "ws_pilot_handler",
+    "api_pilot_kiosk",
+}) | _web_music.GET_ENDPOINTS
+#: The pilot (src/dashboard/web_pilot.py): reachable from allowed networks
+#: in readonly/tracking when dashboard.pilot.enabled — each view checks the
+#: phone's token itself (pairing start/pair need the PIN shown on the kiosk).
+#: The kiosk-only pilot routes (PIN, cancel, forget all) are NOT here.
+_PILOT_ENDPOINTS = frozenset({
+    "pilot_page", "pilot_asset", "api_pilot_pair_start", "api_pilot_pair",
+    "api_pilot_check", "api_pilot_unpair", "ws_pilot_handler",
+}) | _web_music.ENDPOINTS
 _HOSTNAME_RE = re.compile(r"[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?")
 #: One "refused" log line per client address per this many seconds.
 _ACCESS_LOG_EVERY_S = 60.0
@@ -2546,11 +2615,16 @@ def _load_access_policy(cfg: Any) -> tuple[str, tuple, tuple]:
 
 def _access_decision(remote_addr: Any, method: str, endpoint: Optional[str],
                      mode: str, networks: tuple, host: Any = None,
-                     allowed_hosts: tuple = ()) -> Optional[tuple[str, str]]:
+                     allowed_hosts: tuple = (),
+                     pilot: bool = False) -> Optional[tuple[str, str]]:
     """None = allowed; else ``(config_key, reason)`` for the 403.
 
     ``host`` is the request's ``Host`` header (checked for remote clients
     in readonly/tracking; a missing one is refused, browsers always send it).
+    ``pilot`` (``dashboard.pilot.enabled``): the pilot's own routes
+    (:data:`_PILOT_ENDPOINTS`) pass in readonly/tracking too — AFTER the
+    network and Host checks; they authenticate the phone themselves (PIN
+    pairing + token, src/dashboard/web_pilot.py). ``none`` closes them too.
     """
     ip = _client_ip(remote_addr)
     if ip is not None and ip.is_loopback:
@@ -2569,6 +2643,8 @@ def _access_decision(remote_addr: Any, method: str, endpoint: Optional[str],
         return ("dashboard.allowed_hosts",
                 f"Host {_host_name(host)[:64]!r} is neither an IP address nor "
                 f"listed in dashboard.allowed_hosts (DNS rebinding guard)")
+    if pilot and endpoint in _PILOT_ENDPOINTS:
+        return None
     if mode == "readonly":
         if method not in _SAFE_METHODS:
             return ("dashboard.remote_access", "remote access is 'readonly': GET only")
@@ -2819,6 +2895,38 @@ class WebViewer:
 
         # Path to the web frontend files
         self._web_dir = os.path.join(os.path.dirname(__file__), "web")
+
+        # Pilot WWW (src/dashboard/web_pilot.py): the phone as remote,
+        # touchpad and keyboard. Pairing state lives for the viewer's life;
+        # the uinput device is created on the first pointer/key message.
+        self._pilot_settings = _web_pilot.load_settings(config)
+        self._pilot_pairing: Optional[_web_pilot.PilotPairing] = None
+        if self._pilot_settings["enabled"]:
+            self._pilot_pairing = _web_pilot.PilotPairing(
+                self._pilot_settings["devices_path"])
+        self._pilot_input = _web_pilot.VirtualInput()
+        # Trip history addresses (src/trip/place_names.py), built with the app.
+        self._place_names = None
+
+        # Local music: library + mpv player (src/multimedia/, web_music.py).
+        # The player subscribes to the media keys at once (music.enabled).
+        self._music: Optional[_web_music.MusicService] = None
+        music = _web_music.load_settings(config)
+        if music["enabled"]:
+            try:
+                from src.multimedia.local_player import LocalPlayer
+                from src.multimedia.music_library import MusicLibrary
+                from src.multimedia.music_library import DownloadInbox
+                lib = MusicLibrary(music["library_dir"])
+                # jw.org opened on the BCM screen downloads into the kiosk
+                # browser's folder; this sweeps it into the library.
+                inbox = DownloadInbox(lib, music["inbox_dir"]) if music["inbox_dir"] else None
+                if inbox is not None:
+                    inbox.start()
+                self._music = _web_music.MusicService(
+                    lib, LocalPlayer(event_bus, lib.root), inbox=inbox)
+            except Exception:
+                log.exception("Local music player unavailable")
 
         # AA touch injection (src/multimedia/aa_input.py), built on first use
         # so a dashboard without AA never starts the worker thread.
@@ -3101,13 +3209,11 @@ class WebViewer:
                                       _val("promicro.connected"), _now),
             # A5 / A7: real, fresh readings only (None = "brak danych").
             "live": _live_metrics(bus.get_last, _simulation, _now),
-            # BT Media
-            "bt_media_title": _val("bt.media_title", ""),
-            "bt_media_artist": _val("bt.media_artist", ""),
-            "bt_media_album": _val("bt.media_album", ""),
-            "bt_media_playing": _val("bt.media_playing", False),
-            "bt_media_position": _val("bt.media_position", 0),
-            "bt_media_duration": _val("bt.media_duration", 0),
+            # BT Media — or the local MP3 player while it owns the music
+            # (src/multimedia/local_player.py): every now-playing card reads
+            # these, and its buttons (bt.cmd.media) reach the local player.
+            **_media_fields(_val, _val("music.state")),
+            "music": _music_summary(_val("music.state")),
             # Connectivity
             "bt_connected": _val("bt.connected", False),
             "bt_available": self._bt_manager.available if self._bt_manager else False,
@@ -3200,6 +3306,15 @@ class WebViewer:
             # Where the car last stood (src/location/last_park.py,
             # park.last_position): Settings "Ostatni postój" and /trips.
             "last_park": _last_park_summary(_val(_last_park.TOPIC)),
+            # Pilot WWW (src/dashboard/web_pilot.py): number of paired
+            # phones and whether a PIN is being shown — NEVER the PIN (this
+            # payload is network-visible in readonly); the kiosk fetches it
+            # from the loopback-only /api/pilot/kiosk. None = pilot off.
+            # pan_ip: the head unit's own address on the phone's Bluetooth
+            # PAN (bnep0), a second way to reach /pilot besides AA Wi-Fi.
+            "web_pilot": ({**self._pilot_pairing.summary(),
+                           "pan_ip": _pilot_pan_ip(_val("net.phone_tether"))}
+                          if self._pilot_pairing is not None else None),
             # Automatic brightness (src/power/brightness.py, modules.
             # auto_brightness): the Settings row "Jasność ekranu" and the
             # kiosk's dimming overlay (app.js → components/dim_overlay.js,
@@ -3913,7 +4028,8 @@ class WebViewer:
         def enforce_access_policy():
             decision = _access_decision(request.remote_addr, request.method,
                                         request.endpoint, access_mode, access_networks,
-                                        request.host, access_hosts)
+                                        request.host, access_hosts,
+                                        pilot=viewer._pilot_pairing is not None)
             if decision is None:
                 return None
             key, reason = decision
@@ -7128,7 +7244,13 @@ class WebViewer:
             # the tracker lock, which fuel.stats() takes itself).
             return fuel.list_refuels(_fuel_log.MAX_LIST_LIMIT), fuel.stats()
 
-        history = _trip_history.TripHistory(viewer._tracker, _history_fuel)
+        # Street addresses of the places (trip_history.addresses, opt-in:
+        # src/trip/place_names.py sends place centres to ORS once each).
+        if viewer._place_names is None:
+            viewer._place_names = _place_names.from_config(viewer._config)
+        history = _trip_history.TripHistory(
+            viewer._tracker, _history_fuel,
+            address=viewer._place_names.lookup if viewer._place_names is not None else None)
 
         def _history_reply(compute):
             try:
@@ -7184,6 +7306,33 @@ class WebViewer:
             resp.headers["X-Content-Type-Options"] = "nosniff"
             resp.headers["Cache-Control"] = "no-store"
             return resp
+
+        # --- Pilot WWW (src/dashboard/web_pilot.py) ---
+        def _pilot_publish(topic, value):
+            if viewer._event_bus is not None:
+                viewer._event_bus.publish(topic, value)
+
+        _web_pilot.register_routes(
+            app, sock, settings=viewer._pilot_settings,
+            pairing=viewer._pilot_pairing, vinput=viewer._pilot_input,
+            publish=_pilot_publish,
+            page_dir=os.path.join(viewer._web_dir, "pilot"),
+            is_kiosk=lambda: _kiosk_request(request.remote_addr, request.host,
+                                            request.headers.get("Origin")),
+            origin_ok=lambda: _ws_origin_allowed(request.headers.get("Origin"),
+                                                 request.host),
+            is_running=lambda: viewer._running)
+
+        # --- Local music API (src/dashboard/web_music.py): the kiosk, or a
+        # phone paired with the pilot (Bearer token) ---
+        def _music_authorized() -> bool:
+            if _kiosk_request(request.remote_addr, request.host, request.headers.get("Origin")):
+                return True
+            pairing = viewer._pilot_pairing
+            return pairing is not None and pairing.verify(
+                _web_pilot._bearer(request.headers.get("Authorization"))) is not None
+
+        _web_music.register_routes(app, service=viewer._music, authorized=_music_authorized)
 
         # --- WebSocket: real-time data stream ---
 
