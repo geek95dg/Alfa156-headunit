@@ -8,9 +8,16 @@ i dopiero potem drukujesz komplet docelowy z PETG
 Poradnik jest **kompletny sam w sobie**: od używanej drukarki i instalacji Cury, przez
 druk każdej części, po przymiarkę w aucie. Nie musisz czytać poradnika PETG.
 
-**W skrócie:** 14 plików z [`out/druk_ender3/`](out/druk_ender3/) w 12 wydrukach, filament
-**PLA 1,75 mm**, ok. **600 g** i ok. **48 h** pracy drukarki, ale **najdłuższy pojedynczy
-wydruk to ok. 5 h 20 min** (każdy zmieści się w jednym popołudniu albo jednej nocy).
+**W skrócie:** 15 plików z [`out/druk_ender3/`](out/druk_ender3/) w 13 wydrukach, filament
+**PLA 1,75 mm**, ok. **600 g**. Dwa profile do wyboru (rozdział 6):
+
+- **„PLA szybki”** (warstwa 0,28 mm), polecany na przymiarkę: ok. **34 h** pracy drukarki,
+  **prawie każdy wydruk 2–3,5 h**, najdłuższe są połówki ramy, ok. **4 h 15 min**;
+- **„PLA przymiarka”** (warstwa 0,2 mm, ładniejsza): ok. **50 h**, najdłuższy wydruk ok. **6 h**.
+
+**Rama (03A/03B) leży na stole tyłem, licem do góry**: ślady stołu (wgniecenia w macie,
+nierówności) trafiają na niewidoczny tył, a widoczne lico jest ostatnią, górną warstwą.
+Dlatego rama drukuje się z **podporami** (tylko ona i próbki T1/T3; rozdział 6).
 
 > Czasy i gramy pochodzą z próbnego pocięcia tych plików w PrusaSlicerze z ustawieniami
 > z rozdziału 6 (przyspieszenia fabryczne Ender-3). Cura pokaże własne liczby, zwykle
@@ -141,7 +148,7 @@ saszetką silica gel i wszystko będzie dobrze.
 | `Enable Retraction` | ✔, `Retraction Distance` **5** mm, `Retraction Speed` **45** mm/s | Bowden w Ender-3. Z Hop niepotrzebny (PLA nie ciągnie nitek jak PETG). |
 | `Enable Print Cooling` | ✔, `Fan Speed` **100 %** | PLA lubi mocne chłodzenie: ostre krawędzie, ładne nawisy 45°. |
 | `Initial Fan Speed` | **0 %**, `Regular Fan Speed at Layer` **3** | |
-| `Generate Support` | **✘ wyłączone** | Części są zaprojektowane do druku bez podpór. |
+| `Generate Support` | **✘ wyłączone**, **✔ tylko dla ramy 03A/03B** (i próbek T1, T3) | Reszta części jest zaprojektowana do druku bez podpór. Ustawienia podpór ramy: tabela niżej. |
 | `Enable Bridge Settings` | ✔ | |
 | `Build Plate Adhesion Type` | **Brim**, `Brim Width` wg tabeli w rozdziale 7 | |
 | `Brim Only on Outside` | ✔ | |
@@ -151,41 +158,91 @@ saszetką silica gel i wszystko będzie dobrze.
    settings/overrides…** → `PLA przymiarka`. Przy kolejnych wydrukach wybierasz ten profil
    i zmieniasz tylko `Brim Width` (i `Infill Density` przy wydruku nr 1).
 
+### 6.1 Profil „PLA szybki” (polecany na przymiarkę: wydruki 2–4 h)
+
+Wczytaj `PLA przymiarka`, zmień poniższe pola i zapisz jako **nowy** profil `PLA szybki`
+(`Create profile from current settings/overrides…`). Grubsza warstwa jest bardziej widoczna
+na bokach ramy, ale wymiary i pasowania są te same, a na przymiarkę to nie ma znaczenia.
+
+| Ustawienie | „PLA przymiarka” | **„PLA szybki”** |
+|---|---|---|
+| `Layer Height` | 0.2 mm | **0.28** mm |
+| `Top Layers` / `Bottom Layers` | 4 / 4 | **3** / **3** |
+| `Infill Density` | 15 % | **10 %** (wydruk nr 1 nadal **100 %**) |
+| `Print Speed` | 50 mm/s | **60** mm/s |
+| `Outer Wall Speed` | 40 mm/s | **45** mm/s |
+| `Printing Temperature` | 205 °C | **210 °C** (szybciej = trochę cieplej) |
+
+Pozostałe pola bez zmian (`Wall Line Count` 3, brim, chłodzenie, retrakcja).
+
+### 6.2 Podpory: tylko rama 03A/03B (i próbki T1, T3)
+
+Rama leży tyłem na stole, więc kilka miejsc wewnątrz (półka pod szybą, tylna ściana półki
+pod panelem, rant okna od środka, wypust jaskółczego ogona) zaczyna się „w powietrzu”.
+Pod nimi Cura postawi podpory **od stołu**. Wszystkie są w środku ramy, na niewidocznych
+powierzchniach. Przy wydrukach ramy zaznacz w profilu:
+
+| Ustawienie w Curze | Wartość | Dlaczego |
+|---|---|---|
+| `Generate Support` | **✔** | |
+| `Support Structure` | **Normal** | Proste do usunięcia. |
+| `Support Placement` | **Touching Buildplate** | Podpory tylko od stołu, nie na samej ramie. |
+| `Support Overhang Angle` | **60°** | Skosy 45° (fazki) drukują się bez podpór. |
+| `Support Pattern` | **Zig Zag** | Odrywa się jednym pasem. |
+| `Support Density` | **15 %** | |
+| `Support Z Distance` | **0.2** mm (przy warstwie 0,28: **0.28**) | Szczelina = łatwe odrywanie. |
+| `Support Interface` | **✘** | |
+
+W **Preview** podpory są niebieskie. Po wydruku odłam je szczypcami i płaskim śrubokrętem,
+resztki zeskrob nożykiem. Zajrzyj do **otworów na wtopki** w tylnej ścianie półki (od strony
+pokrywy): jeśli w środku jest słupek podpory, wypchnij go wiertłem Ø3 albo wtopką na gorąco.
+Podpory wewnątrz okna (pod rantem) też usuń, żeby szyba z pianką dochodziła do rantu.
+
+Na ramę ~25 % czasu to podpory (np. 03B: 4 h 47 min bez, ~6 h z podporami w profilu
+`PLA przymiarka`).
+
 **Stół (fabryczna mata magnetyczna):** przetrzyj IPA, **bez kleju**. PLA trzyma się maty
-dobrze na 60 °C. Część zdejmuj po ostygnięciu stołu: zdejmij matę i lekko ją wygnij.
+dobrze na 60 °C. Jeśli dysza wtopiła się w matę (wgniecenia, zgrubienia), stawiaj części na
+**gładkim kawałku maty** (w Curze przesuń model) albo odwróć matę na drugą stronę, jeśli
+druga strona też jest do druku; nowa mata kosztuje ok. 30–50 zł. Część zdejmuj po ostygnięciu stołu: zdejmij matę i lekko ją wygnij.
 Poziomowanie kartką: rozdział 9.2.
 
 ---
 
-## 7. Kolejność wydruków (każdy ≤ ~5 h 20 min)
+## 7. Kolejność wydruków (każdy 2–4 h w profilu „PLA szybki”)
 
 Pliki z `out/druk_ender3/` są już ułożone i obrócone na stole. **Nie obracaj ich i nie
-używaj „Lay flat”** (nośnik 06 ma leżeć po przekątnej).
+używaj „Lay flat”** (nośnik 06 i listwa 03C mają leżeć po przekątnej, rama tyłem w dół).
 
-| Nr | Plik z `out/druk_ender3/` | Szt. | `Brim Width` | `Infill` | Czas (ok.) | PLA (ok.) |
-|---|---|---|---|---|---|---|
-| **1** | `02L_lapacz_lewy`, `02P_lapacz_prawy`, `04_tulejka` | 1 + 1 + **4** | 3 mm | **100 %** | ~1 h | ~7 g |
-| **2** | `01A_wkladka_czolo` | 1 | 5 mm | 15 % | ~4 h 30 min | ~51 g |
-| **3** | `01B_wkladka_kolnierz` | 1 | 5 mm | 15 % | ~5 h | ~58 g |
-| **4** | `01C_wkladka_tuleja_przod` | 1 | 5 mm | 15 % | **~5 h 20 min** | ~67 g |
-| **5** | `01D_wkladka_lapacze` | 1 | 5 mm | 15 % | ~4 h 50 min | ~56 g |
-| **6** | `01E_wkladka_tyl` | 1 | 5 mm | 15 % | ~3 h 15 min | ~41 g |
-| | → **sklej wkładkę i przymierz w aucie** (rozdział 10 i 11) | | | | | |
-| **7** | `05A_pokrywa_lewa` | 1 | 4 mm | 15 % | ~3 h 50 min | ~51 g |
-| **8** | `05B_pokrywa_srodek` | 1 | 4 mm | 15 % | ~3 h 55 min | ~55 g |
-| **9** | `05C_pokrywa_prawa` | 1 | 4 mm | 15 % | ~3 h 30 min | ~45 g |
-| **10** | `03A_rama_lewa` | 1 | 8 mm | 15 % | ~4 h 55 min | ~65 g |
-| **11** | `03B_rama_prawa` | 1 | 8 mm | 15 % | **~5 h 15 min** | ~70 g |
-| **12** | `06_nosnik_paska` | 1 | 5 mm | 15 % | ~2 h 40 min | ~29 g |
-| | **Razem** | | | | **~48 h** | **~600 g** |
+| Nr | Plik z `out/druk_ender3/` | Szt. | `Brim Width` | Podpory | Czas „PLA szybki” | Czas „PLA przymiarka” | PLA (ok.) |
+|---|---|---|---|---|---|---|---|
+| **1** | `02L_lapacz_lewy`, `02P_lapacz_prawy`, `04_tulejka` (infill **100 %**) | 1 + 1 + **4** | 3 mm | ✘ | ~45 min | ~1 h | ~7 g |
+| **2** | `01A_wkladka_czolo` | 1 | 5 mm | ✘ | ~2 h 55 min | ~4 h 30 min | ~48 g |
+| **3** | `01B_wkladka_kolnierz` | 1 | 5 mm | ✘ | ~3 h 15 min | ~5 h | ~55 g |
+| **4** | `01C_wkladka_tuleja_przod` | 1 | 5 mm | ✘ | ~3 h 25 min | ~5 h 20 min | ~65 g |
+| **5** | `01D_wkladka_lapacze` | 1 | 5 mm | ✘ | ~3 h | ~4 h 50 min | ~54 g |
+| **6** | `01E_wkladka_tyl` | 1 | 5 mm | ✘ | ~2 h 10 min | ~3 h 15 min | ~40 g |
+| | → **sklej wkładkę i przymierz w aucie** (rozdział 10 i 11) | | | | | | |
+| **7** | `05A_pokrywa_lewa` | 1 | 4 mm | ✘ | ~2 h 35 min | ~3 h 50 min | ~49 g |
+| **8** | `05B_pokrywa_srodek` | 1 | 4 mm | ✘ | ~2 h 40 min | ~3 h 55 min | ~53 g |
+| **9** | `05C_pokrywa_prawa` | 1 | 4 mm | ✘ | ~2 h 20 min | ~3 h 30 min | ~43 g |
+| **10** | `03A_rama_lewa` (tyłem w dół) | 1 | 8 mm | **✔** (6.2) | ~4 h 10 min | ~5 h 50 min | ~81 g |
+| **11** | `03B_rama_prawa` (tyłem w dół) | 1 | 8 mm | **✔** (6.2) | **~4 h 15 min** | **~6 h** | ~85 g |
+| **12** | `03C_listwa_gorna` (płasko, po przekątnej) | 1 | 5 mm | ✘ | ~30 min | ~40 min | ~7 g |
+| **13** | `06_nosnik_paska` | 1 | 5 mm | ✘ | ~1 h 40 min | ~2 h 40 min | ~29 g |
+| | **Razem** | | | | **~34 h** | **~50 h** | **~600 g** |
+
+Czasy z podporami ramy wg 6.2 (PrusaSlicer); Cura pokaże własne liczby. Szybciej niż ~4 h
+się nie da bez cięcia ramy na więcej części, a to osłabiłoby cienkie boki ramy, więc
+połówki ramy zostają najdłuższymi wydrukami.
 
 Dlaczego wkładka najpierw: od niej zależy, czy cokolwiek pasuje w kieszeni. Jeśli trzeba
 coś w niej zmienić, poprawiasz `params.py` **zanim** wydrukujesz pokrywę i ramę (zmiana
 w kieszeni potrafi przesunąć też szyny na pokrywie).
 
 Dlaczego tak krótko: wkładka 01 w całości to ~19 h w PLA (~29 h w PETG). Teraz jest pocięta
-w poprzek na 5 niskich „plastrów” (21–32 mm wysokości na stole), rama na 2 połówki, a pokrywa
-na 3 części. Podglądy: `out/preview/22_wkladka_dzielona.png`, `21_rama_dzielona.png`,
+w poprzek na 5 niskich „plastrów” (21–32 mm wysokości na stole), rama na 2 połówki
+i listwę górną 03C, a pokrywa na 3 części. Podglądy: `out/preview/22_wkladka_dzielona.png`, `21_rama_dzielona.png`,
 `20_pokrywa_dzielona.png`.
 
 Części wkładki leżą na stole **stroną bliżej czoła w dół**; na górze każdej (oprócz 01E)
@@ -205,11 +262,13 @@ delikatnie. Nie zrywaj części ze stołu za pióro.
    (`Arrange All Models`).
 4. **Kolor części:** żółta = OK. **Szara w paski** = wystaje poza stół (zła drukarka
    w Curze albo za szeroki brim).
-5. Wybierz profil **PLA przymiarka**, ustaw `Brim Width` (i przy wydruku nr 1 `Infill
-   Density` 100 %) wg tabeli z rozdziału 7.
+5. Wybierz profil **PLA szybki** (albo **PLA przymiarka**), ustaw `Brim Width` (i przy
+   wydruku nr 1 `Infill Density` 100 %) wg tabeli z rozdziału 7. **Rama 03A/03B:** włącz
+   podpory wg 6.2.
 6. Kliknij **Slice** (prawy dolny róg). Cura pokaże **czas druku i gramy**.
 7. Zakładka **Preview**: suwakiem po prawej przejdź przez warstwy. Na pierwszej warstwie
-   jest brim dookoła części, nie ma podpór (niebieskich struktur), nic nie wisi w powietrzu.
+   jest brim dookoła części. Podpory (niebieskie) są **tylko** przy ramie 03A/03B; w innych
+   częściach nic nie wisi w powietrzu.
 8. **Zapisz na kartę:** `Save to Removable Drive` (albo `Save to Disk` i skopiuj na kartę).
    Nazwa **krótka, bez polskich znaków i spacji**, np. `01C.gcode` (stary wyświetlacz
    Ender-3 nie lubi długich nazw). Bezpiecznie wysuń kartę.
@@ -294,9 +353,13 @@ z CA trzyma mocno. Najpierw **wszystko na sucho**, dopiero potem klej.
 **Pokrywa 05A + 05B + 05C:** na płaskim stole, wpusty „jaskółczy ogon” w płycie dociskaj
 **prostopadle do płyty**. Najpierw na sucho (z lekkim oporem), potem CA.
 
-**Rama 03A + 03B:** złącze jaskółczy ogon wsuwa się **pionowo** (u dołu w półce pod panelem
-i u góry nad oknem). Na sucho, potem CA i wkręt **3×10 od dołu** (opcjonalnie 3×4 od góry).
-Rama na przymiarkę nie musi być szlifowana ani malowana.
+**Rama 03A + 03B + listwa 03C:** złącze połówek (jaskółczy ogon) wsuwa się **pionowo**
+(u dołu w półce pod panelem i u góry nad oknem). Na sucho, potem CA i wkręt **3×10 od dołu**
+(opcjonalnie 3×4 od góry). **Listwa 03C** to górna półka ramy wystająca do tyłu nad
+pokrywę: ma 4 „ogony”, które wsuwasz **z góry** w gniazda w tylnej krawędzi górnej ścianki
+obu połówek (listwa spina je też u góry). Wsuń ją na sucho; trzymają ją te same 3 wkręty M3
+z góry, którymi ramę przykręcasz do pokrywy. Na przymiarkę nie klej listwy, kropla CA
+dopiero w wersji docelowej (jeśli w ogóle).
 
 **Wtopki** (mosiężne tulejki z gwintem; gdzie są i jakie: [README → „Wtopki”](README.md#druk--creality-ender-3-cura-petg)):
 1. Przećwicz na odpadzie (nieudany wydruk, gruby brim).

@@ -11,6 +11,9 @@ Do sprawdzenia przed drukiem całego kompletu:
   T4_tuleja_pierscien         — 8-mm „plaster” tulei wkładki 01 (z żeberkami): wsuń w kieszeń
                                  DIN w aucie, sprawdź szerokość/wysokość i kanały języczków
 
+T1–T3 (rama, widoczne lico) leżą TYŁEM na stole, licem do góry — jak 03A/03B; T1 i T3
+potrzebują podpór „dotykających stołu” (półka szyby / tył półki). T4 leży czołem w dół.
+
 Geometria jest wycinana z brył z parts.py (te same parametry co komplet), więc wynik
 próbki = wynik pełnej części. Użycie (z katalogu cad/headunit_mount, w venv):
     python testy_pasowania.py          # -> out/testy_pasowania/*.stl
@@ -35,15 +38,17 @@ BIG = 1000.0
 
 
 def _flat(part, face_down: bool = True):
-    """Licem / czołem (-Y) w dół na stół, wyśrodkowane (jak print_pose części 01–05)."""
-    posed = Rot(90, 0, 0) * part if face_down else part
+    """Wyśrodkowane na stole: ``face_down`` — licem / czołem (-Y) w dół (jak wkładka 01),
+    inaczej tyłem (+Y) w dół, lico do góry (jak rama dzielona 03A/03B)."""
+    posed = Rot(90, 0, 0) * part if face_down else Rot(-90, 0, 0) * part
     bb = posed.bounding_box()
     return Location((-(bb.min.X + bb.max.X) / 2, -(bb.min.Y + bb.max.Y) / 2, -bb.min.Z)) * posed
 
 
 def samples(p: Params = DEFAULT) -> dict:
     """Próbki w pozycji złożenia (nazwa pliku -> bryła)."""
-    frame = P.build_frame_whole(p)
+    # rama jak w komplecie Ender-3: bez górnej półki (osobna listwa 03C), z gniazdami na jej ogony
+    frame = P.build_frame_tabless(p)
     insert = P.build_insert(p)
     W2 = p.frame_w / 2 + p.sand_allow + 1.0
     H = p.frame_h + p.sand_allow + 1.0
@@ -61,7 +66,7 @@ def samples(p: Params = DEFAULT) -> dict:
 def main() -> int:
     OUT.mkdir(parents=True, exist_ok=True)
     for name, part in samples().items():
-        posed = _flat(part)
+        posed = _flat(part, face_down=name.startswith("T4"))   # T1–T3: lico do góry
         bb = posed.bounding_box()
         path = OUT / f"{name}.stl"
         export_stl(posed, path, tolerance=0.05, angular_tolerance=0.2)

@@ -104,15 +104,14 @@ class Params:
     foam_t: float = 0.8             # pianka 1 mm ściśnięta do ~0.8 (rant <-> szyba)
     cavity_min: float = 18.0        # min. głębokość od lica szyby do pokrywy (16.93 + 1)
     corner_r: float = 4.0           # promień narożników ramy (widok z przodu)
-    front_chamfer: float = 1.5      # fazka obwodu frontu (leży na stole przy druku)
+    front_chamfer: float = 1.5      # fazka obwodu frontu
     back_fillet: float = 1.0        # zaokrąglenie tylnej krawędzi
-    # Zapas na szlif (wygładzanie warstw, DRUK_KROK_PO_KROKU.md, „Gładkie krawędzie”):
-    # rama rośnie NA ZEWNĄTRZ o tyle na bokach (±X) i u góry; po szlifie wraca do frame_w.
-    # Tylko obrys zewnętrzny — kieszeń szyby, okno, otwory i pasowania się nie zmieniają.
-    # Lico (-Y) leży na stole (bez warstw), dół (z = 0) = dno kieszeni, więc tam bez zapasu
-    # (sand_allow_bottom > 0 tylko, gdy dół ramy jest widoczny i jest pod nim miejsce).
-    # 0 = rama dokładnie na wymiar (bez szlifowania).
-    sand_allow: float = 0.4
+    # Zapas na szlif (opcja, gdy ramę chcesz szlifować i malować): rama rośnie NA ZEWNĄTRZ
+    # o tyle na bokach (±X) i u góry; po szlifie wraca do frame_w. Tylko obrys zewnętrzny —
+    # kieszeń szyby, okno, otwory i pasowania się nie zmieniają. Dół (z = 0) = dno kieszeni,
+    # więc tam bez zapasu (sand_allow_bottom > 0 tylko, gdy dół ramy jest widoczny).
+    # 0 (domyślnie) = rama dokładnie na wymiar, bez szlifowania (np. --set sand_allow=0.4).
+    sand_allow: float = 0.0
     sand_allow_bottom: float = 0.0
     # Rama dzielona (Ender-3, krótkie wydruki ≤ ~6 h): 2 części 03A lewa / 03B prawa, cięcie
     # blisko środka. Rama to „obrazek” z dużym oknem — część środkowa bez boków rozpadłaby się,
@@ -121,6 +120,15 @@ class Params:
     # i u góry (z lewej części w prawą) + wkręt 3x10 od dołu, klej.
     split_frame: bool = False       # True = rama z 2 części (jaskółcze ogony + wkręty)
     frame_split_xs: tuple = (-8.0,)  # gdzie ciąć ramę (patrząc z przodu, rosnąco)
+    # Rama dzielona drukuje się TYŁEM na stole (lico do góry — ślady stołu tylko z tyłu).
+    # Wystająca do tyłu górna półka (top_tab_d) uniosłaby wtedy resztę ramy nad stół, więc
+    # w ramie dzielonej to osobna listwa 03C: wsuwana z góry jaskółczymi ogonami w gniazda
+    # w tylnej krawędzi górnej ścianki obu połówek (spina je też u góry), dociskana tymi
+    # samymi 3 wkrętami M3 do pasa pokrywy. Ogony omijają wkręty (top_screw_xs) i cięcie.
+    tab_tongue_xs: tuple = (-110.0, -40.0, 40.0, 110.0)  # środki ogonów listwy 03C
+    tab_tongue_l: float = 3.5       # o ile ogon wchodzi w ramę (w strefie rowka pokrywy)
+    tab_tongue_w: tuple = (6.0, 10.0)  # szerokość ogona: u nasady, na końcu
+    tab_fit: float = 0.15           # luz ogona w gnieździe (na stronę) i listwy do ramy
     # Pokrywa 05 dzielona (Ender-3, krótkie wydruki): 3 części, cięcia w X między szyną
     # (±56..±74) a oknem tulei uchwytu (±32.7..±47.3), żeby każda część miała własne wkręty
     # do ramy (05A: górny -80, dolny -100, szyna lewa; 05B: górny 0; 05C: górny 80, dolny 100,
