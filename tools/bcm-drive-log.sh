@@ -142,6 +142,9 @@ same() {  # same <zainstalowany> <z repo> — czy setup trzeba powtórzyć?
     echo; echo "=== Interfejsy sieciowe ==="
     ip -br addr 2>/dev/null
     iw dev 2>/dev/null | grep -E "Interface|type|channel|txpower"
+    echo "--- domena regulacyjna Wi-Fi (moc nadawania AA zależy od niej)"
+    iw reg get 2>/dev/null | head -30
+    lspci -k 2>/dev/null | grep -iA2 "network\|wireless" | head -8
 } > "$DIR/start.txt" 2>&1
 
 # ── dzienniki na żywo ─────────────────────────────────────────────────────
@@ -159,7 +162,9 @@ follow journal-bt.log       -u bluetooth -u ofono -u bcm-bluetooth -u hostapd
 follow journal-session.log  _UID="$UID_PW"   # PipeWire, WirePlumber, Chromium
 
 # ── migawki co INTERVAL s ─────────────────────────────────────────────────
-wifi_ap() { iw dev 2>/dev/null | awk '/Interface/{i=$2} /type AP/{print i; exit}'; }
+# Wireless AA runs on a Wi-Fi Direct group (type P2P-GO, p2p-wlp2s0-0), not
+# on the hostapd AP — both are watched.
+wifi_ifs() { iw dev 2>/dev/null | awk '/Interface/{i=$2} /type (AP|P2P-GO)/{print i}'; }
 snap() {
     echo "### $(date '+%F %T')"
     echo "load: $(cut -d' ' -f1-3 /proc/loadavg)  mem: $(free -m | awk '/Mem/{print $3"/"$2" MB"}')"
@@ -167,12 +172,19 @@ snap() {
     [ -n "$t" ] && echo "temp max: $((t / 1000)) °C"
     echo "BCM pid: $(systemctl show -p MainPID --value bcm-headunit 2>/dev/null)  state: $(systemctl is-active bcm-headunit 2>/dev/null)  autoapp pid: $(pgrep -x autoapp | tr '\n' ' ')"
     ps -eo pcpu,pid,comm --sort=-pcpu 2>/dev/null | head -7 | sed 's/^/  /'
-    ap=$(wifi_ap)
-    if [ -n "$ap" ]; then
+    for ap in $(wifi_ifs); do
+        echo "  wifi $ap: $(iw dev "$ap" info 2>/dev/null | grep -oE 'txpower [0-9.]+ dBm')"
         iw dev "$ap" station dump 2>/dev/null \
             | grep -E "^Station|signal:|tx bitrate|rx bitrate|tx retries|tx failed|inactive time" \
             | sed 's/^/  wifi /'
-    fi
+    done
+    # USB sound card: which altsetting (format/channels) is running.
+    for st in /proc/asound/card*/stream*; do
+        [ -e "$st" ] || continue
+        grep -q "full speed\|high speed" "$st" || continue
+        awk -v f="$st" '/^(Playback|Capture):/{d=$1} /Status:|Altset =|Packet Size/{printf "  %s %s %s\n", f, d, $0}' "$st" \
+            | sed 's/  */ /g' | head -8
+    done
     as_user pw-top -b -n 2 2>/dev/null | awk 'f; /^S +ID/{n++; if (n==2) f=1}' | head -25 | sed 's/^/  /'
 }
 (
