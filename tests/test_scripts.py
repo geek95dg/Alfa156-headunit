@@ -1038,8 +1038,8 @@ class TestInstallOpenautoUsbPatch:
         assert "--force" in header and "BCM_AA_USB=1" in header
 
     def test_mode_is_recorded_and_checked_without_force(self):
-        # The mode names every BCM patch (USB off/on + album art).
-        assert 'BUILD_MODE="BCM_AA_USB=$BCM_AA_USB ART=1"' in self.text
+        # The mode names every BCM patch (USB off/on + album art + audio).
+        assert 'BUILD_MODE="BCM_AA_USB=$BCM_AA_USB ART=1 AUDIO=1"' in self.text
         assert 'echo "$BUILD_MODE" > "$MODE_FILE"' in self.text
         early = self.text[self.text.index('if [[ -x "$BIN" && $FORCE -eq 0 ]]'):]
         early = early[:early.index("exit 0")]
@@ -1626,5 +1626,130 @@ class TestAlbumArtPatch:
     def test_install_script_applies_it_before_cmake(self):
         text = _read("install-openauto.sh")
         patch = text.index("openauto-patches/album_art.py\" \"$PWD\"")
+        assert patch < text.index("cmake ..", patch)
+        assert "|| die" in text[patch:patch + 200]
+
+
+# Upstream excerpts (openDsh/openauto develop) — only the lines the audio
+# patch anchors on.
+_SEQ_BUF_HPP = """class SequentialBuffer: public QIODevice
+{
+public:
+    SequentialBuffer();
+    qint64 bytesAvailable() const override;
+    bool open(OpenMode mode) override;
+
+protected:
+"""
+
+_SEQ_BUF_CPP = """bool SequentialBuffer::reset()
+{
+    data_.clear();
+    return true;
+}
+
+qint64 SequentialBuffer::bytesAvailable() const
+{
+    std::lock_guard<decltype(mutex_)> lock(mutex_);
+    return QIODevice::bytesAvailable() + std::max<qint64>(1, data_.size());
+}
+"""
+
+_QT_AUDIO_OUTPUT_CPP = """#include <QApplication>
+#include "openauto/Projection/QtAudioOutput.hpp"
+#include "OpenautoLog.hpp"
+
+void QtAudioOutput::write(aasdk::messenger::Timestamp::ValueType, const aasdk::common::DataConstBuffer& buffer)
+{
+    audioBuffer_.write(reinterpret_cast<const char*>(buffer.cdata), buffer.size);
+}
+
+void QtAudioOutput::onSuspendPlayback()
+{
+    audioOutput_->suspend();
+}
+
+void QtAudioOutput::onStopPlayback()
+{
+    if(playbackStarted_)
+    {
+        audioOutput_->stop();
+        playbackStarted_ = false;
+    }
+}
+"""
+
+
+class TestAudioOutputPatch:
+    @staticmethod
+    def _mod():
+        import importlib.util
+        path = REPO / "config" / "scripts" / "openauto-patches" / "audio_output.py"
+        spec = importlib.util.spec_from_file_location("bcm_audio_output", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    def _tree(self, root):
+        for rel, text in (("include/openauto/Projection/SequentialBuffer.hpp", _SEQ_BUF_HPP),
+                          ("openauto/Projection/SequentialBuffer.cpp", _SEQ_BUF_CPP),
+                          ("openauto/Projection/QtAudioOutput.cpp", _QT_AUDIO_OUTPUT_CPP)):
+            f = root / rel
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(text)
+
+    def test_mono_drains_and_stereo_drops_on_stop_indication(self):
+        mod = self._mod()
+        out = mod.patch_output_cpp(_QT_AUDIO_OUTPUT_CPP)
+        body = out[out.index("QtAudioOutput::onSuspendPlayback()"):out.index("QtAudioOutput::onStopPlayback()")]
+        # Upstream's unconditional suspend (leftover tail → next answer) is gone;
+        # only the stereo (music) output stops and forgets its buffer.
+        assert "audioOutput_->suspend()" not in body
+        assert "channelCount() == 2" in body and "bcmDropOldest(0," in body
+        assert "#include <chrono>" in out
+        assert mod.patch_output_cpp(out) == out          # idempotent
+
+    def test_music_backlog_bounded_and_logged_speech_untouched(self):
+        mod = self._mod()
+        out = mod.patch_output_cpp(_QT_AUDIO_OUTPUT_CPP)
+        body = out[out.index("QtAudioOutput::write("):out.index("QtAudioOutput::onSuspendPlayback()")]
+        # mono (speech) leaves before any trimming
+        assert body.index("channelCount() != 2") < body.index("bcmDropOldest(")
+        assert "BCM_AA_MEDIA_MAX_MS" in body and ": 2000;" in body
+        assert "BCM_AA_MEDIA_KEEP_MS" in body and ": 500;" in body
+        assert "BCM media backlog: min" in body
+        assert "'\\0'" in body                         # C char literal, not a NUL byte
+
+    def test_buffer_helpers_declared_and_defined(self):
+        mod = self._mod()
+        hpp = mod.patch_buffer_hpp(_SEQ_BUF_HPP)
+        cpp = mod.patch_buffer_cpp(_SEQ_BUF_CPP)
+        for name in ("bcmBacklog() const", "bcmDropOldest(qint64 keepBytes, qint64 frameBytes)"):
+            assert name in hpp and ("SequentialBuffer::" + name) in cpp
+        assert hpp.index("bcmBacklog") < hpp.index("protected:")    # public
+        assert "drop % frameBytes" in cpp                            # whole frames only
+        assert cpp.count("std::lock_guard") == 3                     # under the buffer mutex
+
+    def test_missing_anchor_refuses_without_touching_anything(self, tmp_path):
+        mod = self._mod()
+        self._tree(tmp_path)
+        broken = tmp_path / "openauto/Projection/QtAudioOutput.cpp"
+        broken.write_text(_QT_AUDIO_OUTPUT_CPP.replace("audioOutput_->suspend();", "x();"))
+        hpp = tmp_path / "include/openauto/Projection/SequentialBuffer.hpp"
+        assert mod.main(["audio_output.py", str(tmp_path)]) == 1
+        assert "bcm" not in hpp.read_text()          # nothing half-patched
+
+    def test_cli_on_a_source_tree(self, tmp_path):
+        mod = self._mod()
+        self._tree(tmp_path)
+        assert mod.main(["audio_output.py", str(tmp_path)]) == 0
+        assert "BCM media backlog" in (tmp_path / "openauto/Projection/QtAudioOutput.cpp").read_text()
+        assert mod.main(["audio_output.py", str(tmp_path)]) == 0   # again: no-op
+        assert mod.main(["audio_output.py", str(tmp_path / "nope")]) == 1
+        assert mod.main(["audio_output.py"]) == 2
+
+    def test_install_script_applies_it_before_cmake(self):
+        text = _read("install-openauto.sh")
+        patch = text.index("openauto-patches/audio_output.py\" \"$PWD\"")
         assert patch < text.index("cmake ..", patch)
         assert "|| die" in text[patch:patch + 200]
