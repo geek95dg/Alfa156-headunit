@@ -92,89 +92,132 @@
     </section>
 
     <section data-panel="music" hidden>
-      <!-- Teraz gra (lokalny odtwarzacz): przyklejone u góry, więc
-           sterowanie jest pod ręką także przy przewijaniu biblioteki. -->
-      <div class="np" id="np">
-        <div id="np-title" class="np-title">—</div>
-        <div id="np-sub" class="np-sub"></div>
-        <div class="np-prog">
-          <span id="np-pos">0:00</span>
-          <!-- Stuknięcie w pasek = przewinięcie w to miejsce. -->
-          <div class="np-bar np-seek" id="np-seek" role="slider" aria-label="Pozycja w utworze"><div id="np-fill"></div></div>
-          <span id="np-dur">0:00</span>
-        </div>
-        <div class="row7">
-          <button data-m="shuffle" id="np-shuffle" class="toggle" aria-label="Losowo">🔀</button>
-          <button data-m="previous" aria-label="Poprzedni">⏮</button>
-          <button data-m="seek:-10" aria-label="10 s wstecz">−10</button>
-          <button data-m="playpause" id="np-play" class="primary" aria-label="Graj / pauza">▶</button>
-          <button data-m="seek:10" aria-label="10 s naprzód">+10</button>
-          <button data-m="next" aria-label="Następny">⏭</button>
-          <button data-m="repeat" id="np-repeat" class="toggle" aria-label="Powtarzanie">🔁</button>
-        </div>
-        <button data-m="stop" class="link">Zatrzymaj odtwarzacz BCM</button>
-      </div>
+      <!-- Układ jak w zwykłym odtwarzaczu: po lewej biblioteka (drzewo
+           folderów + płaska lista wszystkich utworów) i dokładanie muzyki
+           (pendrive, jw.org), po prawej karta „Teraz gra” z kolejką.
+           Na telefonie karta „Teraz gra” jest przyklejona u góry. -->
+      <div class="mus">
+        <div class="mus-left">
+          <nav class="subtabs">
+            <button data-sub="lib" class="active">♪ Biblioteka</button>
+            <button data-sub="usb">＋ Pendrive</button>
+            <button data-sub="jw">＋ jw.org</button>
+            <button data-sub="vid">▶ Wideo</button>
+          </nav>
 
-      <nav class="subtabs">
-        <button data-sub="lib" class="active">Biblioteka</button>
-        <button data-sub="usb">Pendrive</button>
-        <button data-sub="jw">jw.org</button>
-      </nav>
+          <div id="job" class="job" hidden>
+            <div id="job-text"></div>
+            <div class="np-bar"><div id="job-fill"></div></div>
+            <button id="job-cancel" class="link">Przerwij</button>
+          </div>
 
-      <div id="job" class="job" hidden>
-        <div id="job-text"></div>
-        <div class="np-bar"><div id="job-fill"></div></div>
-        <button id="job-cancel" class="link">Przerwij</button>
-      </div>
+          <div data-subpanel="lib" class="lib">
+            <!-- Drzewo folderów: „Wszystkie utwory” = cała biblioteka. -->
+            <nav id="lib-tree" class="lib-tree" aria-label="Foldery"></nav>
+            <div class="lib-main">
+              <div class="lib-head">
+                <div class="lib-head-text">
+                  <div id="lib-title" class="lib-title">Wszystkie utwory</div>
+                  <div id="lib-count" class="hint"></div>
+                </div>
+                <button id="lib-del" class="small" hidden aria-label="Usuń folder">🗑</button>
+              </div>
+              <input id="lib-q" type="search" maxlength="80" autocomplete="off"
+                     placeholder="Szukaj: tytuł, wykonawca, folder…">
+              <div class="row2">
+                <button id="lib-play" class="primary">▶ Odtwórz</button>
+                <button id="lib-shuffle">🔀 Losowo</button>
+              </div>
+              <ul id="lib-list" class="list tracks"></ul>
+              <p id="lib-msg" class="msg"></p>
+            </div>
+          </div>
 
-      <div data-subpanel="lib">
-        <div class="crumbs" id="lib-crumbs"></div>
-        <div class="row2">
-          <button id="lib-play" class="primary">▶ Odtwórz folder</button>
-          <button id="lib-play-all">▶ Z podfolderami</button>
-        </div>
-        <ul id="lib-list" class="list"></ul>
-        <p id="lib-msg" class="msg"></p>
-      </div>
+          <div data-subpanel="usb" class="pane" hidden>
+            <p class="hint">Kopiuje muzykę z pendrive'a włożonego do USB BCM do folderu zaznaczonego w Bibliotece: <b id="usb-dest">Biblioteka</b>.</p>
+            <button id="usb-scan" class="wide">Szukaj pendrive'a</button>
+            <ul id="usb-sticks" class="list"></ul>
+            <div id="usb-browser" hidden>
+              <div class="crumbs" id="usb-crumbs"></div>
+              <ul id="usb-list" class="list"></ul>
+              <div class="row2">
+                <button id="usb-copy" class="primary">Kopiuj zaznaczone</button>
+                <button id="usb-eject">Wysuń</button>
+              </div>
+            </div>
+            <p id="usb-msg" class="msg"></p>
+          </div>
 
-      <div data-subpanel="usb" hidden>
-        <button id="usb-scan" class="wide">Szukaj pendrive'a</button>
-        <ul id="usb-sticks" class="list"></ul>
-        <div id="usb-browser" hidden>
-          <div class="crumbs" id="usb-crumbs"></div>
-          <ul id="usb-list" class="list"></ul>
-          <div class="row2">
-            <button id="usb-copy" class="primary">Kopiuj zaznaczone</button>
-            <button id="usb-eject">Wysuń</button>
+          <div data-subpanel="jw" class="pane" hidden>
+            <p class="hint">Oficjalne pliki MP3 z jw.org, pobierane do biblioteki BCM (folder „jw.org”).</p>
+            <!-- Tylko na ekranie BCM: cała strona jw.org (odtwarzacze, pobieranie).
+                 Pobrane pliki BCM sam przenosi do biblioteki: jw.org/Pobrane. -->
+            <div id="jw-site-row" class="row" hidden>
+              <button id="jw-site" class="primary">Otwórz stronę jw.org</button>
+              <span class="hint">Pobrane tam pliki trafią do folderu „jw.org/Pobrane”.</span>
+            </div>
+            <div class="row2">
+              <select id="jw-pub"></select>
+              <input id="jw-code" maxlength="24" placeholder="albo kod, np. sjjm">
+            </div>
+            <div class="row2">
+              <input id="jw-lang" maxlength="4" value="P" placeholder="język (P = polski)">
+              <button id="jw-load">Pokaż utwory</button>
+            </div>
+            <div id="jw-box" hidden>
+              <div class="row2">
+                <button id="jw-all">Zaznacz wszystkie</button>
+                <button id="jw-get" class="primary">Pobierz zaznaczone</button>
+              </div>
+              <ul id="jw-list" class="list"></ul>
+            </div>
+            <p id="jw-msg" class="msg"></p>
+          </div>
+
+          <!-- Wideo jw.org: katalog z oficjalnego API, odtwarzanie na ekranie
+               BCM obok Android Auto (components/jw_video.js). -->
+          <div data-subpanel="vid" class="pane" hidden>
+            <div class="crumbs" id="vid-crumbs"></div>
+            <div id="vid-now" class="job" hidden>
+              <div id="vid-now-text"></div>
+              <button id="vid-stop" class="link">Zatrzymaj wideo</button>
+            </div>
+            <ul id="vid-cats" class="list"></ul>
+            <div id="vid-grid" class="vid-grid"></div>
+            <p id="vid-msg" class="msg"></p>
           </div>
         </div>
-        <p id="usb-msg" class="msg"></p>
-      </div>
 
-      <div data-subpanel="jw" hidden>
-        <p class="hint">Oficjalne pliki MP3 z jw.org, pobierane do biblioteki BCM (folder „jw.org”).</p>
-        <!-- Tylko na ekranie BCM: cała strona jw.org (odtwarzacze, pobieranie).
-             Pobrane pliki BCM sam przenosi do biblioteki: jw.org/Pobrane. -->
-        <div id="jw-site-row" class="row" hidden>
-          <button id="jw-site" class="primary">Otwórz stronę jw.org</button>
-          <span class="hint">Pobrane tam pliki trafią do folderu „jw.org/Pobrane”.</span>
-        </div>
-        <div class="row2">
-          <select id="jw-pub"></select>
-          <input id="jw-code" maxlength="24" placeholder="albo kod, np. sjjm">
-        </div>
-        <div class="row2">
-          <input id="jw-lang" maxlength="4" value="P" placeholder="język (P = polski)">
-          <button id="jw-load">Pokaż utwory</button>
-        </div>
-        <div id="jw-box" hidden>
-          <div class="row2">
-            <button id="jw-all">Zaznacz wszystkie</button>
-            <button id="jw-get" class="primary">Pobierz zaznaczone</button>
+        <!-- Teraz gra (lokalny odtwarzacz BCM). -->
+        <div class="mus-right np" id="np">
+          <div class="np-art" id="np-art" aria-hidden="true"><span id="np-art-letter">♪</span></div>
+          <div class="np-meta">
+            <div id="np-title" class="np-title">—</div>
+            <div id="np-sub" class="np-sub"></div>
           </div>
-          <ul id="jw-list" class="list"></ul>
+          <div class="np-prog">
+            <span id="np-pos">0:00</span>
+            <!-- Stuknięcie w pasek = przewinięcie w to miejsce. -->
+            <div class="np-bar np-seek" id="np-seek" role="slider" aria-label="Pozycja w utworze"><div id="np-fill"></div></div>
+            <span id="np-dur">0:00</span>
+          </div>
+          <div class="np-main">
+            <button data-m="shuffle" id="np-shuffle" class="toggle" aria-label="Losowo">🔀</button>
+            <button data-m="previous" aria-label="Poprzedni">⏮</button>
+            <button data-m="playpause" id="np-play" class="primary play" aria-label="Graj / pauza">▶</button>
+            <button data-m="next" aria-label="Następny">⏭</button>
+            <button data-m="repeat" id="np-repeat" class="toggle" aria-label="Powtarzanie">🔁</button>
+          </div>
+          <div class="np-aux">
+            <button data-m="seek:-10" aria-label="10 s wstecz">−10 s</button>
+            <button data-m="stop" aria-label="Zatrzymaj">■ Stop</button>
+            <button data-m="seek:10" aria-label="10 s naprzód">+10 s</button>
+          </div>
+          <div class="np-next" id="np-next" hidden>
+            <div class="np-next-head">Następne</div>
+            <ol id="np-queue" class="np-queue"></ol>
+          </div>
         </div>
-        <p id="jw-msg" class="msg"></p>
       </div>
     </section>
 
