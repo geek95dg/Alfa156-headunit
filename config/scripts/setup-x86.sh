@@ -1141,6 +1141,9 @@ fi
 cp "$BCM_DIR/config/scripts/bcm-bluetooth-setup.sh" /usr/local/bin/
 chmod +x /usr/local/bin/bcm-bluetooth-setup.sh
 cp "$BCM_DIR/config/systemd/bcm-bluetooth.service" /etc/systemd/system/
+# Stały rejestrator jazdy do diagnostyki (tools/bcm-drive-log.sh --auto).
+install -m 0644 "$BCM_DIR/config/systemd/bcm-drive-log.service" /etc/systemd/system/bcm-drive-log.service
+systemctl enable bcm-drive-log.service 2>/dev/null || true
 
 # Force BR/EDR-first for bonded phones (else dual-mode phones connect
 # over LE and classic AA/A2DP/HFP never come up — auto-connect fails).

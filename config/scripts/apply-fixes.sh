@@ -38,6 +38,9 @@ rm -f /etc/systemd/system/multi-user.target.wants/bcm-splash-small.service
 echo "==> 2/8  Installing Bluetooth setup (Class=carkit + AlwaysPairable)"
 install -m 0755 "$BCM_DIR/config/scripts/bcm-bluetooth-setup.sh" /usr/local/bin/bcm-bluetooth-setup.sh
 install -m 0644 "$BCM_DIR/config/systemd/bcm-bluetooth.service" /etc/systemd/system/bcm-bluetooth.service
+# Stały rejestrator jazdy (tools/bcm-drive-log.sh --auto): startuje z BCM,
+# trzyma 10 ostatnich zapisów w /var/log/bcm-drive.
+install -m 0644 "$BCM_DIR/config/systemd/bcm-drive-log.service" /etc/systemd/system/bcm-drive-log.service
 
 # Remove leftover Intel-disable artifacts from prior installs (M910q used
 # to ship with an Intel 8087 BT chip that we hard-disabled via udev; the
@@ -373,6 +376,8 @@ systemctl enable bcm-nat-late.timer 2>/dev/null || true
 systemctl restart bcm-nat.service 2>/dev/null || true
 systemctl start bcm-nat-late.timer 2>/dev/null || true
 systemctl restart bcm-bluetooth.service 2>/dev/null || true
+systemctl enable bcm-drive-log.service 2>/dev/null || true
+systemctl restart bcm-drive-log.service 2>/dev/null || true
 
 echo "==> 8/8  Done."
 echo

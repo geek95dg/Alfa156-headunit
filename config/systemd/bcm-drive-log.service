@@ -1,0 +1,22 @@
+[Unit]
+Description=BCM — stały rejestrator jazdy (dźwięk AA, restarty, Wi-Fi) do diagnostyki
+# Tylko czyta stan systemu (tools/bcm-drive-log.sh); zapisy w
+# /var/log/bcm-drive/, ostatnie 10, nowy katalog po każdym wybudzeniu.
+# Paczka do wysłania: sudo bash /opt/bcm/tools/bcm-drive-log.sh --pack 3
+# Wyłączenie:         sudo systemctl disable --now bcm-drive-log
+After=bcm-headunit.service
+Wants=bcm-headunit.service
+
+[Service]
+Type=simple
+ExecStart=/bin/bash /opt/bcm/tools/bcm-drive-log.sh --auto
+StandardInput=null
+# A diagnostic must never get in the way of the head unit.
+Nice=10
+IOSchedulingClass=idle
+Restart=on-failure
+RestartSec=30
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target
