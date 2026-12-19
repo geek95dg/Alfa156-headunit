@@ -65,6 +65,44 @@ class TestPaths:
         assert lib.tracks("Album", recursive=True)[-1] == "Album/CD2/1 x.flac"
         assert lib.list("nope") is None and lib.list("../") is None
 
+    def test_tree_counts_and_skips_hidden_and_links(self, tmp_path):
+        root = tmp_path / "lib"
+        _write(root / "Rap" / "Artist" / "1 a.mp3")
+        _write(root / "Rap" / "Artist" / "2 b.mp3")
+        _write(root / "Rap" / "intro.mp3")
+        _write(root / "jw.org" / "x.mp3")
+        _write(root / ".hidden" / "y.mp3")
+        _write(root / "loose.mp3")
+        (root / "link").symlink_to(root / "Rap", target_is_directory=True)
+        t = ml.MusicLibrary(str(root)).tree()
+        assert t["path"] == "" and t["total"] == 5 and t["tracks"] == 1
+        assert [c["name"] for c in t["children"]] == ["jw.org", "Rap"]
+        rap = t["children"][1]
+        assert (rap["path"], rap["tracks"], rap["total"]) == ("Rap", 1, 3)
+        assert rap["children"][0]["path"] == "Rap/Artist" and not t["truncated"]
+
+    def test_search_is_flat_and_filtered(self, tmp_path):
+        root = tmp_path / "lib"
+        _write(root / "Rap" / "Kaczmarski" / "Mury.mp3")
+        _write(root / "Rap" / "Other" / "Song.mp3")
+        _write(root / "Pop" / "Mury cover.mp3")
+        lib = ml.MusicLibrary(str(root))
+        out = lib.search("")
+        assert out["total"] == 3 and not out["truncated"]
+        assert [t["path"] for t in out["tracks"]] == [
+            "Pop/Mury cover.mp3", "Rap/Kaczmarski/Mury.mp3", "Rap/Other/Song.mp3"]
+        assert out["tracks"][1]["folder"] == "Rap/Kaczmarski"
+        out = lib.search("Rap", "  KACZMARSKI   mury ")
+        assert [t["path"] for t in out["tracks"]] == ["Rap/Kaczmarski/Mury.mp3"]
+        assert out["query"] == "kaczmarski mury"
+        # The scope folder's own name does not match ("rap" in "Rap/...").
+        assert lib.search("Rap", "rap")["total"] == 0
+        assert [p.name for p in lib.playlist("", "mury")] == ["Mury cover.mp3", "Mury.mp3"]
+        assert lib.search("", "x", limit=0)["truncated"] is False
+        assert lib.search("", "", limit=1)["truncated"] is True
+        assert lib.search("../") is None and lib.search("nope") is None
+        assert lib.playlist("../") == [] and lib.search("", 123)["total"] == 3
+
     def test_delete(self, tmp_path):
         root = tmp_path / "lib"
         _write(root / "A" / "1.mp3")
@@ -381,6 +419,20 @@ class TestPlayer:
         assert ["set_property", "loop-file", "inf"] in cmds
         assert player.p.control("seekto:x") is False
 
+    def test_up_next(self, player):
+        p = player.p
+        files = [player.root / f"{i}.mp3" for i in range(4)]
+        assert p.up_next() is None
+        assert p.play_files(files, 0, "")
+        p._props.update({"path": str(files[2]), "playlist-pos": 2, "idle-active": False})
+        assert p.up_next() == {"shuffle": False, "items": [{"title": "3", "file": "3.mp3"}]}
+        p._repeat = "all"
+        assert [i["title"] for i in p.up_next(5)["items"]] == ["3", "0", "1"]
+        p._shuffle = True
+        assert p.up_next() == {"shuffle": True, "items": []}
+        # A new list starts in order again.
+        assert p.play_files(files, 0, "") and p.up_next()["shuffle"] is False
+
     def test_inactive_player_ignores_media_keys(self, player):
         player.bus.publish("bt.cmd.media", "next")
         assert player.procs == []
@@ -476,6 +528,30 @@ class TestMusicRoutes:
         assert _post(music_app.client, "/api/music/control", {"action": "next"},
                      PHONE, music_app.token).status_code == 200
         assert music_app.player.actions == ["next"]
+
+    def test_tree_tracks_and_scoped_play(self, music_app):
+        c = music_app.client
+        for n in ("A/1 a.mp3", "A/CD2/2 b.mp3", "B/3 c.mp3"):
+            _write(music_app.root / n)
+        tree = c.get("/api/music/tree", **KIOSK).get_json()["tree"]
+        assert tree["total"] == 3 and [x["name"] for x in tree["children"]] == ["A", "B"]
+        out = c.get("/api/music/tracks?path=A", **KIOSK).get_json()
+        assert [t["path"] for t in out["tracks"]] == ["A/1 a.mp3", "A/CD2/2 b.mp3"]
+        assert "free_bytes" in out
+        assert c.get("/api/music/tracks?path=../x", **KIOSK).status_code == 404
+        assert c.get("/api/music/tree", **PHONE).status_code == 401
+        # A track from the flat list: the whole visible list, from it.
+        r = _post(c, "/api/music/play", {"path": "A/CD2/2 b.mp3", "scope": ""}, KIOSK)
+        assert r.status_code == 200
+        assert music_app.player.played == (["1 a.mp3", "2 b.mp3", "3 c.mp3"], 1, "")
+        r = _post(c, "/api/music/play", {"path": "", "scope": "", "q": "3 c"}, KIOSK)
+        assert music_app.player.played == (["3 c.mp3"], 0, "")
+        # Not in the filtered list / scope outside the library: refused.
+        r = _post(c, "/api/music/play", {"path": "A/1 a.mp3", "scope": "", "q": "3 c"}, KIOSK)
+        assert r.status_code == 404
+        r = _post(c, "/api/music/play", {"path": "A/1 a.mp3", "scope": "../"}, KIOSK)
+        assert r.status_code == 404
+        assert c.get("/api/music/queue", **KIOSK).get_json() == {"ok": True, "queue": None}
 
     def test_usb_copy_flow(self, music_app):
         c = music_app.client

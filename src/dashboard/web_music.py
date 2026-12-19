@@ -34,7 +34,8 @@ log = get_logger("dashboard.web_music")
 
 #: Endpoint names (for the network policy and the readonly classification).
 GET_ENDPOINTS = frozenset({"api_music_state", "api_music_list", "api_music_usb",
-                           "api_music_usb_browse", "api_music_jw"})
+                           "api_music_usb_browse", "api_music_jw", "api_music_tree",
+                           "api_music_tracks", "api_music_queue"})
 POST_ENDPOINTS = frozenset({"api_music_play", "api_music_control", "api_music_delete",
                             "api_music_usb_copy", "api_music_usb_eject",
                             "api_music_jw_download", "api_music_job_cancel"})
@@ -126,6 +127,36 @@ def register_routes(app: Any, *, service: Optional[MusicService],
             return reply({"ok": False, "error": "not_found"}, 404)
         return reply({"ok": True, **out})
 
+    @app.route("/api/music/tree")
+    def api_music_tree():
+        """Folder tree with track counts (left column of the player)."""
+        refused = gate()
+        if refused:
+            return refused
+        return reply({"ok": True, "tree": service.library.tree()})
+
+    @app.route("/api/music/tracks")
+    def api_music_tracks():
+        """Every track under ``path`` (subfolders included) as one flat
+        list, optionally filtered by ``q`` — no digging through folders."""
+        refused = gate()
+        if refused:
+            return refused
+        out = service.library.search(request.args.get("path", ""), request.args.get("q", ""))
+        if out is None:
+            return reply({"ok": False, "error": "not_found"}, 404)
+        return reply({"ok": True, **out, "free_bytes": service.library.free_bytes()})
+
+    @app.route("/api/music/queue")
+    def api_music_queue():
+        """The next tracks of the playing list ("Następne")."""
+        refused = gate()
+        if refused:
+            return refused
+        player = service.player
+        nxt = player.up_next(6) if player is not None and hasattr(player, "up_next") else None
+        return reply({"ok": True, "queue": nxt})
+
     @app.route("/api/music/play", methods=["POST"])
     def api_music_play():
         refused = gate()
@@ -139,7 +170,22 @@ def register_routes(app: Any, *, service: Optional[MusicService],
         if target is None or not target.exists():
             return reply({"ok": False, "error": "not_found"}, 404)
         recursive = b.get("recursive") is True
-        if target.is_file():
+        scope = b.get("scope")
+        if isinstance(scope, str):
+            # The flat list of the player screen: queue exactly what it
+            # shows (``scope`` folder with subfolders, filtered by ``q``)
+            # and start at ``path`` (a file) or at the top (the folder).
+            scope_dir = ml.safe_join(service.library.root, scope)
+            if scope_dir is None or not scope_dir.is_dir():
+                return reply({"ok": False, "error": "not_found"}, 404)
+            files = service.library.playlist(scope, b.get("q", ""))
+            folder_rel = ml.rel_of(service.library.root, scope_dir)
+            start = 0
+            if target.is_file():
+                start = next((i for i, f in enumerate(files) if f.resolve() == target), -1)
+                if start < 0:
+                    return reply({"ok": False, "error": "not_found"}, 404)
+        elif target.is_file():
             # A file: play its whole folder, starting at it.
             folder_rel = ml.rel_of(service.library.root, target.parent)
             files = ml.walk_audio(service.library.root, folder_rel, recursive=False)

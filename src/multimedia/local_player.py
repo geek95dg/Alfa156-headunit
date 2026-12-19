@@ -76,6 +76,8 @@ class LocalPlayer:
         self._props: dict[str, Any] = {}
         self._active = False
         self._folder = ""
+        #: The playlist as sent to mpv (absolute paths), for "Następne".
+        self._queue: list[str] = []
         #: Shuffle on/off and repeat "off" / "all" (playlist) / "one" (track).
         self._shuffle = False
         self._repeat = "off"
@@ -245,6 +247,39 @@ class LocalPlayer:
             "repeat": self._repeat,
         }
 
+    def up_next(self, limit: int = 5) -> Optional[dict]:
+        """The next tracks of the playlist for the player screen:
+        ``{"shuffle": bool, "items": [{"title", "file"}]}`` (``file``
+        relative to the library). None = nothing is playing here.
+
+        With shuffle on, mpv has reordered its playlist and only mpv knows
+        the new order, so no list is given (the screen says "losowo").
+        With repeat "all" the list wraps around to the start.
+        """
+        st = self.state()
+        if not st["active"] or not self._queue:
+            return None
+        if self._shuffle:
+            return {"shuffle": True, "items": []}
+        idx = st["index"] if isinstance(st["index"], int) else -1
+        items = []
+        n = len(self._queue)
+        for k in range(1, max(0, min(int(limit), 20)) + 1):
+            i = idx + k
+            if i >= n:
+                if self._repeat != "all":
+                    break
+                i %= n
+            if i == idx:
+                break
+            p = Path(self._queue[i])
+            try:
+                rel = p.relative_to(self._root.resolve()).as_posix()
+            except ValueError:
+                rel = ""
+            items.append({"title": p.stem, "file": rel})
+        return {"shuffle": False, "items": items}
+
     def _publish(self, force: bool = False) -> None:
         now = self._clock()
         if not force and now - self._last_pub < STATE_MIN_INTERVAL_S:
@@ -274,6 +309,10 @@ class LocalPlayer:
             self._bus.publish("bt.cmd.media", "pause")
         self._active = True
         self._folder = folder if isinstance(folder, str) else ""
+        self._queue = files
+        if self._shuffle:
+            # A new playlist starts in order: mpv's shuffle was of the old one.
+            self._shuffle = False
         self._publish(force=True)
         return True
 

@@ -29,10 +29,15 @@ input, textarea { width: 100%; font: inherit; color: #eee; background: #1c1c1c; 
 footer { text-align: center; margin-top: 16px; }
 [hidden] { display: none !important; }
 
-/* Muzyka */
+/* Muzyka — telefon: „Teraz gra” przyklejone u góry, pod nim biblioteka.
+   Ekran BCM (body.kiosk): dwie kolumny jak w odtwarzaczu (niżej). */
 button.close { padding: 6px 10px; font-size: 14px; }
+button.small { padding: 8px 10px; }
+.mus { display: flex; flex-direction: column; }
+.mus-right { order: -1; }
 .np { background: #1a1a1a; border: 1px solid #333; border-radius: 14px; padding: 10px; margin-bottom: 10px;
       position: sticky; top: 0; z-index: 5; }
+.np-art { display: none; }
 .np-title { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .np-sub { font-size: 13px; color: #999; min-height: 1.2em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .np-bar { height: 4px; background: #333; border-radius: 2px; margin: 8px 0; overflow: hidden; }
@@ -44,16 +49,18 @@ button.close { padding: 6px 10px; font-size: 14px; }
 .np-seek { height: 6px; position: relative; overflow: visible; cursor: pointer; }
 .np-seek::before { content: ""; position: absolute; left: 0; right: 0; top: -14px; bottom: -14px; }
 .np-seek > div { border-radius: 3px; }
-.row7 { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
-.row7 button { padding-left: 0; padding-right: 0; }
+.np-main { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; align-items: center; }
+.np-main button { padding-left: 0; padding-right: 0; }
+.np-aux { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 6px; }
+.np-aux button { padding: 8px 4px; font-size: 14px; color: #bbb; }
 #np-repeat[data-mode="one"]::after { content: "1"; font-size: 11px; vertical-align: super; }
-.row5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.np-next { display: none; }
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 6px 0; }
 .row2 select, .row2 input { margin: 0; }
 select { width: 100%; font: inherit; color: #eee; background: #1c1c1c; border: 1px solid #333; border-radius: 12px; padding: 12px; }
 .subtabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 6px 0; }
 .subtabs button { padding: 10px 6px; }
-.subtabs button.active { border-color: #c8102e; color: #fff; }
+.subtabs button.active { border-color: #c8102e; color: #fff; background: #2a1116; }
 .crumbs { font-size: 13px; color: #bbb; margin: 6px 0; display: flex; flex-wrap: wrap; gap: 4px; }
 .crumbs button { padding: 6px 8px; font-size: 13px; }
 .list { list-style: none; margin: 0; padding: 0; }
@@ -67,4 +74,81 @@ select { width: 100%; font: inherit; color: #eee; background: #1c1c1c; border: 1
 .list input[type=checkbox] { width: 22px; height: 22px; margin: 0; flex: none; }
 .job { background: #10223f; border: 1px solid #1d4ed8; border-radius: 12px; padding: 10px; margin: 8px 0; font-size: 14px; }
 .hint { font-size: 13px; color: #999; }
-body.kiosk { max-width: none; padding: 16px 24px; }
+
+/* Biblioteka: drzewo folderów + płaska lista utworów. */
+.lib-tree { max-height: 30vh; overflow-y: auto; background: #161616; border: 1px solid #2a2a2a;
+            border-radius: 12px; padding: 4px; margin: 6px 0; }
+.tree-row { display: flex; align-items: center; gap: 2px; border-radius: 8px; }
+.tree-row.active { background: #2a1116; box-shadow: inset 3px 0 0 #c8102e; }
+.tree-row button { background: none; border: none; border-radius: 8px; padding: 9px 4px; }
+.tree-row .caret { width: 28px; flex: none; color: #888; }
+.tree-row .tree-name { flex: 1; min-width: 0; text-align: left; white-space: nowrap; overflow: hidden;
+                       text-overflow: ellipsis; }
+.tree-row.active .tree-name { color: #fff; font-weight: 600; }
+.tree-count { font-size: 12px; color: #777; padding: 0 8px; font-variant-numeric: tabular-nums; }
+.lib-head { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.lib-head-text { flex: 1; min-width: 0; }
+.lib-title { font-size: 18px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#lib-q { margin: 6px 0 0; }
+.list.tracks li { padding: 0 4px 0 0; gap: 4px; }
+.list.tracks .track { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; text-align: left;
+                      background: none; border: none; border-radius: 0; padding: 9px 4px; }
+.list.tracks .num { width: 2.2em; flex: none; text-align: right; font-size: 12px; color: #666;
+                    font-variant-numeric: tabular-nums; }
+.list.tracks .track-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.list.tracks li.file .name::before { content: none; }
+.list.tracks .where { font-size: 12px; color: #888; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.list.tracks .num { position: relative; }
+.list.tracks li.playing .num { color: transparent; }
+.list.tracks li.playing .num::after { content: "▶"; position: absolute; right: 0; color: #c8102e; font-size: 13px; }
+.list.tracks li.playing .name { color: #fff; font-weight: 600; }
+
+/* ── Ekran BCM: dwie kolumny, każda przewija się osobno ──────────────── */
+body.kiosk { max-width: none; padding: 10px 16px 0; height: 100vh; display: flex; flex-direction: column;
+             overflow: hidden; }
+body.kiosk header { margin-bottom: 8px; flex: none; }
+body.kiosk #app { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+body.kiosk section[data-panel="music"] { flex: 1; min-height: 0; }
+body.kiosk .mus { flex-direction: row; gap: 16px; height: 100%; }
+body.kiosk .mus-left { flex: 3 1 0; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
+body.kiosk .mus-right { order: 0; flex: 2 1 0; min-width: 0; position: static; margin: 0 0 10px;
+                        display: flex; flex-direction: column; gap: 10px; padding: 16px; overflow: hidden; }
+body.kiosk .subtabs { margin-top: 0; flex: none; }
+body.kiosk .lib { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(170px, 34%) 1fr; gap: 12px; }
+body.kiosk .lib[hidden] { display: none !important; }
+body.kiosk .lib-tree { max-height: none; margin: 0 0 10px; }
+body.kiosk .lib-main { min-height: 0; display: flex; flex-direction: column; }
+body.kiosk .lib-main .list { flex: 1; min-height: 0; overflow-y: auto; }
+body.kiosk .lib-main .msg { flex: none; margin: 4px 0 8px; }
+body.kiosk .pane { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 10px; }
+body.kiosk .np-art { display: flex; align-items: center; justify-content: center; flex: 1 1 auto;
+                     min-height: 90px; max-height: 260px; aspect-ratio: 1; align-self: center;
+                     border-radius: 16px; background: linear-gradient(135deg, #2b2b2b, #151515);
+                     box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+body.kiosk #np-art-letter { font-size: 72px; font-weight: 800; color: rgba(255,255,255,.85); }
+body.kiosk .np-meta { text-align: center; }
+body.kiosk .np-title { font-size: 22px; }
+body.kiosk .np-sub { font-size: 15px; }
+body.kiosk .np-main button { min-height: 58px; font-size: 22px; }
+body.kiosk .np-main .play { min-height: 72px; font-size: 30px; border-radius: 50%; aspect-ratio: 1;
+                            justify-self: center; width: 72px; }
+body.kiosk .np-aux { margin-top: 0; }
+body.kiosk .np-next { display: block; flex: 0 1 auto; min-height: 0; overflow: hidden;
+                      border-top: 1px solid #2a2a2a; padding-top: 8px; }
+body.kiosk .np-next[hidden] { display: none; }
+.np-next-head { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: #888; margin-bottom: 4px; }
+.np-queue { margin: 0; padding-left: 1.6em; font-size: 14px; color: #bbb; }
+.np-queue li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 2px 0; }
+.np-queue li.hint { list-style: none; margin-left: -1.6em; }
+/* Niski ekran 7" (1024x600): mniejsza okładka, węższy odtwarzacz. */
+@media (max-height: 640px) {
+  body.kiosk .np-art { max-height: 140px; min-height: 70px; }
+  body.kiosk #np-art-letter { font-size: 56px; }
+  body.kiosk .np-main button { min-height: 52px; }
+  body.kiosk .np-main .play { min-height: 64px; width: 64px; }
+}
+@media (max-width: 1100px) {
+  body.kiosk .mus-right { flex-basis: 0; flex-grow: 1.6; }
+  body.kiosk .lib { grid-template-columns: minmax(180px, 36%) 1fr; }
+  .tree-count { padding: 0 4px; }
+}
