@@ -3281,6 +3281,10 @@ class WebViewer:
             # played: the A1 "Skąd muzyka?" sheet offers it then too. Its
             # window is the pilot page (/pilot?kiosk=1), so both must be on.
             "music_enabled": self._music is not None and bool(self._pilot_settings["enabled"]),
+            # jw.org video the kiosk should stream next to AA (web_music
+            # MusicService.play_video: URL from the server's own catalogue
+            # on jw.org's CDN), or None.
+            "jw_video": self._music.video_now if self._music is not None else None,
             # Album art from Android Auto (patched autoapp, openauto.py
             # AA_COVER_*): a counter that changes with every new cover —
             # the cache buster of GET /api/media/cover — or None. Hidden

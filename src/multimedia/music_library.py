@@ -77,6 +77,11 @@ DEFAULT_LIBRARY = "data/music"
 MAX_LIST = 2000
 #: "Play all" / a copy walks at most this many files.
 MAX_WALK = 10000
+#: The folder tree (left column of the player screen) lists at most this many folders.
+MAX_TREE_DIRS = 1000
+#: A search text is cut to this many characters / words.
+MAX_QUERY = 80
+MAX_QUERY_WORDS = 8
 #: Space left free on the BCM disk after a copy/download.
 FREE_MARGIN_BYTES = 500 * 1024 * 1024
 MAX_NAME = 120
@@ -126,6 +131,15 @@ def rel_of(root: Path, path: Path) -> str:
 def _natural_key(name: str) -> list:
     """"2 Pieśń" before "10 Pieśń" (numbers compared as numbers)."""
     return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", name)]
+
+
+def _query_words(query: Any) -> list[str]:
+    """A search text from the client → lower-case words (capped; a non-text
+    value = no filter). Only ever compared with ``in`` — never a regex."""
+    if not isinstance(query, str):
+        return []
+    text = "".join(ch if ch.isprintable() else " " for ch in query[:MAX_QUERY])
+    return [w.casefold() for w in text.split()][:MAX_QUERY_WORDS]
 
 
 def is_audio(path: Path) -> bool:
@@ -214,6 +228,113 @@ class MusicLibrary:
         """Relative paths of the audio files of a folder (or one file)."""
         self.ensure()
         return [rel_of(self.root, p) for p in walk_audio(self.root, rel, recursive)]
+
+    def tree(self) -> dict:
+        """The folder tree of the library, for the left column of the
+        player screen: ``{name, path, tracks, total, children}``, where
+        ``tracks`` counts the audio files directly in a folder and
+        ``total`` those in it and all its subfolders.
+
+        Hidden folders and symlinked folders are left out (the same rule
+        as :func:`walk_audio`, so a folder's ``total`` is exactly what
+        "play this folder" would queue). At most :data:`MAX_TREE_DIRS`
+        folders are listed; ``truncated`` says the cap was hit.
+        """
+        self.ensure()
+        base = self.root.resolve()
+        count = 0
+        truncated = False
+
+        def node(folder: Path, name: str) -> dict:
+            nonlocal count, truncated
+            out = {"name": name, "path": rel_of(base, folder), "tracks": 0, "total": 0,
+                   "children": []}
+            try:
+                entries = sorted(os.scandir(folder), key=lambda e: _natural_key(e.name))
+            except OSError:
+                return out
+            for entry in entries:
+                if entry.name.startswith("."):
+                    continue
+                try:
+                    if entry.is_symlink():
+                        continue        # walk_audio does not follow them either
+                    if entry.is_dir():
+                        if count >= MAX_TREE_DIRS:
+                            truncated = True
+                            continue
+                        count += 1
+                        child = node(Path(entry.path), entry.name)
+                        out["children"].append(child)
+                        out["total"] += child["total"]
+                    elif entry.is_file() and is_audio(Path(entry.name)):
+                        out["tracks"] += 1
+                        out["total"] += 1
+                except OSError:
+                    continue
+            return out
+
+        root = node(base, "")
+        root["truncated"] = truncated
+        return root
+
+    def search(self, rel: Any = "", query: Any = "", limit: int = MAX_LIST) -> Optional[dict]:
+        """All audio files under ``rel`` (subfolders too) as ONE flat list —
+        the library without digging through folders.
+
+        ``query`` (optional, case-insensitive) keeps only files whose path
+        relative to ``rel`` contains every word of it ("kaczmarski mury"
+        finds "Kaczmarski/Mury.mp3"). Returns ``{path, query, total,
+        tracks: [{path, name, folder, size}], truncated}`` or None when
+        ``rel`` is not a folder of the library. The SAME filter is used by
+        :meth:`playlist`, so "play from here" queues exactly what is shown.
+        """
+        self.ensure()
+        folder = safe_join(self.root, rel)
+        if folder is None or not folder.is_dir():
+            return None
+        base = self.root.resolve()
+        scope = rel_of(base, folder)
+        words = _query_words(query)
+        files = self._filtered(folder, words)
+        tracks = []
+        for p in files[:max(0, int(limit))]:
+            # Lexical paths (walk_audio starts from the resolved folder):
+            # a symlinked file keeps its own name, like in the folder view.
+            path = p.relative_to(base).as_posix()
+            parent = p.parent.relative_to(base).as_posix()
+            parent = "" if parent == "." else parent
+            try:
+                size = p.stat().st_size
+            except OSError:
+                size = None
+            tracks.append({"path": path, "name": p.name, "folder": parent, "size": size})
+        return {"path": scope, "query": " ".join(words), "total": len(files),
+                "tracks": tracks, "truncated": len(files) > len(tracks)}
+
+    def playlist(self, rel: Any = "", query: Any = "") -> list[Path]:
+        """What :meth:`search` lists for ``rel`` + ``query``, as absolute
+        paths for the player (at most :data:`MAX_WALK`)."""
+        self.ensure()
+        folder = safe_join(self.root, rel)
+        if folder is None or not folder.is_dir():
+            return []
+        return self._filtered(folder, _query_words(query))
+
+    def _filtered(self, folder: Path, words: list[str]) -> list[Path]:
+        base = self.root.resolve()
+        files = walk_audio(self.root, rel_of(base, folder), recursive=True)
+        if not words:
+            return files
+        out = []
+        for p in files:
+            # Match on the path below the scope folder: artist/album
+            # folder names count, the scope's own name does not.
+            # The extension is left out (".mp3" would match "3" everywhere).
+            hay = p.relative_to(folder).with_suffix("").as_posix().casefold()
+            if all(w in hay for w in words):
+                out.append(p)
+        return out
 
     def path(self, rel: Any) -> Optional[Path]:
         p = safe_join(self.root, rel)

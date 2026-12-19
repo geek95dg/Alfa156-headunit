@@ -1,0 +1,45 @@
+/* Wideo jw.org obok Android Auto (components/jw_video.js).
+   Klasy na <body>: jwv-on (wideo aktywne na A2) + jwv-fit / jwv-zoom /
+   jwv-full. Panel wideo: prawa połowa ekranu, pod paskiem nawigacji (z-50). */
+
+/* AA w lewej połowie, cały obraz w skali 1:2 (proporcje zachowane). */
+body.jwv-fit #aa-canvas { inset: 25% 50% 25% 0 !important; }
+/* AA w pełnej skali, widoczna środkowa połowa (prawą zasłania wideo). */
+body.jwv-zoom #aa-canvas { left: -25% !important; right: 25% !important; }
+body.jwv-on #aa-placeholder { right: 50%; }
+
+.jwv-panel { position: fixed; top: 0; bottom: 0; left: 50%; right: 0; z-index: 40;
+             background: #000; color: #eee; font-family: system-ui, sans-serif; overflow: hidden; }
+.jwv-panel[hidden] { display: none; }
+body.jwv-full .jwv-panel { left: 0; }
+.jwv-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+
+.jwv-top, .jwv-bar { position: absolute; left: 0; right: 0; padding: 10px 14px;
+                     transition: opacity .25s; opacity: 0; pointer-events: none; }
+.jwv-panel.jwv-ui .jwv-top, .jwv-panel.jwv-ui .jwv-bar { opacity: 1; pointer-events: auto; }
+.jwv-top { top: 0; display: flex; align-items: center; gap: 10px;
+           background: linear-gradient(rgba(0,0,0,.75), transparent); }
+.jwv-title { flex: 1; min-width: 0; font-size: 17px; font-weight: 600; white-space: nowrap;
+             overflow: hidden; text-overflow: ellipsis; }
+.jwv-bar { bottom: 0; padding-bottom: 14px; background: linear-gradient(transparent, rgba(0,0,0,.85)); }
+.jwv-seek { position: relative; height: 6px; background: rgba(255,255,255,.25); border-radius: 3px;
+            margin: 6px 0 12px; cursor: pointer; }
+.jwv-seek::before { content: ""; position: absolute; left: 0; right: 0; top: -14px; bottom: -14px; }
+.jwv-fill { height: 100%; width: 0; background: #c8102e; border-radius: 3px; }
+.jwv-row { display: flex; align-items: center; gap: 8px; }
+.jwv-time { flex: 1; text-align: center; font-size: 14px; color: #ccc; font-variant-numeric: tabular-nums;
+            white-space: nowrap; }
+.jwv-btn { min-width: 52px; height: 48px; padding: 0 12px; white-space: nowrap; font: inherit; font-size: 16px; color: #fff;
+           background: rgba(40,40,40,.85); border: 1px solid rgba(255,255,255,.18); border-radius: 12px; }
+.jwv-btn:active { background: rgba(80,80,80,.9); }
+.jwv-btn[hidden] { display: none; }
+.jwv-play { min-width: 60px; height: 56px; font-size: 22px; background: #8a0c1f; border-color: #c8102e; }
+.jwv-msg { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 10px 16px;
+           background: rgba(0,0,0,.7); border-radius: 10px; font-size: 16px; }
+.jwv-msg[hidden] { display: none; }
+/* 7" (1024 px): połowa ekranu to ~510 px — krótsze podpisy przycisków. */
+@media (max-width: 1100px) {
+  .jwv-row { gap: 6px; }
+  .jwv-btn { min-width: 44px; padding: 0 8px; font-size: 14px; }
+  .jwv-time { font-size: 12px; }
+}

@@ -25,19 +25,24 @@ Configuration (``music``)::
 from __future__ import annotations
 
 import re
+import threading
+import time
 from typing import Any, Callable, Optional
 
 from src.core.logger import get_logger
 from src.multimedia import music_library as ml
+from src.multimedia.jw_video import JwVideo
 
 log = get_logger("dashboard.web_music")
 
 #: Endpoint names (for the network policy and the readonly classification).
 GET_ENDPOINTS = frozenset({"api_music_state", "api_music_list", "api_music_usb",
-                           "api_music_usb_browse", "api_music_jw"})
+                           "api_music_usb_browse", "api_music_jw", "api_music_tree",
+                           "api_music_tracks", "api_music_queue", "api_music_jwvideo"})
 POST_ENDPOINTS = frozenset({"api_music_play", "api_music_control", "api_music_delete",
                             "api_music_usb_copy", "api_music_usb_eject",
-                            "api_music_jw_download", "api_music_job_cancel"})
+                            "api_music_jw_download", "api_music_job_cancel",
+                            "api_music_jwvideo_play", "api_music_jwvideo_stop"})
 ENDPOINTS = GET_ENDPOINTS | POST_ENDPOINTS
 CONTROL_ACTIONS = ("play", "pause", "playpause", "next", "previous", "stop",
                    "seek:-30", "seek:-10", "seek:10", "seek:30", "shuffle", "repeat")
@@ -69,7 +74,8 @@ class MusicService:
     def __init__(self, library: ml.MusicLibrary, player: Any, *,
                  usb: Optional[ml.UsbSticks] = None, jw: Optional[ml.JwOrg] = None,
                  jobs: Optional[ml.Jobs] = None,
-                 inbox: Optional[ml.DownloadInbox] = None):
+                 inbox: Optional[ml.DownloadInbox] = None,
+                 video: Optional[JwVideo] = None):
         self.library = library
         self.player = player
         self.usb = usb or ml.UsbSticks()
@@ -77,6 +83,47 @@ class MusicService:
         self.jobs = jobs or ml.Jobs(library)
         #: Browser downloads (jw.org opened on the BCM screen), or None.
         self.inbox = inbox
+        #: jw.org video catalogue (the kiosk streams the chosen file).
+        self.video = video or JwVideo()
+        #: The video the BCM screen should play — ``{"epoch", "id", "title",
+        #: "url", "poster", "height"}`` or None. Set from the kiosk OR a
+        #: paired phone, read by the kiosk from the dashboard payload
+        #: (``jw_video``), so either can start it. The URL always comes
+        #: from the server's own catalogue answer, never from the client.
+        self.video_now: Optional[dict] = None
+        self._video_epoch = 0
+        self._video_lock = threading.Lock()
+
+    def play_video(self, cat: Any, vid: Any, lang: Any = "P") -> dict:
+        """Look ``vid`` up in category ``cat`` and make it the screen's video."""
+        if not isinstance(vid, str) or not vid:
+            return {"ok": False, "error": "not_found"}
+        listing = self.video.category(cat, lang)
+        if not listing.get("ok"):
+            return listing
+        hit = next((v for v in listing["videos"] if v["id"] == vid), None)
+        if hit is None:
+            return {"ok": False, "error": "not_found"}
+        with self._video_lock:
+            # Wall-clock ms: still grows after a BCM restart, so the kiosk
+            # never takes a new video for one it already closed.
+            self._video_epoch = max(self._video_epoch + 1, int(time.time() * 1000))
+            self.video_now = {"epoch": self._video_epoch, "id": hit["id"], "title": hit["title"],
+                              "url": hit["url"], "poster": hit["poster"],
+                              "height": hit["height"]}
+        # The local MP3 player would play over the video: pause it.
+        if self.player is not None:
+            try:
+                if self.player.state().get("playing"):
+                    self.player.control("pause")
+            except Exception:
+                log.debug("Pausing the local player failed", exc_info=True)
+        log.info("jw.org video on the BCM screen: %s", hit["id"])
+        return {"ok": True, "video": self.video_now}
+
+    def stop_video(self) -> None:
+        with self._video_lock:
+            self.video_now = None
 
 
 def register_routes(app: Any, *, service: Optional[MusicService],
@@ -126,6 +173,36 @@ def register_routes(app: Any, *, service: Optional[MusicService],
             return reply({"ok": False, "error": "not_found"}, 404)
         return reply({"ok": True, **out})
 
+    @app.route("/api/music/tree")
+    def api_music_tree():
+        """Folder tree with track counts (left column of the player)."""
+        refused = gate()
+        if refused:
+            return refused
+        return reply({"ok": True, "tree": service.library.tree()})
+
+    @app.route("/api/music/tracks")
+    def api_music_tracks():
+        """Every track under ``path`` (subfolders included) as one flat
+        list, optionally filtered by ``q`` — no digging through folders."""
+        refused = gate()
+        if refused:
+            return refused
+        out = service.library.search(request.args.get("path", ""), request.args.get("q", ""))
+        if out is None:
+            return reply({"ok": False, "error": "not_found"}, 404)
+        return reply({"ok": True, **out, "free_bytes": service.library.free_bytes()})
+
+    @app.route("/api/music/queue")
+    def api_music_queue():
+        """The next tracks of the playing list ("Następne")."""
+        refused = gate()
+        if refused:
+            return refused
+        player = service.player
+        nxt = player.up_next(6) if player is not None and hasattr(player, "up_next") else None
+        return reply({"ok": True, "queue": nxt})
+
     @app.route("/api/music/play", methods=["POST"])
     def api_music_play():
         refused = gate()
@@ -139,7 +216,22 @@ def register_routes(app: Any, *, service: Optional[MusicService],
         if target is None or not target.exists():
             return reply({"ok": False, "error": "not_found"}, 404)
         recursive = b.get("recursive") is True
-        if target.is_file():
+        scope = b.get("scope")
+        if isinstance(scope, str):
+            # The flat list of the player screen: queue exactly what it
+            # shows (``scope`` folder with subfolders, filtered by ``q``)
+            # and start at ``path`` (a file) or at the top (the folder).
+            scope_dir = ml.safe_join(service.library.root, scope)
+            if scope_dir is None or not scope_dir.is_dir():
+                return reply({"ok": False, "error": "not_found"}, 404)
+            files = service.library.playlist(scope, b.get("q", ""))
+            folder_rel = ml.rel_of(service.library.root, scope_dir)
+            start = 0
+            if target.is_file():
+                start = next((i for i, f in enumerate(files) if f.resolve() == target), -1)
+                if start < 0:
+                    return reply({"ok": False, "error": "not_found"}, 404)
+        elif target.is_file():
             # A file: play its whole folder, starting at it.
             folder_rel = ml.rel_of(service.library.root, target.parent)
             files = ml.walk_audio(service.library.root, folder_rel, recursive=False)
@@ -262,6 +354,41 @@ def register_routes(app: Any, *, service: Optional[MusicService],
             return reply(listing, 502)
         out = service.jobs.start_download(listing, tracks)
         return reply(out, 200 if out.get("ok") else 409)
+
+    # -- jw.org video (streamed by the kiosk, split screen with AA) --
+    @app.route("/api/music/jwvideo")
+    def api_music_jwvideo():
+        refused = gate()
+        if refused:
+            return refused
+        out = service.video.category(request.args.get("cat", ""), request.args.get("lang", "P"))
+        if not out.get("ok"):
+            status = 502 if out.get("error") in ("network", "bad_response") else 404
+            return reply(out, status)
+        return reply({**out, "now": service.video_now})
+
+    @app.route("/api/music/jwvideo/play", methods=["POST"])
+    def api_music_jwvideo_play():
+        refused = gate()
+        if refused:
+            return refused
+        b = body()
+        if b is None:
+            return reply({"ok": False, "error": "json"}, 400)
+        out = service.play_video(b.get("cat"), b.get("id"), b.get("lang", "P"))
+        if not out.get("ok"):
+            return reply(out, 502 if out.get("error") in ("network", "bad_response") else 404)
+        return reply(out)
+
+    @app.route("/api/music/jwvideo/stop", methods=["POST"])
+    def api_music_jwvideo_stop():
+        refused = gate()
+        if refused:
+            return refused
+        if body() is None:
+            return reply({"ok": False, "error": "json"}, 400)
+        service.stop_video()
+        return reply({"ok": True})
 
     @app.route("/api/music/job/cancel", methods=["POST"])
     def api_music_job_cancel():
