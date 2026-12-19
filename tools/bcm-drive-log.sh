@@ -5,6 +5,15 @@
 #   sudo bash /opt/bcm/tools/bcm-drive-log.sh            # do Ctrl+C
 #   sudo bash /opt/bcm/tools/bcm-drive-log.sh 45         # 45 minut
 #   sudo bash /opt/bcm/tools/bcm-drive-log.sh --pack     # spakuj ostatni zapis
+#   sudo bash /opt/bcm/tools/bcm-drive-log.sh --pack 3   # 3 ostatnie zapisy w jednej paczce
+#   sudo bash /opt/bcm/tools/bcm-drive-log.sh --mark     # znacznik w trwającym zapisie
+#
+# Tryb stały (usługa bcm-drive-log.service, instaluje ją apply-fixes.sh):
+#   --auto — startuje razem z BCM, bez terminala; każde uruchomienie i każde
+#   wybudzenie z uśpienia to nowy katalog; trzyma BCM_DRIVE_KEEP (domyślnie
+#   10) ostatnich zapisów i nie pisze, gdy na dysku zostaje < 300 MB.
+#   Nie pakuje przy wyłączaniu (szybki stop) — paczkę robi `--pack N`.
+#   Wyłączenie: sudo systemctl disable --now bcm-drive-log
 #
 # Najwygodniej w tle przed jazdą (przeżyje zamknięcie terminala):
 #   sudo systemd-run --unit bcm-drive-log --collect bash /opt/bcm/tools/bcm-drive-log.sh 60
@@ -32,8 +41,11 @@
 set -u
 
 INTERVAL=${BCM_DRIVE_INTERVAL:-10}
-BASE=/var/log/bcm-drive
+BASE=${BCM_DRIVE_BASE:-/var/log/bcm-drive}
 BCM_DIR=${BCM_DIR:-/opt/bcm}
+KEEP=${BCM_DRIVE_KEEP:-10}
+MIN_FREE_MB=300
+case "$KEEP" in ''|*[!0-9]*|0) KEEP=10;; esac
 
 if [ "$(id -u)" -ne 0 ]; then
     echo "Uruchom z sudo: sudo bash $0 $*"; exit 1
@@ -58,19 +70,61 @@ as_user() {
     fi
 }
 
-pack() {
-    local dir=$1 name out
-    name=$(basename "$dir")
-    out="$HOME_PW/bcm-drive-$name.tar.gz"
-    tar -C "$BASE" -czf "$out" "$name" 2>/dev/null
+# runs — run directories (names are timestamps, so sorted = oldest first).
+runs() { ls -1d "$BASE"/2*/ 2>/dev/null | sed 's:/$::'; }
+
+pack() {  # pack <katalog>... — one archive with the given runs
+    local names=() d out
+    for d in "$@"; do names+=("$(basename "$d")"); done
+    if [ "${#names[@]}" -eq 1 ]; then
+        out="$HOME_PW/bcm-drive-${names[0]}.tar.gz"
+    else
+        out="$HOME_PW/bcm-drive-${names[0]}--${names[-1]}.tar.gz"
+    fi
+    tar -C "$BASE" -czf "$out" "${names[@]}" 2>/dev/null
     [ -n "$USER_PW" ] && chown "$USER_PW" "$out" 2>/dev/null
     echo "Paczka do wysłania: $out ($(du -h "$out" | cut -f1))"
 }
 
 if [ "${1:-}" = "--pack" ]; then
-    last=$(ls -1d "$BASE"/*/ 2>/dev/null | tail -n1)
+    n=${2:-1}
+    case "$n" in ''|*[!0-9]*|0) echo "--pack [liczba ostatnich zapisów]"; exit 2;; esac
+    mapfile -t sel < <(runs | tail -n "$n")
+    [ "${#sel[@]}" -eq 0 ] && { echo "Brak zapisów w $BASE"; exit 1; }
+    pack "${sel[@]}"; exit 0
+fi
+
+if [ "${1:-}" = "--mark" ]; then
+    last=$(runs | tail -n1)
     [ -z "$last" ] && { echo "Brak zapisów w $BASE"; exit 1; }
-    pack "${last%/}"; exit 0
+    shift
+    note="$*"
+    echo "### ZNACZNIK $(date '+%F %T') ${note:0:200}" >> "$last/snap.log"
+    echo "znacznik $(date +%T) zapisany w $last"; exit 0
+fi
+
+AUTO=0
+if [ "${1:-}" = "--auto" ]; then
+    AUTO=1; shift
+fi
+
+# Auto mode: keep the newest KEEP-1 runs (this one makes KEEP) and leave
+# MIN_FREE_MB free — oldest runs go first; never writes into a full disk.
+prune() {
+    mkdir -p "$BASE"
+    mapfile -t old < <(runs)
+    local i excess=$(( ${#old[@]} - (KEEP - 1) ))
+    for (( i = 0; i < excess; i++ )); do rm -rf -- "${old[$i]}"; done
+    mapfile -t old < <(runs)
+    i=0
+    while [ "$(df -Pm "$BASE" | awk 'NR==2{print $4}')" -lt "$MIN_FREE_MB" ] && [ "$i" -lt "${#old[@]}" ]; do
+        rm -rf -- "${old[$i]}"; i=$((i + 1))
+    done
+    [ "$(df -Pm "$BASE" | awk 'NR==2{print $4}')" -ge "$MIN_FREE_MB" ]
+}
+if [ "$AUTO" -eq 1 ] && ! prune; then
+    echo "Za mało miejsca na dysku (< ${MIN_FREE_MB} MB) — rejestrator nie startuje."
+    exit 0
 fi
 
 MINUTES=${1:-0}
@@ -79,7 +133,11 @@ case "$MINUTES" in ''|*[!0-9]*) echo "Podaj liczbę minut (albo nic = do Ctrl+C)
 STAMP=$(date +%Y%m%d-%H%M%S)
 DIR="$BASE/$STAMP"
 mkdir -p "$DIR" && chmod 700 "$BASE" "$DIR"
-echo "Zapis do $DIR (co ${INTERVAL} s). Enter = znacznik, Ctrl+C = koniec."
+if [ "$AUTO" -eq 1 ]; then
+    echo "Zapis do $DIR (co ${INTERVAL} s, tryb stały). Znacznik: $0 --mark"
+else
+    echo "Zapis do $DIR (co ${INTERVAL} s). Enter = znacznik, Ctrl+C = koniec."
+fi
 
 # ── start.txt: stan na początku ───────────────────────────────────────────
 same() {  # same <zainstalowany> <z repo> — czy setup trzeba powtórzyć?
@@ -151,7 +209,9 @@ same() {  # same <zainstalowany> <z repo> — czy setup trzeba powtórzyć?
 PIDS=()
 follow() {  # follow <plik> <argumenty journalctl...>
     local out=$1; shift
-    journalctl -f -n 0 -o short-iso-precise --no-pager "$@" >> "$DIR/$out" 2>&1 &
+    # MockGPIO "pin configured" lines are DEBUG noise (~70 % of the BCM log).
+    journalctl -f -n 0 -o short-iso-precise --no-pager "$@" \
+        > >(grep --line-buffered -v 'MockGPIO pin' >> "$DIR/$out") 2>&1 &
     PIDS+=($!)
 }
 # Matches on DIFFERENT fields are AND-ed by journalctl, so each follower
@@ -192,6 +252,7 @@ snap() {
 ) &
 PIDS+=($!)
 
+RESTART=0
 finish() {
     trap - INT TERM EXIT
     kill "${PIDS[@]}" 2>/dev/null
@@ -200,16 +261,28 @@ finish() {
         echo "=== $(date '+%F %T') — koniec ==="
         as_user wpctl status --name 2>/dev/null | head -80
     } > "$DIR/end.txt" 2>&1
-    pack "$DIR"
+    # Auto mode: after a suspend start a fresh run (one drive = one folder);
+    # on stop no packing — shutdown must stay quick, `--pack N` packs later.
+    [ "$RESTART" -eq 1 ] && exec bash "$0" --auto
+    [ "$AUTO" -eq 0 ] && pack "$DIR"
     exit 0
 }
 trap finish INT TERM EXIT
 
 END=0
 [ "$MINUTES" -gt 0 ] && END=$(( $(date +%s) + MINUTES * 60 ))
+LAST=$(date +%s)
 while :; do
-    if [ "$END" -gt 0 ] && [ "$(date +%s)" -ge "$END" ]; then break; fi
-    if [ -t 0 ]; then
+    NOW=$(date +%s)
+    if [ "$END" -gt 0 ] && [ "$NOW" -ge "$END" ]; then break; fi
+    # The loop wakes every 5 s; a much longer gap = the box was suspended
+    # (ignition off). Auto mode closes this run and starts a new one.
+    if [ "$AUTO" -eq 1 ] && [ $(( NOW - LAST )) -gt 120 ]; then
+        echo "### WYBUDZENIE $(date '+%F %T') — przerwa $(( NOW - LAST )) s, nowy zapis" >> "$DIR/snap.log"
+        RESTART=1; break
+    fi
+    LAST=$NOW
+    if [ "$AUTO" -eq 0 ] && [ -t 0 ]; then
         if read -r -t 5 _; then
             echo "### ZNACZNIK $(date '+%F %T')" >> "$DIR/snap.log"
             echo "znacznik $(date +%T) zapisany"
