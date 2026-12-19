@@ -18,6 +18,9 @@ tył, a widoczne lico jest ostatnią, górną warstwą. Dlatego tylko rama druku
 z **podporami** (6.2). Pliki są już obrócone i ułożone do druku, niczego w nich nie zmieniasz.
 Do „pocięcia” (slicowania) używasz darmowej **UltiMaker Cura**.
 
+> **Gotowe G-code PETG (bez Cury):** wszystkie części oprócz wkładki 01A–01E są
+> w [`out/gcode_petg/`](out/gcode_petg/), nazwane jak pliki STL (opis w `CZYTAJ.txt` obok).
+>
 > **Drukarka używana?** Zacznij od [`PRZYGOTOWANIE_UZYWANEGO_ENDER3.md`](PRZYGOTOWANIE_UZYWANEGO_ENDER3.md)
 > (przegląd, reset ustawień do fabrycznych, kalibracja podajnika).
 >

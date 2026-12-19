@@ -11,8 +11,9 @@ Do sprawdzenia przed drukiem całego kompletu:
   T4_tuleja_pierscien         — 8-mm „plaster” tulei wkładki 01 (z żeberkami): wsuń w kieszeń
                                  DIN w aucie, sprawdź szerokość/wysokość i kanały języczków
 
-T1–T3 (rama, widoczne lico) leżą TYŁEM na stole, licem do góry — jak 03A/03B; T1 i T3
-potrzebują podpór „dotykających stołu” (półka szyby / tył półki). T4 leży czołem w dół.
+Próbki leżą na stole NAJWIĘKSZĄ płaską ścianą (wygląd lica nie ma tu znaczenia, liczy się
+stabilność na stole i brak podpór): T1 na lewym boku, T2 na wierzchu, T3 na spodzie,
+T4 czołem w dół. Gotowe G-code (PLA, Ender-3): out/gcode_pla_probki/.
 
 Geometria jest wycinana z brył z parts.py (te same parametry co komplet), więc wynik
 próbki = wynik pełnej części. Użycie (z katalogu cad/headunit_mount, w venv):
@@ -37,10 +38,18 @@ OUT = HERE / "out" / "testy_pasowania"
 BIG = 1000.0
 
 
-def _flat(part, face_down: bool = True):
-    """Wyśrodkowane na stole: ``face_down`` — licem / czołem (-Y) w dół (jak wkładka 01),
-    inaczej tyłem (+Y) w dół, lico do góry (jak rama dzielona 03A/03B)."""
-    posed = Rot(90, 0, 0) * part if face_down else Rot(-90, 0, 0) * part
+# ułożenie na stole (obrót z pozycji złożenia): największa płaska ściana w dół, bez podpór
+POSES = {
+    "T1": Rot(0, -90, 0),   # lewy bok ramy (-X) na stole
+    "T2": Rot(180, 0, 0),   # wierzch ramy (+Z) na stole
+    "T3": Rot(0, 0, 0),     # spód półki (z = 0) na stole
+    "T4": Rot(90, 0, 0),    # czoło tulei (-Y) na stole
+}
+
+
+def _flat(part, rot=POSES["T4"]):
+    """Obrót ``rot`` i wyśrodkowanie na stole (z = 0)."""
+    posed = rot * part
     bb = posed.bounding_box()
     return Location((-(bb.min.X + bb.max.X) / 2, -(bb.min.Y + bb.max.Y) / 2, -bb.min.Z)) * posed
 
@@ -66,7 +75,7 @@ def samples(p: Params = DEFAULT) -> dict:
 def main() -> int:
     OUT.mkdir(parents=True, exist_ok=True)
     for name, part in samples().items():
-        posed = _flat(part, face_down=name.startswith("T4"))   # T1–T3: lico do góry
+        posed = _flat(part, POSES[name[:2]])
         bb = posed.bounding_box()
         path = OUT / f"{name}.stl"
         export_stl(posed, path, tolerance=0.05, angular_tolerance=0.2)

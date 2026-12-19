@@ -17,11 +17,15 @@ druk każdej części, po przymiarkę w aucie. Nie musisz czytać poradnika PETG
 
 **Rama (03A/03B) leży na stole tyłem, licem do góry**: ślady stołu (wgniecenia w macie,
 nierówności) trafiają na niewidoczny tył, a widoczne lico jest ostatnią, górną warstwą.
-Dlatego rama drukuje się z **podporami** (tylko ona i próbki T1/T3; rozdział 6).
+Dlatego rama drukuje się z **podporami** (tylko ona; rozdział 6).
 
 > Czasy i gramy pochodzą z próbnego pocięcia tych plików w PrusaSlicerze z ustawieniami
 > z rozdziału 6 (przyspieszenia fabryczne Ender-3). Cura pokaże własne liczby, zwykle
 > podobne (±20 %). Wierz Curze.
+
+> **Gotowe G-code (bez Cury):** próbki pasowania T1–T4 i test pierwszej warstwy T0 są
+> w [`out/gcode_pla_probki/`](out/gcode_pla_probki/): skopiuj na kartę i `Print from TF`.
+> Zacznij od `T0_test_pierwszej_warstwy` (8 min).
 
 **Spis:** 1. Zanim zaczniesz · 2. Co kupić · 3. PLA · 4. Filament do drukarki · 5. Cura ·
 6. Profil „PLA przymiarka” · 7. Kolejność wydruków · 8. Jeden wydruk krok po kroku ·
@@ -148,7 +152,7 @@ saszetką silica gel i wszystko będzie dobrze.
 | `Enable Retraction` | ✔, `Retraction Distance` **5** mm, `Retraction Speed` **45** mm/s | Bowden w Ender-3. Z Hop niepotrzebny (PLA nie ciągnie nitek jak PETG). |
 | `Enable Print Cooling` | ✔, `Fan Speed` **100 %** | PLA lubi mocne chłodzenie: ostre krawędzie, ładne nawisy 45°. |
 | `Initial Fan Speed` | **0 %**, `Regular Fan Speed at Layer` **3** | |
-| `Generate Support` | **✘ wyłączone**, **✔ tylko dla ramy 03A/03B** (i próbek T1, T3) | Reszta części jest zaprojektowana do druku bez podpór. Ustawienia podpór ramy: tabela niżej. |
+| `Generate Support` | **✘ wyłączone**, **✔ tylko dla ramy 03A/03B** | Reszta części jest zaprojektowana do druku bez podpór. Ustawienia podpór ramy: tabela niżej. |
 | `Enable Bridge Settings` | ✔ | |
 | `Build Plate Adhesion Type` | **Brim**, `Brim Width` wg tabeli w rozdziale 7 | |
 | `Brim Only on Outside` | ✔ | |
@@ -175,7 +179,7 @@ na bokach ramy, ale wymiary i pasowania są te same, a na przymiarkę to nie ma 
 
 Pozostałe pola bez zmian (`Wall Line Count` 3, brim, chłodzenie, retrakcja).
 
-### 6.2 Podpory: tylko rama 03A/03B (i próbki T1, T3)
+### 6.2 Podpory: tylko rama 03A/03B
 
 Rama leży tyłem na stole, więc kilka miejsc wewnątrz (półka pod szybą, tylna ściana półki
 pod panelem, rant okna od środka, wypust jaskółczego ogona) zaczyna się „w powietrzu”.
