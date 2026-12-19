@@ -11,6 +11,10 @@ Do sprawdzenia przed drukiem całego kompletu:
   T4_tuleja_pierscien         — 8-mm „plaster” tulei wkładki 01 (z żeberkami): wsuń w kieszeń
                                  DIN w aucie, sprawdź szerokość/wysokość i kanały języczków
 
+Próbki leżą na stole NAJWIĘKSZĄ płaską ścianą (wygląd lica nie ma tu znaczenia, liczy się
+stabilność na stole i brak podpór): T1 na lewym boku, T2 na wierzchu, T3 na spodzie,
+T4 czołem w dół. Gotowe G-code (PLA, Ender-3): out/gcode_pla_probki/.
+
 Geometria jest wycinana z brył z parts.py (te same parametry co komplet), więc wynik
 próbki = wynik pełnej części. Użycie (z katalogu cad/headunit_mount, w venv):
     python testy_pasowania.py          # -> out/testy_pasowania/*.stl
@@ -34,16 +38,26 @@ OUT = HERE / "out" / "testy_pasowania"
 BIG = 1000.0
 
 
-def _flat(part, face_down: bool = True):
-    """Licem / czołem (-Y) w dół na stół, wyśrodkowane (jak print_pose części 01–05)."""
-    posed = Rot(90, 0, 0) * part if face_down else part
+# ułożenie na stole (obrót z pozycji złożenia): największa płaska ściana w dół, bez podpór
+POSES = {
+    "T1": Rot(0, -90, 0),   # lewy bok ramy (-X) na stole
+    "T2": Rot(180, 0, 0),   # wierzch ramy (+Z) na stole
+    "T3": Rot(0, 0, 0),     # spód półki (z = 0) na stole
+    "T4": Rot(90, 0, 0),    # czoło tulei (-Y) na stole
+}
+
+
+def _flat(part, rot=POSES["T4"]):
+    """Obrót ``rot`` i wyśrodkowanie na stole (z = 0)."""
+    posed = rot * part
     bb = posed.bounding_box()
     return Location((-(bb.min.X + bb.max.X) / 2, -(bb.min.Y + bb.max.Y) / 2, -bb.min.Z)) * posed
 
 
 def samples(p: Params = DEFAULT) -> dict:
     """Próbki w pozycji złożenia (nazwa pliku -> bryła)."""
-    frame = P.build_frame_whole(p)
+    # rama jak w komplecie Ender-3: bez górnej półki (osobna listwa 03C), z gniazdami na jej ogony
+    frame = P.build_frame_tabless(p)
     insert = P.build_insert(p)
     W2 = p.frame_w / 2 + p.sand_allow + 1.0
     H = p.frame_h + p.sand_allow + 1.0
@@ -61,7 +75,7 @@ def samples(p: Params = DEFAULT) -> dict:
 def main() -> int:
     OUT.mkdir(parents=True, exist_ok=True)
     for name, part in samples().items():
-        posed = _flat(part)
+        posed = _flat(part, POSES[name[:2]])
         bb = posed.bounding_box()
         path = OUT / f"{name}.stl"
         export_stl(posed, path, tolerance=0.05, angular_tolerance=0.2)

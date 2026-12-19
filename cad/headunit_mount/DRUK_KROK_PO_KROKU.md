@@ -5,14 +5,22 @@ Ten poradnik prowadzi od rozpakowanego filamentu do gotowych części, zakładaj
 [README → „Druk — Creality Ender-3, Cura, PETG”](README.md#druk--creality-ender-3-cura-petg);
 tutaj jest to samo, tylko z wyjaśnieniem każdego kroku.
 
-**W skrócie:** drukujesz 14 plików z [`out/druk_ender3/`](out/druk_ender3/) w 12 osobnych
-wydrukach, z filamentu **PETG 1,75 mm**. Komplet to ok. **800 g** filamentu i ok. **73 godzin**
-pracy drukarki, ale pocięty na krótkie wydruki: wkładka 01 w 5 częściach, pokrywa 05 w 3,
-rama 03 w 2. Wkładka i pokrywa drukują się **po maks. ~6½ h**, połówki ramy w profilu
-gładkim po ~12 h (z warstwą 0,2 mm ~7 h, patrz 6.1). Pliki są już obrócone i ułożone
-do druku, niczego w nich nie zmieniasz. Do „pocięcia” (slicowania) używasz darmowej
-**UltiMaker Cura**.
+**W skrócie:** drukujesz 15 plików z [`out/druk_ender3/`](out/druk_ender3/) w 13 osobnych
+wydrukach, z filamentu **PETG 1,75 mm**, ok. **700–780 g**. Pocięte na krótkie wydruki:
+wkładka 01 w 5 częściach, pokrywa 05 w 3, rama 03 w 2 połówki + listwa górna. Dwa profile:
 
+- **„PETG obudowa”** (warstwa 0,2 mm): ok. **63 h**, każdy wydruk **≤ ~7 h**,
+- **„PETG szybki”** (warstwa 0,28 mm, rozdział 6.1): ok. **42 h**, prawie każdy wydruk
+  **3–4½ h**, najdłuższe połówki ramy ok. **5 h 20 min**.
+
+**Rama (03A/03B) leży na stole tyłem, licem do góry**: ślady stołu trafiają na niewidoczny
+tył, a widoczne lico jest ostatnią, górną warstwą. Dlatego tylko rama drukuje się
+z **podporami** (6.2). Pliki są już obrócone i ułożone do druku, niczego w nich nie zmieniasz.
+Do „pocięcia” (slicowania) używasz darmowej **UltiMaker Cura**.
+
+> **Gotowe G-code PETG (bez Cury):** wszystkie części oprócz wkładki 01A–01E są
+> w [`out/gcode_petg/`](out/gcode_petg/), nazwane jak pliki STL (opis w `CZYTAJ.txt` obok).
+>
 > **Drukarka używana?** Zacznij od [`PRZYGOTOWANIE_UZYWANEGO_ENDER3.md`](PRZYGOTOWANIE_UZYWANEGO_ENDER3.md)
 > (przegląd, reset ustawień do fabrycznych, kalibracja podajnika).
 >
@@ -157,7 +165,7 @@ najmniej 220 × 220 mm i wszystkie pliki się w nim mieszczą.
 | `Fan Speed` | **40 %** | PETG lubi mało chłodzenia; 100 % osłabia sklejenie warstw. |
 | `Initial Fan Speed` | **0 %** | Pierwsze warstwy bez wiatraka (lepiej się kleją). |
 | `Regular Fan Speed at Layer` | **4** | Od 4. warstwy wiatrak na 40 %. |
-| `Generate Support` | **✘ wyłączone** | Części są zaprojektowane do druku **bez podpór**. |
+| `Generate Support` | **✘ wyłączone**, **✔ tylko rama 03A/03B** (6.2) | Reszta części jest zaprojektowana do druku **bez podpór**. |
 | `Enable Bridge Settings` | ✔ | Ładniejsze krótkie „mosty” nad otworami. |
 | `Build Plate Adhesion Type` | **Brim** | |
 | `Brim Width` | wg tabeli w rozdziale 8 (3–8 mm) | Zmieniasz przy każdym wydruku. |
@@ -174,28 +182,46 @@ i 30 % drukują się do ~8 h. Wkładka w kieszeni pracuje na ściskanie i nie ma
 **20 %**: każda część wychodzi wtedy w ~5½–6½ h. 01E drukuj w zwykłym profilu (wtopka M4
 rozpórki siedzi w pełnych 6 obrysach).
 
-### 6.1 Profil „PETG rama gładka” (tylko wydruki 10 i 11: rama 03A / 03B)
+### 6.1 Profil „PETG szybki” (wydruki 3–5 h)
 
-Rama 03 to jedyna część widoczna w aucie. Drukuje się **licem do stołu**, więc lico
-(przód) nie ma warstw: wychodzi z fakturą stołu (rozdział 7). Warstwy są widoczne tylko na
-**bokach, górze i dole ramy** (krawędzie zewnętrzne). Ten profil robi je możliwie drobne,
-a resztę załatwia szlif (rozdział 11.4).
+Wczytaj `PETG obudowa`, zmień poniższe pola i zapisz jako **nowy** profil `PETG szybki`.
+Grubsza warstwa jest trochę bardziej widoczna na bokach, wymiary i pasowania się nie
+zmieniają. 4 obrysy (1,6 mm) wystarczają też pod wtopki.
 
-1. Wybierz profil **PETG obudowa**, zmień poniższe pola i zapisz jako nowy profil
-   `PETG rama gładka` (tak samo jak w kroku 4 wyżej).
+| Ustawienie | „PETG obudowa” | **„PETG szybki”** |
+|---|---|---|
+| `Layer Height` | 0.2 mm | **0.28** mm |
+| `Wall Line Count` | 6 (wkładka 01A–01D: 4) | **4** (wszystkie części) |
+| `Top Layers` / `Bottom Layers` | 5 / 5 | **3** / **3** |
+| `Infill Density` | 30 % (01A–01D: 20 %) | **15 %** (wydruk nr 1 nadal **100 %**) |
+| `Print Speed` | 45 mm/s | **50** mm/s (wypełnienie może iść 60) |
+| `Outer Wall Speed` | 45 mm/s | **40** mm/s |
+
+Temperatury, chłodzenie, retrakcja i brim bez zmian.
+
+### 6.2 Podpory: tylko rama 03A/03B
+
+Rama leży tyłem na stole, więc kilka miejsc wewnątrz (półka pod szybą, tylna ściana półki
+pod panelem, rant okna od środka, wypust jaskółczego ogona) zaczyna się „w powietrzu”.
+Cura postawi pod nimi podpory **od stołu**; wszystkie są w środku ramy, na niewidocznych
+powierzchniach. Przy wydrukach ramy ustaw:
 
 | Ustawienie w Curze | Wartość | Dlaczego |
 |---|---|---|
-| `Layer Height` | **0.12** mm | Drobniejsze warstwy = płytsze prążki, mniej szlifowania. 0,12 to wielokrotność 0,04 mm (pełny krok silnika osi Z w Ender-3), więc warstwy są równe. Druk trwa ok. 1,6× dłużej: **~12 h na połówkę**. Jeśli wydruk ma się zamknąć w ~7 h: **0.2** mm + `Wall Line Count` **4** (więcej szlifowania prążków; 0.16 mm to ~8½ h). |
-| `Initial Layer Height` | **0.28** mm | Bez zmian (pierwsza warstwa = lico na stole). |
-| `Outer Wall Speed` | **25** mm/s | Wolna ściana zewnętrzna = równiejsza, bez falowania. |
-| `Z Seam Alignment` | **User Specified** | Szew (miejsce, gdzie każda warstwa zaczyna obrys, widoczny jako rząd kropek) w jednym, wybranym miejscu… |
-| `Z Seam Position` | **Back** | …z tyłu stołu. W plikach 03A/03B z tyłu stołu leży **dół ramy** (krawędź z otworem pod wkręt nośnika), niewidoczny z fotela. |
-| `Enable Ironing` | **✘ wyłączone** | Prasowanie wygładza tylko górne powierzchnie wydruku, a górą przy druku jest **tył ramy** (schowany w desce). Nic by nie dało, a wydłuża druk. |
+| `Generate Support` | **✔** | |
+| `Support Structure` | **Normal** | |
+| `Support Placement` | **Touching Buildplate** | Podpory tylko od stołu, nie na samej ramie. |
+| `Support Overhang Angle` | **60°** | Skosy 45° drukują się bez podpór. |
+| `Support Pattern` | **Zig Zag** | Odrywa się jednym pasem. |
+| `Support Density` | **15 %** | |
+| `Support Z Distance` | **0.24** mm (przy warstwie 0,28: **0.28**) | PETG mocno klei się sam do siebie: większa szczelina = łatwiejsze odrywanie. |
+| `Support Interface` | **✘** | |
 
-2. Po `Slice` w **Preview** sprawdź szew: przełącz `Color scheme` na `Line Type` i obejrzyj
-   ramę od tyłu stołu — rząd kropek/zgrubień ma być na krawędzi dolnej ramy (tej z otworem),
-   nie na boku ani na górze.
+Ramę drukuj z **4 obrysami** i **20 %** wypełnienia także w profilu „PETG obudowa”
+(rama nie przenosi dużych sił, a 6 obrysów + podpory to ~7½ h). Po wydruku odłam podpory
+szczypcami, resztki zeskrob nożykiem; jeśli w **otworach na wtopki** w tylnej ścianie
+półki został słupek podpory, wypchnij go wiertłem Ø3. Podpory pod rantem okna usuń
+dokładnie (szyba z pianką ma dochodzić do rantu).
 
 ---
 
@@ -214,21 +240,9 @@ wyrwać kawałek szkła.
 chropowatą, którą da się zdjąć i wygiąć. To **nie jest PEI** (PEI to cienka powłoka na
 stalowej, sprężystej blasze; w Ender-3 dochodzi dopiero w nowszych modelach).
 
-**Jak wyjdzie lico ramy na tej macie:** bez warstw, ale z drobną, równą, matową fakturą
-(odbicie powierzchni maty). Wygląda jak fabryczny plastik z fakturą i jest równe na całym
-licu. Nie da się z tej maty dostać lustrzanej gładkości.
-
-**Opcja: szyba na gładkie, błyszczące lico.** Szyba hartowana do Ender-3 (235 × 235 mm,
-kilkadziesiąt zł) kładzie się na macie albo zamiast niej i trzyma 4 biurowymi klipsami
-do papieru (z przodu i z tyłu stołu, poza polem druku). Lico wyjdzie wtedy gładkie jak
-szkło. Uwagi:
-- szyba ma ok. 4 mm: po założeniu **wypoziomuj stół od nowa** (10.2); jeśli pokrętła
-  nie dają rady, podnieś krańcówkę osi Z o grubość szyby,
-- PETG na szybie: **zawsze klej w sztyfcie jako separator** (tabela wyżej), zdejmuj po
-  ostygnięciu,
-- **nie musisz jej kupować**, jeśli ramę będziesz malować (11.4): złącze połówek 03A/03B
-  wypada na licu i i tak trzeba je zaszpachlować, więc lico dostaje podkład i farbę,
-  które przykryją fakturę maty.
+**Mata z wgnieceniami** (np. dysza wtopiła się przy złym poziomowaniu): przesuń model
+w Curze na gładki fragment albo wymień matę (ok. 30–50 zł). Lico ramy i tak drukuje się
+na górze, więc nierówności maty trafiają tylko na niewidoczny tył.
 
 ---
 
@@ -239,26 +253,25 @@ Potem wkładka 01 (5 części), bo od niej zależy, czy całość pasuje do kies
 (przymiarka po wydruku nr 6, po sklejeniu). Jeśli najpierw drukowałeś próbny komplet z PLA
 ([`DRUK_PLA_PRZYMIARKA.md`](DRUK_PLA_PRZYMIARKA.md)), przymiarkę masz już za sobą.
 
-| Nr | Pliki z `out/druk_ender3/` | Szt. | `Brim Width` | `Infill Density` | Czas (ok.) | Filament (ok.) |
-|---|---|---|---|---|---|---|
-| **1** | `02L_lapacz_lewy`, `02P_lapacz_prawy`, `04_tulejka` | 1 + 1 + **4** | 3 mm | **100 %** | ~1 h | ~7 g |
-| **2** | `01A_wkladka_czolo` (4 obrysy) | 1 | 5 mm | 20 % | ~5 h 40 min | ~63 g |
-| **3** | `01B_wkladka_kolnierz` (4 obrysy) | 1 | 5 mm | 20 % | ~6 h 20 min | ~70 g |
-| **4** | `01C_wkladka_tuleja_przod` (4 obrysy) | 1 | 5 mm | 20 % | ~6 h 25 min | ~77 g |
-| **5** | `01D_wkladka_lapacze` (4 obrysy) | 1 | 5 mm | 20 % | ~5 h 50 min | ~64 g |
-| **6** | `01E_wkladka_tyl` | 1 | 5 mm | 30 % | ~4 h | ~46 g |
-| **7** | `05A_pokrywa_lewa` | 1 | 4 mm | 30 % | ~5 h 30 min | ~68 g |
-| **8** | `05B_pokrywa_srodek` | 1 | 4 mm | 30 % | ~5 h 40 min | ~73 g |
-| **9** | `05C_pokrywa_prawa` | 1 | 4 mm | 30 % | ~5 h | ~60 g |
-| **10** | `03B_rama_prawa` (profil **PETG rama gładka**, 6.1) | 1 | 8 mm | 30 % | ~12 h 40 min | ~94 g |
-| **11** | `03A_rama_lewa` (profil **PETG rama gładka**, 6.1) | 1 | 8 mm | 30 % | ~11 h 50 min | ~88 g |
-| **12** | `06_nosnik_paska` | 1 | 5 mm | 30 % | ~3 h 30 min | ~44 g |
-| | **Razem** | | | | **~73 h** | **~800 g** |
+| Nr | Pliki z `out/druk_ender3/` | Szt. | `Brim Width` | Obrysy / infill („PETG obudowa”) | Czas „PETG obudowa” | Czas „PETG szybki” | Filament (ok.) |
+|---|---|---|---|---|---|---|---|
+| **1** | `02L_lapacz_lewy`, `02P_lapacz_prawy`, `04_tulejka` | 1 + 1 + **4** | 3 mm | 6 / **100 %** | ~1 h | ~50 min | ~7 g |
+| **2** | `01A_wkladka_czolo` | 1 | 5 mm | 4 / 20 % | ~5 h 40 min | ~3 h 40 min | ~60 g |
+| **3** | `01B_wkladka_kolnierz` | 1 | 5 mm | 4 / 20 % | ~6 h 25 min | ~4 h 10 min | ~68 g |
+| **4** | `01C_wkladka_tuleja_przod` | 1 | 5 mm | 4 / 20 % | ~6 h 25 min | ~4 h 20 min | ~75 g |
+| **5** | `01D_wkladka_lapacze` | 1 | 5 mm | 4 / 20 % | ~5 h 50 min | ~4 h | ~62 g |
+| **6** | `01E_wkladka_tyl` | 1 | 5 mm | 6 / 30 % | ~3 h 50 min | ~2 h 50 min | ~44 g |
+| **7** | `05A_pokrywa_lewa` | 1 | 4 mm | 6 / 30 % | ~5 h 30 min | ~3 h 10 min | ~65 g |
+| **8** | `05B_pokrywa_srodek` | 1 | 4 mm | 6 / 30 % | ~5 h 40 min | ~3 h 15 min | ~70 g |
+| **9** | `05C_pokrywa_prawa` | 1 | 4 mm | 6 / 30 % | ~5 h | ~2 h 50 min | ~57 g |
+| **10** | `03A_rama_lewa` (tyłem w dół, **podpory** 6.2) | 1 | 8 mm | 4 / 20 % | ~6 h 40 min | ~5 h 5 min | ~93 g |
+| **11** | `03B_rama_prawa` (tyłem w dół, **podpory** 6.2) | 1 | 8 mm | 4 / 20 % | **~7 h** | **~5 h 20 min** | ~97 g |
+| **12** | `03C_listwa_gorna` (płasko, po przekątnej) | 1 | 5 mm | 6 / 30 % | ~40 min | ~30 min | ~8 g |
+| **13** | `06_nosnik_paska` | 1 | 5 mm | 6 / 30 % | ~3 h 30 min | ~2 h 15 min | ~44 g |
+| | **Razem** | | | | **~63 h** | **~42 h** | **~700–780 g** |
 
-Czasy ramy (10 i 11) są dla warstwy 0,12 mm z profilu 6.1. Z warstwą 0,2 mm i 4 obrysami
-każda połówka to ~7 h (więcej szlifowania). Rama ma w plikach **0,4 mm zapasu na szlif** na
-bokach i u góry (rozdział 11.4); jeśli nie zamierzasz szlifować, nic się nie stanie, rama
-będzie po prostu o 0,8 mm szersza i 0,4 mm wyższa.
+Połówki ramy są najdłuższe; krócej się nie da bez cięcia ramy na więcej części, a to
+osłabiłoby jej cienkie boki. Rama jest **na wymiar** (bez zapasu na szlif).
 
 **Zanim wydrukujesz duże części (nr 2–12):** sprawdź listę pomiarów
 [README → „Lista pomiarów”](README.md#lista-pomiarów--zmierz-w-paramspy). Jeśli zmieniasz
@@ -278,13 +291,14 @@ starą wersję.
    Potem `Ctrl+R` (`Arrange All Models`) rozłoży wszystko równo na stole.
 4. **Sprawdź kolor części:** żółta = OK. **Szara w paski** = część wystaje poza pole druku
    (najczęściej zła drukarka wybrana w Curze albo za szeroki brim).
-5. Wybierz profil **PETG obudowa** (przy ramie 03A/03B: **PETG rama gładka**, 6.1), ustaw
+5. Wybierz profil **PETG obudowa** albo **PETG szybki** (6.1); przy ramie 03A/03B włącz
+   podpory (6.2) i 4 obrysy / 20 %. Ustaw
    `Brim Width` (i przy wydruku nr 1 `Infill Density` 100 %) wg tabeli z rozdziału 8.
 6. Kliknij **Slice** (prawy dolny róg). Po chwili Cura pokaże **czas druku i gramy
    filamentu**.
 7. Zakładka **Preview** (u góry): suwakiem po prawej przejdź przez warstwy. Sprawdź, że:
    - na pierwszej warstwie jest brim dookoła części,
-   - nie ma podpór (niebieskich struktur),
+   - podpory (niebieskie) są **tylko** przy ramie 03A/03B,
    - nic nie wisi w powietrzu.
 8. **Zapisz G-code na kartę:** włóż kartę microSD do komputera → przycisk
    `Save to Removable Drive` (albo `Save to Disk` i skopiuj plik na kartę). Nazwa pliku:
@@ -363,7 +377,7 @@ Przerwanie i ponowny start to normalna rzecz, nie porażka. Lepiej stracić 5 mi
 | 1 (02, 04) | Nakrętka M4 wchodzi w sześciokątne gniazdo łapacza, śruba M4 przechodzi przez piastę. Tulejki 04 mają ok. **11,85 mm** długości. |
 | 2–6 (01A–01E) | Złóż części **na sucho** czołem 01A w dół: pióro każdej części wchodzi we wpust następnej z lekkim oporem, styki bez szczeliny, śruba M4 łapacza przechodzi od czoła do obudowy w 01D. Za ciasno → przeszlifuj pióro z zewnątrz papierem 240 albo zeskrob „stopę słonia” z krawędzi wpustu. Po sklejeniu (11.3) suwmiarką: tuleja ok. **181,0 × 54,0 mm** (na żeberkach 182,0 / 55,2). **Przymierz 01 w kieszeni auta** (bez wtopek i łapaczy). Szynę 05A przymierz w gnieździe w czole 01A dopiero po wtopieniu wtopki w szynę (11.2): ma zjechać z lekkim oporem. |
 | 7–9 (05A–05C) | Złóż je **na sucho** (bez kleju) na płaskim stole: wpusty mają wejść z lekkim oporem. Za ciasno → przeszlifuj boki wpustów papierem 240. |
-| 10 + 11 (03A, 03B) | Złóż połówki na sucho: złącze jaskółczy ogon wsuwa się pionowo. Łącznie rama ma ok. **266,7 mm** szerokości i **174,4 mm** wysokości (z zapasem 0,4 mm na szlif; po szlifie ok. 265,9 × 174,0). |
+| 10–12 (03A, 03B, 03C) | Usuń podpory (6.2). Złóż połówki na sucho: złącze jaskółczy ogon wsuwa się pionowo. Rama ma ok. **265,9 mm** szerokości i **174,0 mm** wysokości. Wsuń listwę 03C z góry: ogony mają wejść w gniazda obu połówek z lekkim oporem (za ciasno → przeszlifuj boki ogonów papierem 240). |
 | 12 (06) | Prosty (nie wygięty w łuk), otwory na wkręty od spodu są drożne. |
 
 **Otwory za ciasne?** To normalne w druku 3D (otwory wychodzą zwykle o 0,1–0,2 mm mniejsze).
@@ -392,71 +406,23 @@ Daje mocny gwint metalowy w części z PETG. Gdzie są wtopki i jakie:
 2. Klej: **cyjanoakryl w żelu** (szybki) albo **epoksyd 5-min** (więcej czasu na ułożenie).
 3. Złóż **na płaskim stole** (np. na szybie), dociśnij, sprawdź, że płyta/rama leży płasko.
 4. Odczekaj według instrukcji kleju (pełna wytrzymałość zwykle po 24 h).
-5. Rama 03A + 03B: dodatkowo wkręt 3×10 od dołu (i opcjonalnie 3×4 od góry).
+5. Rama 03A + 03B: dodatkowo wkręt 3×10 od dołu (i opcjonalnie 3×4 od góry). **Listwa 03C**
+   (górna półka nad pokrywą): jej 4 „ogony” wsuń **z góry** w gniazda w tylnej krawędzi
+   górnej ścianki obu połówek. Trzymają ją 3 wkręty M3 z góry (te same, którymi rama
+   jest przykręcona do pokrywy); kropla CA na ogonach opcjonalnie.
 6. Wkładka 01A–01E: klej po kolei (01A + 01B, potem + 01C, + 01D, + 01E), **czołem 01A w
    dół** na płaskim stole; po każdej części sprawdź kątownikiem, że tuleja stoi prosto.
    Klej na czoło pióra i na pełne powierzchnie styku (01A/01B to prawie pełny przekrój).
 7. Pokrywa 05A + 05B + 05C: wpusty dociskaj prostopadle do płyty, wszystko na raz albo po
    kolei od lewej.
 
-### 11.4 Gładkie krawędzie ramy: szlif, podkład, malowanie
+### 11.4 Wykończenie ramy (opcjonalnie)
 
-Na samym druku warstwy na bokach ramy zawsze będzie trochę czuć pod palcem, nawet przy
-0,12 mm. Żeby były niewyczuwalne, trzeba je zeszlifować i przykryć podkładem. Dlatego
-pliki 03A/03B mają **0,4 mm zapasu** na zewnętrznych krawędziach (boki i góra ramy; lico
-leży na stole i nie ma warstw, dół ramy jest niewidoczny). Okno ekranu, otwór panelu,
-pokrętło, otwory i pasowania mają wymiar nominalny, ich **nie szlifujesz**.
-
-**Ważne o PETG:** szlifuje się trudniej niż PLA, bo się **mechaci** (zostają włoski)
-i **bieleje** w miejscu szlifu, szczególnie czarny. Dlatego: szlifuj **na mokro**, lekkim
-dociskiem, i planuj **malowanie** na końcu. Szlif bez malowania da jaśniejsze, matowe
-przetarcia.
-
-**Kup (market budowlany albo sklep z lakierami samochodowymi):**
-
-| Co | Po co |
-|---|---|
-| Papier wodny **180, 240, 400, 800** | Szlif na mokro (od grubego do drobnego). |
-| Twardy klocek do szlifowania (albo kawałek płaskiej deseczki) | Krawędź zostaje prosta, nie robią się „fale”. |
-| Szpachlówka wykończeniowa (akrylowa w tubce albo samochodowa 2K) | Szczelina złącza 03A/03B na licu i bokach. |
-| Podkład do tworzyw sztucznych (spray, „promotor przyczepności”) | Farba trzyma się PETG. |
-| **Podkład wypełniający** (spray, akrylowy, „filler”) | Wypełnia resztki prążków i rysy po papierze. |
-| Farba w sprayu: **czarny mat albo satyna** (akrylowa, do plastików/wnętrz auta) | Kolor końcowy; opcjonalnie lakier bezbarwny mat. |
-| Taśma malarska | Maskowanie otworów. |
-
-**Kolejno:**
-
-1. **Najpierw sklej połówki** (11.3) i odczekaj 24 h. Szlifujesz i malujesz ramę już
-   w całości.
-2. **Złącze 03A/03B:** szczelinę na licu i bokach wypełnij szpachlówką (z lekkim
-   nadmiarem), wysusz wg opakowania, zeszlifuj na płasko papierem 240 na klocku.
-3. **Boki i góra (zapas 0,4 mm):** papier **180** na klocku, na mokro (miska wody, papier
-   często płucz), ruchem wzdłuż krawędzi. Szlifuj, aż **znikną prążki warstw**. Kontroluj
-   suwmiarką: nie schodź poniżej ok. **265,9 mm** szerokości i **174,0 mm** wysokości (to
-   wymiar nominalny; zapas jest właśnie na to). Potem **240**, potem **400**, zawsze na mokro.
-4. **Fazka lica** (skośna krawędź dookoła przodu): ręcznie papierem 240 → 400, bez klocka,
-   tylko wygładzić, żeby nie zmienić jej kształtu.
-5. **Lico:** tylko zmatowić papierem **400** na mokro (faktura maty zostaje, podkład ją
-   przykryje). Na licu z szyby: też tylko zmatowić, inaczej farba odpadnie.
-6. **Włoski (mechacenie):** zbierz je papierem 400 na mokro, przy lekkim docisku;
-   pojedyncze odstające włókna obetnij ostrym nożykiem. Opłucz, wysusz, odtłuść **IPA**.
-7. **Maskowanie** taśmą malarską: boki otworu na panel przycisków (luz tylko 0,3 mm,
-   farba mogłaby go zablokować), wycięcie pokrętła, gniazda USB-C, rowek i wpusty pod
-   pokrywę, całe wnętrze ramy od tyłu. Malujesz tylko **lico, boki, górę i dół**.
-8. **Podkład do tworzyw:** 1 cienka warstwa, wg puszki (zwykle 10–15 min schnięcia).
-9. **Podkład wypełniający:** 2–3 cienkie warstwy co ok. 10 min, z odległości ok. 25 cm.
-   Po wyschnięciu (wg puszki, zwykle kilka godzin) szlif na mokro **400**. Jeśli widać
-   jeszcze prążek albo rysę: punktowo podkład i znów 400. Na koniec całość **800** na mokro.
-   **Nie przeszlifuj się do plastiku** na krawędziach; jeśli się stanie, punktowo podkład.
-10. **Farba:** 2–3 cienkie warstwy co 10 min (grube warstwy spływają i robią zacieki),
-    w ciepłym pomieszczeniu bez kurzu. Opcjonalnie lakier bezbarwny mat po ok. 1 h.
-11. Zdejmij taśmę, gdy farba jest jeszcze lekko świeża (równa krawędź). Odczekaj **24 h**
-    przed montażem ekranu, a ok. **tydzień**, zanim farba osiągnie pełną twardość (nie
-    zarysuj jej przy montażu w aucie).
-
-**Jeśli wolisz bez szlifu:** rama działa bez zmian, zapas 0,4 mm niczemu nie przeszkadza
-(dookoła ramy nic nie pasuje „na styk”). Plik bez zapasu: w katalogu `cad/headunit_mount`
-uruchom `python build.py --set sand_allow=0` i drukuj nowe `out/druk_ender3/03A…`/`03B…`.
+Rama nie wymaga obróbki: lico drukuje się na górze (bez śladów stołu), boki mają zwykłe
+prążki warstw. Szczelinę złącza 03A/03B na licu możesz zostawić albo wypełnić szpachlówką
+i pomalować całą ramę (podkład do tworzyw + czarny mat w sprayu, otwory i pasowania
+zamaskuj taśmą). Jeśli kiedyś zechcesz ramę szlifować do gładkości, wygeneruj ją z zapasem
+0,4 mm na bokach i u góry: `python build.py --set sand_allow=0.4`.
 
 Dalej: montaż wg [README → „Montaż w aucie”](README.md#montaż-w-aucie).
 
@@ -474,8 +440,7 @@ Dalej: montaż wg [README → „Montaż w aucie”](README.md#montaż-w-aucie).
 | Warstwy przesunięte w bok („schodek”) | Luźny pasek, dysza zahaczyła o wydruk | Napnij paski (4.1), sprawdź Z Hop |
 | Dziury w ściankach, cienkie linie (niedoekstruzja) | Zapchana dysza, ślizgający się podajnik, mokry filament | Wyczyść dyszę; obejrzyj ramię podajnika (w starszych Ender-3 plastikowe ramię często pęka — wymiana na metalowe jest tania i prosta) |
 | Rozlana pierwsza warstwa („stopa słonia”), złącza za ciasne | Dysza za nisko | Poziomowanie luźniej; po druku zfazuj krawędź gratownikiem |
-| Przy szlifie PETG się mechaci, robi się biały | Tak ma PETG; za mocny docisk, szlif na sucho | Szlif na mokro, lekko; włoski papierem 400 albo nożykiem; biel przykryje podkład i farba (11.4) |
-| Szew (rząd kropek) wypadł na boku ramy | Inne ustawienie szwu | Profil **PETG rama gładka** (6.1): `Z Seam Position` = `Back` |
+| Podpory ramy nie chcą się oderwać | PETG skleja się z podporą | `Support Z Distance` większy (0.28–0.32), podpory odginaj szczypcami w poprzek |
 | PETG wyrwał kawałek szyby | Brak kleju-separatora | Klej w sztyfcie przed każdym drukiem, zdejmuj po ostygnięciu |
 | Drukarka zatrzymuje się w połowie | Karta SD, długa nazwa pliku | Krótka nazwa (`05A.gcode`), inna karta |
 

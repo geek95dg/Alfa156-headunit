@@ -26,7 +26,8 @@ na podglądach (żółte etykiety) i w [`out/LISTA_CZESCI.txt`](out/LISTA_CZESCI
 | 01A–01E | Wkładka dzielona (**Ender-3**, krótkie wydruki) | `druk_ender3/01A_wkladka_czolo` … `01E_wkladka_tyl` | 1 × 5 | Wkładka 01 pocięta w poprzek tulei (y = −17, 0, 28, 56) na 5 niskich „plastrów” (21–32 mm wysokości na stole): **01A** czoło z gniazdami szyn, **01B** kołnierz z uszami, **01C** przód tulei, **01D** obudowy łapaczy, **01E** tył z tuleją rozpórki. Na styku pióro (wewnętrzna połowa ścianki, 4 mm) wchodzi we wpust następnej części, sklejane. Każda ~3¼–5⅓ h w PLA zamiast ~19 h (PETG: ~29 h) w całości |
 | **02** | Łapacz (L + P) | `02L_lapacz_lewy`, `02P_lapacz_prawy` | 1 + 1 | Łapacze typu „dog-ear”: ramię z piastą (nakrętka samokontrująca DIN 985 — jej opór obraca ramię) na śrubie M4×65 od czoła 01. Śruba w prawo → ramię obraca się z tulei **na zewnątrz** za krawędź ścianki kieszeni (35 mm w głąb), potem dociąga kołnierz 01 do ramki. L/P = strona patrząc z przodu (to ta sama bryła, lewy obrócony o 180°) |
 | **03** | Rama | `03_rama` | 1 | Rama: rant nad czarną ramką szyby, kieszeń szyby, pasek z otworem na panel, wycięcie Ø42 na pokrętło, półka pod panelem z kanałem na wtyk USB-C (otwartym do przodu), górna ścianka wysunięta do tyłu nad pokrywę 05 (3 wkręty M3) |
-| 03A + 03B | Rama dzielona (**Ender-3**) | `druk_ender3/03A_rama_lewa`, `03B_rama_prawa` | 1 + 1 | Rama 03 w dwóch połówkach, cięcie blisko środka (x = −8, jaskółcze ogony u dołu i u góry): **03A = lewa** (131 mm), **03B = prawa** (141 mm) patrząc z przodu — na stół 220 × 220, każda ~5 h w PLA |
+| 03A + 03B | Rama dzielona (**Ender-3**) | `druk_ender3/03A_rama_lewa`, `03B_rama_prawa` | 1 + 1 | Rama 03 w dwóch połówkach, cięcie blisko środka (x = −8, jaskółcze ogony u dołu i u góry): **03A = lewa** (131 mm), **03B = prawa** (141 mm) patrząc z przodu — na stół 220 × 220, drukowane **tyłem w dół, licem do góry** (z podporami wewnątrz), każda ~4–6 h w PLA |
+| 03C | Listwa górna (**Ender-3**) | `druk_ender3/03C_listwa_gorna` | 1 | Górna półka ramy dzielonej (nad pasem pokrywy, otwory na 3 wkręty M3 z góry) jako osobny płaski wydruk: 4 jaskółcze ogony wsuwane z góry w gniazda obu połówek |
 | **04** | Tulejka dystansowa ekranu | `04_tulejka` | **4** | Tulejka M2.5 (słupek ekranu ↔ pokrywa 05), dł. `spacer_len` = **11.85 mm** |
 | **05** | Pokrywa tylna z szynami | `05_pokrywa` | 1 | Tył ramy (wkładany w ramę 03): **szyny T**, fasolki M2.5 na słupki ekranu, 2 okna na tuleje nośnika 06, otwór kablowy, okna na kable USB-C, żebra, tuleje odbojników (gumowe nóżki na czoło daszka), pogrubiony górny pas z 3 wtopkami M3 |
 | **06** | Nośnik paska | `06_nosnik_paska` | 1 | **Nośnik paska (panelu przycisków)**: płyta 251 × 24 × 5 mm za uchwytem 175, 2 tuleje Ø13 z gniazdami nakrętek M4 (rozstaw 80), stopki z 2 otworami Ø2.5 pod wkręty 3.0×16 do tworzyw od spodu (bez wtopek), wycięcie na kabel odbiornika. Uchwyt przykręcasz do 06 **poza ramą**, panel nasuwasz **z góry**, całość wsuwasz w ramę 03 **od przodu** i przykręcasz **od spodu** |
@@ -44,9 +45,9 @@ ramie odchylić się od pokrywy (środek ciężkości ramy jest przed pokrywą).
 
 Główne wymiary (domyślne parametry):
 
-- rama **265.94 × 174.03 mm** (wydruk: +0.4 mm zapasu na szlif na bokach i u góry,
-  `sand_allow`, patrz DRUK_KROK_PO_KROKU.md, rozdział 11.4), głębokość 33.5 mm (+9 mm półki
-  górnej do tyłu); front ramy
+- rama **265.94 × 174.03 mm** (na wymiar; opcjonalny zapas na szlif: `--set sand_allow=0.4`),
+  głębokość 33.5 mm (+9 mm półki górnej do tyłu; w ramie dzielonej to osobna listwa 03C);
+  front ramy
   **68 mm przed licem otworu** (o 13 mm dalej niż wcześniej: cała Część 2 musi zjechać po
   szynach z góry **przed daszkiem** ramki, który wystaje 20 mm przed lico),
 - dół ramy i tulei = dno kieszeni (z = 0), ekran idzie w górę i zasłania 3 zegary; pod
@@ -312,9 +313,9 @@ skierowany do tyłu.
 > Poniżej skrót ustawień dla PETG.
 
 **Drukuj pliki z `out/druk_ender3/`** — to komplet pod stół **220 × 220**, w którym **żaden
-wydruk nie trwa dłużej niż ~5 h 20 min w PLA (~6½ h w PETG przy 4 obrysach)**: wkładka 01 jest
-pocięta na 5 części **01A–01E**, rama 03 na połówki **03A + 03B**, pokrywa 05 na **05A + 05B +
-05C**, a nośnik 06 (251 mm) leży **po przekątnej** (obrócony o 45° już w pliku STL — Cura
+wydruk nie trwa dłużej niż ~4 h 15 min w PLA i ~5 h 20 min w PETG w profilach „szybkich”
+(warstwa 0,28; ~6 h / ~7 h przy 0,2)**: wkładka 01 jest pocięta na 5 części **01A–01E**, rama 03
+na połówki **03A + 03B** + listwę górną **03C**, pokrywa 05 na **05A + 05B + 05C**, a nośnik 06 (251 mm) leży **po przekątnej** (obrócony o 45° już w pliku STL — Cura
 zachowuje ten obrót; nie klikaj „ułóż na stole”/„lay flat”). Pełne `out/01_wkladka_din.stl`,
 `out/03_rama.stl` i `out/05_pokrywa.stl` są dla drukarki ze stołem ≥ 270 mm (`params.py`:
 `bed_x/bed_y`).
@@ -339,7 +340,7 @@ Wspólne dla PETG (dysza 0.4):
 | Prędkość | 40–50 mm/s, pierwsza warstwa 20 mm/s | |
 | Retrakcja (Bowden) | 5–6 mm, 25–35 mm/s; Z-hop 0.2 mm | mniej nitek („pajęczyn”) |
 | Kompensacja „stopy słonia” (Initial Layer Horizontal Expansion) | −0.15 mm | lico ramy i pasowania szyn |
-| Podpory | **wyłączone** (nawisy ≤ 45°, krótkie mostki); włącz „Enable Bridge Settings” | |
+| Podpory | **wyłączone**, oprócz ramy 03A/03B: **Touching Buildplate**, kąt 60°, Zig Zag 15 % (rama leży tyłem, licem do góry; podpory tylko wewnątrz) | włącz „Enable Bridge Settings” |
 | Stół | szyba: **cienka warstwa kleju w sztyfcie** (PETG przykleja się do czystego szkła tak mocno, że potrafi je wyszczerbić); mata BuildTak/PEI: bez kleju, odczekaj do ostygnięcia | |
 
 Poziomowanie: Ender-3 nie ma czujnika — **wypoziomuj stół na ciepło** (75 °C) kartką papieru
@@ -348,7 +349,8 @@ lekko spłaszczona, ale nie „rozmazana” (za blisko = dysza zbiera materiał 
 
 | Nr | Plik w `out/druk_ender3/` | Ułożenie (STL już tak ustawiony) | Brim | Uwagi |
 |---|---|---|---|---|
-| **03A + 03B** | `03A_rama_lewa` (131 × 174) + `03B_rama_prawa` (141 × 174) | licem w dół | **5–8 mm** | każda połówka osobno (razem się nie zmieszczą) |
+| **03A + 03B** | `03A_rama_lewa` (131 × 174) + `03B_rama_prawa` (141 × 174) | **tyłem w dół, lico do góry** (ślady stołu na niewidocznym tyle) | **8 mm** | każda połówka osobno; **podpory od stołu** (półka szyby, tył półki pod panelem, rant okna), 4 obrysy / 20 % |
+| **03C** | `03C_listwa_gorna` (261 × 12.5, gr. 2.5) | płasko, po przekątnej | 5 mm | górna półka ramy dzielonej (nad pokrywą), ~40 min |
 | **05A–05C** | `05A_pokrywa_lewa` (85 × 169), `05B_pokrywa_srodek` (109 × 169), `05C_pokrywa_prawa` (79 × 169) | stroną wewnętrzną w dół (szyny i żebra do góry) | 4 mm | szyny mają fazy 45° — bez podpór; drukuj po jednej (05A albo 05C możesz razem z drobnicą) |
 | **01A–01E** | `01A_wkladka_czolo` … `01E_wkladka_tyl` (192 × 55–66, wys. 21–32) | stroną bliżej czoła w dół (pióro do góry) | 5 mm | uszy dolne (01B) skos 45°, sufit wpustu faza 45°, okna łapaczy i kanały obrotu to mostki ≤ 25 mm — bez podpór |
 | 02L, 02P | łapacze ×2 | płasko, przodem ramienia w dół | 3 mm | **100 % wypełnienia** (ramię pracuje na zginanie) |
@@ -356,10 +358,17 @@ lekko spłaszczona, ale nie „rozmazana” (za blisko = dysza zbiera materiał 
 | 06 | `06_nosnik_paska` | **stojąco**, spodem na stole, **po przekątnej** (45°) | 5 mm | 251 × 11.4 mm, wys. 24 — wysoka i wąska: brim obowiązkowo, prędkość 30–40 mm/s |
 
 Szacunek z PrusaSlicera (ustawienia jak wyżej, przyspieszenia fabryczne Ender-3; Cura pokaże
-podobne): komplet ok. **0,8 kg PETG** i ok. **67 h** (wszystko warstwą 0.2 mm), ale w 12 wydrukach po maks. ~8 h (01B)
-przy 6 obrysach i 30 % — z **4 obrysami i 20 %** dla 01A–01D najdłuższy wydruk to ~6½ h.
-W PLA (3 obrysy, 15 %) komplet to ok. **0,6 kg** i **~48 h**, najdłuższy wydruk ~5 h 20 min
-(tabela w [`DRUK_PLA_PRZYMIARKA.md`](DRUK_PLA_PRZYMIARKA.md)).
+podobne), 13 wydruków:
+
+| Profil | Komplet | Najdłuższy wydruk | Reszta |
+|---|---|---|---|
+| PETG 0.2 mm (01A–01D i rama: 4 obrysy / 20 %) | ~63 h, ~0,78 kg | ~7 h (03B z podporami) | ≤ 6½ h |
+| PETG szybki 0.28 mm (4 obrysy / 15 %) | ~42 h, ~0,7 kg | ~5 h 20 min (03B) | ≤ 4 h 20 min |
+| PLA 0.2 mm (3 obrysy / 15 %) | ~50 h, ~0,6 kg | ~6 h (03B) | ≤ 5 h 20 min |
+| PLA szybki 0.28 mm (3 obrysy / 10 %) | ~34 h, ~0,6 kg | ~4 h 15 min (03B) | ≤ 3 h 25 min |
+
+Profile i tabele: [`DRUK_KROK_PO_KROKU.md`](DRUK_KROK_PO_KROKU.md) (PETG),
+[`DRUK_PLA_PRZYMIARKA.md`](DRUK_PLA_PRZYMIARKA.md) (PLA).
 
 **PETG w aucie:** mięknie od ok. 75–80 °C. W kieszeni DIN (cień, za ramką) to wystarcza;
 rama 03 stoi licem do kabiny, więc latem używaj osłony przeciwsłonecznej na szybę. Jeśli
@@ -375,6 +384,14 @@ górnej ścianki (4 mm); posmaruj złącze klejem (**cyjanoakryl w żelu** albo 
 PETG klei się słabo, przetrzyj styki papierem ściernym 240 i alkoholem), wsuń i wkręć wkręt
 **3×10 od dołu** (otwór Ø2.5 × 11 mm) oraz opcjonalnie **3×4 od góry** (otwór 3.5 mm —
 dłuższy wszedłby we wnękę ekranu). Podgląd: `out/preview/21_rama_dzielona.png`.
+
+**Rama dzielona leży tyłem na stole (lico do góry)**, żeby nierówności stołu nie odbiły się
+na licu. Wystająca 9 mm do tyłu górna półka (pod wkręty M3 z góry) uniosłaby wtedy całą
+ramę nad stół, więc w ramie dzielonej to osobna **listwa 03C** (261 × 9 × 2.5 mm): 4 jaskółcze
+ogony (`tab_tongue_xs` = ±40, ±110) wsuwa się **z góry** w gniazda w tylnej krawędzi górnej
+ścianki obu połówek (luz `tab_fit` 0.15 mm), więc listwa spina połówki także u góry.
+Dociskają ją te same 3 wkręty M3 z góry we wtopki w pasie pokrywy. Rama w całości
+(`out/03_rama`, duży stół) ma półkę jak dawniej i drukuje się licem w dół.
 
 **Pokrywa dzielona 05A + 05B + 05C:** cięcia przy x = ±51.5 mm (między szyną a oknem tulei
 uchwytu, po obu stronach). Na każdym cięciu część lewa ma 3 wpusty „jaskółczy ogon” w płycie
@@ -417,8 +434,8 @@ Jeśli masz inne wtopki — zmień `lock_insert_d`, `insert_m3_d` w `params.py`.
 
 ## Czy to się da wydrukować?
 
-Tak — **każda część to osobna bryła do druku bez podpór**, a pliki są już ustawione na
-stół. Komplet `out/druk_ender3/` mieści się na **Ender-3 (220 × 220 × 250)** z podanym
+Tak — **każda część to osobna bryła**, bez podpór oprócz połówek ramy 03A/03B (leżą tyłem
+na stole, podpory od stołu tylko wewnątrz ramy), a pliki są już ustawione na stół. Komplet `out/druk_ender3/` mieści się na **Ender-3 (220 × 220 × 250)** z podanym
 brimem (sprawdzają to testy `test_ender3_set_fits_220_bed`,
 `test_split_frame_halves_fit_with_real_brim`, `test_split_cover_*`, `test_split_insert_*`); pełne części z `out/`
 — na stole ≥ 270 × 205 (`test_parts_fit_printer_bed_in_print_pose`):
@@ -427,11 +444,12 @@ brimem (sprawdzają to testy `test_ender3_set_fits_220_bed`,
 |---|---|---|---|---|---|---|
 | 01A–01E | `01A_wkladka_czolo` … `01E_wkladka_tyl` | 1 × 5 | stroną bliżej czoła w dół | 192 × 54…66, wys. 21–32 | 5 mm | tak |
 | 02L, 02P | `02L_lapacz_lewy`, `02P_lapacz_prawy` | 1 + 1 | płasko, przodem ramienia w dół | 23.3 × 12.6, wys. 14 | 3 mm | tak |
-| 03A + 03B | `03A_rama_lewa` + `03B_rama_prawa` | 1 + 1 | licem w dół | 131 × 174 i 141 × 174, wys. 42.5 | 8 mm | tak |
+| 03A + 03B | `03A_rama_lewa` + `03B_rama_prawa` | 1 + 1 | tyłem w dół, lico do góry (podpory) | 131 × 174 i 141 × 174, wys. 33.5 | 8 mm | tak |
+| 03C | `03C_listwa_gorna` | 1 | płasko, po przekątnej | 261 × 12.5, wys. 2.5 | 5 mm | tak |
 | 04 | `04_tulejka` | 4 | pionowo | Ø6, wys. 11.85 | — | tak (lub kupne 12 mm) |
 | 05A–05C | `05A_pokrywa_lewa`, `05B_pokrywa_srodek`, `05C_pokrywa_prawa` | 1 + 1 + 1 | stroną wewnętrzną w dół | 85 / 109 / 79 × 168.6, wys. 16.5 | 4 mm | tak |
 | 06 | `06_nosnik_paska` | 1 | stojąco, po przekątnej (45°) | 251 × 11.4 → na stole 186 × 186, wys. 24 | 5 mm | tak |
-| 01 / 03 / 05 | `out/01_wkladka_din`, `out/03_rama`, `out/05_pokrywa` (w całości) | — | — | 265.9 × 174 / 260.4 × 168.6 | — | **nie** — tylko stół ≥ 270 mm (rama w całości: `--set sand_allow=0`, z zapasem 266.7 + brim się nie zmieści) |
+| 01 / 03 / 05 | `out/01_wkladka_din`, `out/03_rama`, `out/05_pokrywa` (w całości) | — | — | 265.9 × 174 / 260.4 × 168.6 | — | **nie** — tylko stół ≥ 270 mm |
 
 Na jednym stole razem: łapacze 02 + tulejki 04 + 05A albo 05C; reszta osobno (krótkie wydruki
 to właśnie po jednej części).
@@ -477,7 +495,8 @@ po zamknięciu pokrywy 05 do wtyków ekranu nie ma dostępu.
    Potem przeciągnij kable (HDMI lub taśma FPC, USB dotyk, zasilanie ekranu, USB-C ładowania
    panelu) przez przelot 01 — z tyłu/dołem tulei (góra kieszeni jest zabudowana).
 7. Ekran: pianka 1 mm (pasek ~3 mm) na wewnętrzny rant ramy 03, szyba od tyłu do kieszeni 03.
-   (Rama dzielona: najpierw sklej 03A + 03B i wkręć wkręt 3×10 od dołu, opcjonalnie 3×4 od góry.
+   (Rama dzielona: najpierw sklej 03A + 03B i wkręć wkręt 3×10 od dołu, opcjonalnie 3×4 od góry;
+   listwę 03C wsuń z góry w gniazda połówek po założeniu pokrywy i przykręć 3 wkrętami M3.
    Pokrywę 05A + 05B + 05C i wkładkę 01A–01E skleja się jeszcze przed montażem, patrz „Druk”.)
 8. Na płytce ekranu: adapter HDMI kątowy (w płaszczyźnie ekranu) albo taśma FPC, kable
    USB-C kątowe. Podłącz kable wychodzące z 01.
@@ -546,7 +565,7 @@ po zamknięciu pokrywy 05 do wtyków ekranu nie ma dostępu.
 - `DRUK_PLA_PRZYMIARKA.md` — próbny komplet z PLA: profil Cury, kolejność i czasy, co sprawdzić
   w aucie, jak nanieść poprawki,
 - `out/druk_ender3/` — **komplet STL do druku na Ender-3**, każdy wydruk ≤ ~5 h 20 min w PLA (wkładka
-  01A–01E, połówki ramy 03A/03B, pokrywa 05A–05C, nośnik po przekątnej) + STEP części dzielonych,
+  01A–01E, połówki ramy 03A/03B + listwa 03C, pokrywa 05A–05C, nośnik po przekątnej) + STEP części dzielonych,
 - `out/` — gotowe pliki `NN_*.stl/.step` (NN = numer części), `out/LISTA_CZESCI.txt`,
   `out/preview/` — podglądy (przód, przekroje, tył, izometrie,
   złożenie w kieszeni z makietą wg pomiarów, wkładka z łapaczami, przekrój łapaczy,

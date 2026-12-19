@@ -9,7 +9,8 @@ Części (numer = kolejność montażu, pliki w out/ zaczynają się od numeru �
                             na wkręty ramki, obudowy łapaczy, tuleja rozpórki tylnej)
   02   ``build_claw``     — łapacz „dog-ear” (x2: 02L lewy = 02P obrócony o 180 st. wokół osi Y)
   03   ``build_frame``    — rama: rant nad szybą, kieszeń szyby, pasek panelu
-                            (opcja dzielona: 03A lewa + 03B prawa, patrząc z przodu)
+                            (opcja dzielona: 03A lewa + 03B prawa, patrząc z przodu,
+                            + 03C listwa górna; drukowane tyłem na stole, licem do góry)
   04   ``build_spacer``   — tulejka dystansowa ekranu M2.5 (x4) słupek ekranu <-> pokrywa
   05   ``build_cover``    — pokrywa tylna ramy z szynami „T”, żebrami, odbojnikami
   06   ``build_carrier``  — nośnik paska (panelu przycisków): uchwyt 175 przykręcany POZA ramą,
@@ -65,10 +66,11 @@ WKLADKA_CZ = ("01A_wkladka_czolo", "01B_wkladka_kolnierz", "01C_wkladka_tuleja_p
               "01D_wkladka_lapacze", "01E_wkladka_tyl")
 RAMA_CZ = ("03A_rama_lewa", "03B_rama_prawa")
 RAMA_L, RAMA_P = RAMA_CZ
+LISTWA = "03C_listwa_gorna"   # górna półka ramy dzielonej jako osobny wydruk (patrz build_tab_strip)
 POKRYWA_CZ = ("05A_pokrywa_lewa", "05B_pokrywa_srodek", "05C_pokrywa_prawa")
 
 # Komplet do druku na Ender-3 (stół 220 x 220): zamiast pełnej wkładki, ramy i pokrywy ich części
-ENDER_SET = WKLADKA_CZ + (LAPACZ_L, LAPACZ_P) + RAMA_CZ + (TULEJKA,) + POKRYWA_CZ + (NOSNIK,)
+ENDER_SET = WKLADKA_CZ + (LAPACZ_L, LAPACZ_P) + RAMA_CZ + (LISTWA, TULEJKA) + POKRYWA_CZ + (NOSNIK,)
 
 # numer -> nazwa części (do tabel, podpisów na podglądach i LISTA_CZESCI.txt)
 PART_NUMBERS: dict[str, str] = {
@@ -95,7 +97,8 @@ for _n in WKLADKA_CZ:
 PARTS[WKLADKA_CZ[0]] = (1, "czołem w dół (pióro do góry)")
 PARTS[WKLADKA_CZ[-1]] = (1, "stroną bliżej czoła w dół (wpust na stole)")
 for _n in RAMA_CZ:
-    PARTS[_n] = (1, "licem w dół (rama dzielona)")
+    PARTS[_n] = (1, "TYŁEM w dół, lico do góry (rama dzielona; podpory od stołu)")
+PARTS[LISTWA] = (1, "płasko, spodem w dół (ogony do przodu)")
 for _n in POKRYWA_CZ:
     PARTS[_n] = (1, "stroną wewnętrzną w dół (pokrywa dzielona)")
 
@@ -108,6 +111,7 @@ _PIECE_TITLES = {
     "01E": " — część 5/5: tył z tuleją rozpórki",
     "03A": " — połówka lewa (patrząc z przodu)",
     "03B": " — połówka prawa (patrząc z przodu)",
+    "03C": " — listwa górna (nad pokrywą, wkręty M3 z góry)",
     "05A": " — część lewa (patrząc z przodu)",
     "05B": " — część środkowa",
     "05C": " — część prawa (patrząc z przodu)",
@@ -364,7 +368,9 @@ def usb_layout(p: Params) -> dict:
 # ----------------------------------------------------------------------
 # 03 — rama
 # ----------------------------------------------------------------------
-def build_frame_whole(p: Params = DEFAULT) -> Part:
+def build_frame_whole(p: Params = DEFAULT, tab: bool = True) -> Part:
+    """Rama w całości. ``tab=False``: bez górnej półki wystającej do tyłu (ta jest wtedy
+    osobną listwą 03C, :func:`build_tab_strip`) — tył ramy jest płaski i może leżeć na stole."""
     W, H = p.frame_w, p.frame_h
     y0, y1 = p.frame_y0, p.cover_back_y
     pw2 = p.pocket_w / 2
@@ -375,7 +381,7 @@ def build_frame_whole(p: Params = DEFAULT) -> Part:
     body = box(-W / 2 - sa, W / 2 + sa, y0, y1, -sb, H + sa)
     body = fillet(body.edges().filter_by(Axis.Y), p.corner_r + sa)
     front = body.faces().sort_by(Axis.Y)[0]
-    # leży na stole -> fazka, nie zaokrąglenie; powiększona o zapas, żeby płaszczyzna fazki
+    # fazka (rama w całości leży nią na stole); powiększona o zapas, żeby płaszczyzna fazki
     # była ta sama co bez zapasu (po szlifie boków fazka ma nominalne front_chamfer)
     body = chamfer(front.edges(), p.front_chamfer + sa)
     try:
@@ -386,7 +392,8 @@ def build_frame_whole(p: Params = DEFAULT) -> Part:
 
     top_in = p.glass_z1 + p.glass_clr
     # górna ścianka wystaje do tyłu nad pogrubiony pas pokrywy (wkręty M3 z góry)
-    body = body + box(-pw2, pw2, y1 - 0.5, y1 + p.top_tab_d, top_in, H)
+    if tab:
+        body = body + box(-pw2, pw2, y1 - 0.5, y1 + p.top_tab_d, top_in, H)
     cuts = [
         # wnętrze: kieszeń szyby + strefa panelu (otwarte od tyłu)
         box(-pw2, pw2, y0 + p.lip_t, y1 + 1, p.bar_z0, top_in),
@@ -462,15 +469,76 @@ def _check_cuts(xs: tuple, names: tuple, what: str) -> None:
         raise ValueError(f"{what}: podaj {len(names) - 1} cięcia rosnąco (są: {xs})")
 
 
+def _tab_tongues(p: Params, grow: float = 0.0) -> list[Part]:
+    """Jaskółcze ogony listwy 03C (pionowe graniastosłupy, w pozycji złożenia).
+
+    Nasada przy tylnej ścianie ramy (y = cover_back_y), koniec ``tab_tongue_l`` w głąb ramy —
+    szerszy, więc listwa wsunięta z góry nie odjedzie do tyłu. ``grow`` = luz gniazda.
+    Wysokość: od dna rowka pokrywy do wierzchu ramy (gniazdo przechodzi na wylot)."""
+    y1 = p.cover_back_y
+    r, t = p.tab_tongue_w[0] / 2 + grow, p.tab_tongue_w[1] / 2 + grow
+    tip = y1 - p.tab_tongue_l - grow
+    z0 = p.glass_z1 + p.glass_clr + p.groove_depth
+    out = []
+    for x in p.tab_tongue_xs:
+        pts = [(x - r, y1 + 0.5), (x - r, y1), (x - t, tip), (x + t, tip), (x + r, y1), (x + r, y1 + 0.5)]
+        out.append(prism_z(pts, z0 - (1.0 if grow else 0.0), p.frame_h + (1.0 if grow else 0.0)))
+    return out
+
+
+def check_tab_strip(p: Params) -> None:
+    """Ogony listwy 03C: w strefie rowka pokrywy (tam ścianka jest cienka i otwarta od dołu),
+    z dala od wkrętów M3 z góry i od cięć ramy."""
+    t = p.tab_tongue_w[1] / 2 + p.tab_fit
+    if p.cover_back_y - p.tab_tongue_l - p.tab_fit < p.cover_in_y - 0.2 + 0.2:
+        raise ValueError("tab_tongue_l: ogon listwy 03C wychodzi poza rowek pokrywy")
+    for x in p.tab_tongue_xs:
+        for sx in p.top_screw_xs:
+            if abs(x - sx) < t + p.screw_m3_clear / 2 + 2.0:
+                raise ValueError(f"ogon listwy 03C w x = {x:g} koliduje z wkrętem M3 w x = {sx:g}")
+        for cx in p.frame_split_xs:
+            if abs(x - cx) < t + 2.0:
+                raise ValueError(f"ogon listwy 03C w x = {x:g} na cięciu ramy x = {cx:g}")
+        if abs(x) + t > p.pocket_w / 2 - 2.0:
+            raise ValueError(f"ogon listwy 03C w x = {x:g} za blisko boku ramy")
+
+
+def build_tab_strip(p: Params = DEFAULT) -> Part:
+    """03C — listwa górna ramy dzielonej: to, co w ramie w całości jest górną ścianką
+    wystającą do tyłu nad pas pokrywy (z otworami na 3 wkręty M3), + jaskółcze ogony
+    wsuwane z góry w gniazda obu połówek. Pozycja złożenia; drukowana płasko."""
+    check_tab_strip(p)
+    pw2 = p.pocket_w / 2
+    y1 = p.cover_back_y
+    z0 = p.glass_z1 + p.glass_clr + p.groove_depth
+    strip = box(-pw2, pw2, y1 + p.tab_fit, y1 + p.top_tab_d, z0, p.frame_h)
+    for t in _tab_tongues(p):
+        strip = strip + t
+    for sx in p.top_screw_xs:
+        strip = strip - cyl_z(sx, p.top_screw_y, p.screw_m3_clear, z0 - 1, p.frame_h + 1)
+    return _single(strip)
+
+
+def build_frame_tabless(p: Params = DEFAULT) -> Part:
+    """Rama w całości bez górnej półki, z gniazdami na ogony listwy 03C (przed cięciem na
+    03A/03B; też źródło próbek pasowania T1–T3)."""
+    check_tab_strip(p)
+    body = build_frame_whole(p, tab=False)
+    for t in _tab_tongues(p, grow=p.tab_fit):
+        body = body - t
+    return _single(body)
+
+
 def build_frame(p: Params = DEFAULT) -> list[Part]:
     """Rama: jedna bryła albo (split_frame=True) części RAMA_CZ od lewej (patrząc z przodu).
 
     Na każdym cięciu: jaskółczy ogon u dołu (półka pod panelem) i u góry (nad szybą),
     z części lewej w prawą (luz 0.15 mm na stronę), oraz otwór na wkręt 3x10 od dołu
-    (i opcjonalny 3x4 od góry) przez wypust — sklejane."""
-    whole = build_frame_whole(p)
+    (i opcjonalny 3x4 od góry) przez wypust — sklejane. Górna półka jest wtedy osobną
+    listwą 03C (gniazda na jej ogony w obu częściach), żeby części leżały tyłem na stole."""
     if not p.split_frame:
-        return [whole]
+        return [build_frame_whole(p)]
+    whole = build_frame_tabless(p)
     xs = tuple(p.frame_split_xs)
     _check_cuts(xs, RAMA_CZ, "frame_split_xs")
     big = 1000
@@ -1120,6 +1188,7 @@ def build_all(p: Params = DEFAULT) -> dict[str, Part]:
         parts[RAMA] = frames[0]
     else:
         parts.update(zip(RAMA_CZ, frames))
+        parts[LISTWA] = build_tab_strip(p)
     parts[TULEJKA] = build_spacer(p, *p.standoffs()[0])
     if p.split_cover:
         parts.update(zip(POKRYWA_CZ, build_cover_split(p)))
@@ -1133,12 +1202,15 @@ def print_pose(name: str, part: Part) -> Part:
     """Ustawienie do druku: płaska powierzchnia na stole (z=0), środek w (0,0).
 
     ``name`` to nazwa pliku z numerem (np. ``P.RAMA``) — po numerze wybierane jest ułożenie:
-    - 01 wkładka, 02 łapacze, 03 rama, 04 tulejka, 05 pokrywa: licem/powierzchnią wewnętrzną
-      (-Y) w dół (łapacz leży płasko przodem ramienia na stole),
-    - 06 nośnik paska: stojąco, spodem (stopki z otworami pod wkręty) na stole — jak w złożeniu.
+    - 01 wkładka, 02 łapacze, 03 rama w całości, 04 tulejka, 05 pokrywa: licem/powierzchnią
+      wewnętrzną (-Y) w dół (łapacz leży płasko przodem ramienia na stole),
+    - 03A/03B rama dzielona: TYŁEM (+Y) w dół, lico do góry — na licu nie odbije się stół,
+    - 03C listwa i 06 nośnik paska: jak w złożeniu, spodem na stole (nośnik stojąco).
     """
-    if part_number(name) == "06":
+    if part_number(name) == "06" or name == LISTWA:
         posed = part
+    elif name in RAMA_CZ:
+        posed = Rot(-90, 0, 0) * part  # +Y -> -Z (tył na stole)
     else:
         posed = Rot(90, 0, 0) * part   # -Y -> -Z
     bb = posed.bounding_box()
