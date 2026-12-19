@@ -702,8 +702,10 @@ def load_settings(cfg: Any) -> dict:
 #: Files of the phone page (src/dashboard/web/pilot/); anything else is 404.
 PAGE_FILES = ("pilot.js", "pilot.css", "music.js")
 #: The page loads only its own files and talks only to this server.
+#: img-src also allows jw.org's CDN: posters of the "▶ Wideo" tab (URLs
+#: only ever come from the server's own jw.org catalogue, jw_video.py).
 PAGE_CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; "
-            "connect-src 'self'; img-src 'self' data:; base-uri 'none'; "
+            "connect-src 'self'; img-src 'self' data: https://*.jw-cdn.org; base-uri 'none'; "
             "form-action 'none'; frame-ancestors 'self'")
 
 

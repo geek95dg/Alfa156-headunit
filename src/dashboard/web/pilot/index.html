@@ -102,6 +102,7 @@
             <button data-sub="lib" class="active">♪ Biblioteka</button>
             <button data-sub="usb">＋ Pendrive</button>
             <button data-sub="jw">＋ jw.org</button>
+            <button data-sub="vid">▶ Wideo</button>
           </nav>
 
           <div id="job" class="job" hidden>
@@ -171,6 +172,19 @@
               <ul id="jw-list" class="list"></ul>
             </div>
             <p id="jw-msg" class="msg"></p>
+          </div>
+
+          <!-- Wideo jw.org: katalog z oficjalnego API, odtwarzanie na ekranie
+               BCM obok Android Auto (components/jw_video.js). -->
+          <div data-subpanel="vid" class="pane" hidden>
+            <div class="crumbs" id="vid-crumbs"></div>
+            <div id="vid-now" class="job" hidden>
+              <div id="vid-now-text"></div>
+              <button id="vid-stop" class="link">Zatrzymaj wideo</button>
+            </div>
+            <ul id="vid-cats" class="list"></ul>
+            <div id="vid-grid" class="vid-grid"></div>
+            <p id="vid-msg" class="msg"></p>
           </div>
         </div>
 

@@ -64,6 +64,8 @@
         not_found: "Nie znaleziono.",
         bad_pub: "Zły kod publikacji (małe litery i cyfry, np. sjjm).",
         bad_lang: "Zły kod języka (np. P = polski, E = angielski).",
+        bad_key: "Nieznana kategoria wideo.",
+        bad_response: "jw.org odpowiedziało czymś nieczytelnym — spróbuj później.",
         player: "Odtwarzacz BCM nie wystartował (mpv).",
         unpaired: "Telefon nie jest sparowany.",
         disabled: "Muzyka jest wyłączona w konfiguracji BCM (music.enabled).",
@@ -419,12 +421,92 @@
         poll();
     }
 
+    // ── Wideo jw.org ───────────────────────────────────────────────────
+    // Stos kategorii (okruszki): [{key, name}], "" = lista startowa.
+    let vidStack = [{ key: "", name: "Wideo jw.org" }];
+
+    function dur(s) {
+        if (typeof s !== "number" || !(s > 0)) return "";
+        const h = Math.floor(s / 3600);
+        const m = Math.floor((s % 3600) / 60);
+        return h ? `${h} h ${m} min` : `${Math.max(1, m)} min`;
+    }
+
+    function vidNow(now) {
+        $("#vid-now").hidden = !now;
+        if (now) $("#vid-now-text").textContent = `Na ekranie BCM: ${now.title}`;
+    }
+
+    async function loadVid(depth) {
+        vidStack = vidStack.slice(0, depth + 1);
+        const cat = vidStack[vidStack.length - 1];
+        const box = $("#vid-crumbs");
+        box.textContent = "";
+        vidStack.forEach((c, i) => {
+            const b = el("button", "", c.name);
+            b.addEventListener("click", () => loadVid(i));
+            box.appendChild(b);
+        });
+        $("#vid-msg").textContent = "Pobieram listę z jw.org…";
+        $("#vid-cats").textContent = "";
+        $("#vid-grid").textContent = "";
+        let r;
+        try { r = await api().get(`/api/music/jwvideo?cat=${encodeURIComponent(cat.key)}`); } catch (e) {
+            $("#vid-msg").textContent = "Brak połączenia z BCM."; return;
+        }
+        if (vidStack[vidStack.length - 1] !== cat) return;      // clicked on meanwhile
+        if (r.status !== 200) { $("#vid-msg").textContent = err(r.out); return; }
+        vidNow(r.out.now);
+        r.out.subcategories.forEach((c) => {
+            const li = el("li", "dir");
+            const name = el("span", "name", c.name);
+            name.addEventListener("click", () => {
+                vidStack.push({ key: c.key, name: c.name });
+                loadVid(vidStack.length - 1);
+            });
+            li.appendChild(name);
+            $("#vid-cats").appendChild(li);
+        });
+        r.out.videos.forEach((v) => {
+            const card = el("button", "vid-card");
+            const pic = el("div", "vid-pic");
+            if (v.poster) {
+                const img = el("img");
+                img.alt = "";
+                img.loading = "lazy";
+                img.referrerPolicy = "no-referrer";
+                img.src = v.poster;           // jw.org CDN only (server + CSP)
+                pic.appendChild(img);
+            }
+            const d = dur(v.duration);
+            if (d) pic.appendChild(el("span", "vid-dur", d));
+            card.append(pic, el("span", "vid-title", v.title));
+            card.addEventListener("click", () => playVid(cat.key, v));
+            $("#vid-grid").appendChild(card);
+        });
+        $("#vid-msg").textContent = (!r.out.subcategories.length && !r.out.videos.length)
+            ? "Pusto w tej kategorii." : "";
+    }
+
+    async function playVid(cat, v) {
+        $("#vid-msg").textContent = "Włączam na ekranie BCM…";
+        const r = await api().post("/api/music/jwvideo/play", { cat, id: v.id });
+        if (r.status === 200) {
+            vidNow(r.out.video);
+            $("#vid-msg").textContent = api().kiosk ? ""
+                : "Gra na ekranie BCM, obok Android Auto.";
+        } else {
+            $("#vid-msg").textContent = err(r.out);
+        }
+    }
+
     // ── Zakładki ───────────────────────────────────────────────────────
     function showSub(name) {
         $$(".subtabs button").forEach((b) => b.classList.toggle("active", b.dataset.sub === name));
         $$("[data-subpanel]").forEach((p) => { p.hidden = p.dataset.subpanel !== name; });
         if (name === "jw" && !$("#jw-pub").options.length) loadPresets();
         if (name === "usb" && !usbId) scanUsb();
+        if (name === "vid" && !$("#vid-crumbs").childNodes.length) loadVid(0);
     }
 
     function bind() {
@@ -452,6 +534,10 @@
             const boxes = $$("#jw-list input");
             const all = boxes.every((c) => c.checked);
             boxes.forEach((c) => { c.checked = !all; });
+        });
+        $("#vid-stop").addEventListener("click", async () => {
+            await api().post("/api/music/jwvideo/stop", {});
+            vidNow(null);
         });
         $("#job-cancel").addEventListener("click", () => api().post("/api/music/job/cancel", {}));
         // Tap on the progress bar: jump there (whole seconds, "seekto:N").

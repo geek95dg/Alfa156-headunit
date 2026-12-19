@@ -553,6 +553,33 @@ class TestMusicRoutes:
         assert r.status_code == 404
         assert c.get("/api/music/queue", **KIOSK).get_json() == {"ok": True, "queue": None}
 
+    def test_jw_video_play_and_stop(self, music_app):
+        from src.multimedia import jw_video as jv
+        from tests.test_jw_video import _cat, _media
+        svc = music_app.viewer._music
+        svc.video = jv.JwVideo(fetch=lambda url: _cat(media=[_media(1)]))
+        c = music_app.client
+        out = c.get("/api/music/jwvideo?cat=LatestVideos", **KIOSK).get_json()
+        assert out["ok"] and out["now"] is None and out["videos"][0]["id"] == "pub-jwb_1_VIDEO"
+        assert c.get("/api/music/jwvideo?cat=../x", **KIOSK).status_code == 404
+        # Unknown id / a URL from the client is never used.
+        r = _post(c, "/api/music/jwvideo/play",
+                  {"cat": "LatestVideos", "id": "nope", "url": "https://evil"}, KIOSK)
+        assert r.status_code == 404 and svc.video_now is None
+        r = _post(c, "/api/music/jwvideo/play", {"cat": "LatestVideos", "id": "pub-jwb_1_VIDEO"},
+                  PHONE, music_app.token)
+        assert r.status_code == 200
+        now = svc.video_now
+        assert now["url"] == "https://cfp2.jw-cdn.org/a/1_r720P.mp4" and now["epoch"] > 0
+        assert music_app.viewer._get_dashboard_data()["jw_video"] == now
+        r = _post(c, "/api/music/jwvideo/play", {"cat": "LatestVideos", "id": "pub-jwb_1_VIDEO"},
+                  KIOSK)
+        assert svc.video_now["epoch"] > now["epoch"]
+        assert _post(c, "/api/music/jwvideo/stop", {}, PHONE).status_code == 401
+        assert _post(c, "/api/music/jwvideo/stop", {}, KIOSK).status_code == 200
+        assert svc.video_now is None
+        assert music_app.viewer._get_dashboard_data()["jw_video"] is None
+
     def test_usb_copy_flow(self, music_app):
         c = music_app.client
         sticks = c.get("/api/music/usb", **KIOSK).get_json()["sticks"]
