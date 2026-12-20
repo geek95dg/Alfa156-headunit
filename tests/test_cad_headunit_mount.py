@@ -862,7 +862,7 @@ def test_flange_ears_at_estimated_positions(insert, p):
     """Uszy kołnierza nad istniejącymi punktami wkrętów: pełny materiał, otwór pilotowy Ø2.5
     w szacowanym środku, kanał na łeb od czoła."""
     assert p.ears_top() == [(-89.0, 48.25), (89.0, 48.25)]
-    assert p.ears_low() == [(-41.75, -5.0), (49.25, -5.0)]
+    assert p.ears_low() == [(-44.0, -5.0), (45.5, -5.0)]
     W2 = p.sleeve_w / 2
     for (x, z), cb, ring_d in [(e, p.ear_top_cb_d, 8.5) for e in p.ears_top()] + \
                               [(e, p.ear_low_cb_d, 12.0) for e in p.ears_low()]:
