@@ -147,6 +147,7 @@ class Params:
     bar_recess: float = 1.5         # front panelu cofnięty za lico ramy
     bar_clr: float = 0.3            # luz otworu na panel (boki)
     bar_clr_top: float = 0.6        # luz nad panelem
+    bar_corner_r: float = 3.0       # zmierzone: narożniki panelu (patrząc z przodu) zaokrąglone R ~3
     button_protrusion: float = 16.0  # ZMIERZ ile klawisze wystają przed panel (15-16)
     knob_d: float = 40.0            # pokrętło
     knob_protrusion: float = 16.0   # ZMIERZ ile pokrętło wystaje przed panel
@@ -170,13 +171,13 @@ class Params:
     bar_head_room: float = 2.5      # ZMIERZ głębokość kanału gniazda T w tylnej ściance panelu (miejsce na łby)
     bar_head_room_w: float = 10.0   # szerokość tego kanału (tylko makieta/testy)
     # gniazdo ładowania USB-C w spodzie panelu (kabel kątowy na stałe)
-    usb_c_x: float = 27.5           # ZMIERZ 27,5 mm od środka paska (zmierzone); strona nieznana -> usb_c_mirror
+    usb_c_x: float = 27.5           # zmierzone: 27,5 mm od środka paska, PO PRAWEJ pokrętła (patrząc z przodu)
     usb_c_y: float = 10.0           # ZMIERZ odległość osi gniazda od frontu panelu
     usb_c_tol: float = 8.0          # luz na boki ±8 mm (otwór szerszy o tyle); gdy strona i miejsce pewne -> ~2
     # True = wytnij też lustrzane gniazdo w -usb_c_x: wtyk wejdzie niezależnie od tego, po której
     # stronie pokrętła jest gniazdo. Niewykorzystane wycięcie nie szkodzi (spód panelu, niewidoczne)
     # albo może posłużyć na kabel. Po ustaleniu strony: False i znak usb_c_x (+ = prawo patrząc z przodu).
-    usb_c_mirror: bool = True
+    usb_c_mirror: bool = False      # strona ustalona (2026-12-20): gniazdo po prawej pokrętła
     usb_plug_w: float = 12.0        # wtyk kątowy: szerokość
     usb_plug_l: float = 7.0         # wtyk kątowy: wymiar w głąb przy gnieździe
     usb_plug_run: float = 15.0      # długość korpusu wtyku zagiętego do tyłu

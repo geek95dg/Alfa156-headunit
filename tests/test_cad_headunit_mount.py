@@ -469,14 +469,32 @@ def _carrier_screw_check(q, frame, carrier):
 
 
 def test_usb_c_default_measured_position(p):
-    """Zmierzone 27,5 mm od środka, strona nieznana -> dwa lustrzane gniazda ±8 mm."""
-    assert p.usb_c_x == pytest.approx(27.5) and p.usb_c_mirror
+    """Zmierzone 27,5 mm od środka, PO PRAWEJ pokrętła (patrząc z przodu) -> jedno gniazdo
+    ±8 mm; przy usb_c_mirror (strona nieznana) dwa lustrzane."""
+    assert p.usb_c_x == pytest.approx(27.5) and not p.usb_c_mirror
     u = P.usb_layouts(p)
-    slots = sorted(k["slot"] for k in u["sockets"])
+    assert [k["slot"] for k in u["sockets"]] == [(13.5, 41.5)]
+    assert P.usb_layout(p)["slot"] == (13.5, 41.5)
+    m = P.usb_layouts(p.with_(usb_c_mirror=True))
+    slots = sorted(k["slot"] for k in m["sockets"])
     assert slots == [(-41.5, -13.5), (13.5, 41.5)]
     # między wycięciami zostaje pełna półka pod pokrętłem
     assert slots[1][0] - slots[0][1] >= 25.0
-    assert P.usb_layout(p)["slot"] == (13.5, 41.5)  # zgodność wstecz: zmierzone gniazdo
+
+
+def test_bar_opening_corners_rounded_like_panel(p):
+    """Otwór panelu w rancie ma narożniki R = bar_corner_r + luz (panel ma zaokrąglone rogi):
+    w samym rogu jest materiał ramy, a panel z zaokrąglonymi rogami nie koliduje z ramą."""
+    from cad.headunit_mount import build as B
+    assert p.bar_corner_r == pytest.approx(3.0)
+    f = P.build_frame_whole(p)
+    x = -(p.bar_w / 2 + p.bar_clr)
+    y = (p.frame_y0 + 0.3, p.frame_y0 + p.lip_t - 0.3)
+    for z in (p.bar_z0 + 0.2, p.bar_open_z1 - 0.4):
+        corner = P.box(x, x + 0.4, *y, z, z + 0.2)
+        assert inter(f, corner) > 0.95 * vol(corner), z
+    # panel (bez wtyku) w swoim miejscu nie wchodzi w ramę
+    assert inter(f, B.mock_bar(p, bracket=False)) < EPS
 
 
 @pytest.mark.parametrize("ux,mirror", USB_CASES)
@@ -512,7 +530,7 @@ def test_usb_c_bad_positions_rejected():
         P.usb_layouts(DEFAULT.with_(usb_c_x=-20, split_frame=True))
     # lustrzane gniazdo też trafia w złącze ramy dzielonej (cięcie x = -8)
     with pytest.raises(ValueError, match="złącze ramy"):
-        P.usb_layouts(DEFAULT.with_(usb_c_x=20, split_frame=True))
+        P.usb_layouts(DEFAULT.with_(usb_c_x=20, usb_c_mirror=True, split_frame=True))
     P.usb_layouts(DEFAULT.with_(usb_c_x=20, usb_c_mirror=False, split_frame=True))
     # wkręty M3 nie mają gdzie uciec -> czytelny błąd
     with pytest.raises(ValueError):
@@ -524,16 +542,17 @@ def test_bar_with_plug_slides_in_from_front(parts, p, ux):
     """Montaż panelu: rama+pokrywa złożone, panel z pokrętłem i WPIĘTYM wtykiem USB-C
     (w każdym z możliwych gniazd) wsuwany od przodu na uchwyt — cała droga bez kolizji."""
     from cad.headunit_mount import build as B
-    q = p.with_(usb_c_x=ux)
+    q = p.with_(usb_c_x=ux, usb_c_mirror=True)   # oba możliwe gniazda naraz
     bar = B.mock_bar(q, bracket=False, plug=True)
     assert len(bar.solids()) >= 1
     for x in (ux, -ux):  # oba wtyki są w makiecie
         plug = B.mock_plug(q, x)
         assert inter(bar, plug) > 0.9 * vol(plug)
+    qparts = {P.RAMA: P.build_frame_whole(q), P.POKRYWA: P.build_cover(q)}
     for dy in (0.0, -1.0, -3.0, -6.0, -10.0, -15.0, -20.0, -30.0):
         moved = P.Pos(0, dy, 0) * bar
         for n in (P.RAMA, P.POKRYWA):
-            assert inter(parts[n], moved) < EPS, (n, dy)
+            assert inter(qparts[n], moved) < EPS, (n, dy)
 
 
 def test_cover_top_held_by_screws(frame, cover, p):

@@ -67,7 +67,8 @@ def mock_plug(p: Params, x: float | None = None) -> Part:
 
 def mock_bar(p: Params, bracket: bool = True, plug: bool = False) -> Part:
     y0 = p.bar_front_y
-    bar = P.box(-p.bar_w / 2, p.bar_w / 2, y0, y0 + p.bar_d, p.bar_z0, p.bar_z0 + p.bar_h)
+    bar = P.rounded_y(-p.bar_w / 2, p.bar_w / 2, p.bar_z0, p.bar_z0 + p.bar_h, p.bar_corner_r,
+                      y0, y0 + p.bar_d)
     # kanał gniazda T (otwarty od dołu) na łby śrub uchwytu
     if p.bar_head_room > 0:
         hw = p.bar_head_room_w / 2

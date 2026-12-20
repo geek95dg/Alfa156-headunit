@@ -8,6 +8,9 @@ Do sprawdzenia przed drukiem całego kompletu:
   T3_rama_polka_usb           — środek półki pod panelem przycisków: kanały USB-C (oba
                                  lustrzane) i dolny łuk wycięcia pokrętła; postaw na niej
                                  panel z wpiętym wtykiem kątowym
+  T5_rama_otwor_panelu_lewy   — niski (8 mm) wycinek przodu ramy: lewy koniec otworu panelu
+                                 z zaokrąglonymi narożnikami (bar_corner_r); wsuń w niego
+                                 lewy koniec paska od tyłu, licem do przodu
   T4_tuleja_pierscien         — 8-mm „plaster” tulei wkładki 01 (z żeberkami): wsuń w kieszeń
                                  DIN w aucie, sprawdź szerokość/wysokość i kanały języczków
 
@@ -44,6 +47,7 @@ POSES = {
     "T2": Rot(180, 0, 0),   # wierzch ramy (+Z) na stole
     "T3": Rot(0, 0, 0),     # spód półki (z = 0) na stole
     "T4": Rot(90, 0, 0),    # czoło tulei (-Y) na stole
+    "T5": Rot(90, 0, 0),    # lico ramy (-Y) na stole (sam rant + 5.5 mm w głąb)
 }
 
 
@@ -68,6 +72,8 @@ def samples(p: Params = DEFAULT) -> dict:
         # sama półka: środek ramy nad nią to otwarty otwór panelu (bez boków by się rozpadł)
         "T3_rama_polka_usb": frame & P.box(-45.0, 45.0, -BIG, BIG, -1.0, p.bar_z0 + 0.01),
         "T4_tuleja_pierscien": insert & P.box(-BIG, BIG, 10.0, 18.0, -BIG, BIG),
+        "T5_rama_otwor_panelu_lewy": frame & P.box(-W2, -W2 + 40.0, -BIG, p.frame_y0 + 8.0,
+                                                   -1.0, p.bar_open_z1 + 4.0),
     }
     return {k: P._single(v) for k, v in out.items()}
 
