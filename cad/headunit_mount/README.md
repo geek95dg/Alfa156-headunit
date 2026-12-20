@@ -78,6 +78,29 @@ Patrząc z fotela kierowcy: **X** w prawo (0 = środek kieszeni), **Y** w głąb
 Uwaga: rysunek ekranu producenta jest **widokiem z tyłu** — lewa strona na rysunku
 to prawa strona patrząc z przodu. `params.py` przelicza to sam (`standoffs()`).
 
+## Wariant bez kieszeni 1DIN: dekor górny 07 (`dekor.py`)
+
+Zamiast wsuwać wkładkę 01 w kieszeń, **odcinasz górę oryginalnego dekoru** (3 zegary + ramka
+1DIN) tuż pod kieszenią, nad pokrętłami nawiewu, i w to miejsce wkręcasz nową część **07**.
+Obudowa ekranu (03, 04, 05, 06) zostaje bez zmian i zjeżdża z góry szynami „T” w gniazda na
+licu 07 (jak wcześniej w czoło wkładki). **Wkładki 01 i łapaczy 02 w tym wariancie nie drukujesz.**
+
+![wizualizacja](out/dekor/preview/wizualizacja_bok_drewno.png)
+
+| Nr | Część | Plik (`out/dekor/`) | Co to jest |
+|---|---|---|---|
+| 07 | Dekor górny | `07_dekor_gorny` (+ `07A_dekor_lewy`, `07B_dekor_prawy` na Ender-3) | Skorupa o obrysie góry oryginału; lico w płaszczyźnie dawnego daszka zegarów (20 mm przed licem DIN), pod obudową ekranu skos do dolnej części oryginału na linii cięcia. 2 gniazda szyn T z blokadą M4 od dołu, okno kablowe (schowane za ekranem), 4 tuleje na **oryginalne wkręty** dekoru (te same punkty co uszy wkładki 01), 2 języczki po bokach do wklejenia za oryginał. Połówki 07A/07B skleja się na x = 0 (nakładki od tyłu) |
+
+- Generowanie: `python dekor_build.py` → `out/dekor/` (STL ułożone do druku tyłem w dół, STEP-y,
+  `00_zlozenie_dekor.step`, podglądy w `out/dekor/preview/`). G-code PETG: `out/gcode_petg_dekor/`.
+- Filament: 07A + 07B ≈ **180 g PETG, ~13 h**; z obudową ekranu (03A–03C, 04, 05A–05C, 06) razem
+  ≈ **630 g, ~48 h**, najdłuższy wydruk ~7 h.
+- Montaż: 07 na 4 oryginalne wkręty (od przodu, łby w pogłębieniach), języczki wklej za dolną
+  część oryginału, potem obudowa ekranu z góry na szyny i 2× M4 od dołu w gniazdach.
+- **Obrys jest oszacowany ze zdjęć** (skala z otworu DIN). Przed drukiem PETG zmierz w aucie
+  pola `dek_*` z `# ZMIERZ` w `params.py` (szerokość u góry i na linii cięcia, wysokość górnej
+  krawędzi, promień narożników, głębokość boków) i przegeneruj z `--set`.
+
 ## Instalacja (Windows)
 
 1. Zainstaluj **Python 3.12** z python.org (zaznacz „Add python.exe to PATH”).

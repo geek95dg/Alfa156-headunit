@@ -262,6 +262,37 @@ class Params:
     spacer_od: float = 6.0          # tulejki dystansowe M2.5 (drukowane lub kupne)
 
     # ------------------------------------------------------------------
+    # Dekor górny (07, dekor.py) — wariant BEZ kieszeni 1DIN: górę oryginalnego dekoru
+    # (3 zegary + ramka DIN) odcinasz pod kieszenią i wkręcasz w to miejsce część 07.
+    # Obrys oszacowany ze zdjęć (skala z otworu DIN 181.5 mm) — sprawdź przed drukiem.
+    # ------------------------------------------------------------------
+    dek_top_z: float = 143.0        # ZMIERZ górna krawędź dekoru (od dolnej krawędzi otworu DIN)
+    dek_cut_z: float = -12.0        # ZMIERZ linia cięcia: tyle pod dolną krawędzią otworu (nad pierścieniami pokręteł)
+    dek_w_top: float = 224.0        # ZMIERZ szerokość dekoru na wysokości zegarów
+    dek_w_cut: float = 204.0        # ZMIERZ szerokość dekoru na linii cięcia
+    dek_taper_z: float = 90.0       # ZMIERZ od tej wysokości w dół boki zwężają się do dek_w_cut
+    dek_corner_r: float = 24.0      # ZMIERZ promień górnych narożników (widok z przodu)
+    dek_back_y: float = 8.0         # ZMIERZ jak głęboko boki dekoru wchodzą w deskę (za lico DIN)
+    dek_low_face_y: float = 0.0     # ZMIERZ lico dolnej części oryginału na linii cięcia (0 = lico DIN)
+    trim_t: float = 3.0             # ZMIERZ grubość oryginału na linii cięcia
+    dek_t: float = 3.0              # grubość lica
+    dek_wall: float = 2.5           # grubość boków i góry
+    dek_sock_w: float = 28.0        # bloki gniazd szyn (szerokość)
+    dek_sock_top: float = 56.0      # góra bloków gniazd (szyny pokrywy: rail_z0..rail_z1)
+    dek_boss_d: float = 13.0        # tuleje oryginalnych wkrętów
+    dek_screw_d: float = 4.5        # ZMIERZ otwór na oryginalny wkręt (rozwierć, jeśli trzeba)
+    dek_cb_d: float = 9.0           # pogłębienie na łeb (od przodu)
+    dek_screw_floor: float = 4.0    # dno pogłębienia: tyle materiału pod łbem (jak języczek oryginału)
+    dek_seat_y: float = 3.0         # ZMIERZ płaszczyzna oparcia (tył języczków oryginału, za licem DIN)
+    dek_win_w: float = 96.0         # okno kablowe w licu (między gniazdami szyn)
+    dek_win_z: tuple = (8.0, 128.0)
+    dek_tab_x0: float = 89.0        # języczki do wklejenia za dolną część oryginału: od x (poza pokrętłami)
+    dek_tab_h: float = 15.0         # ile schodzą pod linię cięcia
+    dek_tab_t: float = 2.5
+    dek_splice_w: float = 30.0      # nakładki klejone na styku połówek 07A/07B (od tyłu lica)
+    dek_splice_t: float = 3.0
+
+    # ------------------------------------------------------------------
     # Wkładka DIN (01): tuleja + czoło z gniazdami szyn + kołnierz z uszami
     # ------------------------------------------------------------------
     sleeve_depth: float = 78.0      # długość tulei w kieszeni (od lica; panel na 80-85)
@@ -383,6 +414,10 @@ class Params:
     @property
     def brow_face_y(self) -> float:   # czoło daszka nad kieszenią
         return -self.brow_protrusion
+
+    @property
+    def dek_face_y(self) -> float:    # lico dekoru 07 = płaszczyzna dawnego daszka zegarów
+        return self.brow_face_y
 
     @property
     def brow_y(self) -> float:        # granica dla Części 2 nad z = din_h (daszek + zapas)
