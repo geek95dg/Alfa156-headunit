@@ -68,7 +68,7 @@ Główne wymiary (domyślne parametry):
 | Góra kieszeni | zamknięta (zabudowana) — kable tylko tyłem/dołem tulei | — |
 | Dół kieszeni | panel na głębokości **80–85 mm** — opiera się o niego rozpórka tylna | `panel_y` (ZMIERZ) |
 | Wkręty w górnych narożnikach | na języczkach ramki, ~1.5–2 mm od krawędzi bocznej, 6.5–7 mm pod górną krawędzią → szacunek x = ±89.0, z = 48.25. Obok otworu (na boki) ramka ma płaską powierzchnię ~10 mm — tam wchodzi poszerzenie czoła 01 (5 mm) | `ear_top_dx`, `ear_top_dz`, `ear_top_lug` (ZMIERZ) |
-| Pod otworem (półka ramki) | wkręt Torx w x = −41.75 i pusty otwór w x = +49.25, ~5 mm pod dolną krawędzią | `ear_low_xs`, `ear_low_dz` (ZMIERZ) |
+| Pod otworem (półka ramki) | wkręt Torx w x = −44.0 (46.7 mm od lewej krawędzi otworu) i pusty otwór w x = +45.5 (45.3 mm od prawej), ~5 mm pod dolną krawędzią | `ear_low_xs` (zmierzone 2026-12-20), `ear_low_dz` (ZMIERZ) |
 
 ![złożenie w kieszeni](out/preview/09_zlozenie_w_kieszeni.png)
 
@@ -145,7 +145,7 @@ lepiej w `params.py` + `python build.py`, bo wtedy wszystkie części zmieniają
 | `side_edge_t` | 3.0 | Grubość ścianki bocznej przy krawędzi (w bok). Ramię łapacza zachodzi 4.25 mm za tył ścianki (koniec ramienia x = ±98). Do ~6 mm działa bez zmian; więcej → generator każe wydłużyć `claw_arm_l` |
 | `panel_y`, `din_depth` | 82.0, 80.0 | Głębokość panelu na dole kieszeni (80–85). Rozpórka sięga od 77 do 90 mm, tuleja ma 78 mm; poza tym zakresem generator się zatrzyma |
 | `ear_top_dx`, `ear_top_dz` | 1.75, 6.75 | Wkręty w górnych narożnikach: od krawędzi bocznej otworu do osi wkrętu i od górnej krawędzi w dół. Szacunek — otwór Ø2.5 w uchu i tak rozwiercasz na miejscu |
-| `ear_low_xs`, `ear_low_dz` | (−41.75, 49.25), 5.0 | Wkręt Torx i pusty otwór pod otworem: x od środka otworu (− = lewo patrząc z przodu) i ile pod dolną krawędzią |
+| `ear_low_xs`, `ear_low_dz` | (−44.0, 45.5), 5.0 | Wkręt Torx i pusty otwór pod otworem: x od środka otworu (− = lewo patrząc z przodu) i ile pod dolną krawędzią |
 | `corner_tab_w`, `corner_tab_h` | 8, 12 | Języczki ramki w górnych narożnikach (z wkrętem): szerokość od krawędzi bocznej i wysokość od górnej krawędzi. Tuleja ma w narożnikach kanały o 1 mm większe na całej długości. Przy `corner_tab_h` > 12 kanał zbliża się do kanałów łapaczy — generator zatrzyma się z komunikatem (wtedy zmień `claw_z`) |
 | `ear_top_lug` | 5.0 | Czy obok otworu w górnych narożnikach (na boki, przed licem, do ~14 mm pod górną krawędzią) ramka jest płaska na ≥ 5 mm. Tam leży poszerzenie czoła 01 z uchem; jeśli coś przeszkadza — zeszlifuj poszerzenie |
 | `bumper_z` | 65.0 | Wysokość środka czoła daszka nad dnem kieszeni (zdjęcie: pas ~58–72). Tam opierają się gumowe nóżki odbojników 05 |

@@ -58,7 +58,11 @@ class Params:
     # są pełne „uszy” z małym otworem pilotowym — rozwierć na miejscu (README).
     ear_top_dx: float = 1.75        # ZMIERZ górne narożniki: oś wkrętu od krawędzi bocznej otworu do środka (1.5-2)
     ear_top_dz: float = 6.75        # ZMIERZ górne narożniki: oś wkrętu pod górną krawędzią otworu (6.5-7)
-    ear_low_xs: tuple = (-41.75, 49.25)  # ZMIERZ pod otworem: wkręt Torx (lewy) i pusty otwór (prawy), x od środka
+    # Pod otworem: wkręt Torx (lewy) i pusty otwór (prawy), x od środka otworu (- = lewo z przodu).
+    # Pomiar właściciela 2026-12-20 (skala suwmiarki, dokładność ~±1 mm): oś lewego wkrętu
+    # 46.7 mm od lewej krawędzi otworu, oś prawego otworu 45.3 mm od prawej krawędzi
+    # -> x = -(din_w/2 - 46.7) i +(din_w/2 - 45.3).
+    ear_low_xs: tuple = (-44.0, 45.5)
     ear_low_dz: float = 5.0         # ZMIERZ pod otworem: oś wkrętów pod dolną krawędzią otworu
     # języczki ramki z wkrętami w górnych narożnikach (wchodzą w otwór) -> kanały w tulei
     corner_tab_w: float = 8.0       # ZMIERZ szerokość języczka od krawędzi bocznej do środka
