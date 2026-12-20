@@ -166,6 +166,16 @@ def prism_x(pts_yz, x0, x1) -> Part:
     return extrude(pl * Polygon(*pts_yz, align=None), amount=x1 - x0, dir=(1, 0, 0))
 
 
+def rounded_y(x0, x1, z0, z1, r, y0, y1) -> Part:
+    """Prostokąt x0..x1 × z0..z1 z narożnikami zaokrąglonymi R = ``r`` (widok z przodu),
+    wyciągnięty wzdłuż Y od y0 do y1 (otwór panelu, obrys panelu i nośnika)."""
+    w, h = x1 - x0, z1 - z0
+    pl = Plane(origin=((x0 + x1) / 2, y0, (z0 + z1) / 2), x_dir=(1, 0, 0), z_dir=(0, 1, 0))
+    if r <= 0:
+        return box(x0, x1, y0, y1, z0, z1)
+    return extrude(pl * RectangleRounded(w, h, min(r, w / 2 - 0.01, h / 2 - 0.01)), amount=y1 - y0)
+
+
 def cyl_y(x, z, d, y0, y1) -> Part:
     y0, y1 = sorted((y0, y1))
     return Pos(x, y0, z) * Rot(-90, 0, 0) * Cylinder(
@@ -401,9 +411,9 @@ def build_frame_whole(p: Params = DEFAULT, tab: bool = True) -> Part:
         box(-pw2, pw2, p.cover_in_y, y1 + 1, p.wall, p.bar_z0 + 1),
         # rowek na górną krawędź pokrywy
         box(-pw2, pw2, p.cover_in_y - 0.2, y1 + p.top_tab_d + 1, top_in - 0.01, top_in + p.groove_depth),
-        # otwór na panel przycisków
-        box(-(p.bar_w / 2 + p.bar_clr), p.bar_w / 2 + p.bar_clr, y0 - 1, y0 + p.lip_t + 0.01,
-            p.bar_z0, p.bar_open_z1),
+        # otwór na panel przycisków; narożniki zaokrąglone jak panel (bar_corner_r + luz)
+        rounded_y(-(p.bar_w / 2 + p.bar_clr), p.bar_w / 2 + p.bar_clr, p.bar_z0, p.bar_open_z1,
+                  p.bar_corner_r + p.bar_clr if p.bar_corner_r > 0 else 0, y0 - 1, y0 + p.lip_t + 0.01),
         # pokrętło Ø40: wycięcie + stożkowe podcięcie na palce
         cyl_y(0, p.knob_cz, p.knob_cut_d, y0 - 1, y0 + p.lip_t),
         cone_y(0, p.knob_cz, p.knob_cut_d + 2 * p.knob_relief + 2, p.knob_cut_d,
@@ -1151,6 +1161,9 @@ def build_carrier(p: Params = DEFAULT) -> Part:
     cuts.append(box(-nw, nw, yp - 1, yb + 1, z1 - p.carrier_notch_h, z1 + 1))
     for c in cuts:
         body = body - c
+    # narożniki jak panel (widok z przodu): nośnik przechodzi przez zaokrąglony otwór w ramie
+    if p.bar_corner_r > 0:
+        body = body & rounded_y(-x1, x1, z0, z1, p.bar_corner_r, yf - 50, yb + 50)
     return _single(body)
 
 

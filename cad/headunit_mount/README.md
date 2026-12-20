@@ -160,8 +160,9 @@ lepiej w `params.py` + `python build.py`, bo wtedy wszystkie części zmieniają
 | `bracket_engage` | 18.0 | O ile trzeba podnieść panel, żeby zszedł z uchwytu (długość gniazd T). Tylko do podglądu/testu — nad nośnikiem poza ramą miejsce jest nieograniczone |
 | `bracket_screw_head_h` | 2.2 | Wysokość łba śruby M4 uchwytu ponad przodem uchwytu (ISO 7380 M4 = 2.2; łeb stożkowy w fazowanym otworze = 0) |
 | `bar_head_room` | 2.5 | Głębokość kanału gniazda T w tylnej ściance panelu, w którym chowają się łby śrub uchwytu. Zmierz suwmiarką (głębokościomierzem) przy otworze; musi być ≥ `bracket_screw_head_h`, inaczej generator się zatrzyma |
-| `usb_c_x` | 27.5 | Położenie gniazda USB-C w spodzie panelu: od **środka panelu** (środek pokrętła) do osi gniazda; **+ w prawo** patrząc na front panelu. **Zmierzone: 27,5 mm**, ale nie wiadomo, po której stronie pokrętła — dlatego domyślnie `usb_c_mirror=True`. Gdy gniazdo jest daleko od środka, generator sam dodaje kanał boczny do przelotu i w razie potrzeby przesuwa wkręty M3 pokrywy (albo zatrzyma się z komunikatem) |
-| `usb_c_mirror` | True | Strona nieznana → wycinane są **dwa lustrzane gniazda** (x = +27,5 i −27,5). Gdy sprawdzisz stronę: ustaw `False` i znak `usb_c_x` (**+ = prawo patrząc z przodu**, − = lewo) |
+| `usb_c_x` | 27.5 | Położenie gniazda USB-C w spodzie panelu: od **środka panelu** (środek pokrętła) do osi gniazda; **+ w prawo** patrząc na front panelu. **Zmierzone: 27,5 mm, po prawej stronie pokrętła** (patrząc z przodu), więc `usb_c_x = +27.5`. Gdy gniazdo jest daleko od środka, generator sam dodaje kanał boczny do przelotu i w razie potrzeby przesuwa wkręty M3 pokrywy (albo zatrzyma się z komunikatem) |
+| `usb_c_mirror` | False | Strona ustalona (po prawej pokrętła), więc jedno gniazdo. `True` = dwa lustrzane gniazda (x = ±27,5), gdy strona nie jest znana |
+| `bar_corner_r` | 3.0 | Zaokrąglenie narożników panelu patrząc z przodu (zmierzone ~3 mm). Otwór w rancie ramy ma narożniki R = `bar_corner_r` + luz, nośnik 06 też ma zaokrąglone rogi, żeby przeszedł przez otwór. Próbka: `T5_rama_otwor_panelu_lewy` (~20 min) |
 | `usb_c_tol` | 8.0 | Luz wycięcia na boki **±8 mm** (wycięcie 12 + 2×8 = 28 mm). Po ustaleniu strony i sprawdzeniu położenia zmniejsz do **~2** (wycięcie 16 mm) |
 | `usb_c_y` | 10.0 | Od frontu panelu do osi gniazda USB-C (w głąb) |
 | `usb_plug_h` | 8.0 | Wysokość korpusu Twojego kątowego wtyku USB-C pod spodem panelu (od spodu panelu do najniższego punktu wtyku) |
@@ -283,8 +284,9 @@ Uchwyt panelu: rozstaw otworów 80.0 i Ø5.0 — zmierzone.
     i wejść do przelotu **od góry** (czoło wkładki ma tam dwa wycięcia). Uważaj na promień
     gięcia kabla.
   Proste wtyki się **nie zmieszczą**: od krawędzi płytki do krawędzi szyby jest 34.7 mm.
-- **USB-C ładowania panelu:** gniazdo jest **27,5 mm od środka paska**, ale nie wiadomo, po
-  której stronie pokrętła. Dlatego w półce pod panelem są **dwa lustrzane kanały** (x od
+- **USB-C ładowania panelu:** gniazdo jest **27,5 mm od środka paska, po prawej stronie
+  pokrętła** (patrząc z przodu; `usb_c_mirror=False`). Przy `usb_c_mirror=True` (strona
+  nieznana) w półce pod panelem są **dwa lustrzane kanały** (x od
   ±13,5 do ±41,5 mm) na kątowy wtyk (12 × 7 mm, wys. 8 mm, korpus 15 mm do tyłu), każdy
   z luzem **±8 mm** na boki — wtyk wejdzie niezależnie od strony. Środek półki pod
   pokrętłem (27 mm) zostaje pełny. Niewykorzystany kanał nie szkodzi (spód panelu, z
