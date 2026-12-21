@@ -486,6 +486,103 @@ def select_ahead(incidents: Iterable[dict], pos: tuple[float, float], heading: O
     return out
 
 
+# ── guidance from the phone (Android Auto turn-by-turn) ─────────────────
+#
+# AA tells the head unit only the NEXT maneuver: its kind, side, the street
+# it leads into and the distance to it (src/multimedia/aa_nav.py) — no
+# route, no destination. That is still more than the box ahead knows:
+# "straight on for 3.2 km, then right into X" says exactly how far the
+# current course holds and where to look after it. Two legs are built from
+# it — up to the maneuver along the heading, then a short one along the new
+# course — and the incidents are picked per leg like the box ahead does
+# (cone + lateral limit), with the distance measured along the legs.
+
+#: After the maneuver look this far along the new course at most (the step
+#: after it is unknown, so is the road's shape).
+GUIDED_AFTER_KM = 3.0
+#: Sideways tolerance per leg: a real road is not the straight line between
+#: the car and the maneuver; a bit wider than the box ahead's.
+GUIDED_LATERAL_KM = 0.8
+#: An incident whose road names match the street of the maneuver may lie
+#: this much farther sideways (a winding street is still that street).
+STREET_LATERAL_KM = 1.5
+#: Street-type words dropped before matching names ("ul. Kościuszki" in AA,
+#: "Kościuszki" in TomTom).
+_STREET_WORDS = {"ul", "ulica", "al", "aleja", "aleje", "pl", "plac", "os", "osiedle",
+                 "rondo", "most", "trasa", "droga", "gen", "ks", "św", "im"}
+
+
+def _name_tokens(text: str) -> str:
+    """Lower-case name without punctuation and street-type words."""
+    out = []
+    for word in re.split(r"[^\w]+", text.lower()):
+        if word and word not in _STREET_WORDS:
+            out.append(word)
+    return " ".join(out)
+
+
+def street_matches(inc: dict, street: str) -> bool:
+    """Is the incident on ``street`` (a name from AA)? By the road number
+    ("S7", "DK79") or by the name inside TomTom's ``from`` / ``to``."""
+    name = _name_tokens(street or "")
+    if len(name) < 3:
+        return False
+    for road in inc.get("roads") or ():
+        if _name_tokens(road) and _name_tokens(road) in name.split():
+            return True
+    for field in ("from", "to"):
+        other = _name_tokens(inc.get(field) or "")
+        if other and (name in other or other in name):
+            return True
+    return False
+
+
+def guided_legs(pos: tuple[float, float], heading: float, step_km: float,
+                turn_deg: Optional[float], reach_km: float
+                ) -> list[tuple[tuple[float, float], float, float, float]]:
+    """The legs ahead as ``(start, bearing, length_km, km_from_car)``: up
+    to the maneuver (cut at ``reach_km``) and, when the course after it is
+    known and reach remains, :data:`GUIDED_AFTER_KM` along the new course."""
+    first = max(0.0, min(step_km, reach_km))
+    legs = [(pos, heading % 360.0, first, 0.0)] if first > 0 else []
+    rest = reach_km - first
+    if turn_deg is not None and rest > 0 and step_km <= reach_km:
+        turn = destination(pos, heading, first) if first > 0 else pos
+        legs.append((turn, (heading + turn_deg) % 360.0, min(GUIDED_AFTER_KM, rest), first))
+    return legs
+
+
+def legs_bbox(legs) -> Optional[tuple[float, float, float, float]]:
+    """The query box around all legs (with the usual half width)."""
+    pts = []
+    for start, bearing, length, _off in legs:
+        pts.append(start)
+        pts.append(destination(start, bearing, length))
+    return bbox_of(pts, HALF_WIDTH_KM)
+
+
+def select_guided(incidents: Iterable[dict], legs, street: str = "") -> list[dict]:
+    """Incidents on the legs ahead, nearest first; ``distance_km`` along the
+    legs, ``on_route`` False (it is an estimate, not a planned route) and
+    ``street_match`` True when the incident is on the maneuver's street.
+    The street only matters on the leg after the maneuver: before it the
+    car is still on another road."""
+    incidents = list(incidents)
+    best: dict[str, dict] = {}
+    for i, (start, bearing, length, offset) in enumerate(legs):
+        after_turn = i > 0
+        for inc in incidents:
+            match = after_turn and street_matches(inc, street)
+            lateral = STREET_LATERAL_KM if match else GUIDED_LATERAL_KM
+            for hit in select_ahead([inc], start, bearing, length + NEAR_KM, lateral_km=lateral):
+                d = round(offset + hit["distance_km"], 2)
+                old = best.get(inc["id"])
+                if old is None or d < old["distance_km"]:
+                    best[inc["id"]] = dict(inc, distance_km=d, on_route=False,
+                                           street_match=match)
+    return sorted(best.values(), key=lambda i: i["distance_km"])
+
+
 def worth_announcing(inc: dict, min_delay_s: float) -> bool:
     """Accidents and closures always; the rest when the delay is at least
     ``min_delay_s`` or TomTom calls it major."""

@@ -205,6 +205,10 @@ python3 "$SCRIPT_DIR/openauto-patches/album_art.py" "$PWD" \
 # ograniczone i logowane co 30 s ("BCM media backlog").
 python3 "$SCRIPT_DIR/openauto-patches/audio_output.py" "$PWD" \
     || die "autoapp: łatka dźwięku (openauto-patches/audio_output.py) się nie nałożyła — upstream się zmienił."
+# Nawigacja z telefonu (manewr, ulica, odległość) dla BCM: ostrzeżenia o
+# korkach i pogodzie oraz ekranik w zegarach (src/multimedia/aa_nav.py).
+python3 "$SCRIPT_DIR/openauto-patches/nav_events.py" "$PWD" \
+    || die "autoapp: łatka nawigacji (openauto-patches/nav_events.py) się nie nałożyła — upstream się zmienił."
 
 mkdir -p build && cd build
 cmake .. -DCMAKE_BUILD_TYPE=Release
