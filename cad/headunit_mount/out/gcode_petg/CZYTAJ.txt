@@ -10,7 +10,7 @@ Plik                       Szt. w pliku  Obrysy/wypełnienie  Brim  Podpory     
 01B_wkladka_kolnierz.gcode 1             4 / 20 %            5 mm  –           6 h 30 min  71 g
 01C_wkladka_tuleja_przod   1             4 / 20 %            5 mm  –           6 h 30 min  78 g
 01D_wkladka_lapacze.gcode  1             4 / 20 %            5 mm  –           5 h 50 min  63 g
-01E_wkladka_tyl.gcode      1             4 / 20 %            5 mm  –           3 h 50 min  44 g
+[x]01E_wkladka_tyl.gcode      1             4 / 20 %            5 mm  –           3 h 50 min  44 g
 [x]02L_lapacz_lewy.gcode      1             6 / 100 %           3 mm  –           30 min      3 g
 [x]02P_lapacz_prawy.gcode     1             6 / 100 %           3 mm  –           30 min      3 g
 04_tulejka.gcode           4             6 / 100 %           3 mm  –           20 min      2 g
