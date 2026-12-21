@@ -423,3 +423,46 @@ def test_weather_points_along_a_long_leg(monkeypatch):
     bus.publish("trip.route", {"error": "x"})
     mod._route(manager, NOW)
     assert manager.calls == []
+
+
+# ── A1 "Nawigacja": nav.step → web payload ──────────────────────────────
+
+
+def test_nav_summary_whitelists_the_step():
+    from src.dashboard.web_viewer import _nav_summary
+
+    assert _nav_summary(None) is None and _nav_summary("x") is None
+    bus, nav, _seen = tracker()
+    nav.feed(TURN)
+    nav.feed(("distance", {"m": 350, "s": 40}))
+    out = _nav_summary(bus.get_last(aa_nav.STEP_TOPIC)[0])
+    assert (out["m"], out["s"], out["rerouting"]) == (350, 40, False)
+    assert out["maneuver"] == TURN[1]["maneuver"] and out["street"] == TURN[1]["street"]
+    assert "angle" not in out
+    bad = _nav_summary({"street": 7, "maneuver": ["turn"], "side": "<b>", "exit": True,
+                        "m": -1, "s": "9", "rerouting": 1, "extra": "x"})
+    assert bad == {"street": "", "maneuver": "unknown", "side": "", "exit": 0,
+                   "m": None, "s": None, "rerouting": False}
+
+
+def test_autoapp_crash_withdraws_the_maneuver(monkeypatch):
+    """A crash prints no "disconnected" line; the step must not stay on A1."""
+    from src.multimedia import openauto
+
+    bus, nav, _seen = tracker()
+    nav.feed(TURN)
+
+    class Dead:
+        returncode = 1
+
+        def poll(self):
+            return 1
+
+    ctl = openauto.OpenAutoController.__new__(openauto.OpenAutoController)
+    proc = Dead()
+    ctl._running, ctl._process, ctl._nav, ctl._event_bus = True, proc, nav, bus
+    ctl._launch_monotonic, ctl._crash_stable_after_s = 0.0, 60.0
+    ctl._crash_count, ctl._max_crash_restarts = 0, 0
+    monkeypatch.setattr(ctl, "_give_up_after_crashes", lambda code: None)
+    ctl._watchdog(proc)
+    assert bus.get_last(aa_nav.STEP_TOPIC)[0] is None

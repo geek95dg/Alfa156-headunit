@@ -18,6 +18,8 @@ App.registerScreen("a1", (() => {
     //   - dials → screens/a1_cannocchiale.js (two big dials);
     //   - tiles → screens/a1_tiles.js (tile board);
     //   - music → screens/a1_music.js (big cover + vitals strip);
+    //   - nav → screens/a1_nav.js (music, with the next maneuver from Android
+    //     Auto in place of the cover while the phone is guiding);
     //   - classic → the media card + side gauges below.
     // The spectrum loop stays here: every layout that has a
     // #spectrum-canvas gets it drawn by the same _spectrum.
@@ -25,6 +27,7 @@ App.registerScreen("a1", (() => {
         dials: () => (typeof A1Cannocchiale !== "undefined" ? A1Cannocchiale : null),
         tiles: () => (typeof A1Tiles !== "undefined" ? A1Tiles : null),
         music: () => (typeof A1Music !== "undefined" ? A1Music : null),
+        nav: () => (typeof A1Nav !== "undefined" ? A1Nav : null),
     };
     // "auto": the dark skins get the new layouts (cannocchiale = amber tile
     // board, corsa = music first), studio the light tiles; the three base

@@ -17,6 +17,9 @@
  * every number, "—" and level. Track title / artist (AVRCP, untrusted) are
  * escaped in the markup and refreshed with textContent. The spectrum band
  * (#spectrum-canvas) is drawn by main.js.
+ *
+ * screens/a1_nav.js ("Nawigacja") reuses this layout and passes ``slot``:
+ * constant markup placed before the cover.
  */
 
 // eslint-disable-next-line no-unused-vars
@@ -57,12 +60,12 @@ const A1Music = (() => {
         </div>`;
     }
 
-    function html(data) {
+    function html(data, slot = "") {
         const title = data.bt_media_title || _t("no_media", "No media");
         const artist = data.bt_media_artist || "---";
         const playIcon = data.bt_media_playing ? "pause" : "play_arrow";
         const muteIcon = data.audio_muted ? "volume_off" : "volume_up";
-        return `<div class="a1u-stage" id="a1-media">
+        return `<div class="a1u-stage" id="a1-media">${slot}
             <div class="a1u-cover" role="button" aria-label="Źródło muzyki" onclick="MediaSource.pick(event)" data-cover-host>
                 <span class="a1u-src"><span class="material-symbols-outlined">bluetooth_audio</span>${_esc(_t("a1u_phone", "Telefon"))}</span>
                 <span class="material-symbols-outlined a1u-note">music_note</span>
@@ -87,14 +90,14 @@ const A1Music = (() => {
         <div class="a1u-strip">${CELLS.map(_cell).join("")}</div>`;
     }
 
-    function render(container, theme, data) {
+    function render(container, theme, data, { layout = "music", slot = "" } = {}) {
         _prog = null;
         const base = typeof App !== "undefined" && App.getBaseTheme ? App.getBaseTheme() : theme;
         const th = base === "modern" || base === "autodelta" ? base : "heritage";
         const outer = th === "modern" ? "text-slate-900" : "bg-black text-zinc-100";
         container.innerHTML = `<div class="screen-container ${outer}">
             ${AppBar.render(th, data)}
-            <main class="content-area overflow-hidden a1u" data-a1-layout="music">${html(data || {})}</main>
+            <main class="content-area overflow-hidden a1u" data-a1-layout="${layout}">${html(data || {}, slot)}</main>
             ${NavBar.render(th, "a1")}
         </div>`;
         update(data || {});

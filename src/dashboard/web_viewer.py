@@ -28,6 +28,7 @@ from urllib.parse import urlsplit
 
 from src.core.logger import get_logger
 from src.core.notifications import active_notifications, clean_text as _clean_text
+from src.multimedia import aa_nav
 from src.multimedia.phone_status import sanitize_status as _phone_status_summary
 from src.network.car_phone import ADB_STATES as _CAR_PHONE_ADB_STATES
 from src.network.car_phone import HINTS as _CAR_PHONE_HINTS
@@ -196,8 +197,12 @@ _CONFIG_SPEED_UNITS = ("km/h", "mph")
 # Settings → Motyw → "Układ A1": the main screen's layout, independent of
 # the theme. "auto" = the theme's own default (screens/main.js A1_AUTO);
 # classic = media card + side gauges, dials = two big dials (A1
-# "Cannocchiale"), tiles = tile board, music = big cover + vitals strip.
-_CONFIG_A1_LAYOUTS = ("auto", "classic", "dials", "tiles", "music")
+# "Cannocchiale"), tiles = tile board, music = big cover + vitals strip,
+# nav = music with the next Android Auto maneuver in place of the cover.
+_CONFIG_A1_LAYOUTS = ("auto", "classic", "dials", "tiles", "music", "nav")
+
+#: Maneuver names the page may get (the values of aa_nav.MANEUVERS).
+_NAV_MANEUVERS = tuple(sorted(set(aa_nav.MANEUVERS.values())))
 
 
 def _ui_a1_layout(cfg: Any) -> str:
@@ -1858,6 +1863,33 @@ def _music_summary(value: Any) -> Optional[dict]:
     return out
 
 
+def _nav_summary(value: Any) -> Optional[dict]:
+    """``nav.step`` (src/multimedia/aa_nav.py) → payload, or None = the phone
+    is not guiding. Whitelisted: the text and numbers come from the phone.
+
+    No age limit on purpose: NavTracker publishes only on change, so at a red
+    light a valid step gets old. It is withdrawn (None) by the end of
+    guidance, a disconnect or the end of autoapp.
+    """
+    if not isinstance(value, dict):
+        return None
+
+    def num(key: str) -> Optional[int]:
+        v = value.get(key)
+        return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
+
+    maneuver, side, street = value.get("maneuver"), value.get("side"), value.get("street")
+    return {
+        "street": _clean_text(street, 80) if isinstance(street, str) else "",
+        "maneuver": maneuver if maneuver in _NAV_MANEUVERS else "unknown",
+        "side": side if side in ("left", "right") else "",
+        "exit": num("exit") or 0,
+        "m": num("m"),
+        "s": num("s"),
+        "rerouting": value.get("rerouting") is True,
+    }
+
+
 def _media_fields(val: Callable[..., Any], music_state: Any) -> dict:
     """The ``bt_media_*`` payload fields: the phone's (AVRCP), or the local
     player's while it is active. ``media_source`` says which ("bt"/"local")."""
@@ -3277,6 +3309,8 @@ class WebViewer:
             # these, and its buttons (bt.cmd.media) reach the local player.
             **_media_fields(_val, _val("music.state")),
             "music": _music_summary(_val("music.state")),
+            # Next maneuver of the phone's navigation (A1 "Nawigacja").
+            "nav": _nav_summary(_val(aa_nav.STEP_TOPIC)),
             # The local player exists (music.enabled) even before it ever
             # played: the A1 "Skąd muzyka?" sheet offers it then too. Its
             # window is the pilot page (/pilot?kiosk=1), so both must be on.

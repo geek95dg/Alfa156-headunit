@@ -4509,6 +4509,7 @@ App.registerScreen("settings", (() => {
         ["dials", "a1_layout_dials", "Tarcze"],
         ["tiles", "a1_layout_tiles", "Kafelki"],
         ["music", "a1_layout_music", "Muzyka"],
+        ["nav", "a1_layout_nav", "Nawigacja"],
     ];
     function _a1LayoutBtn(v, label, current) {
         const isActive = v === current;

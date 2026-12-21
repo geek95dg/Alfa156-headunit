@@ -289,7 +289,9 @@ display:
     # a1_layout — układ ekranu głównego A1, niezależny od motywu:
     #   auto (domyślny układ motywu: cannocchiale/studio = kafelki,
     #   corsa = muzyka, pozostałe = klasyczny), classic, dials (tarcze),
-    #   tiles (kafelki), music (duża okładka + pasek parametrów).
+    #   tiles (kafelki), music (duża okładka + pasek parametrów),
+    #   nav (jak music, ale podczas prowadzenia z Android Auto w miejscu
+    #   okładki jest następny manewr; wymaga autoapp z łatką nav_events.py).
     # Ustawienia → Motyw → „Układ A1” zapisuje go do config/local.yaml.
     a1_layout: auto
     brightness: 62
