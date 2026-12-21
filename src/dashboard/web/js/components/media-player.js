@@ -168,7 +168,7 @@ const MediaPlayer = (() => {
         const muteIcon = data.audio_muted ? "volume_off" : "volume_up";
         const p = progress(data, null, Date.now());
         return `<section class="a1m" id="a1-media">
-            <div class="a1m-src"><span class="material-symbols-outlined">bluetooth_audio</span>${_esc(_t("a1_music_phone", "Muzyka z telefonu"))}</div>
+            <div class="a1m-src" data-media-src="long">${sourceHtml(data, "long")}</div>
             <div class="a1m-top" role="button" onclick="MediaSource.pick(event)">
                 <div class="a1m-art" aria-hidden="true" data-cover-host><span class="material-symbols-outlined" style="font-variation-settings:'FILL' 1;">music_note</span></div>
                 <div class="a1m-meta">
@@ -193,6 +193,38 @@ const MediaPlayer = (() => {
                 <span id="media-vol-num" class="a1m-volnum">${vol}</span>
             </div>
         </section>`;
+    }
+
+    // ── Where the music comes from ─────────────────────────────────────────
+    // The caption used to be a fixed "from the phone", also while BCM's own
+    // player or the video played. data.media_source: "bt" / "local" / "video".
+    const SOURCES = {
+        bt: { icon: "bluetooth_audio", long: ["a1_music_phone", "Muzyka z telefonu"], short: ["a1u_phone", "Telefon"] },
+        local: { icon: "library_music", long: ["media_source_local", "Muzyka z BCM"], short: ["a1u_local", "BCM"] },
+        video: { icon: "smart_display", long: ["a1_video_local", "Wideo z BCM"], short: ["a1u_video", "Wideo"] },
+    };
+
+    /** Pure: {id, icon, text} of the current source; size "long" / "short". */
+    function sourceView(data, size) {
+        const id = data && Object.prototype.hasOwnProperty.call(SOURCES, data.media_source) ? data.media_source : "bt";
+        const s = SOURCES[id];
+        return { id, icon: s.icon, text: _t(...s[size === "short" ? "short" : "long"]) };
+    }
+
+    function sourceHtml(data, size) {
+        const v = sourceView(data, size);
+        return `<span class="material-symbols-outlined">${v.icon}</span><span>${_esc(v.text)}</span>`;
+    }
+
+    /** Refresh every [data-media-src] caption (App, on every payload). */
+    function syncSource(data) {
+        if (typeof document === "undefined" || typeof document.querySelectorAll !== "function") return;
+        document.querySelectorAll("[data-media-src]").forEach((el) => {
+            const v = sourceView(data, el.getAttribute("data-media-src"));
+            const [icon, text] = el.children;
+            if (icon && icon.textContent !== v.icon) icon.textContent = v.icon;
+            if (text && text.textContent !== v.text) text.textContent = v.text;
+        });
     }
 
     // The number beside the slider follows the finger at once (the payload
@@ -254,7 +286,7 @@ const MediaPlayer = (() => {
     function renderAutodelta(data) { return _card(data, THEMES.autodelta); }
 
     return { renderHeritage, renderModern, renderAutodelta, renderA1c, cmd, setVolume, toggleMute,
-             showVolume, progress, fmtTime, coverUrl, syncCover };
+             showVolume, progress, fmtTime, coverUrl, syncCover, sourceView, sourceHtml, syncSource };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = MediaPlayer;

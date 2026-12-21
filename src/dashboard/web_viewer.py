@@ -28,7 +28,7 @@ from urllib.parse import urlsplit
 
 from src.core.logger import get_logger
 from src.core.notifications import active_notifications, clean_text as _clean_text
-from src.multimedia import aa_nav
+from src.multimedia import aa_nav, now_playing
 from src.multimedia.phone_status import sanitize_status as _phone_status_summary
 from src.network.car_phone import ADB_STATES as _CAR_PHONE_ADB_STATES
 from src.network.car_phone import HINTS as _CAR_PHONE_HINTS
@@ -1890,39 +1890,29 @@ def _nav_summary(value: Any) -> Optional[dict]:
     }
 
 
-def _media_fields(val: Callable[..., Any], music_state: Any) -> dict:
-    """The ``bt_media_*`` payload fields: the phone's (AVRCP), or the local
-    player's while it is active. ``media_source`` says which ("bt"/"local")."""
-    m = _music_summary(music_state)
-    if m is not None and m["active"]:
-        return {
-            "bt_media_title": m["title"], "bt_media_artist": m["artist"],
-            "bt_media_album": m["album"], "bt_media_playing": m["playing"],
-            # mpv counts seconds; the bt_media_* fields (AVRCP) are in ms —
-            # seconds here made the A1 progress bar run 1000x too fast and
-            # jump back on every update.
-            "bt_media_position": round(m["position"] * 1000),
-            "bt_media_duration": round(m["duration"] * 1000),
-            "media_source": "local",
-        }
+def _media_fields(get_last: Callable[[str], Any]) -> dict:
+    """The ``bt_media_*`` payload fields of whoever owns the music now (the
+    phone, the local MP3 player or the jw.org video — src/multimedia/
+    now_playing.py). ``media_source`` says which ("bt"/"local"/"video").
+    Position and duration are in ms, like AVRCP's."""
+    now = now_playing.snapshot(get_last)
+    text = (lambda v: v) if now["source"] == now_playing.SOURCE_PHONE \
+        else (lambda v: _clean_text(v, 160))
     return {
-        "bt_media_title": val("bt.media_title", ""),
-        "bt_media_artist": val("bt.media_artist", ""),
-        "bt_media_album": val("bt.media_album", ""),
-        "bt_media_playing": val("bt.media_playing", False),
-        "bt_media_position": val("bt.media_position", 0),
-        "bt_media_duration": val("bt.media_duration", 0),
-        "media_source": "bt",
+        "bt_media_title": text(now["title"]), "bt_media_artist": text(now["artist"]),
+        "bt_media_album": text(now["album"]), "bt_media_playing": now["playing"],
+        "bt_media_position": now["position"], "bt_media_duration": now["duration"],
+        "media_source": now["source"],
     }
 
 
-def _media_cover_for(val: Callable[..., Any]) -> Optional[int]:
+def _media_cover_for(get_last: Callable[[str], Any]) -> Optional[int]:
     """``media_cover`` payload field: the AA cover version, or None while
-    the local MP3 player is the music source (its tracks have no AA art)."""
-    m = _music_summary(val("music.state"))
-    if m is not None and m["active"]:
+    BCM itself is the music source (its tracks have no AA art)."""
+    if now_playing.source(get_last) != now_playing.SOURCE_PHONE:
         return None
-    return _media_cover_version(val("multimedia.aa_cover", None))
+    got = get_last("multimedia.aa_cover")
+    return _media_cover_version(got[0] if got else None)
 
 
 def _last_park_summary(value: Any) -> Optional[dict]:
@@ -3019,7 +3009,8 @@ class WebViewer:
                 if inbox is not None:
                     inbox.start()
                 self._music = _web_music.MusicService(
-                    lib, LocalPlayer(event_bus, lib.root), inbox=inbox)
+                    lib, LocalPlayer(event_bus, lib.root), inbox=inbox,
+                    event_bus=event_bus)
             except Exception:
                 log.exception("Local music player unavailable")
 
@@ -3307,7 +3298,7 @@ class WebViewer:
             # BT Media — or the local MP3 player while it owns the music
             # (src/multimedia/local_player.py): every now-playing card reads
             # these, and its buttons (bt.cmd.media) reach the local player.
-            **_media_fields(_val, _val("music.state")),
+            **_media_fields(bus.get_last),
             "music": _music_summary(_val("music.state")),
             # Next maneuver of the phone's navigation (A1 "Nawigacja").
             "nav": _nav_summary(_val(aa_nav.STEP_TOPIC)),
@@ -3315,15 +3306,15 @@ class WebViewer:
             # played: the A1 "Skąd muzyka?" sheet offers it then too. Its
             # window is the pilot page (/pilot?kiosk=1), so both must be on.
             "music_enabled": self._music is not None and bool(self._pilot_settings["enabled"]),
-            # jw.org video the kiosk should stream next to AA (web_music
-            # MusicService.play_video: URL from the server's own catalogue
-            # on jw.org's CDN), or None.
-            "jw_video": self._music.video_now if self._music is not None else None,
+            # jw.org video the kiosk should stream (web_music MusicService
+            # .video_payload: URL from the server's own catalogue on
+            # jw.org's CDN, plus the last command for the player), or None.
+            "jw_video": self._music.video_payload() if self._music is not None else None,
             # Album art from Android Auto (patched autoapp, openauto.py
             # AA_COVER_*): a counter that changes with every new cover —
             # the cache buster of GET /api/media/cover — or None. Hidden
             # while the local player owns the music (the cover is AA's).
-            "media_cover": _media_cover_for(_val),
+            "media_cover": _media_cover_for(bus.get_last),
             # Connectivity
             "bt_connected": _val("bt.connected", False),
             "bt_available": self._bt_manager.available if self._bt_manager else False,

@@ -24,6 +24,7 @@ Configuration (``music``)::
 
 from __future__ import annotations
 
+import math
 import re
 import threading
 import time
@@ -31,6 +32,7 @@ from typing import Any, Callable, Optional
 
 from src.core.logger import get_logger
 from src.multimedia import music_library as ml
+from src.multimedia import now_playing
 from src.multimedia.jw_video import JwVideo
 
 log = get_logger("dashboard.web_music")
@@ -42,7 +44,8 @@ GET_ENDPOINTS = frozenset({"api_music_state", "api_music_list", "api_music_usb",
 POST_ENDPOINTS = frozenset({"api_music_play", "api_music_control", "api_music_delete",
                             "api_music_usb_copy", "api_music_usb_eject",
                             "api_music_jw_download", "api_music_job_cancel",
-                            "api_music_jwvideo_play", "api_music_jwvideo_stop"})
+                            "api_music_jwvideo_play", "api_music_jwvideo_stop",
+                            "api_music_jwvideo_state"})
 ENDPOINTS = GET_ENDPOINTS | POST_ENDPOINTS
 CONTROL_ACTIONS = ("play", "pause", "playpause", "next", "previous", "stop",
                    "seek:-30", "seek:-10", "seek:10", "seek:30", "shuffle", "repeat")
@@ -75,7 +78,7 @@ class MusicService:
                  usb: Optional[ml.UsbSticks] = None, jw: Optional[ml.JwOrg] = None,
                  jobs: Optional[ml.Jobs] = None,
                  inbox: Optional[ml.DownloadInbox] = None,
-                 video: Optional[JwVideo] = None):
+                 video: Optional[JwVideo] = None, event_bus: Any = None):
         self.library = library
         self.player = player
         self.usb = usb or ml.UsbSticks()
@@ -88,11 +91,34 @@ class MusicService:
         #: The video the BCM screen should play — ``{"epoch", "id", "title",
         #: "url", "poster", "height"}`` or None. Set from the kiosk OR a
         #: paired phone, read by the kiosk from the dashboard payload
-        #: (``jw_video``), so either can start it. The URL always comes
+        #: (``jw_video``, :meth:`video_payload`), so either can start it. The URL always comes
         #: from the server's own catalogue answer, never from the client.
         self.video_now: Optional[dict] = None
         self._video_epoch = 0
         self._video_lock = threading.Lock()
+        #: The category it was picked from (NEXT / PREVIOUS walk it).
+        self._video_list: list = []
+        self._video_index = 0
+        self._video_cmd: Optional[dict] = None
+        self._video_seq = 0
+        self._video_playing = False
+        self._video_owns = False        # it is the music source now
+        self._video_by_call = False     # paused by a phone call
+        self._video_pos = self._video_dur = 0.0
+        self._video_pos_at: Optional[float] = None      # monotonic of the report
+        self._bus = event_bus
+        if event_bus is not None:
+            event_bus.subscribe("bt.cmd.media", self._on_media_cmd)
+            event_bus.subscribe("bt.media_playing", self._on_phone_playing)
+            event_bus.subscribe("audio.phone_call", self._on_phone_call)
+
+    # -- jw.org video ---------------------------------------------------
+    # The picture is drawn by the kiosk (components/jw_video.js); this side
+    # decides WHAT plays and who owns the media keys. ``video.state`` on the
+    # bus (now_playing.py) is active while the video is the music source:
+    # from play_video() until it is stopped, or until the phone starts
+    # playing — then the video only pauses and stays on the player screen,
+    # and "play" there takes the music back.
 
     def play_video(self, cat: Any, vid: Any, lang: Any = "P") -> dict:
         """Look ``vid`` up in category ``cat`` and make it the screen's video."""
@@ -101,29 +127,185 @@ class MusicService:
         listing = self.video.category(cat, lang)
         if not listing.get("ok"):
             return listing
-        hit = next((v for v in listing["videos"] if v["id"] == vid), None)
-        if hit is None:
+        videos = listing["videos"]
+        idx = next((i for i, v in enumerate(videos) if v["id"] == vid), None)
+        if idx is None:
             return {"ok": False, "error": "not_found"}
+        return {"ok": True, "video": self._start_video(videos, idx)}
+
+    def _start_video(self, videos: list, idx: int) -> dict:
+        hit = videos[idx]
         with self._video_lock:
             # Wall-clock ms: still grows after a BCM restart, so the kiosk
             # never takes a new video for one it already closed.
             self._video_epoch = max(self._video_epoch + 1, int(time.time() * 1000))
-            self.video_now = {"epoch": self._video_epoch, "id": hit["id"], "title": hit["title"],
-                              "url": hit["url"], "poster": hit["poster"],
-                              "height": hit["height"]}
-        # The local MP3 player would play over the video: pause it.
+            now = {"epoch": self._video_epoch, "id": hit["id"], "title": hit["title"],
+                   "url": hit["url"], "poster": hit["poster"], "height": hit["height"]}
+            self.video_now = now
+            self._video_list, self._video_index = list(videos), idx
+            self._video_cmd = None
+            self._video_playing, self._video_owns = True, True
+            self._video_by_call = False
+            self._video_pos, self._video_dur = 0.0, float(hit.get("duration") or 0)
+            self._video_pos_at = None       # nothing plays before the first report
+        self._silence_others()
+        self._publish_video()
+        log.info("jw.org video on the BCM screen: %s", hit["id"])
+        return now
+
+    def _silence_others(self) -> None:
+        """The video starts: the MP3 player and the phone pause."""
         if self.player is not None:
             try:
                 if self.player.state().get("playing"):
                     self.player.control("pause")
             except Exception:
                 log.debug("Pausing the local player failed", exc_info=True)
-        log.info("jw.org video on the BCM screen: %s", hit["id"])
-        return {"ok": True, "video": self.video_now}
+        if self._bus is not None:
+            self._bus.publish(now_playing.TOPIC_PHONE_CMD, "pause")
 
     def stop_video(self) -> None:
         with self._video_lock:
             self.video_now = None
+            self._video_cmd = None
+            self._video_playing = self._video_owns = self._video_by_call = False
+        self._publish_video()
+
+    def video_state(self, live: bool = False) -> Optional[dict]:
+        """The video for the player page's "Teraz gra" card, or None. ``live``
+        carries the position on since the kiosk's last report (every 5 s)."""
+        with self._video_lock:
+            if self.video_now is None:
+                return None
+            pos = self._video_pos
+            if live and self._video_playing and self._video_pos_at is not None:
+                pos += max(0.0, time.monotonic() - self._video_pos_at)
+                if self._video_dur > 0:
+                    pos = min(pos, self._video_dur)
+            return {"id": self.video_now["id"], "title": self.video_now["title"],
+                    "active": self._video_owns, "playing": self._video_playing,
+                    "position": round(pos, 1), "duration": self._video_dur}
+
+    def video_payload(self) -> Optional[dict]:
+        """``jw_video`` of the dashboard payload: the video, the last command
+        for its player (``cmd``: ``{"seq", "action"}`` or None), and where a
+        reloaded kiosk page should pick it up (``play`` / ``pos``)."""
+        with self._video_lock:
+            if self.video_now is None:
+                return None
+            return {**self.video_now, "cmd": self._video_cmd,
+                    "play": self._video_playing, "pos": self._video_pos}
+
+    def video_command(self, action: str) -> bool:
+        """play / pause / playpause / stop / next / previous / seek:±N /
+        seekto:N for the video. False = nothing to control, or the action
+        makes no sense for a video (shuffle, repeat)."""
+        with self._video_lock:
+            if self.video_now is None:
+                return False
+            videos, idx, pos = self._video_list, self._video_index, self._video_pos
+            playing = self._video_playing
+        if action == "stop":
+            self.stop_video()
+            return True
+        if action == "playpause":
+            action = "pause" if playing else "play"
+        if action == "next":
+            if idx + 1 >= len(videos):
+                return False
+            self._start_video(videos, idx + 1)
+            return True
+        if action == "previous":
+            # Like the MP3 player: more than 3 s in → back to the start.
+            if pos <= 3 and idx > 0:
+                self._start_video(videos, idx - 1)
+                return True
+            action = "seekto:0"
+        if action not in ("play", "pause") and not action.startswith(("seek:", "seekto:")):
+            return False
+        with self._video_lock:
+            if self.video_now is None:
+                return False
+            self._video_by_call = False
+            self._send_video_locked(action)
+        self._publish_video()
+        return True
+
+    def _send_video_locked(self, action: str) -> None:
+        # Shown at once; what really plays comes back through video_report().
+        if action in ("play", "pause"):
+            self._video_playing = action == "play"
+        self._video_seq += 1
+        self._video_cmd = {"seq": self._video_seq, "action": action}
+
+    def video_report(self, epoch: Any, playing: Any, position: Any, duration: Any,
+                     seq: Any = 0) -> bool:
+        """The kiosk's player says what it does. ``seq`` = the last command it
+        has carried out: a report sent before the newest one (say "playing",
+        while the phone has just taken over) only updates the position.
+        False = not this video."""
+        def num(v: Any) -> float:
+            ok = isinstance(v, (int, float)) and not isinstance(v, bool) \
+                and math.isfinite(v) and 0 <= v < 360000
+            return round(float(v), 1) if ok else 0.0
+
+        with self._video_lock:
+            if self.video_now is None or isinstance(epoch, bool) \
+                    or epoch != self.video_now["epoch"]:
+                return False
+            fresh = self._video_cmd is None or seq == self._video_cmd["seq"]
+            started = fresh and playing is True and not self._video_owns
+            if fresh:
+                self._video_playing = playing is True
+            if started:
+                self._video_owns = True        # "play" pressed after the phone took over
+            self._video_pos, self._video_dur = num(position), num(duration) or self._video_dur
+            self._video_pos_at = time.monotonic()
+        if started:
+            self._silence_others()
+        self._publish_video()
+        return True
+
+    def _publish_video(self) -> None:
+        if self._bus is None:
+            return
+        st = self.video_state() or {}
+        self._bus.publish(now_playing.TOPIC_VIDEO, {
+            "active": st.get("active", False),
+            "playing": st.get("active", False) and st.get("playing", False),
+            "title": st.get("title", ""), "artist": "jw.org" if st else "", "album": "",
+            "position": st.get("position", 0.0), "duration": st.get("duration", 0.0)})
+
+    def _on_media_cmd(self, topic: str, value: Any, timestamp: float) -> None:
+        # The steering wheel / A1 buttons, while the video owns the music.
+        with self._video_lock:
+            owns = self._video_owns
+        if owns and isinstance(value, str):
+            self.video_command(value.strip().lower())
+
+    def _on_phone_playing(self, topic: str, value: Any, timestamp: float) -> None:
+        # The phone starts playing: the video pauses and hands the keys back.
+        if value is not True:
+            return
+        with self._video_lock:
+            if not self._video_owns:
+                return
+            self._video_owns = self._video_by_call = False
+            self._send_video_locked("pause")
+        self._publish_video()
+
+    def _on_phone_call(self, topic: str, value: Any, timestamp: float) -> None:
+        # A call: nobody wants the video over the caller; resume afterwards.
+        with self._video_lock:
+            if value and self._video_owns and self._video_playing:
+                self._video_by_call = True
+                self._send_video_locked("pause")
+            elif not value and self._video_by_call:
+                self._video_by_call = False
+                self._send_video_locked("play")
+            else:
+                return
+        self._publish_video()
 
 
 def register_routes(app: Any, *, service: Optional[MusicService],
@@ -158,6 +340,7 @@ def register_routes(app: Any, *, service: Optional[MusicService],
         if refused:
             return refused
         return reply({"ok": True, "player": service.player.state() if service.player else None,
+                      "video": service.video_state(live=True),
                       "job": service.jobs.state(),
                       "free_bytes": service.library.free_bytes(),
                       "inbox": ({"recent": service.inbox.recent[-5:]}
@@ -244,6 +427,7 @@ def register_routes(app: Any, *, service: Optional[MusicService],
             return reply({"ok": False, "error": "no_audio"}, 404)
         if service.player is None or not service.player.play_files(files, start, folder_rel):
             return reply({"ok": False, "error": "player"}, 503)
+        service.stop_video()        # one of the two plays, never both
         return reply({"ok": True, "count": len(files), "index": start})
 
     @app.route("/api/music/control", methods=["POST"])
@@ -256,7 +440,12 @@ def register_routes(app: Any, *, service: Optional[MusicService],
         if not isinstance(action, str) or not (
                 action in CONTROL_ACTIONS or _SEEKTO.fullmatch(action)):
             return reply({"ok": False, "error": "action"}, 400)
-        ok = bool(service.player and service.player.control(action))
+        # The "Teraz gra" card shows the video while there is one, so its
+        # buttons drive the video.
+        if service.video_now is not None:
+            ok = service.video_command(action)
+        else:
+            ok = bool(service.player and service.player.control(action))
         return reply({"ok": ok}, 200 if ok else 409)
 
     @app.route("/api/music/delete", methods=["POST"])
@@ -355,7 +544,7 @@ def register_routes(app: Any, *, service: Optional[MusicService],
         out = service.jobs.start_download(listing, tracks)
         return reply(out, 200 if out.get("ok") else 409)
 
-    # -- jw.org video (streamed by the kiosk, split screen with AA) --
+    # -- jw.org video (streamed by the kiosk: player screen, A1, beside AA) --
     @app.route("/api/music/jwvideo")
     def api_music_jwvideo():
         refused = gate()
@@ -389,6 +578,19 @@ def register_routes(app: Any, *, service: Optional[MusicService],
             return reply({"ok": False, "error": "json"}, 400)
         service.stop_video()
         return reply({"ok": True})
+
+    @app.route("/api/music/jwvideo/state", methods=["POST"])
+    def api_music_jwvideo_state():
+        """The kiosk's <video> reports play / pause / position."""
+        refused = gate()
+        if refused:
+            return refused
+        b = body()
+        if b is None:
+            return reply({"ok": False, "error": "json"}, 400)
+        ok = service.video_report(b.get("epoch"), b.get("playing"),
+                                  b.get("position"), b.get("duration"), b.get("seq", 0))
+        return reply({"ok": ok}, 200 if ok else 409)
 
     @app.route("/api/music/job/cancel", methods=["POST"])
     def api_music_job_cancel():

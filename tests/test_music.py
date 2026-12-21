@@ -17,6 +17,7 @@ from src.dashboard import web_viewer as wv
 from src.dashboard.web_viewer import WebViewer
 from src.multimedia import local_player as lp
 from src.multimedia import music_library as ml
+from src.multimedia import now_playing
 
 
 def _write(p: Path, data=b"x" * 10):
@@ -355,7 +356,7 @@ def _commands(sock):
 class TestPlayer:
     def test_play_takes_the_keys_and_pauses_the_phone(self, player):
         seen = []
-        player.bus.subscribe("bt.cmd.media", lambda t, v, ts: seen.append(v))
+        player.bus.subscribe("bt.cmd.media_phone", lambda t, v, ts: seen.append(v))
         f1, f2 = _write(player.root / "A" / "1.mp3"), _write(player.root / "A" / "2.mp3")
         assert player.p.play_files([f1, f2], 1, "A")
         argv = player.procs[0]
@@ -363,7 +364,9 @@ class TestPlayer:
         cmds = _commands(player.mpv)
         assert ["loadfile", str(f1), "replace"] in cmds and ["loadfile", str(f2), "append"] in cmds
         assert ["set_property", "playlist-pos", 1] in cmds
-        assert seen == ["pause"]          # phone paused BEFORE taking the keys
+        assert seen == ["pause"]
+        # The command for the phone never comes back to this player.
+        assert ["set_property", "pause", True] not in cmds
         assert player.p.active
         # Now the wheel's NEXT goes to mpv.
         player.bus.publish("bt.cmd.media", "next")
@@ -436,6 +439,163 @@ class TestPlayer:
     def test_inactive_player_ignores_media_keys(self, player):
         player.bus.publish("bt.cmd.media", "next")
         assert player.procs == []
+
+
+class TestPlayerWithOthers:
+    def test_async_bus_start_does_not_pause_itself(self, tmp_path):
+        """main.py runs the bus with async_dispatch: the "pause" meant for the
+        phone was delivered after the player had taken the keys — it paused
+        itself and the phone played on."""
+        import time
+        bus = EventBus(async_dispatch=True)
+        a, b = socket.socketpair()
+        phone = []
+        bus.subscribe("bt.cmd.media_phone", lambda t, v, ts: phone.append(v))
+        p = lp.LocalPlayer(bus, tmp_path, ipc_path=str(tmp_path / "s"),
+                           popen=lambda argv, **kw: FakeProc(), connect=lambda path: a)
+        assert p.play_files([_write(tmp_path / "1.mp3")])
+        deadline = time.monotonic() + 3
+        while not phone and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert phone == ["pause"]
+        assert ["set_property", "pause", True] not in _commands(b)
+        a.close()
+        b.close()
+
+    def _playing(self, player):
+        f = _write(player.root / "1.mp3")
+        player.p.play_files([f])
+        for name, data in (("path", str(f)), ("pause", False), ("idle-active", False)):
+            player.p.handle_event({"event": "property-change", "name": name, "data": data})
+        _commands(player.mpv)
+
+    def test_phone_call_pauses_and_resumes(self, player):
+        self._playing(player)
+        player.bus.publish("audio.phone_call", True)
+        assert _commands(player.mpv) == [["set_property", "pause", True]]
+        player.bus.publish("audio.phone_call", False)
+        assert _commands(player.mpv) == [["set_property", "pause", False]]
+        # Paused by the driver: a call must not start it.
+        player.p.handle_event({"event": "property-change", "name": "pause", "data": True})
+        player.bus.publish("audio.phone_call", True)
+        player.bus.publish("audio.phone_call", False)
+        assert _commands(player.mpv) == []
+
+    def test_video_has_the_keys_before_the_player(self, player):
+        self._playing(player)
+        player.bus.publish("video.state", {"active": True})
+        player.bus.publish("bt.cmd.media", "next")
+        assert _commands(player.mpv) == []
+
+
+def test_play_button_reaches_the_phone():
+    """input.play_pause had only the MP3 player as a listener."""
+    from src.input.input_bridge import InputBridge
+    bus, seen = EventBus(), []
+    bus.subscribe("bt.cmd.media", lambda t, v, ts: seen.append(v))
+    InputBridge(bus)
+    bus.publish("input.play_pause", True)
+    assert seen == ["playpause"]
+
+
+class TestVideoSource:
+    """MusicService: who owns the music while a jw.org video is on."""
+
+    VIDEOS = [{"id": f"v{i}", "title": f"Film {i}", "url": f"https://cfp2.jw-cdn.org/{i}.mp4",
+               "poster": "", "height": 720, "duration": 100} for i in range(3)]
+
+    @pytest.fixture
+    def svc(self, tmp_path):
+        bus = EventBus()
+        phone = []
+        bus.subscribe("bt.cmd.media_phone", lambda t, v, ts: phone.append(v))
+        s = wm.MusicService(ml.MusicLibrary(str(tmp_path)), None, event_bus=bus, video=SimpleNamespace(
+            category=lambda cat, lang: {"ok": True, "videos": self.VIDEOS}))
+        assert s.play_video("Cat", "v1")["ok"]
+        return SimpleNamespace(s=s, bus=bus, phone=phone,
+                               epoch=lambda: s.video_now["epoch"],
+                               cmd=lambda: (s.video_payload()["cmd"] or {}).get("action"),
+                               seq=lambda: (s.video_payload()["cmd"] or {}).get("seq", 0),
+                               src=lambda: now_playing.snapshot(bus.get_last))
+
+    def test_start_silences_the_phone_and_owns_the_cards(self, svc):
+        assert svc.phone == ["pause"]
+        now = svc.src()
+        assert now["source"] == "video" and now["title"] == "Film 1" and now["playing"]
+        assert svc.s.video_report(svc.epoch(), True, 12.34, 100.5)
+        assert svc.src()["position"] == 12300 and svc.src()["duration"] == 100500
+        svc.s.stop_video()
+        assert svc.src()["source"] == "bt" and svc.s.video_payload() is None
+
+    def test_wheel_commands(self, svc):
+        svc.bus.publish("bt.cmd.media", "playpause")
+        assert svc.cmd() == "pause" and svc.src()["playing"] is False
+        svc.bus.publish("bt.cmd.media", "playpause")
+        assert svc.cmd() == "play"
+        svc.s.video_report(svc.epoch(), True, 50, 100, svc.seq())
+        svc.bus.publish("bt.cmd.media", "previous")
+        assert svc.cmd() == "seekto:0" and svc.s.video_now["id"] == "v1"
+        svc.s.video_report(svc.epoch(), True, 1, 100, svc.seq())
+        svc.bus.publish("bt.cmd.media", "previous")
+        assert svc.s.video_now["id"] == "v0"
+        svc.bus.publish("bt.cmd.media", "next")
+        svc.bus.publish("bt.cmd.media", "next")
+        svc.bus.publish("bt.cmd.media", "next")
+        assert svc.s.video_now["id"] == "v2"          # the last one stays
+        assert not svc.s.video_command("shuffle")
+
+    def test_phone_takes_over_and_play_takes_back(self, svc):
+        svc.bus.publish("bt.media_playing", True)
+        assert svc.cmd() == "pause" and svc.src()["source"] == "bt"
+        # A report sent before the pause got there must not take it back.
+        assert svc.s.video_report(svc.epoch(), True, 20, 100, 0)
+        assert svc.src()["source"] == "bt" and svc.phone == ["pause"]
+        svc.s.video_report(svc.epoch(), False, 20, 100, svc.seq())
+        # The wheel is the phone's now; the player card still has the video.
+        seq = svc.seq()
+        svc.bus.publish("bt.cmd.media", "next")
+        assert svc.seq() == seq and svc.s.video_state()["active"] is False
+        assert svc.s.video_command("play")
+        svc.s.video_report(svc.epoch(), True, 20, 100, svc.seq())
+        assert svc.src()["source"] == "video" and svc.phone == ["pause", "pause"]
+
+    def test_phone_call(self, svc):
+        svc.bus.publish("audio.phone_call", True)
+        assert svc.cmd() == "pause"
+        svc.bus.publish("audio.phone_call", False)
+        assert svc.cmd() == "play"
+
+    def test_report_is_checked(self, svc):
+        for bad in (None, True, "x", svc.epoch() + 1):
+            assert not svc.s.video_report(bad, True, 1, 1)
+        assert svc.s.video_report(svc.epoch(), True, float("nan"), "x")
+        assert svc.src()["position"] == 0 and svc.src()["duration"] == 100000
+
+
+def test_every_consumer_sees_the_local_player():
+    """The second display and the ESP32 showed the phone's track while the
+    MP3 player played; the volume adjust was Android Auto's."""
+    from src.audio import dsp
+    from src.dashboard.esp32_link import Esp32DisplayLink
+    from src.dashboard.small_viewer import SmallDisplayServer
+    bus = EventBus()
+    cfg = BCMConfig(platform_override="x86")
+    link = Esp32DisplayLink(cfg, bus)
+    bus.publish("audio.source_changed", "android_auto")
+    bus.publish("bt.media_title", "Z telefonu")
+    assert "TITLE:Z telefonu\n" in link.pending_lines()
+    bus.publish("music.state", {"active": True, "playing": True, "title": "Z BCM", "artist": "A",
+                                "position": 61.0, "duration": 120.0})
+    assert link.pending_lines() == ["SRC:BCM\n", "TITLE:Z BCM\n", "ARTIST:A\n", "PLAY:1\n",
+                                    "DUR:120\n", "POS:61\n"]
+    small = SmallDisplayServer.__new__(SmallDisplayServer)
+    small._event_bus = bus
+    small._config = cfg
+    data = small._get_data()
+    assert data["bt_media_title"] == "Z BCM" and data["media_source"] == "local"
+    bus.publish("music.state", {"active": False})
+    assert "SRC:AA\n" in link.pending_lines()
+    assert dsp.resolve_active_source(True, True, None, own_playing=True) is None
 
 
 def test_bluetooth_leaves_keys_to_active_local_player():
@@ -571,10 +731,22 @@ class TestMusicRoutes:
         assert r.status_code == 200
         now = svc.video_now
         assert now["url"] == "https://cfp2.jw-cdn.org/a/1_r720P.mp4" and now["epoch"] > 0
-        assert music_app.viewer._get_dashboard_data()["jw_video"] == now
+        assert music_app.viewer._get_dashboard_data()["jw_video"] == {
+            **now, "cmd": None, "play": True, "pos": 0.0}
         r = _post(c, "/api/music/jwvideo/play", {"cat": "LatestVideos", "id": "pub-jwb_1_VIDEO"},
                   KIOSK)
         assert svc.video_now["epoch"] > now["epoch"]
+        # The card's buttons drive the video, not the MP3 player behind it.
+        assert _post(c, "/api/music/control", {"action": "pause"}, KIOSK).status_code == 200
+        assert svc.video_payload()["cmd"]["action"] == "pause"
+        assert "pause" not in music_app.player.actions
+        body = {"epoch": svc.video_now["epoch"], "playing": False, "position": 7, "duration": 90,
+                "seq": svc.video_payload()["cmd"]["seq"]}
+        assert _post(c, "/api/music/jwvideo/state", body, PHONE).status_code == 401
+        assert _post(c, "/api/music/jwvideo/state", body, KIOSK).status_code == 200
+        assert _post(c, "/api/music/jwvideo/state", {**body, "epoch": 1}, KIOSK).status_code == 409
+        video = c.get("/api/music/state", **KIOSK).get_json()["video"]
+        assert video["position"] == 7 and video["playing"] is False
         assert _post(c, "/api/music/jwvideo/stop", {}, PHONE).status_code == 401
         assert _post(c, "/api/music/jwvideo/stop", {}, KIOSK).status_code == 200
         assert svc.video_now is None

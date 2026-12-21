@@ -1,6 +1,7 @@
-/* Wideo jw.org obok Android Auto (components/jw_video.js).
-   Klasy na <body>: jwv-on (wideo aktywne na A2) + jwv-fit / jwv-zoom /
-   jwv-full. Panel wideo: prawa połowa ekranu, pod paskiem nawigacji (z-50). */
+/* Wideo jw.org (components/jw_video.js). Miejsce obrazu mówi data-place
+   panelu: slot / full (okno „Muzyka”), cover (okładka na A1), split (obok
+   Android Auto; tylko wtedy klasy na <body>: jwv-on + jwv-fit / jwv-zoom).
+   slot i cover dostają left/top/width/height z JS. */
 
 /* AA w lewej połowie, cały obraz w skali 1:2 (proporcje zachowane). */
 body.jwv-fit #aa-canvas { inset: 25% 50% 25% 0 !important; }
@@ -8,10 +9,25 @@ body.jwv-fit #aa-canvas { inset: 25% 50% 25% 0 !important; }
 body.jwv-zoom #aa-canvas { left: -25% !important; right: 25% !important; }
 body.jwv-on #aa-placeholder { right: 50%; }
 
-.jwv-panel { position: fixed; top: 0; bottom: 0; left: 50%; right: 0; z-index: 40;
-             background: #000; color: #eee; font-family: system-ui, sans-serif; overflow: hidden; }
+.jwv-panel { position: fixed; background: #000; color: #eee; font-family: system-ui, sans-serif; overflow: hidden; }
 .jwv-panel[hidden] { display: none; }
-body.jwv-full .jwv-panel { left: 0; }
+/* Pod paskiem nawigacji (z-50). */
+.jwv-panel[data-place="split"] { top: 0; bottom: 0; left: 50%; right: 0; z-index: 40; }
+.jwv-panel[data-place="cover"] { z-index: 30; pointer-events: none; }
+/* Nad oknem „Muzyka” (240), pod paskiem okna jw.org (245). */
+.jwv-panel[data-place="slot"] { z-index: 241; cursor: pointer; }
+.jwv-panel[data-place="full"] { inset: 0; z-index: 241; }
+/* W karcie i na okładce sterowanie jest obok obrazu, nie na nim. */
+.jwv-panel[data-place="slot"] :is(.jwv-top, .jwv-bar),
+.jwv-panel[data-place="cover"] :is(.jwv-top, .jwv-bar) { display: none; }
+/* Podpis źródła: zasłonięty przez obraz znacznik okładki (.a1u-src). */
+.jwv-src { display: none; position: absolute; left: 12px; top: 12px; align-items: center; gap: 4px; padding: 4px 10px;
+           border-radius: 999px; font-size: calc(13px * var(--ui-k, 1)); font-weight: 700; background: rgba(0,0,0,.55); }
+.jwv-src .material-symbols-outlined { font-size: calc(16px * var(--ui-k, 1)); }
+.jwv-panel[data-place="cover"]:not(.jwv-small) .jwv-src { display: inline-flex; }
+/* Mała okładka: kadr na całe pole zamiast paska z czarnymi brzegami. */
+.jwv-panel.jwv-small .jwv-video { object-fit: cover; }
+.jwv-panel.jwv-small .jwv-msg { display: none; }
 .jwv-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
 
 .jwv-top, .jwv-bar { position: absolute; left: 0; right: 0; padding: 10px 14px;
@@ -29,11 +45,13 @@ body.jwv-full .jwv-panel { left: 0; }
 .jwv-row { display: flex; align-items: center; gap: 8px; }
 .jwv-time { flex: 1; text-align: center; font-size: 14px; color: #ccc; font-variant-numeric: tabular-nums;
             white-space: nowrap; }
-.jwv-btn { min-width: 52px; height: 48px; padding: 0 12px; white-space: nowrap; font: inherit; font-size: 16px; color: #fff;
+.jwv-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 52px; height: 48px; padding: 0 12px; white-space: nowrap; font: inherit; font-size: 16px; color: #fff;
            background: rgba(40,40,40,.85); border: 1px solid rgba(255,255,255,.18); border-radius: 12px; }
 .jwv-btn:active { background: rgba(80,80,80,.9); }
 .jwv-btn[hidden] { display: none; }
-.jwv-play { min-width: 60px; height: 56px; font-size: 22px; background: #8a0c1f; border-color: #c8102e; }
+.jwv-btn .material-symbols-outlined { font-size: 28px; }
+.jwv-lbl:empty { display: none; }
+.jwv-play { min-width: 60px; height: 56px; background: #8a0c1f; border-color: #c8102e; }
 .jwv-msg { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 10px 16px;
            background: rgba(0,0,0,.7); border-radius: 10px; font-size: 16px; }
 .jwv-msg[hidden] { display: none; }

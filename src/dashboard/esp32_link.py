@@ -56,6 +56,7 @@ import time
 from typing import Any, Optional
 
 from src.core.logger import get_logger
+from src.multimedia import now_playing
 
 log = get_logger("dashboard.esp32_link")
 
@@ -108,6 +109,10 @@ _SOURCE_MAP = {
     "bluetooth": "BT",
     "android_auto": "AA",
 }
+# Gra BCM (odtwarzacz MP3 albo wideo), a nie telefon. Firmware przepisuje
+# nieznany kod żywcem (text_layout.h text_source_name), więc na panelu stanie
+# "BCM" bez wgrywania nowej wersji.
+_SOURCE_BCM = "BCM"
 
 # Kolejność wypychania stanu. TITLE/ARTIST przed PLAY i licznikami, żeby
 # ESP32 zdążył zbudować ekran zanim ruszy pasek postępu.
@@ -334,14 +339,34 @@ class Esp32DisplayLink:
         Puste ``_sent`` (start, reconnect, READY) daje pełny zrzut stanu;
         potem lecą wyłącznie zmienione klucze.
         """
+        own = self._bcm_media()
         with self._lock:
             lines = []
             for key in KEY_ORDER:
-                value = self._state[key]
+                value = own.get(key, self._state[key])
                 if self._sent.get(key) != value:
                     self._sent[key] = value
                     lines.append(f"{key}:{value}\n")
             return lines
+
+    def _bcm_media(self) -> dict[str, str]:
+        """Pola utworu, gdy dźwięk leci z BCM (MP3 / wideo) — inaczej ``{}``.
+
+        Stan z telefonu (``_state``) zostaje nietknięty: gdy BCM odda
+        odtwarzanie, następny obrót pętli sam wyśle z powrotem utwór
+        z telefonu.
+        """
+        now = now_playing.snapshot(self.bus.get_last)
+        if now["source"] == now_playing.SOURCE_PHONE:
+            return {}
+        return {
+            "SRC": _SOURCE_BCM,
+            "TITLE": clean_text(now["title"], MAX_TITLE_BYTES),
+            "ARTIST": clean_text(now["artist"], MAX_ARTIST_BYTES),
+            "PLAY": to_flag(now["playing"]),
+            "POS": to_seconds(now["position"]),
+            "DUR": to_seconds(now["duration"]),
+        }
 
     # ------------------------------------------------------------------
     # Port szeregowy

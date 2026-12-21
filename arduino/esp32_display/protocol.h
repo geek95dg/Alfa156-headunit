@@ -6,7 +6,7 @@
  *
  *   TITLE:<tekst>      tytuł utworu (UTF-8, z ogonkami)
  *   ARTIST:<tekst>     wykonawca
- *   SRC:BT|AA|---      źródło dźwięku
+ *   SRC:BT|AA|BCM|---  źródło dźwięku (BCM = odtwarzacz MP3 / wideo)
  *   PLAY:0|1           1 = odtwarzanie, 0 = pauza
  *   POS:<sekundy>      pozycja w utworze
  *   DUR:<sekundy>      długość utworu

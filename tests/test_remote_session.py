@@ -392,6 +392,19 @@ class TestIdle:
         env.run(62)
         assert env.sender.lines == ["HOLD:30", "RELEASE"]
 
+    @pytest.mark.parametrize("topic", ["music.state", "video.state"])
+    def test_own_players_hold_idle_off_too(self, env, topic):
+        env.wake("ir", 600)
+        env.nano(600)
+        env.m.request_hold()
+        env.step()
+        env.pub(topic, {"active": True, "playing": True})
+        env.run(15 * 60)
+        assert env.sender.lines == ["HOLD:30"] and env.state["idle_at"] is None
+        env.pub(topic, {"active": True, "playing": False})
+        env.run(11 * 60)
+        assert env.sender.lines == ["HOLD:30", "RELEASE"]
+
     def test_music_never_extends_the_lease(self, env):
         """Only a call gets the automatic HOLD; music just holds idle off."""
         env.wake("ir", 600)

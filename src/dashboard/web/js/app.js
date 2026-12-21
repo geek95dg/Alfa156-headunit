@@ -850,6 +850,10 @@ const App = (() => {
         try {
             if (typeof MediaPlayer !== "undefined" && MediaPlayer.syncCover) MediaPlayer.syncCover(data);
         } catch (e) { /* never break the data loop */ }
+        // "Muzyka z telefonu" / "z BCM" / "Wideo z BCM" on the A1 cards.
+        try {
+            if (typeof MediaPlayer !== "undefined" && MediaPlayer.syncSource) MediaPlayer.syncSource(data);
+        } catch (e) { /* never break the data loop */ }
         // The source sheet (cover tap on A1) highlights the current source.
         try {
             if (typeof MediaSource !== "undefined" && MediaSource.sync) MediaSource.sync(data);

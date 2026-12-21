@@ -471,3 +471,30 @@ def test_pilot_pan_ip_only_connected_private_ipv4():
     assert f({"state": "connected", "ip": "fe80::1"}) == ""
     assert f({"state": "connected", "ip": "<x>"}) == ""
     assert f(None) == "" and f({"state": "connected"}) == ""
+
+
+def test_page_icons_come_from_the_page_font():
+    """The kiosk's only system font (DejaVu) has no ⏮ ⏸ 🔀 …: they were empty
+    boxes. Every icon must be a name in pilot/icons.ttf (or, on the
+    dashboard, the bundled Material Symbols), never a Unicode picture."""
+    import re
+    from pathlib import Path
+
+    from tests.test_frontend_gestures import _font_ligatures
+    from tools.build_pilot_icons import ICONS
+    web = Path(__file__).resolve().parents[1] / "src/dashboard/web"
+    have = _font_ligatures(web / "pilot/icons.ttf")
+    assert set(ICONS) <= have
+    html = (web / "pilot/index.html").read_text(encoding="utf-8")
+    js = (web / "pilot/music.js").read_text(encoding="utf-8")
+    css = (web / "pilot/pilot.css").read_text(encoding="utf-8")
+    used = set(re.findall(r'class="i"[^>]*>([a-z_0-9]+)<', html))
+    for call in re.findall(r"(?:icon|setIcon)\((.*)\)", js):
+        used |= set(re.findall(r'"([a-z_]+)"', call)) - {"one"}
+    used |= set(re.findall(r'content: "([a-z_]+)"', css))
+    assert {"skip_previous", "pause", "repeat_one", "folder"} <= used
+    assert used <= have, sorted(used - have)
+    boxes = re.compile("[\u23e9-\u23fa\u26f6\uff0b\U0001f000-\U0001faff]")
+    for f in [*web.glob("pilot/*.[hjc]*"), *web.glob("js/**/*.js")]:
+        text = re.sub(r"/\*.*?\*/", "", f.read_text(encoding="utf-8"), flags=re.S)
+        assert not boxes.search(re.sub(r"//.*", "", text)), f.name

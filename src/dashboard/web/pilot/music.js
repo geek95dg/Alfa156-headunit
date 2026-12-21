@@ -42,6 +42,17 @@
         return e;
     }
 
+    /** Ikona z podzbioru Material Symbols (pilot.css .i). */
+    function icon(name) {
+        const i = el("span", "i", name);
+        i.setAttribute("aria-hidden", "true");
+        return i;
+    }
+    function setIcon(sel, name) {
+        const i = $(sel + " .i");
+        if (i && i.textContent !== name) i.textContent = name;
+    }
+
     function size(n) {
         if (typeof n !== "number" || !isFinite(n)) return "";
         if (n >= 1e9) return (n / 1e9).toFixed(1) + " GB";
@@ -90,7 +101,13 @@
         let r;
         try { r = await api().get("/api/music/state"); } catch (e) { return; }
         if (r.status !== 200) return;
-        const p = r.out.player || {};
+        // While there is a video, the card and its buttons are the video's
+        // (the server routes /api/music/control to it).
+        const vid = r.out.video || null;
+        const p = vid ? { ...vid, active: true, artist: "Wideo jw.org" } : (r.out.player || {});
+        $("#np").classList.toggle("video", !!vid);
+        $("#np-vid").hidden = !(vid && api().kiosk);
+        vidNow(vid);
         $("#np-title").textContent = p.active ? (p.title || "—") : "Odtwarzacz BCM nie gra";
         const sub = [p.artist, p.album].filter(Boolean).join(" · ");
         $("#np-sub").textContent = p.active
@@ -100,14 +117,15 @@
         $("#np-pos").textContent = mmss(p.active ? p.position : 0);
         $("#np-dur").textContent = mmss(lastDur);
         $("#np-fill").style.width = lastDur > 0 ? Math.min(100, (p.position / lastDur) * 100) + "%" : "0";
-        $("#np-play").textContent = p.playing ? "⏸" : "▶";
+        setIcon("#np-play", p.playing ? "pause" : "play_arrow");
         $("#np-shuffle").classList.toggle("on", p.shuffle === true);
         $("#np-repeat").classList.toggle("on", p.repeat === "all" || p.repeat === "one");
         $("#np-repeat").dataset.mode = p.repeat === "one" ? "one" : (p.repeat === "all" ? "all" : "off");
+        setIcon("#np-repeat", p.repeat === "one" ? "repeat_one" : "repeat");
         if (p.file !== lastFile) { lastFile = p.file || ""; markPlaying(); }
         art(p);
         const qk = `${p.active ? p.file : ""}|${p.shuffle}|${p.repeat}|${p.index}`;
-        if (qk !== queueKey) { queueKey = qk; loadQueue(p.active); }
+        if (qk !== queueKey) { queueKey = qk; loadQueue(p.active && !vid); }
         const j = r.out.job || {};
         const box = $("#job");
         if (j.state && j.state !== "idle") {
@@ -151,7 +169,10 @@
             ? `linear-gradient(135deg, hsl(${h} 55% 32%), hsl(${(h + 40) % 360} 60% 14%))`
             : "";
         const letter = key.trim().charAt(0).toUpperCase();
-        $("#np-art-letter").textContent = letter && /\p{L}|\p{N}/u.test(letter) ? letter : "♪";
+        const mark = $("#np-art-letter");
+        mark.textContent = "";
+        if (letter && /\p{L}|\p{N}/u.test(letter)) mark.textContent = letter;
+        else mark.appendChild(icon("music_note"));
     }
 
     async function loadQueue(active) {
@@ -201,7 +222,8 @@
             const row = el("div", "tree-row" + (node.path === libPath ? " active" : ""));
             row.style.paddingLeft = (6 + depth * 14) + "px";   // CSSOM: OK under CSP
             const open = expanded.has(node.path);
-            const caret = el("button", "caret", node.children.length ? (open ? "▾" : "▸") : "");
+            const caret = el("button", "caret");
+            if (node.children.length) caret.appendChild(icon(open ? "expand_more" : "chevron_right"));
             caret.disabled = !node.children.length;
             caret.setAttribute("aria-label", open ? "Zwiń" : "Rozwiń");
             caret.addEventListener("click", () => {
@@ -260,7 +282,8 @@
             if (sub) text.append(el("span", "where", sub));
             main.append(text);
             main.addEventListener("click", () => play(t.path));
-            const del = el("button", "small", "🗑");
+            const del = el("button", "small");
+            del.appendChild(icon("delete"));
             del.setAttribute("aria-label", "Usuń plik");
             del.addEventListener("click", () => remove(t.path, t.name, false));
             li.append(main, el("span", "meta", size(t.size)), del);
@@ -269,7 +292,7 @@
         const free = typeof r.out.free_bytes === "number" ? ` Wolne miejsce: ${size(r.out.free_bytes)}.` : "";
         if (!n) {
             $("#lib-msg").textContent = q ? "Nic nie pasuje do wyszukiwania."
-                : "Pusto. Dodaj muzykę: „＋ Pendrive” albo „＋ jw.org”.";
+                : "Pusto. Dodaj muzykę: „Pendrive” albo „jw.org”.";
         } else {
             $("#lib-msg").textContent = r.out.truncated ? `Pokazano pierwsze ${r.out.tracks.length}. Zawęź folder albo wyszukaj.` : "";
         }
@@ -294,7 +317,7 @@
         if (pendingDelete.path !== path || Date.now() > pendingDelete.until) {
             pendingDelete.path = path;
             pendingDelete.until = Date.now() + 4000;
-            $("#lib-msg").textContent = `Stuknij 🗑 jeszcze raz, żeby usunąć ${isDir ? "folder (z całą zawartością)" : "plik"} „${name}”.`;
+            $("#lib-msg").textContent = `Stuknij kosz jeszcze raz, żeby usunąć ${isDir ? "folder (z całą zawartością)" : "plik"} „${name}”.`;
             return;
         }
         pendingDelete.path = "";
@@ -493,8 +516,9 @@
         const r = await api().post("/api/music/jwvideo/play", { cat, id: v.id });
         if (r.status === 200) {
             vidNow(r.out.video);
+            poll();
             $("#vid-msg").textContent = api().kiosk ? ""
-                : "Gra na ekranie BCM, obok Android Auto.";
+                : "Gra na BCM. Obraz: ekran A1 (okładka) albo okno Muzyka.";
         } else {
             $("#vid-msg").textContent = err(r.out);
         }
@@ -539,6 +563,9 @@
             await api().post("/api/music/jwvideo/stop", {});
             vidNow(null);
         });
+        const video = (action) => window.parent.postMessage({ type: "bcm-video", action }, location.origin);
+        $("#vid-full").addEventListener("click", () => video("full"));
+        $("#vid-beside").addEventListener("click", () => video("beside"));
         $("#job-cancel").addEventListener("click", () => api().post("/api/music/job/cancel", {}));
         // Tap on the progress bar: jump there (whole seconds, "seekto:N").
         $("#np-seek").addEventListener("click", (e) => {

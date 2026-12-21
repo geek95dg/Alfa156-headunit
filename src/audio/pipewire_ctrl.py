@@ -75,6 +75,7 @@ from src.audio import dsp
 from src.audio.ducking import DUCK_LEVELS, Priority
 from src.core.event_bus import EventBus
 from src.core.logger import get_logger
+from src.multimedia import now_playing
 
 log = get_logger("audio.pipewire")
 
@@ -1292,6 +1293,8 @@ class PipeWireController:
         self._aa_connected = False
         self._bt_playing = False
         self._selected_source: Optional[str] = None
+        # BCM's own players that own the music (now_playing.py topics).
+        self._own_playing: set[str] = set()
         # A phone call is active (HFP audio goes through bcm_eq_sink too):
         # no per-source adjust meanwhile, the caller is not a music source.
         self._call_busy = False
@@ -1393,6 +1396,8 @@ class PipeWireController:
         self._event_bus.subscribe("audio.source_changed", self._on_source_changed)
         self._event_bus.subscribe("multimedia.openauto_status", self._on_openauto_status)
         self._event_bus.subscribe("bt.media_playing", self._on_bt_media_playing)
+        for topic in (now_playing.TOPIC_LOCAL, now_playing.TOPIC_VIDEO):
+            self._event_bus.subscribe(topic, self._on_own_player)
         self._seed_source_state()
 
         self._check_availability()
@@ -2566,7 +2571,8 @@ class PipeWireController:
     def active_source(self) -> Optional[str]:
         """The source the per-source volume adjust applies to (None = 0 dB)."""
         return dsp.resolve_active_source(self._aa_connected, self._bt_playing,
-                                         self._selected_source)
+                                         self._selected_source,
+                                         own_playing=bool(self._own_playing))
 
     @property
     def call_active(self) -> bool:
@@ -3596,6 +3602,14 @@ class PipeWireController:
                 # The phone's A2DP stream plays: is it on the EQ sink?
                 self._schedule_routing_check()
 
+    def _on_own_player(self, topic: str, value: Any, timestamp: float) -> None:
+        # Published about once a second while playing: act on changes only.
+        active = isinstance(value, dict) and value.get("active") is True
+        if active == (topic in self._own_playing):
+            return
+        (self._own_playing.add if active else self._own_playing.discard)(topic)
+        self._schedule_preamp_now()
+
     def _seed_source_state(self) -> None:
         """Take the source state from the bus's last values: the audio
         module may (re)start after Android Auto connected or A2DP started
@@ -3605,6 +3619,8 @@ class PipeWireController:
             return              # a test double without it
         for topic, cb in (("multimedia.openauto_status", self._on_openauto_status),
                           ("bt.media_playing", self._on_bt_media_playing),
+                          (now_playing.TOPIC_LOCAL, self._on_own_player),
+                          (now_playing.TOPIC_VIDEO, self._on_own_player),
                           ("audio.source_changed", self._on_source_changed)):
             try:
                 last = get_last(topic)

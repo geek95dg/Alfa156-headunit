@@ -8,7 +8,7 @@
  *
  * Gdy lokalnego odtwarzacza nie ma (music.enabled: false →
  * data.music_enabled false) albo brak okna Muzyka, nie ma czego wybierać: od razu A2, jak
- * dawniej. Aktualne źródło (data.media_source: "bt" / "local") jest
+ * dawniej. Aktualne źródło (data.media_source: "bt" / "local" / "video") jest
  * podświetlone. Arkusz zamyka stuknięcie obok albo wybór.
  *
  * z-index 238: nad treścią, pod oknem Muzyka (240), banerem wybudzenia
@@ -63,7 +63,7 @@ const MediaSource = (() => {
         if (ev && ev.stopPropagation) ev.stopPropagation();
         if (!hasLocal(_data)) { App.navigateTo("a2"); return; }
         if (!_el) _build();
-        const local = _data.media_source === "local";
+        const local = _data.media_source === "local" || _data.media_source === "video";
         _el.textContent = "";
         const box = document.createElement("div");
         box.className = "bcm-src-box";
@@ -74,7 +74,7 @@ const MediaSource = (() => {
             _option("phone_android", _t("media_source_aa", "Android Auto"),
                 _t("media_source_aa_sub", "telefon — Spotify, YouTube Music…"), !local, _goAA),
             _option("library_music", _t("media_source_local", "Muzyka z BCM"),
-                _t("media_source_local_sub", "biblioteka MP3, pendrive, jw.org"), local, _goLocal));
+                _t("media_source_local_sub", "biblioteka MP3, wideo, pendrive, jw.org"), local, _goLocal));
         _el.appendChild(box);
         _el.style.display = "flex";
     }

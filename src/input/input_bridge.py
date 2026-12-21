@@ -5,6 +5,7 @@ of those topics historically had **no subscriber**, so the steering-wheel
 buttons did nothing:
 
     input.next_track / input.prev_track  → AVRCP media skip (bt.cmd.media)
+    input.play_pause → play/pause of whoever owns the music (bt.cmd.media)
     input.phone_pickup / input.phone_hangup → HFP answer/hangup (bt.cmd.*)
 
     input.system_sleep (long PLAY on the knob panel) → stop BCM + S3, the
@@ -72,6 +73,7 @@ class InputBridge:
         self._sleep_at: Optional[float] = None
         event_bus.subscribe("input.next_track", self._on_next)
         event_bus.subscribe("input.prev_track", self._on_prev)
+        event_bus.subscribe("input.play_pause", self._on_play_pause)
         event_bus.subscribe("input.phone_pickup", self._on_pickup)
         event_bus.subscribe("input.phone_hangup", self._on_hangup)
         event_bus.subscribe("input.raw_keycode", self._on_raw_keycode)
@@ -102,6 +104,12 @@ class InputBridge:
 
     def _on_prev(self, topic: str, value: Any, timestamp: float) -> None:
         self._event_bus.publish("bt.cmd.media", "previous")
+
+    # PLAY used to reach only the local MP3 player, so with the phone as the
+    # source (Android Auto / Bluetooth) the button and the pilot's ⏯ did
+    # nothing. On bt.cmd.media the current owner takes it.
+    def _on_play_pause(self, topic: str, value: Any, timestamp: float) -> None:
+        self._event_bus.publish("bt.cmd.media", "playpause")
 
     # HFP call control — BluetoothManager subscribes to bt.cmd.answer/hangup.
     def _on_pickup(self, topic: str, value: Any, timestamp: float) -> None:
