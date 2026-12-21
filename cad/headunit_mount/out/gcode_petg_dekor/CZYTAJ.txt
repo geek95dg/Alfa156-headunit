@@ -1,0 +1,15 @@
+Wariant BEZ kieszeni 1DIN: dekor górny 07 (zamiast 3 zegarów i ramki DIN), PETG na Ender-3.
+Ustawienia jak rama 03A/03B: 240/80 °C, 0,2 mm, 4 obrysy / 20 %, podpory od stołu, brim 8 mm.
+
+Plik                    Czas (ok.)   PETG (ok.)  Ułożenie
+07A_dekor_lewy.gcode    6 h 35 min   91 g        TYŁEM w dół, lico i gniazda szyn do góry
+07B_dekor_prawy.gcode   6 h 20 min   88 g        TYŁEM w dół, lico i gniazda szyn do góry
+
+Do tego obudowa ekranu z out/gcode_petg/ BEZ wkładki 01A–01E i łapaczy 02:
+03A, 03B, 03C, 04 (x4), 05A, 05B, 05C, 06  -> ok. 450 g, ok. 35 h.
+Razem wariant bez kieszeni: ok. 630 g PETG, ok. 48 h (najdłuższy wydruk ~7 h 15 min).
+
+UWAGA: obrys dekoru jest oszacowany ze zdjęć (params.py, pola dek_* z „ZMIERZ”).
+Zanim wydrukujesz z PETG, zmierz dekor w aucie i przegeneruj:
+  python dekor_build.py --set dek_w_top=... --set dek_top_z=...
+Połówki skleja się epoksydem (nakładki od tyłu przy 07A).

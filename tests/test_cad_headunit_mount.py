@@ -802,7 +802,7 @@ def test_part_names_carry_numbers(parts):
 
 def test_exported_files_start_with_part_number(parts):
     files = [f for f in OUT.rglob("*") if f.suffix in (".step", ".stl")
-             and f.parent.name != "testy_pasowania"]   # próbki T1–T4 mają własne nazwy
+             and f.parent.name not in ("testy_pasowania", "dekor")]   # próbki T1–T4 i wariant 07 (dekor_build.py) mają własne nazwy
     assert files, "brak plików w out/ — uruchom build.py"
     for f in files:
         if f.stem == P.ZLOZENIE:
