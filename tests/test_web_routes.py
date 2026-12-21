@@ -288,6 +288,12 @@ class _FakeWSServer:
         self.closed = False
         _FakeWSServer.instances.append(self)
 
+    @classmethod
+    def accept(cls, environ, **kw):
+        # flask-sock >= 1.0 opens the socket via Server.accept(...) instead
+        # of Server(...); both paths must land here.
+        return cls(environ, **kw)
+
     def receive(self, timeout=None):
         if not self.msgs:
             raise ConnectionError("closed")
