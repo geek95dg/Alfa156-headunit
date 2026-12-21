@@ -14,11 +14,18 @@ what lies ahead:
 
   1. a destination set (``trip.route`` from the route planner): a corridor
      along the next ``lookahead_km`` of the route;
-  2. no destination, but the car repeats a past trip (``learn_routes``,
+  2. no destination, but the phone is guiding (Android Auto turn-by-turn,
+     ``nav.step`` from src/multimedia/aa_nav.py, fresh within
+     aa_nav.STEP_MAX_AGE_S): two legs — along the heading up to the next
+     maneuver, then up to traffic.GUIDED_AFTER_KM along the course after
+     it — with the incidents picked per leg (traffic.select_guided) and
+     the TomTom box around the legs; a new maneuver leading out of the
+     last answer's area asks again early (at most every MODE_REPOLL_S);
+  3. no destination, but the car repeats a past trip (``learn_routes``,
      src/trip/known_routes.py — the last few km match a trip from the
      tracker's database): the rest of that trip (up to 3 of them) is used
      like a planned route — only incidents ON it count;
-  3. otherwise (an unknown road) a box ahead of the car, turned with its
+  4. otherwise (an unknown road) a box ahead of the car, turned with its
      heading; only incidents within :data:`LATERAL_KM` of the line ahead,
      and the reach depends on speed (:func:`unknown_lookahead_km`) and on
      whether the car keeps its course — in town with turns every few
@@ -58,6 +65,7 @@ from typing import Any, Callable, Optional
 from src.audio import announce_api
 from src.core.logger import get_logger
 from src.core.notifications import publish_notification
+from src.multimedia import aa_nav
 from src.trip import known_routes
 from src.trip import traffic as engine
 
@@ -159,6 +167,9 @@ class TrafficAlerts:
         self._last_error: Optional[dict] = None
         self._mode = ""
         self._route_cache: tuple[Any, list] = (None, [])
+        # Area of the last successful answer (the guided mode asks again
+        # early when the next maneuver leads out of it).
+        self._polled_bbox: Optional[tuple] = None
         self._published_key: Optional[list] = None
         self._status_key: Optional[tuple] = None
         self._budget_warned_day = ""
@@ -300,36 +311,62 @@ class TrafficAlerts:
             ahead_route = None
         routes = [ahead_route] if ahead_route else []
         mode = "route" if routes else ""
-        if not routes and pos is not None and driving:
-            routes = self._learned_ahead(pos, now)
-            mode = "learned" if routes else ""
         with self._lock:
             speed, trace = self._speed, list(self._trace)
+        unstable = known_routes.heading_stable(trace, heading) is False
+        # The phone's guidance (Android Auto) before learned trips: it is
+        # what the driver follows right now. Without a heading the legs
+        # have no direction — then the rest of the chain decides.
+        legs: list = []
+        street = ""
+        if not routes and pos is not None and heading is not None:
+            step = aa_nav.fresh_step(self._bus, wall)
+            if step is not None:
+                reach = unknown_lookahead_km(speed, self.cfg.lookahead_km)
+                step_km = step["m"] / 1000.0
+                if unstable and step_km > reach:
+                    # A long winding leg: the straight line drifts off it.
+                    reach = min(reach, UNSTABLE_LOOKAHEAD_KM)
+                legs = engine.guided_legs(pos, heading, step_km,
+                                          aa_nav.turn_delta_deg(step), reach)
+                street = step.get("street") or ""
+                if legs:
+                    mode = "guided"
+        if not routes and not legs and pos is not None and driving:
+            routes = self._learned_ahead(pos, now)
+            mode = "learned" if routes else ""
         reach = self.cfg.lookahead_km
-        if not routes:
+        if not routes and not legs:
             mode = "ahead"
             reach = unknown_lookahead_km(speed, self.cfg.lookahead_km)
-            if known_routes.heading_stable(trace, heading) is False:
+            if unstable:
                 reach = min(reach, UNSTABLE_LOOKAHEAD_KM)
+        if mode == "guided" and self._filter_mode == "guided" and driving \
+                and not self._covers(engine.legs_bbox(legs)) and (
+                    self._mode_poll_at is None
+                    or not 0 <= now - self._mode_poll_at < MODE_REPOLL_S):
+            # A new maneuver leads out of the area of the last answer.
+            self._mode_poll_at = now
+            self._next_poll = None
         if mode != self._filter_mode:
             # The last answer covered a different area (e.g. the box ahead
             # before the trip was recognised): ask again for the new one —
             # once per change, budget and backoff still apply.
             # A match flapping on/off must not burn the budget: at most one
             # such early request every MODE_REPOLL_S.
-            if mode in ("route", "learned") and driving and (
+            if mode in ("route", "learned", "guided") and driving and (
                     self._mode_poll_at is None
                     or not 0 <= now - self._mode_poll_at < MODE_REPOLL_S):
                 self._mode_poll_at = now
                 self._next_poll = None
             self._filter_mode = mode
         if driving and pos is not None and self._key and self._poll_due(now):
-            self._poll(pos, heading, routes, mode, now, wall)
+            self._poll(pos, heading, routes, mode, now, wall, legs=legs)
         ahead: list[dict] = []
         ttl = 2 * self.cfg.poll_min * 60.0
         if pos is not None and self._fetched_wall is not None \
                 and 0 <= wall - self._fetched_wall <= ttl:
-            ahead = self._select(pos, heading, routes, reach)
+            ahead = self._select(pos, heading, routes, reach, legs=legs, street=street)
         valid_until = (self._fetched_wall or wall) + ttl
         items = [self._item(inc, valid_until) for inc in ahead[:MAX_PUBLISHED]]
         key = [(i["key"], i["distance_km"], i["delay_min"], i["kind"]) for i in items]
@@ -343,9 +380,13 @@ class TrafficAlerts:
         self._publish_status(driving, pos is not None, heading, wall)
         return ahead
 
-    def _select(self, pos, heading, routes, reach: float) -> list[dict]:
-        """Incidents ahead: on any of ``routes`` (planned or learned), or —
-        without one — in the narrow box ahead up to ``reach`` km."""
+    def _select(self, pos, heading, routes, reach: float, *,
+                legs=(), street: str = "") -> list[dict]:
+        """Incidents ahead: on any of ``routes`` (planned or learned), on the
+        ``legs`` of the phone's guidance, or — without either — in the
+        narrow box ahead up to ``reach`` km."""
+        if legs:
+            return engine.select_guided(self._incidents, legs, street)
         if not routes:
             return engine.select_ahead(self._incidents, pos, heading, reach,
                                        lateral_km=LATERAL_KM)
@@ -409,8 +450,20 @@ class TrafficAlerts:
             return False
         return self._next_poll is None or now >= self._next_poll
 
-    def _poll(self, pos, heading, routes, mode: str, now: float, wall: float) -> None:
-        if routes:
+    def _covers(self, bbox) -> bool:
+        """Does the area of the last successful answer hold ``bbox``?"""
+        outer = self._polled_bbox
+        if bbox is None or outer is None:
+            return False
+        return (outer[0] <= bbox[0] and outer[1] <= bbox[1]
+                and bbox[2] <= outer[2] and bbox[3] <= outer[3])
+
+    def _poll(self, pos, heading, routes, mode: str, now: float, wall: float,
+              legs=()) -> None:
+        bbox = engine.legs_bbox(legs) if legs else None
+        if bbox is not None and engine.bbox_area_km2(bbox) <= engine.MAX_BBOX_KM2:
+            pass            # the phone's guidance: the box around its legs
+        elif routes:
             # One request covers every route: the box around all of them,
             # or — when that is too big for TomTom — the first (nearest
             # planned / most recent learned) only.
@@ -455,6 +508,7 @@ class TrafficAlerts:
             else:
                 self._backoff.success()
                 self._incidents = parsed
+                self._polled_bbox = bbox
                 self._fetched_wall = wall
                 self._last_ok = wall
                 self._last_error = None
@@ -525,7 +579,7 @@ class TrafficAlerts:
         backoff_until = wall + self._backoff.remaining_s() if state == "backoff" else None
         status = {
             "state": state,
-            "mode": self._filter_mode if self._mode in ("route", "learned", "ahead") else "",
+            "mode": self._filter_mode if self._mode in ("route", "guided", "learned", "ahead") else "",
             "used": self._budget.used,
             "budget": self._budget.limit,
             "poll_min": self.cfg.poll_min,

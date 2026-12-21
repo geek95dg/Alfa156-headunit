@@ -13,7 +13,10 @@ Runs the pure rule engine (src/weather/alerts.py) over:
   rate-limited request per 0.1° cell). Without a GPS fix: the manager's
   slots as they are (the default city, or a searched one — said in docs);
 * the route ahead when a destination is set (``trip.route`` waypoints with
-  their ETA, minus the time since the plan) — "na trasie".
+  their ETA, minus the time since the plan) — "na trasie";
+* without one, the phone's guidance (Android Auto, ``nav.step``): on a leg
+  of :data:`GUIDED_MIN_KM` or more, points along the heading with the
+  phone's time to the maneuver — also "na trasie".
 
 Publishes:
 
@@ -45,6 +48,8 @@ from typing import Any, Callable, Optional
 from src.audio import announce_api
 from src.core.logger import get_logger
 from src.core.notifications import publish_notification
+from src.multimedia import aa_nav
+from src.trip.traffic import destination as point_along
 from src.weather import alerts as engine
 from src.weather.weather import NEAR_KM, _distance_km, _plausible_fix, valid_coords
 
@@ -62,6 +67,16 @@ RECENT_RAIN_S = 3 * 3600.0
 ROUTE_POINTS_MAX = 8
 #: A plan older than this is not "the route ahead" any more.
 ROUTE_MAX_AGE_S = 12 * 3600.0
+#: The phone's guidance (no planned route): a "straight on for X km" leg
+#: at least this long adds points ahead. Shorter ones stay inside the
+#: area of the local forecast (weather.NEAR_KM) and add nothing.
+GUIDED_MIN_KM = NEAR_KM
+#: Points on such a leg: halfway and at the maneuver.
+GUIDED_FRACTIONS = (0.5, 1.0)
+#: A position older than this does not anchor the leg.
+GUIDED_POSITION_MAX_AGE_S = 120.0
+#: Below this speed the receiver's heading is noise.
+GUIDED_HEADING_MIN_KMH = 5.0
 _TTL_BY_SEVERITY = {"info": 10.0, "warning": 20.0, "danger": 30.0}
 _PRIORITY_BY_SEVERITY = {"info": "low", "warning": "normal", "danger": "high"}
 _ICON_BY_KIND = {"icing": "ac_unit", "snow": "weather_snowy", "rain": "rainy",
@@ -197,7 +212,7 @@ class WeatherAlerts:
         dest, _ = self._last("trip.destination")
         plan, _ = self._last("trip.route")
         if not dest or not isinstance(plan, dict):
-            return []
+            return self._guided_route(manager, now)
         points = plan.get("waypoints")
         # TripComputer.get_plan_dict publishes the route duration as
         # ``eta_min`` (``duration_min`` kept as a fallback). A cleared or
@@ -218,6 +233,46 @@ class WeatherAlerts:
                 continue          # presumably already passed
             try:
                 slot = manager.forecast_at(point.get("lat"), point.get("lon"), eta)
+            except Exception:
+                slot = None
+            if isinstance(slot, dict):
+                out.append((slot, eta))
+        return out
+
+    def _guided_route(self, manager: Any, now: float) -> list:
+        """``(slot, eta_min)`` along the phone's current leg (Android Auto
+        turn-by-turn, src/multimedia/aa_nav.py) when no route is planned.
+
+        AA gives no route, only "the next maneuver is X km / Y s away"; on
+        a long leg (motorway, expressway) that still says where the car
+        will be: the points are put along the current heading. A straight
+        line drifts from a real road by a few km over 50 km — below the
+        resolution of the forecast (one request per 0.1° cell, local slots
+        within NEAR_KM), so good enough here, not for anything finer."""
+        step = aa_nav.fresh_step(self._bus, now)
+        if step is None:
+            return []
+        km = step["m"] / 1000.0
+        if km < GUIDED_MIN_KM:
+            return []
+        fix_value, fix_ts = self._last("gps.position")
+        fix = _plausible_fix(fix_value)
+        if fix is None or fix_ts is None or not 0 <= now - fix_ts <= GUIDED_POSITION_MAX_AGE_S:
+            return []
+        heading = engine._num(fix_value.get("heading"), 0.0, 360.0)
+        speed = engine._num(fix_value.get("speed"), 0.0, 400.0)
+        if heading is None or speed is None or speed < GUIDED_HEADING_MIN_KMH:
+            return []
+        seconds = step.get("s")
+        out = []
+        for f in GUIDED_FRACTIONS:
+            if isinstance(seconds, int) and seconds > 0:
+                eta = f * seconds / 60.0
+            else:
+                eta = f * km / speed * 60.0
+            lat, lon = point_along(fix, heading, f * km)
+            try:
+                slot = manager.forecast_at(lat, lon, eta)
             except Exception:
                 slot = None
             if isinstance(slot, dict):

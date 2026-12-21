@@ -1070,7 +1070,12 @@ i cień mogą być śliskie, choć powietrze ma plus).
 
 Skąd dane: pogoda teraz, prognoza w miejscu auta (z GPS) na 6 godzin
 naprzód (`weather_alerts.lookahead_h`) i — gdy na ekranie trasy jest cel —
-punkty trasy („na trasie”). Bez GPS prognoza jest dla miejsca, dla którego
+punkty trasy („na trasie”). Bez celu, gdy prowadzi nawigacja w telefonie
+(Android Auto) i do następnego manewru jest co najmniej 30 km (np. „prosto
+przez 80 km” na trasie szybkiej), dochodzą dwa punkty wzdłuż kursu: w połowie
+odcinka i przy manewrze, z czasem dojazdu podanym przez telefon — też „na
+trasie”. Krótsze odcinki mieszczą się w prognozie dla miejsca auta.
+Bez GPS prognoza jest dla miejsca, dla którego
 pobrano pogodę (domyślne miasto albo wyszukane na A4). Dane przykładowe
 („Milan, IT” przed pierwszym pobraniem) nigdy nie dają ostrzeżeń.
 
@@ -1135,14 +1140,29 @@ Ten moduł pyta w trakcie jazdy i mówi tylko o tym, co jest przed autem.
   1. **Z celem na ekranie trasy** — korytarz 3 km szerokości wzdłuż
      następnych `lookahead_km` km trasy (10 km) i tylko utrudnienia leżące
      na trasie.
-  2. **Bez celu, ale znana trasa** (`learn_routes: true`) — BCM porównuje
+  2. **Bez celu, ale prowadzi nawigacja w telefonie** (Android Auto, np.
+     Google Maps) — telefon podaje radiu tylko **następny manewr**: rodzaj,
+     ulicę, odległość i czas do niego (bez trasy i celu; łatka autoapp
+     `config/scripts/openauto-patches/nav_events.py`, temat `nav.step`).
+     BCM patrzy wzdłuż kursu dokładnie do punktu manewru, a za nim w nową
+     stronę (do 3 km): „prosto 2 km, potem w prawo” nie ostrzega już przed
+     korkiem prosto za skrzyżowaniem, za to widzi ten za zakrętem. Pas jest
+     szeroki na 0,8 km w bok; za manewrem utrudnienie na ulicy, w którą
+     każe skręcić telefon (po nazwie albo numerze drogi z TomTom), może leżeć
+     do 1,5 km w bok. Gdy telefon nie przysłał odległości przez 30 s (koniec
+     prowadzenia, zerwane AA), BCM wraca do kolejnych punktów. Status na
+     ekranie trasy: „wg nawigacji z telefonu”. Po przeliczeniu trasy przez
+     telefon lista od razu idzie za nową trasą, a gdy nowy manewr wyprowadza
+     poza obszar ostatniego zapytania, BCM pyta TomTom wcześniej (najwyżej
+     raz na 10 minut).
+  3. **Bez celu, ale znana trasa** (`learn_routes: true`) — BCM porównuje
      ostatnie 2–4 km jazdy z przejazdami zapisanymi przez moduł `tracking`
      (`data/gps_tracks.db`, tylko odczyt). Gdy jedziesz drogą, którą już
      jechałeś (dom → praca, praca → dom), w tym samym kierunku, reszta tamtego
      przejazdu (do 3 pasujących) działa jak wyznaczona trasa: liczą się tylko
      utrudnienia na niej. Status na ekranie trasy: „na znanej trasie”. Nic nie
      trzeba wpisywać; trasa „uczy się” sama po jednym przejeździe.
-  3. **Nieznana droga** (albo zjazd z trasy dalej niż 2 km) — wąski pas
+  4. **Nieznana droga** (albo zjazd z trasy dalej niż 2 km) — wąski pas
      przed autem: tylko utrudnienia w kierunku jazdy i najwyżej 0,6 km w bok
      od linii przed autem. Zasięg zależy od prędkości: 3 km w mieście
      (do 50 km/h), rośnie do `lookahead_km` (ok. 10 km przy 100 km/h); gdy na

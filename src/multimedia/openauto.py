@@ -20,6 +20,7 @@ from src.core import display_profile as _display_profile
 from src.core.event_bus import EventBus
 from src.core.fsutil import atomic_write_text, cleanup_stale_tmp
 from src.core.logger import get_logger
+from src.multimedia import aa_nav
 from src.multimedia.bluetooth import BluetoothManager
 
 log = get_logger("multimedia.openauto")
@@ -828,6 +829,9 @@ class OpenAutoController:
         # (a test seam; None = the cover is off, e.g. /run not writable).
         self._cover_seq = 0
         self._cover_path: Optional[str] = AA_COVER_PATH
+        # Turn-by-turn from the phone (nav.active / nav.step), fed from
+        # autoapp's stdout — config/scripts/openauto-patches/nav_events.py.
+        self._nav = aa_nav.NavTracker(event_bus)
         # What the RUNNING autoapp was started with (set by start() just
         # before Popen, not by credential-only ini rewrites): web_viewer falls
         # back from the M key to the tap when VoiceCommandButton is off.
@@ -1338,6 +1342,7 @@ class OpenAutoController:
         self._process = None
         self._stop_xvfb()
         self._clear_cover()
+        self._nav.reset()
         self._event_bus.publish("multimedia.openauto_status", "stopped")
         self._event_bus.publish("audio.source_available", {
             "source": "android_auto", "available": False,
@@ -1807,6 +1812,15 @@ class OpenAutoController:
                     break
                 text = line.decode("utf-8", errors="replace").rstrip()
                 if text:
+                    nav = aa_nav.parse_line(text)
+                    if nav is not None:
+                        self._nav.feed(nav)
+                        continue
+                    if "[NavigationStatusService]" in text:
+                        # Stock lines carry street names: location data,
+                        # not for the journal at info level.
+                        log.debug("[autoapp] %s", text)
+                        continue
                     cover = aa_cover_event(text)
                     if cover is not None:
                         self._on_cover_event(cover)
@@ -1837,6 +1851,7 @@ class OpenAutoController:
                     elif _autoapp_line_means_disconnected(text):
                         self._device_connected.clear()
                         self._clear_cover()
+                        self._nav.reset()
                         self._last_start_or_trigger_time = time.monotonic()
                         self._event_bus.publish("multimedia.openauto_status", "running")
                         log.info("[AA] Device disconnected: %s", text)
