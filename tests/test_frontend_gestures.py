@@ -222,6 +222,12 @@
   scroll or overlap, strip legibility, 48 px targets, the cover opens
   Android Auto and only the spectrum opens Audio. Skipped without
   playwright;
+* a1_nav_smoke.js: A1 "Nawigacja" (screens/a1_nav.js) — data.nav to arrow,
+  label, distance and time; no side or an odd exit never draws a direction;
+* a1_nav_browser_smoke.js: the same layout in headless Chromium in the three
+  palettes — the maneuver takes the cover's exact place while guiding, the
+  cover returns after, long street names fit, a hostile name stays text, the
+  panel opens Android Auto. Skipped without playwright;
 * a5_car_smoke.js: A5 "Auto" (screens/a5_car.js) — paint per theme, tiles
   from data.live ("—" without a reading), tyre levels LP/PP/LT/PT, the red
   wheel and the alert chip, service.js handing A5 to it;
@@ -788,6 +794,19 @@ def test_a1_music_in_chromium():
     a1_layout setting, the base themes: layout, legibility, cover → A2,
     spectrum → Audio (see the harness)."""
     _run_browser_harness("a1_music_browser_smoke.js")
+
+
+@pytest.mark.timeout(60)
+def test_a1_nav_views():
+    """A1 "Nawigacja": data.nav → arrow, label, distance (see the harness)."""
+    _run_browser_harness("a1_nav_smoke.js")
+
+
+@pytest.mark.timeout(240)
+def test_a1_nav_in_chromium():
+    """A1 "Nawigacja": the maneuver in the cover's place while guiding, the
+    cover otherwise (see the harness)."""
+    _run_browser_harness("a1_nav_browser_smoke.js")
 
 
 @pytest.mark.timeout(200)

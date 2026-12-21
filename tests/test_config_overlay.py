@@ -809,7 +809,7 @@ class TestConfigEndpointValidation:
         updates, error = _validate_config_update(body)
         assert updates == [] and error is not None and error[0] == key
 
-    @pytest.mark.parametrize("value", ["auto", "classic", "dials", "tiles", "music"])
+    @pytest.mark.parametrize("value", ["auto", "classic", "dials", "tiles", "music", "nav"])
     def test_a1_layout_saved_to_dashboard(self, value):
         """Settings → "Układ A1": whitelisted, stored under display.dashboard."""
         from src.dashboard.web_viewer import _validate_config_update
@@ -818,7 +818,7 @@ class TestConfigEndpointValidation:
         assert updates == [("a1_layout", "display.dashboard.a1_layout", value)]
 
     @pytest.mark.parametrize("stored, shown", [
-        ("tiles", "tiles"), ("music", "music"), (None, "auto"), ("kafelki", "auto"), (3, "auto"),
+        ("tiles", "tiles"), ("music", "music"), ("nav", "nav"), (None, "auto"), ("kafelki", "auto"), (3, "auto"),
     ])
     def test_a1_layout_read_back_whitelisted(self, stored, shown):
         """GET /api/config never echoes a hand-edited junk value."""

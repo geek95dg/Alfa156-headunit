@@ -73,7 +73,7 @@ vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(path.join(WEB, "components", "media-player.js"), "utf8"), sandbox,
                 { filename: "media-player.js" });
 vm.runInContext("this.MediaPlayer = MediaPlayer;", sandbox);
-for (const f of ["a1_cannocchiale.js", "a1_tiles.js", "a1_music.js", "main.js"]) {
+for (const f of ["a1_cannocchiale.js", "a1_tiles.js", "a1_music.js", "a1_nav.js", "main.js"]) {
     vm.runInContext(fs.readFileSync(path.join(WEB, "screens", f), "utf8"), sandbox, { filename: f });
 }
 vm.runInContext("this.A1Cannocchiale = A1Cannocchiale; this.A1Tiles = A1Tiles; this.A1Music = A1Music;", sandbox);
@@ -266,15 +266,15 @@ const h2 = screen();
 const ALL = ["heritage", "modern", "autodelta", "cannocchiale", "studio", "corsa"];
 const AUTO = { cannocchiale: "tiles", studio: "tiles", corsa: "music" };
 const MARK = { dials: 'data-a1-layout="cannocchiale"', tiles: 'data-a1-layout="tiles"',
-               music: 'data-a1-layout="music"' };
+               music: 'data-a1-layout="music"', nav: 'data-a1-layout="nav"' };
 // Pure choice: the setting wins, "auto" / missing / junk = the theme's default.
 for (const th of ALL) {
     for (const v of [undefined, "auto", "<img>", "constructor", "__proto__"]) {
         assert.strictEqual(MAIN.layoutFor(th, v), AUTO[th] || "classic", th + " " + v);
     }
-    for (const v of ["classic", "dials", "tiles", "music"]) assert.strictEqual(MAIN.layoutFor(th, v), v);
+    for (const v of ["classic", "dials", "tiles", "music", "nav"]) assert.strictEqual(MAIN.layoutFor(th, v), v);
 }
-for (const setting of [undefined, "auto", "classic", "dials", "tiles", "music"]) {
+for (const setting of [undefined, "auto", "classic", "dials", "tiles", "music", "nav"]) {
     cfg.a1_layout = setting;
     for (const th of ALL) {
         const want = setting && setting !== "auto" ? setting : (AUTO[th] || "classic");

@@ -1895,6 +1895,9 @@ class OpenAutoController:
 
             exit_code = proc.returncode
             self._process = None
+            # A crash prints no "disconnected" line: withdraw the last
+            # maneuver, or it would stay on screen as if still guiding.
+            self._nav.reset()
             lived = time.monotonic() - self._launch_monotonic
             if lived >= self._crash_stable_after_s:
                 self._crash_count = 0
