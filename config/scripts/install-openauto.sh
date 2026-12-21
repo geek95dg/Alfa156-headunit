@@ -51,7 +51,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # albumu z AA dla ekranu BCM (openauto-patches/album_art.py) i dźwięk bez
 # resztek po zatrzymaniu kanału + ograniczone opóźnienie muzyki
 # (openauto-patches/audio_output.py).
-BUILD_MODE="BCM_AA_USB=$BCM_AA_USB ART=1 AUDIO=1"
+BUILD_MODE="BCM_AA_USB=$BCM_AA_USB ART=1 AUDIO=2"
 
 log()  { printf '\n\033[1;32m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[uwaga]\033[0m %s\n' "$*" >&2; }
@@ -80,7 +80,7 @@ if [[ -x "$BIN" && $FORCE -eq 0 ]]; then
     ls -la "$BIN"
     if [[ "$built" != "$BUILD_MODE" ]]; then
         warn "Binarka zbudowana z '${built:-bez łatek BCM (stara instalacja)}', a ten skrypt buduje '$BUILD_MODE'."
-        warn "Telefon w aucie na USB (car_phone) wymaga BCM_AA_USB=0; okładki albumów wymagają ART=1, poprawka dźwięku asystenta AUDIO=1. Przebuduj:"
+        warn "Telefon w aucie na USB (car_phone) wymaga BCM_AA_USB=0; okładki albumów wymagają ART=1, poprawka dźwięku AA AUDIO=2. Przebuduj:"
         warn "  sudo BCM_AA_USB=$BCM_AA_USB bash $0 --force"
     fi
     echo "Nic do roboty. Wymuszenie przebudowy: $0 --force"

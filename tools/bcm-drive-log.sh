@@ -151,8 +151,8 @@ same() {  # same <zainstalowany> <z repo> — czy setup trzeba powtórzyć?
     echo "=== $(date '+%F %T') — BCM drive log ==="
     uname -a
     echo; echo "=== Kod BCM ($BCM_DIR) ==="
-    git -C "$BCM_DIR" log -1 --format='%h %ad %s' --date=iso 2>/dev/null || echo "  (nie repo git)"
-    git -C "$BCM_DIR" status --short 2>/dev/null | head -20
+    git -c safe.directory="$BCM_DIR" -C "$BCM_DIR" log -1 --format='%h %ad %s' --date=iso 2>/dev/null || echo "  (nie repo git)"
+    git -c safe.directory="$BCM_DIR" -C "$BCM_DIR" status --short 2>/dev/null | head -20
     echo; echo "=== Pliki z setupu vs repo (git pull ich NIE instaluje) ==="
     # Only units setup-x86.sh installs (bcm-headunit-x86 under its x86 name;
     # bcm-kiosk / bcm-lte are optional — a missing one is not an error).

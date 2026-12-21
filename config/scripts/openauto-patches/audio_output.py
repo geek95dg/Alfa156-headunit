@@ -28,6 +28,12 @@ This patch (drive logs 2026-12-17/18, no PipeWire xruns, Wi-Fi fine):
   only;
 * every 30 s autoapp logs one line BCM's drive log keeps:
       [QtAudioOutput] BCM media backlog: min <a> ms, max <b> ms, dropped <c> ms
+* jitter buffer (drive log 2026-12-21: the phone keeps only 42–128 ms of
+  music ahead, one Wi-Fi hiccup = an audible gap): playback starts — and
+  after running dry, restarts — only once ``BCM_AA_MEDIA_PREBUF_MS``
+  (default 300 ms; speech ``BCM_AA_SPEECH_PREBUF_MS``, 150 ms) is
+  buffered, or after twice that time at most (a short tail still plays).
+  The 30 s log line counts the gaps: ``..., underruns <n>``;
 * microphone (``QtAudioInput``): upstream reads one 2056-byte chunk only
   on ``readyRead`` and only while a read is pending. Sound recorded while
   the previous chunk was still being sent waits for the NEXT readyRead, so
@@ -56,7 +62,19 @@ HPP_ADD = (
     "    /* BCM_AUDIO_BACKLOG (config/scripts/openauto-patches/audio_output.py) */\n"
     "    qint64 bcmBacklog() const;\n"
     "    qint64 bcmDropOldest(qint64 keepBytes, qint64 frameBytes);\n"
+    "    void bcmSetPrebuffer(qint64 bytes, qint64 maxWaitMs);\n"
+    "    qint64 bcmTakeUnderruns();\n"
 )
+HPP_PRIVATE_ANCHOR = "    mutable std::mutex mutex_;\n"
+HPP_PRIVATE_ADD = (
+    "    /* BCM_AUDIO_BACKLOG: jitter buffer */\n"
+    "    qint64 bcmPrebuf_ = 0;\n"
+    "    qint64 bcmMaxWaitMs_ = 0;\n"
+    "    bool bcmPriming_ = true;\n"
+    "    std::chrono::steady_clock::time_point bcmPrimeSince_{};\n"
+    "    qint64 bcmUnderruns_ = 0;\n"
+)
+HPP_INCLUDE_ANCHOR = "#include <mutex>\n"
 
 # ── SequentialBuffer.cpp: their bodies (under the buffer's own mutex) ───────
 CPP_ANCHOR = "qint64 SequentialBuffer::bytesAvailable() const\n"
@@ -92,10 +110,93 @@ qint64 SequentialBuffer::bcmDropOldest(qint64 keepBytes, qint64 frameBytes)
     {
         data_.erase_begin(static_cast<size_t>(drop));
     }
+    if(data_.empty())
+    {
+        bcmPriming_ = true;   /* fresh start: prebuffer again, not an underrun */
+    }
     return drop;
 }
 
+/* BCM_AUDIO_BACKLOG: jitter buffer — reads return nothing until `bytes` are
+   buffered (or maxWaitMs passed since the first byte), at start and after
+   the buffer ran dry. 0 = off (upstream behaviour). */
+void SequentialBuffer::bcmSetPrebuffer(qint64 bytes, qint64 maxWaitMs)
+{
+    std::lock_guard<decltype(mutex_)> lock(mutex_);
+
+    bcmPrebuf_ = std::max<qint64>(0, bytes);
+    bcmMaxWaitMs_ = std::max<qint64>(0, maxWaitMs);
+    bcmPriming_ = true;
+    bcmPrimeSince_ = std::chrono::steady_clock::now();
+}
+
+/* BCM_AUDIO_BACKLOG: how many times playback ran dry since the last call. */
+qint64 SequentialBuffer::bcmTakeUnderruns()
+{
+    std::lock_guard<decltype(mutex_)> lock(mutex_);
+
+    const qint64 n = bcmUnderruns_;
+    bcmUnderruns_ = 0;
+    return n;
+}
+
 '''
+
+CPP_WRITE_OLD = "    data_.insert(data_.end(), data, data + len);\n"
+CPP_WRITE_NEW = (
+    "    /* BCM_AUDIO_BACKLOG: the prebuffer wait counts from the first byte */\n"
+    "    if(bcmPriming_ && data_.empty())\n"
+    "    {\n"
+    "        bcmPrimeSince_ = std::chrono::steady_clock::now();\n"
+    "    }\n"
+) + CPP_WRITE_OLD
+
+CPP_READ_OLD = """    std::lock_guard<decltype(mutex_)> lock(mutex_);
+
+    if(data_.empty())
+    {
+        return 0;
+    }
+
+    const auto len = std::min<size_t>(maxlen, data_.size());
+"""
+
+CPP_READ_NEW = """    std::lock_guard<decltype(mutex_)> lock(mutex_);
+
+    /* BCM_AUDIO_BACKLOG: jitter buffer (bcmSetPrebuffer) */
+    if(bcmPrebuf_ > 0)
+    {
+        const auto now = std::chrono::steady_clock::now();
+        if(bcmPriming_)
+        {
+            if(data_.empty())
+            {
+                bcmPrimeSince_ = now;
+                return 0;
+            }
+            if(static_cast<qint64>(data_.size()) < bcmPrebuf_
+               && now - bcmPrimeSince_ < std::chrono::milliseconds(bcmMaxWaitMs_))
+            {
+                return 0;
+            }
+            bcmPriming_ = false;
+        }
+        else if(data_.empty())
+        {
+            bcmPriming_ = true;
+            bcmPrimeSince_ = now;
+            ++bcmUnderruns_;
+            return 0;
+        }
+    }
+
+    if(data_.empty())
+    {
+        return 0;
+    }
+
+    const auto len = std::min<size_t>(maxlen, data_.size());
+"""
 
 # ── QtAudioOutput.cpp: write() and onSuspendPlayback() ──────────────────────
 OUT_INCLUDE_ANCHOR = '#include "OpenautoLog.hpp"\n'
@@ -149,12 +250,43 @@ WRITE_NEW = '''void QtAudioOutput::write(aasdk::messenger::Timestamp::ValueType,
     {
         OPENAUTO_LOG(info) << "[QtAudioOutput] BCM media backlog: min " << bcmMinMs
                            << " ms, max " << bcmMaxSeenMs
-                           << " ms, dropped " << (bcmDroppedBytes / bytesPerMs) << " ms";
+                           << " ms, dropped " << (bcmDroppedBytes / bytesPerMs) << " ms"
+                           << ", underruns " << audioBuffer_.bcmTakeUnderruns();
         bcmMinMs = -1;
         bcmMaxSeenMs = 0;
         bcmDroppedBytes = 0;
         bcmSince = now;
     }
+}
+'''
+
+OPEN_OLD = '''bool QtAudioOutput::open()
+{
+    return audioBuffer_.open(QIODevice::ReadWrite);
+}
+'''
+
+OPEN_NEW = '''bool QtAudioOutput::open()
+{
+    /* BCM_AUDIO_BACKLOG: jitter buffer — music 300 ms, speech/system 150 ms
+       (env BCM_AA_MEDIA_PREBUF_MS / BCM_AA_SPEECH_PREBUF_MS, 0 = off). */
+    const bool bcmMedia = audioFormat_.channelCount() == 2;
+    const char* bcmEnv = std::getenv(bcmMedia ? "BCM_AA_MEDIA_PREBUF_MS" : "BCM_AA_SPEECH_PREBUF_MS");
+    const qint64 bcmPrebufMs = (bcmEnv != nullptr && *bcmEnv != '\\0')
+        ? std::max<qint64>(0, std::atoll(bcmEnv)) : (bcmMedia ? 300 : 150);
+    const qint64 bcmBytesPerMs = static_cast<qint64>(audioFormat_.sampleRate())
+        * audioFormat_.channelCount() * (audioFormat_.sampleSize() / 8) / 1000;
+    const qint64 bcmFrame = static_cast<qint64>(audioFormat_.channelCount()) * (audioFormat_.sampleSize() / 8);
+    qint64 bcmPrebufBytes = bcmPrebufMs * bcmBytesPerMs;
+    if(bcmFrame > 1)
+    {
+        bcmPrebufBytes -= bcmPrebufBytes % bcmFrame;
+    }
+    audioBuffer_.bcmSetPrebuffer(bcmPrebufBytes, 2 * bcmPrebufMs);
+    OPENAUTO_LOG(info) << "[QtAudioOutput] BCM jitter buffer: " << bcmPrebufMs << " ms ("
+                       << audioFormat_.channelCount() << " ch, " << audioFormat_.sampleRate() << " Hz)";
+
+    return audioBuffer_.open(QIODevice::ReadWrite);
 }
 '''
 
@@ -227,18 +359,25 @@ def _replace_once(text: str, old: str, new: str, what: str) -> str:
 def patch_buffer_hpp(text: str) -> str:
     if MARKER in text:
         return text
-    return _replace_once(text, HPP_ANCHOR, HPP_ANCHOR + HPP_ADD, "SequentialBuffer.hpp")
+    text = _replace_once(text, HPP_ANCHOR, HPP_ANCHOR + HPP_ADD, "SequentialBuffer.hpp")
+    text = _replace_once(text, HPP_PRIVATE_ANCHOR, HPP_PRIVATE_ANCHOR + HPP_PRIVATE_ADD,
+                         "SequentialBuffer.hpp private")
+    return _replace_once(text, HPP_INCLUDE_ANCHOR, HPP_INCLUDE_ANCHOR + "#include <chrono>\n",
+                         "SequentialBuffer.hpp include")
 
 
 def patch_buffer_cpp(text: str) -> str:
     if MARKER in text:
         return text
+    text = _replace_once(text, CPP_READ_OLD, CPP_READ_NEW, "SequentialBuffer::readData")
+    text = _replace_once(text, CPP_WRITE_OLD, CPP_WRITE_NEW, "SequentialBuffer::writeData")
     return _replace_once(text, CPP_ANCHOR, CPP_ADD + CPP_ANCHOR, "SequentialBuffer.cpp")
 
 
 def patch_output_cpp(text: str) -> str:
     if MARKER in text:
         return text
+    text = _replace_once(text, OPEN_OLD, OPEN_NEW, "QtAudioOutput::open")
     text = _replace_once(text, WRITE_OLD, WRITE_NEW, "QtAudioOutput::write")
     text = _replace_once(text, SUSPEND_OLD, SUSPEND_NEW, "QtAudioOutput::onSuspendPlayback")
     return _replace_once(text, OUT_INCLUDE_ANCHOR, OUT_INCLUDE_ANCHOR + OUT_INCLUDES,

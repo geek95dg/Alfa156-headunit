@@ -595,6 +595,23 @@ class TestLifecycle:
         assert "multimedia.openauto_status" not in bus._subscribers
         assert bus.get_last("audio.mic_state") is None
 
+    def test_started_thread_really_runs_passes(self, pw):
+        # Regression: the watchdog loop and the command runner were both
+        # called _run; the thread got the runner and died with a TypeError,
+        # so on the car the router never routed anything.
+        import threading
+        router, _ = make_router(pw)
+        ticked = threading.Event()
+        router.tick = lambda: (ticked.set(), True)[1]
+        assert router.start() is True
+        try:
+            assert ticked.wait(5), "watchdog thread never called tick()"
+            assert router._thread.is_alive()
+        finally:
+            router.stop(restore_eq=False)
+            router._thread.join(5)
+        assert not router._thread.is_alive()
+
     def test_default_config_keeps_router_off(self):
         router = MicRouter(Cfg(), EventBus(), runner=lambda *a, **k: pytest.fail("ran"))
         assert router.enabled is False and router.start() is False

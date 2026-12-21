@@ -596,7 +596,7 @@ class MicRouter:
             return True
         self._bus.subscribe("multimedia.openauto_status", self._on_openauto_status)
         self._bus.subscribe("power.shutting_down", self._on_shutdown)
-        self._thread = threading.Thread(target=self._run, daemon=True,
+        self._thread = threading.Thread(target=self._watch_loop, daemon=True,
                                         name="mic-router")
         self._thread.start()
         log.info("Mic router started (mic_phone=%r, echo_cancel=%s, "
@@ -637,7 +637,10 @@ class MicRouter:
         event = getattr(self._controller, "output_configured", None)
         return not isinstance(event, threading.Event) or event.is_set()
 
-    def _run(self) -> None:
+    def _watch_loop(self) -> None:
+        # The watchdog thread. (It used to be called _run too — the command
+        # runner below has that name, so the later definition won and the
+        # thread died at once with a TypeError: no routing, no capture level.)
         # Give PipeWireController a moment to set the output up — the first
         # pass decides which input is "unused" by comparing cards.
         deadline = self._clock() + SINK_WAIT_S
