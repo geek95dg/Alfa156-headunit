@@ -288,6 +288,12 @@ class _FakeWSServer:
         self.closed = False
         _FakeWSServer.instances.append(self)
 
+    @classmethod
+    def accept(cls, environ, **kw):
+        """flask-sock >= 1.0 builds the server with ``Server.accept(environ,
+        ...)`` instead of ``Server(environ, ...)``."""
+        return cls(environ, **kw)
+
     def receive(self, timeout=None):
         if not self.msgs:
             raise ConnectionError("closed")
