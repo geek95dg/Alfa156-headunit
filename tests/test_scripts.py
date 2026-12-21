@@ -1039,7 +1039,7 @@ class TestInstallOpenautoUsbPatch:
 
     def test_mode_is_recorded_and_checked_without_force(self):
         # The mode names every BCM patch (USB off/on + album art + audio).
-        assert 'BUILD_MODE="BCM_AA_USB=$BCM_AA_USB ART=1 AUDIO=1"' in self.text
+        assert 'BUILD_MODE="BCM_AA_USB=$BCM_AA_USB ART=1 AUDIO=2"' in self.text
         assert 'echo "$BUILD_MODE" > "$MODE_FILE"' in self.text
         early = self.text[self.text.index('if [[ -x "$BIN" && $FORCE -eq 0 ]]'):]
         early = early[:early.index("exit 0")]
@@ -1048,7 +1048,8 @@ class TestInstallOpenautoUsbPatch:
     @pytest.mark.skipif(shutil.which("bash") is None, reason="bash not installed")
     @pytest.mark.parametrize("built,usb,force", [
         ("BCM_AA_USB=0 ART=1", "0", "1"),            # new BCM patch since → rebuild
-        ("BCM_AA_USB=0 ART=1 AUDIO=1", "0", "0"),    # up to date
+        ("BCM_AA_USB=0 ART=1 AUDIO=1", "0", "1"),    # older audio patch → rebuild
+        ("BCM_AA_USB=0 ART=1 AUDIO=2", "0", "0"),    # up to date
         ("BCM_AA_USB=1 ART=1", "0", "0"),            # owner's USB choice differs → warn only
         ("", "0", "0"),                              # no mode file (old install) → warn only
     ])
@@ -1062,7 +1063,7 @@ class TestInstallOpenautoUsbPatch:
         if built:
             mode.write_text(built + "\n")
         script = ("log() { :; }\nFORCE=0\nBIN=%s\nMODE_FILE=%s\nBCM_AA_USB=%s\n"
-                  'BUILD_MODE="BCM_AA_USB=$BCM_AA_USB ART=1 AUDIO=1"\n%s\necho "F=$FORCE"\n'
+                  'BUILD_MODE="BCM_AA_USB=$BCM_AA_USB ART=1 AUDIO=2"\n%s\necho "F=$FORCE"\n'
                   % (binary, mode, usb, block))
         out = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=True).stdout
         assert out.strip().endswith("F=" + force)
@@ -1654,7 +1655,10 @@ class TestAlbumArtPatch:
 
 # Upstream excerpts (openDsh/openauto develop) — only the lines the audio
 # patch anchors on.
-_SEQ_BUF_HPP = """class SequentialBuffer: public QIODevice
+_SEQ_BUF_HPP = """#include <QIODevice>
+#include <mutex>
+
+class SequentialBuffer: public QIODevice
 {
 public:
     SequentialBuffer();
@@ -1662,9 +1666,40 @@ public:
     bool open(OpenMode mode) override;
 
 protected:
+    qint64 readData(char *data, qint64 maxlen) override;
+
+private:
+    boost::circular_buffer<aasdk::common::Data::value_type> data_;
+    mutable std::mutex mutex_;
+};
 """
 
-_SEQ_BUF_CPP = """bool SequentialBuffer::reset()
+_SEQ_BUF_CPP = """qint64 SequentialBuffer::readData(char *data, qint64 maxlen)
+{
+    std::lock_guard<decltype(mutex_)> lock(mutex_);
+
+    if(data_.empty())
+    {
+        return 0;
+    }
+
+    const auto len = std::min<size_t>(maxlen, data_.size());
+    std::copy(data_.begin(), data_.begin() + len, data);
+    data_.erase_begin(len);
+
+    return len;
+}
+
+qint64 SequentialBuffer::writeData(const char *data, qint64 len)
+{
+    std::lock_guard<decltype(mutex_)> lock(mutex_);
+
+    data_.insert(data_.end(), data, data + len);
+    emit readyRead();
+    return len;
+}
+
+bool SequentialBuffer::reset()
 {
     data_.clear();
     return true;
@@ -1680,6 +1715,11 @@ qint64 SequentialBuffer::bytesAvailable() const
 _QT_AUDIO_OUTPUT_CPP = """#include <QApplication>
 #include "openauto/Projection/QtAudioOutput.hpp"
 #include "OpenautoLog.hpp"
+
+bool QtAudioOutput::open()
+{
+    return audioBuffer_.open(QIODevice::ReadWrite);
+}
 
 void QtAudioOutput::write(aasdk::messenger::Timestamp::ValueType, const aasdk::common::DataConstBuffer& buffer)
 {
@@ -1785,7 +1825,25 @@ class TestAudioOutputPatch:
             assert name in hpp and ("SequentialBuffer::" + name) in cpp
         assert hpp.index("bcmBacklog") < hpp.index("protected:")    # public
         assert "drop % frameBytes" in cpp                            # whole frames only
-        assert cpp.count("std::lock_guard") == 3                     # under the buffer mutex
+        assert cpp.count("std::lock_guard") == 7                     # 3 upstream + 4 BCM helpers
+        assert "std::chrono::steady_clock::time_point bcmPrimeSince_" in hpp
+        assert hpp.index("bcmPriming_") > hpp.index("private:")      # state is private
+        assert "#include <chrono>" in hpp
+
+    def test_jitter_buffer_waits_then_plays_and_counts_gaps(self):
+        mod = self._mod()
+        cpp = mod.patch_buffer_cpp(_SEQ_BUF_CPP)
+        read = cpp[cpp.index("SequentialBuffer::readData("):cpp.index("SequentialBuffer::writeData(")]
+        # priming check sits before the upstream read, under the same lock
+        assert read.index("lock_guard") < read.index("if(bcmPrebuf_ > 0)") < read.index("erase_begin(len)")
+        assert "++bcmUnderruns_;" in read and "bcmMaxWaitMs_" in read
+        write = cpp[cpp.index("SequentialBuffer::writeData("):]
+        assert write.index("bcmPrimeSince_ = ") < write.index("data_.insert(")
+        out = mod.patch_output_cpp(_QT_AUDIO_OUTPUT_CPP)
+        opened = out[out.index("QtAudioOutput::open()"):out.index("QtAudioOutput::write(")]
+        assert "BCM_AA_MEDIA_PREBUF_MS" in opened and "(bcmMedia ? 300 : 150)" in opened
+        assert opened.index("bcmSetPrebuffer(") < opened.index("audioBuffer_.open(")
+        assert "underruns " in out
 
     def test_mic_reads_waiting_sound_and_never_sends_empty(self):
         mod = self._mod()
