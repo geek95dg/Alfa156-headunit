@@ -16,6 +16,7 @@ import threading
 
 from src.core.logger import get_logger
 from src.core.notifications import clean_text
+from src.multimedia import now_playing
 
 log = get_logger("small_display")
 
@@ -160,6 +161,8 @@ class SmallDisplayServer:
             else:
                 camera_active = None
 
+        media = now_playing.snapshot(self._event_bus.get_last if self._event_bus
+                                     else lambda topic: None)
         return {
             "fuel_level": fuel,
             "coolant_temp": v("obd.coolant_temp", 0),
@@ -173,9 +176,11 @@ class SmallDisplayServer:
             "parking_active": v("parking.active", False),
             "notifications": notifications,
             # BT now-playing for the persistent media bar / reverse media view.
-            "bt_media_title": v("bt.media_title", ""),
-            "bt_media_artist": v("bt.media_artist", ""),
-            "bt_media_playing": bool(v("bt.media_playing", False)),
+            # The current owner's: the phone, the MP3 player or the video.
+            "bt_media_title": media["title"],
+            "bt_media_artist": media["artist"],
+            "bt_media_playing": media["playing"],
+            "media_source": media["source"],
             "bt_connected": bool(v("bt.connected", False)),
         }
 

@@ -84,6 +84,7 @@ import time
 from typing import Any, Callable, Optional
 
 from src.core.logger import get_logger
+from src.multimedia import now_playing
 
 log = get_logger("power.remote_session")
 
@@ -267,6 +268,7 @@ class RemoteSession:
         self._ignition: Optional[bool] = None
         self._call_busy = False
         self._media_playing = False
+        self._own_playing: set[str] = set()     # BCM's own players (MP3, video)
         self._aa_status: Optional[str] = None
         self._link: Optional[bool] = None
         self._last_wake: Optional[dict[str, Any]] = None
@@ -296,6 +298,8 @@ class RemoteSession:
                 ("bt.call_state", self._on_call),
                 ("bt.media_playing", self._on_media),
                 ("bt.a2dp_active", self._on_a2dp),
+                (now_playing.TOPIC_LOCAL, self._on_own_player),
+                (now_playing.TOPIC_VIDEO, self._on_own_player),
                 ("multimedia.openauto_status", self._on_aa_status),
                 ("input.raw_keycode", self._on_input),
                 ("ui.activity", self._on_input),
@@ -346,6 +350,10 @@ class RemoteSession:
         with self._lock:
             self._call_busy = isinstance(call, str) and call not in _NO_CALL
             self._media_playing = media is True and a2dp is not False
+            for topic in (now_playing.TOPIC_LOCAL, now_playing.TOPIC_VIDEO):
+                state = last(topic)
+                if isinstance(state, dict) and state.get("playing") is True:
+                    self._own_playing.add(topic)
             self._aa_status = aa if aa in _AA_STATUSES else None
 
     def _on_shutdown(self, topic: str, value: Any, timestamp: float) -> None:
@@ -485,6 +493,20 @@ class RemoteSession:
             self._media_playing = value
         self._wake.set()
 
+    def _on_own_player(self, topic: str, value: Any, timestamp: float) -> None:
+        # The MP3 player / the video: music like the phone's (they used to be
+        # unknown here, and idle put the computer to sleep mid-song).
+        playing = isinstance(value, dict) and value.get("playing") is True
+        with self._lock:
+            if playing == (topic in self._own_playing):
+                return
+            if playing:
+                self._own_playing.add(topic)
+            else:
+                self._own_playing.discard(topic)
+                self._last_activity = self._clock()
+        self._wake.set()
+
     def _on_a2dp(self, topic: str, value: Any, timestamp: float) -> None:
         # The phone's A2DP went away: bluetooth.py does not reset
         # bt.media_playing then, and a stale True would hold idle off for
@@ -584,7 +606,7 @@ class RemoteSession:
 
     def _busy_locked(self) -> bool:
         """In use for as long as it lasts: a call or music playing."""
-        return self._call_busy or self._media_playing
+        return self._call_busy or self._media_playing or bool(self._own_playing)
 
     def _idle_deadline_locked(self) -> Optional[float]:
         """Monotonic moment idle would send RELEASE; None while it cannot

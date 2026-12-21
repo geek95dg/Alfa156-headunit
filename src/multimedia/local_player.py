@@ -14,7 +14,9 @@ music (:attr:`LocalPlayer.active`: the driver started something here and
 the phone has not started playing since), it takes those commands and
 BluetoothManager leaves them alone (it checks ``music.state``). When the
 phone starts playing (``bt.media_playing`` → True), the local player pauses
-and gives the keys back.
+and gives the keys back. While the jw.org video plays (``video.state``) the
+keys are the video's. A phone call pauses the player and its end resumes it
+(the phone pauses its own music by itself, mpv would play over the caller).
 
 State for the screens: ``music.state`` = ``{active, playing, title,
 artist, album, position, duration, index, count, folder, file}``. The
@@ -34,10 +36,11 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from src.core.logger import get_logger
+from src.multimedia import now_playing
 
 log = get_logger("multimedia.local_player")
 
-TOPIC_STATE = "music.state"
+TOPIC_STATE = now_playing.TOPIC_LOCAL
 IPC_PATH = "/run/bcm-mpv.sock"
 #: Properties mirrored from mpv into music.state.
 _OBSERVED = ("pause", "media-title", "time-pos", "duration", "playlist-pos",
@@ -82,10 +85,11 @@ class LocalPlayer:
         self._shuffle = False
         self._repeat = "off"
         self._last_pub = 0.0
+        self._paused_by_call = False
         if event_bus is not None:
             event_bus.subscribe("bt.cmd.media", self._on_media_cmd)
-            event_bus.subscribe("input.play_pause", self._on_play_pause)
             event_bus.subscribe("bt.media_playing", self._on_bt_playing)
+            event_bus.subscribe("audio.phone_call", self._on_phone_call)
 
     # ── mpv process + socket ─────────────────────────────────────────
     @staticmethod
@@ -304,10 +308,11 @@ class LocalPlayer:
             self._command("set_property", "playlist-pos", start)
         self._command("set_property", "pause", False)
         if self._bus is not None and not self._active:
-            # The phone stops (AVRCP): two players at once would mix. Sent
-            # BEFORE taking the keys, while BluetoothManager still obeys.
-            self._bus.publish("bt.cmd.media", "pause")
+            # The phone stops (AVRCP): two players at once would mix. On the
+            # phone's own topic — on bt.cmd.media it would come back here.
+            self._bus.publish(now_playing.TOPIC_PHONE_CMD, "pause")
         self._active = True
+        self._paused_by_call = False
         self._folder = folder if isinstance(folder, str) else ""
         self._queue = files
         if self._shuffle:
@@ -322,6 +327,7 @@ class LocalPlayer:
     def control(self, action: str) -> bool:
         """play / pause / playpause / next / previous / stop / seek:+N
         (relative s) / seekto:N (absolute s) / shuffle / repeat."""
+        self._paused_by_call = False      # the driver decided: no auto-resume
         if action == "stop":
             ok = self._command("stop")
             self._active = False
@@ -374,17 +380,25 @@ class LocalPlayer:
             self._close_locked()
 
     # ── bus ──────────────────────────────────────────────────────────
-    def _on_media_cmd(self, topic: str, value: Any, timestamp: float) -> None:
-        if self._active and isinstance(value, str):
-            self.control(value.strip().lower())
+    def _owns_keys(self) -> bool:
+        return self._active and now_playing.source(self._bus.get_last) != now_playing.SOURCE_VIDEO
 
-    def _on_play_pause(self, topic: str, value: Any, timestamp: float) -> None:
-        if self._active:
-            self.control("playpause")
+    def _on_media_cmd(self, topic: str, value: Any, timestamp: float) -> None:
+        if isinstance(value, str) and self._owns_keys():
+            self.control(value.strip().lower())
 
     def _on_bt_playing(self, topic: str, value: Any, timestamp: float) -> None:
         # The phone started playing (AA or BT): hand the keys back.
         if value is True and self._active:
             self._command("set_property", "pause", True)
             self._active = False
+            self._paused_by_call = False
             self._publish(force=True)
+
+    def _on_phone_call(self, topic: str, value: Any, timestamp: float) -> None:
+        if value and self.state()["playing"]:
+            self._paused_by_call = self._command("set_property", "pause", True)
+        elif not value and self._paused_by_call:
+            self._paused_by_call = False
+            if self._active:
+                self._command("set_property", "pause", False)

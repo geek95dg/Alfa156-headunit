@@ -1,4 +1,15 @@
 /* Pilot WWW — telefon, ciemny motyw, duże pola dotyku. */
+/* Ikony: podzbiór Material Symbols (tools/build_pilot_icons.py). Znaki
+   Unicode (poprzedni, pauza, losowo…) były na ekranie BCM kwadracikami —
+   jego jedyna czcionka systemowa, DejaVu, ich nie ma. */
+@font-face { font-family: "BCM Icons"; src: url(/pilot/icons.ttf) format("truetype"); font-display: block; }
+.i, .list li .name::before, .list.tracks li.playing .num::after {
+  font-family: "BCM Icons"; font-weight: 400; font-style: normal; font-variant-numeric: normal; letter-spacing: normal;
+  text-transform: none; line-height: 1; white-space: nowrap; font-feature-settings: "liga"; }
+.np-main .i { font-variation-settings: "FILL" 1; vertical-align: middle; }
+.np-main button { display: grid; place-items: center; }
+.i { display: inline-block; font-size: 1.35em; }
+:not(.np-main) > button > .i { vertical-align: -0.28em; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; background: #111; color: #eee; font: 16px/1.35 system-ui, sans-serif; }
 body { padding: 12px; max-width: 560px; margin: 0 auto; }
@@ -53,7 +64,6 @@ button.small { padding: 8px 10px; }
 .np-main button { padding-left: 0; padding-right: 0; }
 .np-aux { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 6px; }
 .np-aux button { padding: 8px 4px; font-size: 14px; color: #bbb; }
-#np-repeat[data-mode="one"]::after { content: "1"; font-size: 11px; vertical-align: super; }
 .np-next { display: none; }
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 6px 0; }
 .row2 select, .row2 input { margin: 0; }
@@ -68,8 +78,8 @@ select { width: 100%; font: inherit; color: #eee; background: #1c1c1c; border: 1
 .list li .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list li .meta { font-size: 12px; color: #888; white-space: nowrap; }
 .list li button { padding: 8px 10px; }
-.list li.dir .name::before { content: "📁 "; }
-.list li.file .name::before { content: "♪ "; color: #c8102e; }
+.list li.dir .name::before { content: "folder"; margin-right: 6px; vertical-align: -0.15em; font-size: 1.2em; }
+.list li.file .name::before { content: "music_note"; margin-right: 6px; vertical-align: -0.15em; font-size: 1.2em; color: #c8102e; }
 .list li.playing { background: #2a1116; }
 .list input[type=checkbox] { width: 22px; height: 22px; margin: 0; flex: none; }
 .job { background: #10223f; border: 1px solid #1d4ed8; border-radius: 12px; padding: 10px; margin: 8px 0; font-size: 14px; }
@@ -100,7 +110,7 @@ select { width: 100%; font: inherit; color: #eee; background: #1c1c1c; border: 1
 .list.tracks .where { font-size: 12px; color: #888; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .list.tracks .num { position: relative; }
 .list.tracks li.playing .num { color: transparent; }
-.list.tracks li.playing .num::after { content: "▶"; position: absolute; right: 0; color: #c8102e; font-size: 13px; }
+.list.tracks li.playing .num::after { content: "play_arrow"; position: absolute; right: 0; color: #c8102e; font-size: 18px; }
 .list.tracks li.playing .name { color: #fff; font-weight: 600; }
 
 /* ── Ekran BCM: dwie kolumny, każda przewija się osobno ──────────────── */
@@ -129,8 +139,8 @@ body.kiosk #np-art-letter { font-size: 72px; font-weight: 800; color: rgba(255,2
 body.kiosk .np-meta { text-align: center; }
 body.kiosk .np-title { font-size: 22px; }
 body.kiosk .np-sub { font-size: 15px; }
-body.kiosk .np-main button { min-height: 58px; font-size: 22px; }
-body.kiosk .np-main .play { min-height: 72px; font-size: 30px; border-radius: 50%; aspect-ratio: 1;
+body.kiosk .np-main button { min-height: 58px; font-size: 24px; }
+body.kiosk .np-main .play { padding: 0; min-height: 72px; font-size: 30px; border-radius: 50%; aspect-ratio: 1;
                             justify-self: center; width: 72px; }
 body.kiosk .np-aux { margin-top: 0; }
 body.kiosk .np-next { display: block; flex: 0 1 auto; min-height: 0; overflow: hidden;
@@ -140,9 +150,16 @@ body.kiosk .np-next[hidden] { display: none; }
 .np-queue { margin: 0; padding-left: 1.6em; font-size: 14px; color: #bbb; }
 .np-queue li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 2px 0; }
 .np-queue li.hint { list-style: none; margin-left: -1.6em; }
+/* Wideo: obraz (components/jw_video.js kładzie go na #np-art) 16:9 na całą
+   szerokość karty; losowo/powtarzanie i „Następne” go nie dotyczą. */
+.np.video #np-shuffle, .np.video #np-repeat { visibility: hidden; }
+.np-vid { grid-template-columns: 1fr 1fr; }
+body.kiosk .np.video .np-art { width: 100%; aspect-ratio: 16 / 9; max-height: none; min-height: 0; flex: 0 1 auto;
+                               align-self: stretch; background: #000; border-radius: 12px; }
+body.kiosk .np.video #np-art-letter { visibility: hidden; }
 /* Niski ekran 7" (1024x600): mniejsza okładka, węższy odtwarzacz. */
 @media (max-height: 640px) {
-  body.kiosk .np-art { max-height: 140px; min-height: 70px; }
+  body.kiosk .np:not(.video) .np-art { max-height: 140px; min-height: 70px; }
   body.kiosk #np-art-letter { font-size: 56px; }
   body.kiosk .np-main button { min-height: 52px; }
   body.kiosk .np-main .play { min-height: 64px; width: 64px; }

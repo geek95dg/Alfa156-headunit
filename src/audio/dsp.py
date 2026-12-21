@@ -539,8 +539,8 @@ def dta_params(position: Any, distances: Any, gains: Any) -> dict[str, dict[str,
 
 #: Sources with a VOLUME ADJUST of their own (AudioSource values,
 #: src/audio/source_manager.py). How the active one is known: see
-#: :func:`resolve_active_source`. Local player / AUX do not exist in this
-#: code base; anything not detected plays with 0 dB.
+#: :func:`resolve_active_source`. BCM's own players (MP3, video) have
+#: none and play with 0 dB, like anything not detected.
 #: ``fm_radio`` is RESERVED: there is no FM radio module in this code base
 #: yet, nothing publishes it as available, so SourceManager never selects it
 #: and its adjust is never active today. It is kept so the setting (and a
@@ -576,11 +576,14 @@ def parse_volume_adjust_patch(value: Any) -> Optional[dict[str, int]]:
 
 
 def resolve_active_source(aa_connected: bool, bt_playing: bool,
-                          selected: Any) -> Optional[str]:
+                          selected: Any, own_playing: bool = False) -> Optional[str]:
     """Which source the music comes from right now (None = unknown → 0 dB).
 
     Detected from the event bus (no extra probing):
 
+    * BCM's own player (``own_playing``: the local MP3 player or the jw.org
+      video) — None: it has no adjust of its own, and Android Auto's or
+      Bluetooth's must not be applied to it;
     * ``android_auto`` — ``multimedia.openauto_status == "connected"`` (a
       phone is projecting; its media then plays through Android Auto);
     * ``bluetooth`` — ``bt.media_playing`` True (A2DP stream from the phone);
@@ -592,6 +595,8 @@ def resolve_active_source(aa_connected: bool, bt_playing: bool,
     goes through AA, and a stale "playing" flag from A2DP must not apply the
     wrong offset.
     """
+    if own_playing:
+        return None
     if aa_connected:
         return "android_auto"
     if bt_playing:

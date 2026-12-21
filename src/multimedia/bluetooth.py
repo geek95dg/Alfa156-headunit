@@ -19,6 +19,7 @@ from typing import Any, Optional
 
 from src.core.event_bus import EventBus
 from src.core.logger import get_logger
+from src.multimedia import now_playing
 from src.multimedia.contact_lookup import DIAL_SEPARATORS_RE, ContactResolver
 
 log = get_logger("multimedia.bluetooth")
@@ -3114,17 +3115,19 @@ class BluetoothManager:
         an event nobody listens to — exactly why they were dead.
         """
         self._event_bus.subscribe("bt.cmd.media", self._on_cmd_media)
+        # Always for the phone, whoever owns the media keys.
+        self._event_bus.subscribe(now_playing.TOPIC_PHONE_CMD, self._on_cmd_media_phone)
         log.info("AVRCP media command handlers registered")
 
     def _on_cmd_media(self, topic: str, value: Any, timestamp: float) -> None:
-        # While the local MP3 player owns the music (src/multimedia/
-        # local_player.py, music.state.active), it takes the media keys.
-        try:
-            last = self._event_bus.get_last("music.state")
-        except Exception:
-            last = None
-        if last and isinstance(last[0], dict) and last[0].get("active") is True:
+        # While BCM itself plays (the local MP3 player or the jw.org video,
+        # src/multimedia/now_playing.py), that player takes the media keys.
+        if now_playing.source(self._event_bus.get_last) != now_playing.SOURCE_PHONE:
             return
+        self._avrcp_control(str(value).strip().lower())
+
+    def _on_cmd_media_phone(self, topic: str, value: Any, timestamp: float) -> None:
+        """BCM's own player starts: silence the phone (AVRCP pause)."""
         self._avrcp_control(str(value).strip().lower())
 
     def _avrcp_control(self, action: str) -> None:

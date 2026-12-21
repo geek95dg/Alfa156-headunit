@@ -64,7 +64,7 @@ const A1Music = (() => {
         const muteIcon = data.audio_muted ? "volume_off" : "volume_up";
         return `<div class="a1u-stage" id="a1-media">
             <div class="a1u-cover" role="button" aria-label="Źródło muzyki" onclick="MediaSource.pick(event)" data-cover-host>
-                <span class="a1u-src"><span class="material-symbols-outlined">bluetooth_audio</span>${_esc(_t("a1u_phone", "Telefon"))}</span>
+                <span class="a1u-src" data-media-src="short">${MediaPlayer.sourceHtml(data, "short")}</span>
                 <span class="material-symbols-outlined a1u-note">music_note</span>
             </div>
             <div class="a1u-info">

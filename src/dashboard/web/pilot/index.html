@@ -18,7 +18,7 @@
   <header>
     <span class="brand">Alfa 156 · pilot</span>
     <span id="status" class="status">łączę…</span>
-    <button id="kiosk-close" class="close" hidden>Zamknij ✕</button>
+    <button id="kiosk-close" class="close" hidden>Zamknij <span class="i" aria-hidden="true">close</span></button>
   </header>
 
   <!-- Parowanie: telefon prosi o PIN, ekran BCM go pokazuje. -->
@@ -42,22 +42,22 @@
 
     <section data-panel="buttons">
       <div class="grid">
-        <button data-a="prev">⏮</button>
-        <button data-a="play_pause">⏯</button>
-        <button data-a="next">⏭</button>
-        <button data-a="vol_down">🔉</button>
-        <button data-a="mute">🔇</button>
-        <button data-a="vol_up">🔊</button>
+        <button data-a="prev" aria-label="Poprzedni"><span class="i" aria-hidden="true">skip_previous</span></button>
+        <button data-a="play_pause" aria-label="Graj / pauza"><span class="i" aria-hidden="true">play_pause</span></button>
+        <button data-a="next" aria-label="Następny"><span class="i" aria-hidden="true">skip_next</span></button>
+        <button data-a="vol_down" aria-label="Ciszej"><span class="i" aria-hidden="true">volume_down</span></button>
+        <button data-a="mute" aria-label="Wycisz"><span class="i" aria-hidden="true">volume_off</span></button>
+        <button data-a="vol_up" aria-label="Głośniej"><span class="i" aria-hidden="true">volume_up</span></button>
         <button data-a="back">Wstecz</button>
-        <button data-a="up">▲</button>
+        <button data-a="up" aria-label="W górę"><span class="i" aria-hidden="true">keyboard_arrow_up</span></button>
         <button data-a="home">Start</button>
         <button data-a="screen_next">Ekran ›</button>
         <button data-a="ok" class="primary">OK</button>
         <button data-a="media">Źródło</button>
         <button data-a="voice">Asystent</button>
-        <button data-a="down">▼</button>
+        <button data-a="down" aria-label="W dół"><span class="i" aria-hidden="true">keyboard_arrow_down</span></button>
         <button data-a="navigate">Nawigacja</button>
-        <button data-a="phone_pickup">📞 Odbierz</button>
+        <button data-a="phone_pickup"><span class="i" aria-hidden="true">call</span> Odbierz</button>
         <button data-a="brightness">Jasność</button>
         <button data-a="phone_hangup">Rozłącz</button>
       </div>
@@ -79,11 +79,11 @@
       <button id="text-send" class="wide primary">Wpisz</button>
       <div class="grid keys">
         <button data-k="esc">Esc</button>
-        <button data-k="up">↑</button>
-        <button data-k="backspace">⌫</button>
-        <button data-k="left">←</button>
-        <button data-k="down">↓</button>
-        <button data-k="right">→</button>
+        <button data-k="up" aria-label="W górę"><span class="i" aria-hidden="true">arrow_upward</span></button>
+        <button data-k="backspace" aria-label="Usuń znak"><span class="i" aria-hidden="true">backspace</span></button>
+        <button data-k="left" aria-label="W lewo"><span class="i" aria-hidden="true">arrow_back</span></button>
+        <button data-k="down" aria-label="W dół"><span class="i" aria-hidden="true">arrow_downward</span></button>
+        <button data-k="right" aria-label="W prawo"><span class="i" aria-hidden="true">arrow_forward</span></button>
         <button data-k="tab">Tab</button>
         <button data-k="space">Spacja</button>
         <button data-k="enter" class="primary">Enter</button>
@@ -99,10 +99,10 @@
       <div class="mus">
         <div class="mus-left">
           <nav class="subtabs">
-            <button data-sub="lib" class="active">♪ Biblioteka</button>
-            <button data-sub="usb">＋ Pendrive</button>
-            <button data-sub="jw">＋ jw.org</button>
-            <button data-sub="vid">▶ Wideo</button>
+            <button data-sub="lib" class="active"><span class="i" aria-hidden="true">library_music</span> Biblioteka</button>
+            <button data-sub="usb"><span class="i" aria-hidden="true">add</span> Pendrive</button>
+            <button data-sub="jw"><span class="i" aria-hidden="true">add</span> jw.org</button>
+            <button data-sub="vid"><span class="i" aria-hidden="true">smart_display</span> Wideo</button>
           </nav>
 
           <div id="job" class="job" hidden>
@@ -120,13 +120,13 @@
                   <div id="lib-title" class="lib-title">Wszystkie utwory</div>
                   <div id="lib-count" class="hint"></div>
                 </div>
-                <button id="lib-del" class="small" hidden aria-label="Usuń folder">🗑</button>
+                <button id="lib-del" class="small" hidden aria-label="Usuń folder"><span class="i" aria-hidden="true">delete</span></button>
               </div>
               <input id="lib-q" type="search" maxlength="80" autocomplete="off"
                      placeholder="Szukaj: tytuł, wykonawca, folder…">
               <div class="row2">
-                <button id="lib-play" class="primary">▶ Odtwórz</button>
-                <button id="lib-shuffle">🔀 Losowo</button>
+                <button id="lib-play" class="primary"><span class="i" aria-hidden="true">play_arrow</span> Odtwórz</button>
+                <button id="lib-shuffle"><span class="i" aria-hidden="true">shuffle</span> Losowo</button>
               </div>
               <ul id="lib-list" class="list tracks"></ul>
               <p id="lib-msg" class="msg"></p>
@@ -175,7 +175,7 @@
           </div>
 
           <!-- Wideo jw.org: katalog z oficjalnego API, odtwarzanie na ekranie
-               BCM obok Android Auto (components/jw_video.js). -->
+               BCM: w karcie „Teraz gra” i na okładce A1 (components/jw_video.js). -->
           <div data-subpanel="vid" class="pane" hidden>
             <div class="crumbs" id="vid-crumbs"></div>
             <div id="vid-now" class="job" hidden>
@@ -190,7 +190,7 @@
 
         <!-- Teraz gra (lokalny odtwarzacz BCM). -->
         <div class="mus-right np" id="np">
-          <div class="np-art" id="np-art" aria-hidden="true"><span id="np-art-letter">♪</span></div>
+          <div class="np-art" id="np-art" aria-hidden="true"><span id="np-art-letter"><span class="i" aria-hidden="true">music_note</span></span></div>
           <div class="np-meta">
             <div id="np-title" class="np-title">—</div>
             <div id="np-sub" class="np-sub"></div>
@@ -202,16 +202,21 @@
             <span id="np-dur">0:00</span>
           </div>
           <div class="np-main">
-            <button data-m="shuffle" id="np-shuffle" class="toggle" aria-label="Losowo">🔀</button>
-            <button data-m="previous" aria-label="Poprzedni">⏮</button>
-            <button data-m="playpause" id="np-play" class="primary play" aria-label="Graj / pauza">▶</button>
-            <button data-m="next" aria-label="Następny">⏭</button>
-            <button data-m="repeat" id="np-repeat" class="toggle" aria-label="Powtarzanie">🔁</button>
+            <button data-m="shuffle" id="np-shuffle" class="toggle" aria-label="Losowo"><span class="i" aria-hidden="true">shuffle</span></button>
+            <button data-m="previous" aria-label="Poprzedni"><span class="i" aria-hidden="true">skip_previous</span></button>
+            <button data-m="playpause" id="np-play" class="primary play" aria-label="Graj / pauza"><span class="i" aria-hidden="true">play_arrow</span></button>
+            <button data-m="next" aria-label="Następny"><span class="i" aria-hidden="true">skip_next</span></button>
+            <button data-m="repeat" id="np-repeat" class="toggle" aria-label="Powtarzanie"><span class="i" aria-hidden="true">repeat</span></button>
           </div>
           <div class="np-aux">
             <button data-m="seek:-10" aria-label="10 s wstecz">−10 s</button>
-            <button data-m="stop" aria-label="Zatrzymaj">■ Stop</button>
+            <button data-m="stop" aria-label="Zatrzymaj"><span class="i" aria-hidden="true">stop</span> Stop</button>
             <button data-m="seek:10" aria-label="10 s naprzód">+10 s</button>
+          </div>
+          <!-- Tylko na ekranie BCM i tylko przy wideo (components/jw_video.js). -->
+          <div class="np-aux np-vid" id="np-vid" hidden>
+            <button id="vid-full"><span class="i" aria-hidden="true">open_in_full</span> Powiększ</button>
+            <button id="vid-beside"><span class="i" aria-hidden="true">vertical_split</span> Obok Android Auto</button>
           </div>
           <div class="np-next" id="np-next" hidden>
             <div class="np-next-head">Następne</div>

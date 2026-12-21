@@ -45,6 +45,10 @@ const MusicOverlay = (() => {
             if (e.origin !== location.origin) return;
             if (e.data && e.data.type === "bcm-music-close") close();
             else if (e.data && e.data.type === "bcm-jw-open") openJw();
+            else if (e.data && e.data.type === "bcm-video" && typeof JwVideo !== "undefined") {
+                if (e.data.action === "full") JwVideo.enlarge();
+                else if (e.data.action === "beside") JwVideo.beside();
+            }
         });
         return _el;
     }
@@ -67,6 +71,21 @@ const MusicOverlay = (() => {
         _el.style.display = "none";
         const frame = _el.querySelector("iframe");
         if (frame) frame.src = "about:blank";   // stops its polling
+    }
+
+    /** Where the player card shows the video (jw_video.js draws it there):
+     *  the rect of #np-art in this window's coordinates, or null while the
+     *  page is loading, shows no video, or jw.org covers it. The frame fills
+     *  the window, so its coordinates are the same. */
+    function videoSlot() {
+        if (!isOpen() || _jw) return null;
+        try {
+            const doc = _el.querySelector("iframe").contentDocument;
+            const art = doc && doc.querySelector("#np.video #np-art");
+            const r = art ? art.getBoundingClientRect() : null;
+            return r && r.width > 40 && r.height > 40
+                ? { left: r.left, top: r.top, width: r.width, height: r.height, radius: "12px" } : null;
+        } catch (e) { return null; }
     }
 
     function isOpen() { return !!_el && _el.style.display !== "none"; }
@@ -152,5 +171,5 @@ const MusicOverlay = (() => {
         }
     }
 
-    return { open, close, isOpen, openJw, closeJw };
+    return { open, close, isOpen, videoSlot, openJw, closeJw };
 })();
