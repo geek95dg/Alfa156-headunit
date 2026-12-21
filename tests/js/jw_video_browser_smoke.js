@@ -125,6 +125,15 @@ async function run(browser, W, H, layouts) {
         if (caption) assert.ok(/^Wideo/.test(caption), `${layout}: caption "${caption}"`);
         assert.strictEqual(await page.locator("#media-title").textContent(), "Film 1");
         await shot("a1_" + layout);
+        if (layout === "nav") {
+            // Guidance wins over the picture; the sound goes on.
+            await post("/test/nav/1");
+            await place("");
+            await playing();
+            await shot("a1_nav_prowadzenie");
+            await post("/test/nav/0");
+            await place("cover");
+        }
     }
     await page.locator("#media-playpause").click();
     await paused();

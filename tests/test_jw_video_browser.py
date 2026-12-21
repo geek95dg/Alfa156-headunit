@@ -33,7 +33,16 @@ def server(tmp_path):
     viewer._music = wm.MusicService(
         ml.MusicLibrary(str(tmp_path / "lib")), None, event_bus=bus,
         video=jv.JwVideo(fetch=lambda url: _cat(media=[_media(1), _media(2)])))
-    httpd = make_server("127.0.0.1", 0, viewer._build_app(), threaded=True)
+    app = viewer._build_app()
+
+    @app.route("/test/nav/<int:on>", methods=["POST"])
+    def _nav(on):
+        """Android Auto starts / ends guidance."""
+        bus.publish("nav.step", {"street": "Długa", "maneuver": "turn", "side": "right",
+                                 "exit": 0, "m": 300, "s": 20, "rerouting": False} if on else None)
+        return {"ok": True}
+
+    httpd = make_server("127.0.0.1", 0, app, threaded=True)
     viewer._running = True
     threads = [threading.Thread(target=httpd.serve_forever, daemon=True),
                threading.Thread(target=viewer._broadcast_loop, daemon=True)]
