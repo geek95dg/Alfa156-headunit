@@ -7,8 +7,12 @@ Razem ok. 61 h i 775 g PETG.
 **Zmiana 2026-12-22 (gniazdo na wybrzuszenie panelu przy pokrętle):** nowe pliki mają 01A, 03A, 03B, 03C,
 05A, 05B i 05C, starych wersji już nie drukuj. Wydrukowana wcześniej 03A nie pasuje do nowej ramy,
 dlatego jest znów nieodhaczona. Wydrukowane 01E, 02L, 02P i 06 zostają dobre.
-Najpierw wydrukuj próbkę T3 (ok. 1 h 15 min, `../gcode_pla_probki/T3_rama_polka_usb.gcode`)
-i sprawdź, czy panel siada na niej równo.
+Zacznij od **03B**: ma całe gniazdo na wybrzuszenie i miejsce na wtyk USB-C, więc od razu sprawdzisz
+na niej panel.
+
+**Odklejanie rogów:** rama 03A/03B i pokrywa 05A–05C mają na rogach okrągłe **krążki** (0,5 mm). To nie
+część: odetnij je nożykiem razem z brimem. Wkładka 01A–01D ma szerszy brim. Nawiew zmniejszony do 20 %.
+Przed drukiem przetrzyj zimną matę IPA, zamknij okna, a część zdejmuj dopiero z zimnego stołu.
 
 Jak odhaczać: na GitHubie otwórz ten plik, kliknij ołówek (Edit), zmień `[ ]` na `[x]` i zapisz
 (Commit changes). Obrazek o tej samej nazwie co G-code pokazuje część tak, jak leży na stole
@@ -16,16 +20,16 @@ drukarki: z lewej widok od przodu, z prawej z góry (dół obrazka = przód druk
 
 ## Wkładka 1DIN (01)
 
-- [ ] **01A_wkladka_czolo** · 5 h 40 min · 63 g · 4 obrysy / 20 %, brim 5 mm<br>
+- [ ] **01A_wkladka_czolo** · 5 h 45 min · 64 g · 4 obrysy / 20 %, brim 8 mm<br>
   <img src="01A_wkladka_czolo.png" width="600" alt="01A_wkladka_czolo">
 
-- [ ] **01B_wkladka_kolnierz** · 6 h 30 min · 71 g · 4 obrysy / 20 %, brim 5 mm<br>
+- [ ] **01B_wkladka_kolnierz** · 6 h 30 min · 71 g · 4 obrysy / 20 %, brim 8 mm<br>
   <img src="01B_wkladka_kolnierz.png" width="600" alt="01B_wkladka_kolnierz">
 
-- [ ] **01C_wkladka_tuleja_przod** · 6 h 30 min · 78 g · 4 obrysy / 20 %, brim 5 mm<br>
+- [ ] **01C_wkladka_tuleja_przod** · 6 h 30 min · 78 g · 4 obrysy / 20 %, brim 8 mm<br>
   <img src="01C_wkladka_tuleja_przod.png" width="600" alt="01C_wkladka_tuleja_przod">
 
-- [ ] **01D_wkladka_lapacze** · 5 h 50 min · 63 g · 4 obrysy / 20 %, brim 5 mm<br>
+- [ ] **01D_wkladka_lapacze** · 5 h 50 min · 63 g · 4 obrysy / 20 %, brim 8 mm<br>
   <img src="01D_wkladka_lapacze.png" width="600" alt="01D_wkladka_lapacze">
 
 - [x] **01E_wkladka_tyl** · 3 h 50 min · 44 g · 4 obrysy / 20 %, brim 5 mm<br>
@@ -46,10 +50,10 @@ przed przymiarką (pomarańczowe na obrazku):
 
 <img src="03_podpory_do_wylamania.png" width="600" alt="Podpory do wyłamania">
 
-- [ ] **03A_rama_lewa** · 5 h 10 min · 82 g · warstwa 0,25, 4 obrysy / 20 %, brim 10 mm, podpory od stołu<br>
+- [ ] **03A_rama_lewa** · 5 h 10 min · 81 g · warstwa 0,25, 4 obrysy / 20 %, brim 10 mm + krążki, podpory od stołu<br>
   <img src="03A_rama_lewa.png" width="600" alt="03A_rama_lewa">
 
-- [ ] **03B_rama_prawa** · 7 h 10 min · 116 g · warstwa 0,25, 4 obrysy / 20 %, brim 10 mm, podpory od stołu<br>
+- [ ] **03B_rama_prawa** · 7 h 5 min · 114 g · warstwa 0,25, 4 obrysy / 20 %, brim 10 mm + krążki, podpory od stołu<br>
   <img src="03B_rama_prawa.png" width="600" alt="03B_rama_prawa">
 
 - [ ] **03C_listwa_gorna** · 45 min · 9 g · 6 obrysów / 30 %, brim 5 mm<br>
@@ -62,13 +66,13 @@ przed przymiarką (pomarańczowe na obrazku):
 
 ## Pokrywa (05)
 
-- [ ] **05A_pokrywa_lewa** · 5 h 30 min · 68 g · 6 obrysów / 30 %, brim 4 mm<br>
+- [ ] **05A_pokrywa_lewa** · 5 h 40 min · 70 g · 6 obrysów / 30 %, brim 4 mm + krążki<br>
   <img src="05A_pokrywa_lewa.png" width="600" alt="05A_pokrywa_lewa">
 
-- [ ] **05B_pokrywa_srodek** · 5 h 40 min · 73 g · 6 obrysów / 30 %, brim 4 mm<br>
+- [ ] **05B_pokrywa_srodek** · 5 h 50 min · 75 g · 6 obrysów / 30 %, brim 4 mm + krążki<br>
   <img src="05B_pokrywa_srodek.png" width="600" alt="05B_pokrywa_srodek">
 
-- [ ] **05C_pokrywa_prawa** · 5 h · 60 g · 6 obrysów / 30 %, brim 4 mm<br>
+- [ ] **05C_pokrywa_prawa** · 5 h 5 min · 61 g · 6 obrysów / 30 %, brim 4 mm + krążki<br>
   <img src="05C_pokrywa_prawa.png" width="600" alt="05C_pokrywa_prawa">
 
 ## Nośnik paska (06)
@@ -78,7 +82,7 @@ przed przymiarką (pomarańczowe na obrazku):
 
 ## Ustawienia wspólne
 
-- Dysza 240 °C, stół 80 °C, warstwa 0,2 mm (rama 03A/03B 0,25; pierwsza 0,28), wiatrak 40 % od 4. warstwy.
+- Dysza 240 °C, stół 80 °C, warstwa 0,2 mm (rama 03A/03B 0,25; pierwsza 0,28), wiatrak 20 % od 6. warstwy (mosty 60 %).
 - Retrakcja 5,5 mm / 30 mm/s, Z-hop 0,2, przyspieszenia 500.
 - Start: nagrzanie stołu, G28, 2 linie czyszczące przy lewej krawędzi stołu.
   Koniec: stół do przodu, grzanie wyłączone.

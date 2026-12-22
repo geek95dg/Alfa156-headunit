@@ -434,7 +434,7 @@ Dalej: montaż wg [README → „Montaż w aucie”](README.md#montaż-w-aucie).
 | Problem | Najczęstsza przyczyna | Co zrobić |
 |---|---|---|
 | Nic nie trzyma się stołu | Dysza za wysoko, tłusty stół, zimny stół | Poziomowanie (10.2), IPA, stół 80 °C, klej na szybie |
-| Rogi dużych części się podnoszą (warping) | Przeciąg, za mały brim | Brim 8 mm, drukarkę osłoń od przeciągów (karton/pudło), wentylator 0 % na pierwszych warstwach (jest w profilu) |
+| Rogi dużych części się podnoszą (warping) | Przeciąg, za mały brim, za mocny nawiew | Podpory tego nie naprawią. Gotowe G-code mają krążki na rogach, brim 8–10 mm i nawiew 20 %. Matę przetrzyj IPA, drukarkę osłoń od przeciągów (karton/pudło), wentylator 0 % na pierwszych warstwach (jest w profilu) |
 | Dużo „nitek” między częściami | Mokry filament, za gorąco | Wysusz filament, spróbuj 235 °C, retrakcja +0,5 mm |
 | Trzaski, bąbelki, szorstka powierzchnia | **Mokry filament** | Suszenie 65 °C, 4–6 h |
 | Warstwy pękają / łatwo się rozdzielają | Za zimno, za mocne chłodzenie | 240 °C, wentylator 30 % |
