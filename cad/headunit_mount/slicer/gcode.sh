@@ -2,6 +2,7 @@
 # Gotowe G-code na Ender-3 z plików STL (PrusaSlicer CLI: apt install prusa-slicer).
 # Użycie (z katalogu cad/headunit_mount, po python build.py i python testy_pasowania.py):
 #   bash slicer/gcode.sh          # -> out/gcode_petg/ (komplet z wkładką 01A–01E) + out/gcode_pla_probki/
+# Potem: python slicer/rendery.py   # rendery PNG obok plików G-code PETG
 set -euo pipefail
 cd "$(dirname "$0")/.."
 S=slicer; E=out/druk_ender3; T=out/testy_pasowania
