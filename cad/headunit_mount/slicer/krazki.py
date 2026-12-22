@@ -2,7 +2,8 @@
 
 PETG kurczy się przy stygnięciu i podnosi rogi dużych części. Krążek na każdym rogu
 (grubość 2 warstw) powiększa powierzchnię, która trzyma się stołu; po druku odcina się go
-razem z brimem. Pliki w out/druk_ender3/ zostają bez krążków.
+razem z brimem. Tylko do części BEZ podpór: nad krążkiem slicer nie stawia podpór od stołu.
+Pliki w out/druk_ender3/ zostają bez krążków.
 
 Użycie:  python slicer/krazki.py <wejście.stl> <wyjście.stl>
 """
@@ -15,7 +16,7 @@ from pathlib import Path
 import numpy as np
 
 RADIUS = 10.0       # promień krążka [mm]
-INSET = 3.0         # środek krążka tyle do wewnątrz od rogu (w X i Y)
+INSET = 4.0         # środek krążka tyle do wewnątrz od rogu (w X i Y)
 HEIGHT = 0.48       # pierwsza warstwa 0,28 + druga 0,2
 SIDES = 48
 REC = np.dtype([("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")])

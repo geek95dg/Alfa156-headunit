@@ -3,6 +3,9 @@
 Wariant BEZ kieszeni 1DIN: dekor górny 07 (zamiast 3 zegarów i ramki DIN), PETG na Ender-3.
 Ustawienia jak rama 03A/03B: 240/80 °C, 0,2 mm, 4 obrysy / 20 %, podpory od stołu, brim 8 mm.
 
+> **Te pliki NIE są ustawione pod lustro 200 × 200.** Przed drukiem na lustrze przegeneruj je:
+> `DEKOR=1 bash slicer/gcode.sh`.
+
 > **UWAGA:** obrys dekoru jest oszacowany ze zdjęć (`params.py`, pola `dek_*` z „ZMIERZ”).
 > Zanim wydrukujesz z PETG, zmierz dekor w aucie i przegeneruj:
 > `python dekor_build.py --set dek_w_top=... --set dek_top_z=...`

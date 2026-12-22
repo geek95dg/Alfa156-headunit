@@ -590,6 +590,8 @@ po zamknięciu pokrywy 05 do wtyków ekranu nie ma dostępu.
 - `build.py` — eksport STL/STEP + złożenie + `LISTA_CZESCI.txt`, `preview.py` — podglądy PNG
   (z etykietami numerów części),
 - `DRUK_KROK_PO_KROKU.md` — poradnik druku na Ender-3 dla początkujących (PETG, komplet docelowy),
+- `out/gcode_petg/` — gotowe G-code PETG pod lustro 200 × 200 × 4 mm w lewym przednim rogu stołu;
+  generuje je `slicer/gcode.sh`, granice i klipsy sprawdza `slicer/sprawdz_szklo.py`,
 - `PRZYGOTOWANIE_UZYWANEGO_ENDER3.md` + `kalibracja/*.gcode` — używany Ender-3: przegląd,
   reset ustawień do fabrycznych, kalibracja podajnika (e-steps) i PID dyszy,
 - `DRUK_PLA_PRZYMIARKA.md` — próbny komplet z PLA: profil Cury, kolejność i czasy, co sprawdzić
