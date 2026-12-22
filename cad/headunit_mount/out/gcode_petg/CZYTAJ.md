@@ -62,7 +62,7 @@ drukarki: z lewej widok od przodu, z prawej z góry (dół obrazka = przód druk
 
 ## Nośnik paska (06)
 
-- [ ] **06_nosnik_paska** · 3 h 30 min · 44 g · 6 obrysów / 30 %, brim 5 mm<br>
+- [x] **06_nosnik_paska** · 3 h 30 min · 44 g · 6 obrysów / 30 %, brim 5 mm<br>
   <img src="06_nosnik_paska.png" width="600" alt="06_nosnik_paska">
 
 ## Ustawienia wspólne
