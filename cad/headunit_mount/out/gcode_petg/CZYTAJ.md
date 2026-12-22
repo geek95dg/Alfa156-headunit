@@ -35,7 +35,7 @@ drukarki: z lewej widok od przodu, z prawej z góry (dół obrazka = przód druk
 
 ## Rama (03)
 
-- [ ] **03A_rama_lewa** · 7 h · 96 g · 4 obrysy / 20 %, brim 8 mm, podpory od stołu<br>
+- [x] **03A_rama_lewa** · 7 h · 96 g · 4 obrysy / 20 %, brim 8 mm, podpory od stołu<br>
   <img src="03A_rama_lewa.png" width="600" alt="03A_rama_lewa">
 
 - [ ] **03B_rama_prawa** · 7 h 15 min · 100 g · 4 obrysy / 20 %, brim 8 mm, podpory od stołu<br>
