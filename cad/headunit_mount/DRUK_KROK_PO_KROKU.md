@@ -218,7 +218,8 @@ powierzchniach. Przy wydrukach ramy ustaw:
 | `Support Interface` | **✘** | |
 
 Ramę drukuj z **4 obrysami** i **20 %** wypełnienia także w profilu „PETG obudowa”
-(rama nie przenosi dużych sił, a 6 obrysów + podpory to ~7½ h). Po wydruku odłam podpory
+(rama nie przenosi dużych sił, a 6 obrysów + podpory to ~7½ h). Podpory wyglądają jak wzmocnienia,
+ale nimi nie są: muszą zniknąć przed przymiarką. Po wydruku odłam je
 szczypcami, resztki zeskrob nożykiem; jeśli w **otworach na wtopki** w tylnej ścianie
 półki został słupek podpory, wypchnij go wiertłem Ø3. Podpory pod rantem okna usuń
 dokładnie (szyba z pianką ma dochodzić do rantu).
@@ -264,11 +265,11 @@ Potem wkładka 01 (5 części), bo od niej zależy, czy całość pasuje do kies
 | **7** | `05A_pokrywa_lewa` | 1 | 4 mm | 6 / 30 % | ~5 h 30 min | ~3 h 10 min | ~65 g |
 | **8** | `05B_pokrywa_srodek` | 1 | 4 mm | 6 / 30 % | ~5 h 40 min | ~3 h 15 min | ~70 g |
 | **9** | `05C_pokrywa_prawa` | 1 | 4 mm | 6 / 30 % | ~5 h | ~2 h 50 min | ~57 g |
-| **10** | `03A_rama_lewa` (tyłem w dół, **podpory** 6.2) | 1 | 8 mm | 4 / 20 % | ~6 h 40 min | ~5 h 5 min | ~93 g |
-| **11** | `03B_rama_prawa` (tyłem w dół, **podpory** 6.2) | 1 | 8 mm | 4 / 20 % | **~7 h** | **~5 h 20 min** | ~97 g |
+| **10** | `03A_rama_lewa` (tyłem w dół, **podpory** 6.2) | 1 | 10 mm | 4 / 20 % | ~6 h 20 min | ~4 h 50 min | ~85 g |
+| **11** | `03B_rama_prawa` (tyłem w dół, **podpory** 6.2) | 1 | 10 mm | 4 / 20 % | **~8 h 50 min** | **~6 h 40 min** | ~120 g |
 | **12** | `03C_listwa_gorna` (płasko, po przekątnej) | 1 | 5 mm | 6 / 30 % | ~40 min | ~30 min | ~8 g |
 | **13** | `06_nosnik_paska` | 1 | 5 mm | 6 / 30 % | ~3 h 30 min | ~2 h 15 min | ~44 g |
-| | **Razem** | | | | **~63 h** | **~42 h** | **~700–780 g** |
+| | **Razem** | | | | **~64 h** | **~43 h** | **~700–780 g** |
 
 Połówki ramy są najdłuższe; krócej się nie da bez cięcia ramy na więcej części, a to
 osłabiłoby jej cienkie boki. Rama jest **na wymiar** (bez zapasu na szlif).
@@ -377,7 +378,7 @@ Przerwanie i ponowny start to normalna rzecz, nie porażka. Lepiej stracić 5 mi
 | 1 (02, 04) | Nakrętka M4 wchodzi w sześciokątne gniazdo łapacza, śruba M4 przechodzi przez piastę. Tulejki 04 mają ok. **11,85 mm** długości. |
 | 2–6 (01A–01E) | Złóż części **na sucho** czołem 01A w dół: pióro każdej części wchodzi we wpust następnej z lekkim oporem, styki bez szczeliny, śruba M4 łapacza przechodzi od czoła do obudowy w 01D. Za ciasno → przeszlifuj pióro z zewnątrz papierem 240 albo zeskrob „stopę słonia” z krawędzi wpustu. Po sklejeniu (11.3) suwmiarką: tuleja ok. **181,0 × 54,0 mm** (na żeberkach 182,0 / 55,2). **Przymierz 01 w kieszeni auta** (bez wtopek i łapaczy). Szynę 05A przymierz w gnieździe w czole 01A dopiero po wtopieniu wtopki w szynę (11.2): ma zjechać z lekkim oporem. |
 | 7–9 (05A–05C) | Złóż je **na sucho** (bez kleju) na płaskim stole: wpusty mają wejść z lekkim oporem. Za ciasno → przeszlifuj boki wpustów papierem 240. |
-| 10–12 (03A, 03B, 03C) | Usuń podpory (6.2). Złóż połówki na sucho: złącze jaskółczy ogon wsuwa się pionowo. Rama ma ok. **265,9 mm** szerokości i **174,0 mm** wysokości. Wsuń listwę 03C z góry: ogony mają wejść w gniazda obu połówek z lekkim oporem (za ciasno → przeszlifuj boki ogonów papierem 240). |
+| 10–12 (03A, 03B, 03C) | Usuń podpory (6.2). Złóż połówki na sucho: złącze jaskółczy ogon wsuwa się pionowo. Rama ma ok. **265,9 mm** szerokości i **178,0 mm** wysokości. Wsuń listwę 03C z góry: ogony mają wejść w gniazda obu połówek z lekkim oporem (za ciasno → przeszlifuj boki ogonów papierem 240). |
 | 12 (06) | Prosty (nie wygięty w łuk), otwory na wkręty od spodu są drożne. |
 
 **Otwory za ciasne?** To normalne w druku 3D (otwory wychodzą zwykle o 0,1–0,2 mm mniejsze).
@@ -433,7 +434,7 @@ Dalej: montaż wg [README → „Montaż w aucie”](README.md#montaż-w-aucie).
 | Problem | Najczęstsza przyczyna | Co zrobić |
 |---|---|---|
 | Nic nie trzyma się stołu | Dysza za wysoko, tłusty stół, zimny stół | Poziomowanie (10.2), IPA, stół 80 °C, klej na szybie |
-| Rogi dużych części się podnoszą (warping) | Przeciąg, za mały brim | Brim 8 mm, drukarkę osłoń od przeciągów (karton/pudło), wentylator 0 % na pierwszych warstwach (jest w profilu) |
+| Rogi dużych części się podnoszą (warping) | Przeciąg, za mały brim, za mocny nawiew | Podpory tego nie naprawią. Gotowe G-code mają krążki na rogach, brim 8–10 mm i nawiew 20 %. Matę przetrzyj IPA, drukarkę osłoń od przeciągów (karton/pudło), wentylator 0 % na pierwszych warstwach (jest w profilu) |
 | Dużo „nitek” między częściami | Mokry filament, za gorąco | Wysusz filament, spróbuj 235 °C, retrakcja +0,5 mm |
 | Trzaski, bąbelki, szorstka powierzchnia | **Mokry filament** | Suszenie 65 °C, 4–6 h |
 | Warstwy pękają / łatwo się rozdzielają | Za zimno, za mocne chłodzenie | 240 °C, wentylator 30 % |

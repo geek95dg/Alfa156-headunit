@@ -12,7 +12,7 @@ druk każdej części, po przymiarkę w aucie. Nie musisz czytać poradnika PETG
 **PLA 1,75 mm**, ok. **600 g**. Dwa profile do wyboru (rozdział 6):
 
 - **„PLA szybki”** (warstwa 0,28 mm), polecany na przymiarkę: ok. **34 h** pracy drukarki,
-  **prawie każdy wydruk 2–3,5 h**, najdłuższe są połówki ramy, ok. **4 h 15 min**;
+  **prawie każdy wydruk 2–3,5 h**, najdłuższe są połówki ramy, ok. **4 h 25 min** (lewa) i **6 h** (prawa);
 - **„PLA przymiarka”** (warstwa 0,2 mm, ładniejsza): ok. **50 h**, najdłuższy wydruk ok. **6 h**.
 
 **Rama (03A/03B) leży na stole tyłem, licem do góry**: ślady stołu (wgniecenia w macie,
@@ -202,8 +202,7 @@ resztki zeskrob nożykiem. Zajrzyj do **otworów na wtopki** w tylnej ścianie p
 pokrywy): jeśli w środku jest słupek podpory, wypchnij go wiertłem Ø3 albo wtopką na gorąco.
 Podpory wewnątrz okna (pod rantem) też usuń, żeby szyba z pianką dochodziła do rantu.
 
-Na ramę ~25 % czasu to podpory (np. 03B: 4 h 47 min bez, ~6 h z podporami w profilu
-`PLA przymiarka`).
+Podpory to nie wzmocnienia: muszą zniknąć przed przymiarką.
 
 **Stół (fabryczna mata magnetyczna):** przetrzyj IPA, **bez kleju**. PLA trzyma się maty
 dobrze na 60 °C. Jeśli dysza wtopiła się w matę (wgniecenia, zgrubienia), stawiaj części na
@@ -213,7 +212,7 @@ Poziomowanie kartką: rozdział 9.2.
 
 ---
 
-## 7. Kolejność wydruków (każdy 2–4 h w profilu „PLA szybki”)
+## 7. Kolejność wydruków (2–4,5 h w profilu „PLA szybki”, prawa połówka ramy ~6 h)
 
 Pliki z `out/druk_ender3/` są już ułożone i obrócone na stole. **Nie obracaj ich i nie
 używaj „Lay flat”** (nośnik 06 i listwa 03C mają leżeć po przekątnej, rama tyłem w dół).
@@ -230,11 +229,11 @@ używaj „Lay flat”** (nośnik 06 i listwa 03C mają leżeć po przekątnej, 
 | **7** | `05A_pokrywa_lewa` | 1 | 4 mm | ✘ | ~2 h 35 min | ~3 h 50 min | ~49 g |
 | **8** | `05B_pokrywa_srodek` | 1 | 4 mm | ✘ | ~2 h 40 min | ~3 h 55 min | ~53 g |
 | **9** | `05C_pokrywa_prawa` | 1 | 4 mm | ✘ | ~2 h 20 min | ~3 h 30 min | ~43 g |
-| **10** | `03A_rama_lewa` (tyłem w dół) | 1 | 8 mm | **✔** (6.2) | ~4 h 10 min | ~5 h 50 min | ~81 g |
-| **11** | `03B_rama_prawa` (tyłem w dół) | 1 | 8 mm | **✔** (6.2) | **~4 h 15 min** | **~6 h** | ~85 g |
+| **10** | `03A_rama_lewa` (tyłem w dół) | 1 | 10 mm | **✔** (6.2) | ~4 h 25 min | ~5 h 25 min | ~76 g |
+| **11** | `03B_rama_prawa` (tyłem w dół) | 1 | 10 mm | **✔** (6.2) | **~6 h** | **~7 h 25 min** | ~107 g |
 | **12** | `03C_listwa_gorna` (płasko, po przekątnej) | 1 | 5 mm | ✘ | ~30 min | ~40 min | ~7 g |
 | **13** | `06_nosnik_paska` | 1 | 5 mm | ✘ | ~1 h 40 min | ~2 h 40 min | ~29 g |
-| | **Razem** | | | | **~34 h** | **~50 h** | **~600 g** |
+| | **Razem** | | | | **~36 h** | **~51 h** | **~600 g** |
 
 Czasy z podporami ramy wg 6.2 (PrusaSlicer); Cura pokaże własne liczby. Szybciej niż ~4 h
 się nie da bez cięcia ramy na więcej części, a to osłabiłoby cienkie boki ramy, więc
