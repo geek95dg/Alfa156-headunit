@@ -1,0 +1,89 @@
+# Wydruki PETG: lista do odhaczania
+
+Gotowe G-code na Creality Ender-3 (stół 220 × 220, Bowden, dysza 0,4, filament 1,75 mm).
+Komplet z wkładką 01A–01E (uszy kołnierza wg pomiaru kieszeni 1DIN z 2026-12-20).
+Razem ok. 63 h i 775 g PETG.
+
+Jak odhaczać: na GitHubie otwórz ten plik, kliknij ołówek (Edit), zmień `[ ]` na `[x]` i zapisz
+(Commit changes). Obrazek o tej samej nazwie co G-code pokazuje część tak, jak leży na stole
+drukarki: z lewej widok od przodu, z prawej z góry (dół obrazka = przód drukarki).
+
+## Wkładka 1DIN (01)
+
+- [ ] **01A_wkladka_czolo** · 5 h 40 min · 63 g · 4 obrysy / 20 %, brim 5 mm<br>
+  <img src="01A_wkladka_czolo.png" width="600" alt="01A_wkladka_czolo">
+
+- [ ] **01B_wkladka_kolnierz** · 6 h 30 min · 71 g · 4 obrysy / 20 %, brim 5 mm<br>
+  <img src="01B_wkladka_kolnierz.png" width="600" alt="01B_wkladka_kolnierz">
+
+- [ ] **01C_wkladka_tuleja_przod** · 6 h 30 min · 78 g · 4 obrysy / 20 %, brim 5 mm<br>
+  <img src="01C_wkladka_tuleja_przod.png" width="600" alt="01C_wkladka_tuleja_przod">
+
+- [ ] **01D_wkladka_lapacze** · 5 h 50 min · 63 g · 4 obrysy / 20 %, brim 5 mm<br>
+  <img src="01D_wkladka_lapacze.png" width="600" alt="01D_wkladka_lapacze">
+
+- [x] **01E_wkladka_tyl** · 3 h 50 min · 44 g · 4 obrysy / 20 %, brim 5 mm<br>
+  <img src="01E_wkladka_tyl.png" width="600" alt="01E_wkladka_tyl">
+
+## Łapacze (02)
+
+- [x] **02L_lapacz_lewy** · 30 min · 3 g · 6 obrysów / 100 %, brim 3 mm<br>
+  <img src="02L_lapacz_lewy.png" width="600" alt="02L_lapacz_lewy">
+
+- [x] **02P_lapacz_prawy** · 30 min · 3 g · 6 obrysów / 100 %, brim 3 mm<br>
+  <img src="02P_lapacz_prawy.png" width="600" alt="02P_lapacz_prawy">
+
+## Rama (03)
+
+- [ ] **03A_rama_lewa** · 7 h · 96 g · 4 obrysy / 20 %, brim 8 mm, podpory od stołu<br>
+  <img src="03A_rama_lewa.png" width="600" alt="03A_rama_lewa">
+
+- [ ] **03B_rama_prawa** · 7 h 15 min · 100 g · 4 obrysy / 20 %, brim 8 mm, podpory od stołu<br>
+  <img src="03B_rama_prawa.png" width="600" alt="03B_rama_prawa">
+
+- [ ] **03C_listwa_gorna** · 45 min · 9 g · 6 obrysów / 30 %, brim 5 mm<br>
+  <img src="03C_listwa_gorna.png" width="600" alt="03C_listwa_gorna">
+
+## Tulejki (04)
+
+- [ ] **04_tulejka** · 20 min · 2 g · **4 szt. w jednym pliku**, 6 obrysów / 100 %, brim 3 mm<br>
+  <img src="04_tulejka.png" width="600" alt="04_tulejka">
+
+## Pokrywa (05)
+
+- [ ] **05A_pokrywa_lewa** · 5 h 30 min · 68 g · 6 obrysów / 30 %, brim 4 mm<br>
+  <img src="05A_pokrywa_lewa.png" width="600" alt="05A_pokrywa_lewa">
+
+- [ ] **05B_pokrywa_srodek** · 5 h 40 min · 73 g · 6 obrysów / 30 %, brim 4 mm<br>
+  <img src="05B_pokrywa_srodek.png" width="600" alt="05B_pokrywa_srodek">
+
+- [ ] **05C_pokrywa_prawa** · 5 h · 60 g · 6 obrysów / 30 %, brim 4 mm<br>
+  <img src="05C_pokrywa_prawa.png" width="600" alt="05C_pokrywa_prawa">
+
+## Nośnik paska (06)
+
+- [ ] **06_nosnik_paska** · 3 h 30 min · 44 g · 6 obrysów / 30 %, brim 5 mm<br>
+  <img src="06_nosnik_paska.png" width="600" alt="06_nosnik_paska">
+
+## Ustawienia wspólne
+
+- Dysza 240 °C, stół 80 °C, warstwa 0,2 mm (pierwsza 0,28), wiatrak 40 % od 4. warstwy.
+- Retrakcja 5,5 mm / 30 mm/s, Z-hop 0,2, przyspieszenia 500.
+- Start: nagrzanie stołu, G28, 2 linie czyszczące przy lewej krawędzi stołu.
+  Koniec: stół do przodu, grzanie wyłączone.
+
+## Uwagi
+
+- Czasy z PrusaSlicera; drukarka może pokazać trochę inne.
+- Wkładka 01: części skleja się kolejno (pióro we wpust), patrz
+  [DRUK_KROK_PO_KROKU.md](../../DRUK_KROK_PO_KROKU.md).
+- Na kartę zapisz z krótką nazwą, jeśli wyświetlacz nie pokazuje długich (np. 03A.gcode).
+- Rama 03A/03B leży TYŁEM na stole (lico do góry); podpory są w środku ramy. Odłam je
+  szczypcami, wyczyść otwory na wtopki w tylnej ścianie półki (wiertło Ø3).
+- Stary Ender-3 (bez nowego firmware) ma limit 250–260 °C, więc 240 °C jest bezpieczne.
+
+Przegenerowanie (po zmianie `params.py`), z katalogu `cad/headunit_mount`:
+
+```
+python build.py && python testy_pasowania.py && bash slicer/gcode.sh && python slicer/rendery.py
+```
