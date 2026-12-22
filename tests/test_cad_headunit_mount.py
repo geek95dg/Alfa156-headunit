@@ -244,7 +244,7 @@ def test_tab_strip_tongues_lock_both_halves(split_frames, p):
     with pytest.raises(ValueError):
         P.build_tab_strip(sp.with_(tab_tongue_xs=(0.0,)))      # na wkręcie M3
     with pytest.raises(ValueError):
-        P.build_tab_strip(sp.with_(tab_tongue_xs=(-10.0,)))    # na cięciu ramy
+        P.build_tab_strip(sp.with_(tab_tongue_xs=(-38.0,)))    # na cięciu ramy
 
 
 # ----------------------------------------------------------------------
@@ -512,7 +512,9 @@ def test_usb_c_opening_and_cable_route(insert, ux, mirror):
         # bez lustra po drugiej stronie półka zostaje pełna
         a0, a1 = P.usb_layouts(q)["sockets"][0]["slot"]
         if a0 > 0 or a1 < 0:
-            other = P.box(-a1 + 1, -a0 - 1, q.bar_front_y + 2, q.bar_front_y + 15,
+            hw = P.bulge_half_w(q, q.bulge_clr) + 0.5    # poza gniazdem na wybrzuszenie
+            o0, o1 = (max(a0 + 1, hw), a1 - 1) if a0 > 0 else (a0 + 1, min(a1 - 1, -hw))
+            other = P.box(-o1, -o0, q.bar_front_y + 2, q.bar_front_y + 15,
                           q.bar_z0 - 3, q.bar_z0 - 0.5)
             assert inter(frame, other) > 0.9 * vol(other)
 
@@ -528,7 +530,7 @@ def test_usb_c_bad_positions_rejected():
         P.usb_layouts(DEFAULT.with_(usb_c_x=200))
     with pytest.raises(ValueError, match="złącze ramy"):
         P.usb_layouts(DEFAULT.with_(usb_c_x=-20, split_frame=True))
-    # lustrzane gniazdo też trafia w złącze ramy dzielonej (cięcie x = -8)
+    # lustrzane gniazdo też trafia w złącze ramy dzielonej (cięcie x = -36)
     with pytest.raises(ValueError, match="złącze ramy"):
         P.usb_layouts(DEFAULT.with_(usb_c_x=20, usb_c_mirror=True, split_frame=True))
     P.usb_layouts(DEFAULT.with_(usb_c_x=20, usb_c_mirror=False, split_frame=True))
@@ -697,6 +699,37 @@ def test_bracket_heads_too_tall_rejected(p):
         P.build_carrier(p.with_(bracket_screw_head_h=p.bar_head_room + 1.0))
 
 
+def test_bulge_pocket_in_frame(frame, split_frames, p):
+    """Wybrzuszenie panelu od spodu (wokół pokrętła) wchodzi w gniazdo w półce z luzem na
+    niepewność wymiarów, pod gniazdem zostaje ścianka, a za panelem półka jest pełna."""
+    from cad.headunit_mount import build as B
+    bar = B.mock_bar(p, bracket=False)
+    # wymiary ze zdjęć (±1.5 mm): panel większy o 1 mm w dół i na promieniu też się mieści
+    big = B.mock_bar(p.with_(bulge_drop=p.bulge_drop + 1.0, bulge_r=p.bulge_r + 0.5), bracket=False)
+    for part in (frame, *split_frames):
+        assert inter(part, bar) < EPS and inter(part, big) < EPS
+    assert p.bulge_floor >= p.wall
+    # gniazdo i makieta są symetryczne (oba boki z łagodnym przejściem)
+    pocket = P.bulge_solid(p, 0, 10, p.bulge_clr)
+    hw = P.bulge_half_w(p, p.bulge_clr)
+    bb = pocket.bounding_box()
+    assert (bb.min.X, bb.max.X) == pytest.approx((-hw, hw))
+    right = vol(pocket & P.box(0, 100, -1, 11, -100, 100))
+    assert right == pytest.approx(vol(pocket) / 2, rel=1e-3)
+    y0, y1 = p.bar_front_y + 2, p.bar_back_y - 1
+    floor = P.box(-8, 8, y0, y1, 0.2, p.bulge_floor - 0.3)
+    assert inter(frame, floor) > 0.99 * vol(floor)
+    beam = P.box(-12, 12, p.bar_back_y + 1.5, p.cover_in_y - 0.5, p.wall + 1, p.bar_z0 - 0.2)
+    assert inter(frame, beam) > 0.99 * vol(beam)
+    # bez gniazda (stary projekt) panel koliduje z półką
+    assert inter(P.build_frame_whole(p.with_(bulge_drop=0.0)), bar) > 100
+    # za płytkie dno i złącze ramy w gnieździe -> czytelny błąd
+    with pytest.raises(ValueError, match="wybrzuszenie"):
+        P.build_frame_whole(p.with_(bar_z0=12.0))
+    with pytest.raises(ValueError, match="złącze ramy"):
+        P.build_frame_whole(p.with_(split_frame=True, frame_split_xs=(-8.0,)))
+
+
 @pytest.mark.parametrize("ux", (27.5, -27.5))
 def test_carrier_with_bar_slides_in_from_front(parts, p, ux):
     """Nośnik + uchwyt + panel z pokrętłem + WPIĘTE wtyki USB-C (oba możliwe gniazda)
@@ -742,8 +775,12 @@ def test_bar_position_unchanged(p):
     assert p.bar_recess == pytest.approx(1.5)
     # korpus panelu (bez pokrętła i klawiszy przed frontem)
     body = B.mock_bar(p, bracket=False) & P.box(-500, 500, p.bar_front_y + 0.1, 500, -500, 500)
+    # spód poza wybrzuszeniem leży na półce, samo wybrzuszenie schodzi o bulge_drop niżej
+    side = body & P.box(P.bulge_half_w(p) + 0.1, 500, -500, 500, -500, 500)
+    assert side.bounding_box().min.Z == pytest.approx(p.bar_z0)
+    assert body.bounding_box().min.Z == pytest.approx(p.bar_z0 - p.bulge_drop)
     bb = body.bounding_box()
-    assert bb.min.Z == pytest.approx(p.bar_z0) and bb.max.Z == pytest.approx(p.bar_z0 + p.bar_h)
+    assert bb.max.Z == pytest.approx(p.bar_z0 + p.bar_h)
     assert bb.max.Y == pytest.approx(p.bar_back_y)
     # łańcuch w Y: panel | uchwyt | nośnik | pokrywa — bez luzów i bez wcisku
     assert p.bar_back_y + p.bracket_t + p.carrier_t == pytest.approx(p.cover_in_y)

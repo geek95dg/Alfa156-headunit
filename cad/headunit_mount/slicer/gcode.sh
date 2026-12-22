@@ -3,6 +3,7 @@
 # Użycie (z katalogu cad/headunit_mount, po python build.py i python testy_pasowania.py):
 #   bash slicer/gcode.sh          # -> out/gcode_petg/ (komplet z wkładką 01A–01E) + out/gcode_pla_probki/
 # Potem: python slicer/rendery.py   # rendery PNG obok plików G-code PETG
+#        python slicer/podpory.py   # obrazek: co wyłamać z ramy po druku
 set -euo pipefail
 cd "$(dirname "$0")/.."
 S=slicer; E=out/druk_ender3; T=out/testy_pasowania
@@ -13,12 +14,12 @@ sl() {  # sl <wyjście.gcode> <plik.stl> <configi...>
   prusa-slicer --export-gcode "${loads[@]}" --center 110,110 -o "$out" "$stl" >/dev/null
   echo "$(basename "$out"): $(grep -m1 'estimated printing time (normal' "$out" | sed 's/.*= //')"
 }
-# PETG (wspólne: gcpetg = start/koniec, 240/80 °C); rama: 4 obrysy/20 % + podpory od stołu
+# PETG (wspólne: gcpetg = start/koniec, 240/80 °C); rama: 4 obrysy/20 %, warstwa 0,25 + podpory od stołu
 # wkładka 01A–01E (pozycje uszu wg pomiaru kieszeni 2026-12-20): 4 obrysy/20 %, licem w dół
 for n in 01A_wkladka_czolo 01B_wkladka_kolnierz 01C_wkladka_tuleja_przod 01D_wkladka_lapacze 01E_wkladka_tyl; do
   sl out/gcode_petg/$n.gcode $E/$n.stl petg4 brim5 gcpetg; done
 for n in 02L_lapacz_lewy 02P_lapacz_prawy; do sl out/gcode_petg/$n.gcode $E/$n.stl petg full brim3 gcpetg; done
-for n in 03A_rama_lewa 03B_rama_prawa; do sl out/gcode_petg/$n.gcode $E/$n.stl petg4 sup2 brim8 gcpetg; done
+for n in 03A_rama_lewa 03B_rama_prawa; do sl out/gcode_petg/$n.gcode $E/$n.stl petg4 sup2 brim10 gcpetg lh25; done
 sl out/gcode_petg/03C_listwa_gorna.gcode $E/03C_listwa_gorna.stl petg brim5 gcpetg
 for n in 05A_pokrywa_lewa 05B_pokrywa_srodek 05C_pokrywa_prawa; do sl out/gcode_petg/$n.gcode $E/$n.stl petg brim4 gcpetg; done
 sl out/gcode_petg/06_nosnik_paska.gcode $E/06_nosnik_paska.stl petg brim5 gcpetg

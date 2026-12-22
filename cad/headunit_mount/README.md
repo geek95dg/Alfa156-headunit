@@ -26,7 +26,7 @@ na podglądach (żółte etykiety) i w [`out/LISTA_CZESCI.txt`](out/LISTA_CZESCI
 | 01A–01E | Wkładka dzielona (**Ender-3**, krótkie wydruki) | `druk_ender3/01A_wkladka_czolo` … `01E_wkladka_tyl` | 1 × 5 | Wkładka 01 pocięta w poprzek tulei (y = −17, 0, 28, 56) na 5 niskich „plastrów” (21–32 mm wysokości na stole): **01A** czoło z gniazdami szyn, **01B** kołnierz z uszami, **01C** przód tulei, **01D** obudowy łapaczy, **01E** tył z tuleją rozpórki. Na styku pióro (wewnętrzna połowa ścianki, 4 mm) wchodzi we wpust następnej części, sklejane. Każda ~3¼–5⅓ h w PLA zamiast ~19 h (PETG: ~29 h) w całości |
 | **02** | Łapacz (L + P) | `02L_lapacz_lewy`, `02P_lapacz_prawy` | 1 + 1 | Łapacze typu „dog-ear”: ramię z piastą (nakrętka samokontrująca DIN 985 — jej opór obraca ramię) na śrubie M4×65 od czoła 01. Śruba w prawo → ramię obraca się z tulei **na zewnątrz** za krawędź ścianki kieszeni (35 mm w głąb), potem dociąga kołnierz 01 do ramki. L/P = strona patrząc z przodu (to ta sama bryła, lewy obrócony o 180°) |
 | **03** | Rama | `03_rama` | 1 | Rama: rant nad czarną ramką szyby, kieszeń szyby, pasek z otworem na panel, wycięcie Ø42 na pokrętło, półka pod panelem z kanałem na wtyk USB-C (otwartym do przodu), górna ścianka wysunięta do tyłu nad pokrywę 05 (3 wkręty M3) |
-| 03A + 03B | Rama dzielona (**Ender-3**) | `druk_ender3/03A_rama_lewa`, `03B_rama_prawa` | 1 + 1 | Rama 03 w dwóch połówkach, cięcie blisko środka (x = −8, jaskółcze ogony u dołu i u góry): **03A = lewa** (131 mm), **03B = prawa** (141 mm) patrząc z przodu — na stół 220 × 220, drukowane **tyłem w dół, licem do góry** (z podporami wewnątrz), każda ~4–6 h w PLA |
+| 03A + 03B | Rama dzielona (**Ender-3**) | `druk_ender3/03A_rama_lewa`, `03B_rama_prawa` | 1 + 1 | Rama 03 w dwóch połówkach, cięcie x = −36, na lewo od gniazda na wybrzuszenie panelu (jaskółcze ogony u dołu i u góry): **03A = lewa** (103 mm), **03B = prawa** (169 mm) patrząc z przodu — na stół 220 × 220, drukowane **tyłem w dół, licem do góry** (z podporami wewnątrz), każda ~4–6 h w PLA |
 | 03C | Listwa górna (**Ender-3**) | `druk_ender3/03C_listwa_gorna` | 1 | Górna półka ramy dzielonej (nad pasem pokrywy, otwory na 3 wkręty M3 z góry) jako osobny płaski wydruk: 4 jaskółcze ogony wsuwane z góry w gniazda obu połówek |
 | **04** | Tulejka dystansowa ekranu | `04_tulejka` | **4** | Tulejka M2.5 (słupek ekranu ↔ pokrywa 05), dł. `spacer_len` = **11.85 mm** |
 | **05** | Pokrywa tylna z szynami | `05_pokrywa` | 1 | Tył ramy (wkładany w ramę 03): **szyny T**, fasolki M2.5 na słupki ekranu, 2 okna na tuleje nośnika 06, otwór kablowy, okna na kable USB-C, żebra, tuleje odbojników (gumowe nóżki na czoło daszka), pogrubiony górny pas z 3 wtopkami M3 |
@@ -45,7 +45,7 @@ ramie odchylić się od pokrywy (środek ciężkości ramy jest przed pokrywą).
 
 Główne wymiary (domyślne parametry):
 
-- rama **265.94 × 174.03 mm** (na wymiar; opcjonalny zapas na szlif: `--set sand_allow=0.4`),
+- rama **265.94 × 178.03 mm** (na wymiar; opcjonalny zapas na szlif: `--set sand_allow=0.4`),
   głębokość 33.5 mm (+9 mm półki górnej do tyłu; w ramie dzielonej to osobna listwa 03C);
   front ramy
   **68 mm przed licem otworu** (o 13 mm dalej niż wcześniej: cała Część 2 musi zjechać po
@@ -141,7 +141,7 @@ numer, nazwa, ilość, materiał PETG, ułożenie do druku):
 |---|---|
 | `01_wkladka_din.png` | obrys W×H×D, tuleja 181.0×54.0 i 78 od lica, czoło 34 przed licem, uszy (x od osi, z), osie łapaczy (rozstaw, z), przelot kabli, gniazda szyn ±65, oś rozpórki (z = 8, wtopka 73 od lica) — przekrój A–A |
 | `02_lapacz.png` | ramię 17 od osi, piasta Ø12.6 × 14, otwór Ø4.5, grubość ramienia 8, gniazdo nakrętki SW 7.3 × 5.4 |
-| `03_rama.png` | obrys 265.94×174.03×42.5, okno ekranu, otwór panelu, wycięcie pokrętła Ø42, gniazda USB-C ±27.5 (szer. 28), wkręty M3 z góry (rozstaw 80, Ø3.4) |
+| `03_rama.png` | obrys 265.94×178.03×42.5, okno ekranu, otwór panelu, wycięcie pokrętła Ø42, gniazda USB-C ±27.5 (szer. 28), wkręty M3 z góry (rozstaw 80, Ø3.4) |
 | `04_tulejka.png` | Ø6 / Ø2.9, długość |
 | `05_pokrywa.png` | szyny ±65 (rozstaw 130, długość 36), fasolki słupków ekranu (rozstaw 216 / 196, wysokość od dołu), otwór kablowy 64×18, wycięcia USB-C, odbojniki |
 | `06_nosnik_paska.png` | długość 251, tuleje M4 ±40 (Ø13, SW 7.3), wkręty 3.0×16 od spodu ±112, wycięcie na kabel |
@@ -176,6 +176,8 @@ lepiej w `params.py` + `python build.py`, bo wtedy wszystkie części zmieniają
 | `standoff_up_x`, `standoff_up_y` | 22.07, 34.5 | Górne słupki: od **lewej krawędzi szyby patrząc od tyłu** do osi słupka i od górnej krawędzi szyby do osi. Rozstaw górnej pary powinien wyjść ~216 |
 | `standoff_lo_x`, `standoff_lo_y` | 32.07, 91.4 | Dolne słupki jak wyżej (rozstaw ~196). Fasolki w pokrywie mają ±1 mm w pionie i 3.6 mm szerokości, więc ±0.5 mm błędu nie szkodzi |
 | `bar_d` | 20.0 | Głębokość korpusu panelu (front–tył, bez klawiszy i bez uchwytu) |
+| `bulge_drop` | 11.5 | O ile **wybrzuszenie** korpusu wokół pokrętła wystaje pod dolną krawędź panelu. Teraz oszacowane ze zdjęć (±1.5 mm). Suwmiarka: wysokość panelu przy pokrętle (razem z wybrzuszeniem) minus wysokość obok (24) |
+| `bulge_r` | 21.5 | Promień wybrzuszenia patrząc z przodu (oszacowany ze zdjęć). Gniazdo w półce ma jeszcze luz `bulge_clr` 1.5 mm, pod nim zostają 3 mm półki; gdy za mało, generator się zatrzyma (zwiększ `bar_z0`) |
 | `button_protrusion` | 16.0 | Ile klawisze wystają przed front panelu (tylko do makiety) |
 | `knob_protrusion` | 16.0 | Ile pokrętło wystaje przed front panelu (tylko do makiety) |
 | `bracket_t` | 3.0 | Grubość uchwytu 175 × 16 (razem z taśmą/klejem, jeśli jest). Zmienia głębokość ramy |
@@ -291,6 +293,9 @@ Uchwyt panelu: rozstaw otworów 80.0 i Ø5.0 — zmierzone.
   2.6 mm. Wylot otworu w spodzie ma podcięcie Ø3.8 × 0.6, więc wypchnięty materiał nie
   podnosi nośnika z półki. Podglądy: `13_nosnik_rozstrzelony.png`, `14_nosnik_wsuwanie_od_przodu.png`,
   `15/16_przekroj_nosnik_*.png`.
+- **Wybrzuszenie panelu** od spodu, wokół pokrętła (~11 mm w dół, na całą głębokość korpusu),
+  wchodzi w gniazdo w półce ramy, otwarte od przodu. Dlatego półka ma 16 mm (`bar_z0`), a cięcie
+  ramy jest w x = −36, poza gniazdem (podgląd `23_gniazdo_wybrzuszenia.png`).
 - **Pokrętło Ø40** jest większe niż pasek 24 mm: wycięcie Ø42 + stożkowe podcięcie na
   palce. Pokrętło wystaje 16 mm przed ramę, więc jest za co chwycić.
 - **Kable:**
@@ -338,7 +343,7 @@ skierowany do tyłu.
 > Poniżej skrót ustawień dla PETG.
 
 **Drukuj pliki z `out/druk_ender3/`** — to komplet pod stół **220 × 220**, w którym **żaden
-wydruk nie trwa dłużej niż ~4 h 15 min w PLA i ~5 h 20 min w PETG w profilach „szybkich”
+wydruk nie trwa dłużej niż ~6 h w PLA i ~6 h 40 min w PETG w profilach „szybkich”
 (warstwa 0,28; ~6 h / ~7 h przy 0,2)**: wkładka 01 jest pocięta na 5 części **01A–01E**, rama 03
 na połówki **03A + 03B** + listwę górną **03C**, pokrywa 05 na **05A + 05B + 05C**, a nośnik 06 (251 mm) leży **po przekątnej** (obrócony o 45° już w pliku STL — Cura
 zachowuje ten obrót; nie klikaj „ułóż na stole”/„lay flat”). Pełne `out/01_wkladka_din.stl`,
@@ -374,7 +379,7 @@ lekko spłaszczona, ale nie „rozmazana” (za blisko = dysza zbiera materiał 
 
 | Nr | Plik w `out/druk_ender3/` | Ułożenie (STL już tak ustawiony) | Brim | Uwagi |
 |---|---|---|---|---|
-| **03A + 03B** | `03A_rama_lewa` (131 × 174) + `03B_rama_prawa` (141 × 174) | **tyłem w dół, lico do góry** (ślady stołu na niewidocznym tyle) | **8 mm** | każda połówka osobno; **podpory od stołu** (półka szyby, tył półki pod panelem, rant okna), 4 obrysy / 20 % |
+| **03A + 03B** | `03A_rama_lewa` (103 × 178) + `03B_rama_prawa` (169 × 178) | **tyłem w dół, lico do góry** (ślady stołu na niewidocznym tyle) | **10 mm** | każda połówka osobno; **podpory od stołu** (półka szyby, tył półki pod panelem, rant okna), 4 obrysy / 20 % |
 | **03C** | `03C_listwa_gorna` (261 × 12.5, gr. 2.5) | płasko, po przekątnej | 5 mm | górna półka ramy dzielonej (nad pokrywą), ~40 min |
 | **05A–05C** | `05A_pokrywa_lewa` (85 × 169), `05B_pokrywa_srodek` (109 × 169), `05C_pokrywa_prawa` (79 × 169) | stroną wewnętrzną w dół (szyny i żebra do góry) | 4 mm | szyny mają fazy 45° — bez podpór; drukuj po jednej (05A albo 05C możesz razem z drobnicą) |
 | **01A–01E** | `01A_wkladka_czolo` … `01E_wkladka_tyl` (192 × 55–66, wys. 21–32) | stroną bliżej czoła w dół (pióro do góry) | 5 mm | uszy dolne (01B) skos 45°, sufit wpustu faza 45°, okna łapaczy i kanały obrotu to mostki ≤ 25 mm — bez podpór |
@@ -387,10 +392,10 @@ podobne), 13 wydruków:
 
 | Profil | Komplet | Najdłuższy wydruk | Reszta |
 |---|---|---|---|
-| PETG 0.2 mm (01A–01D i rama: 4 obrysy / 20 %) | ~63 h, ~0,78 kg | ~7 h (03B z podporami) | ≤ 6½ h |
-| PETG szybki 0.28 mm (4 obrysy / 15 %) | ~42 h, ~0,7 kg | ~5 h 20 min (03B) | ≤ 4 h 20 min |
-| PLA 0.2 mm (3 obrysy / 15 %) | ~50 h, ~0,6 kg | ~6 h (03B) | ≤ 5 h 20 min |
-| PLA szybki 0.28 mm (3 obrysy / 10 %) | ~34 h, ~0,6 kg | ~4 h 15 min (03B) | ≤ 3 h 25 min |
+| PETG 0.2 mm (01A–01D i rama: 4 obrysy / 20 %) | ~61 h, ~0,78 kg | ~7–9 h (03B z podporami) | ≤ 6½ h |
+| PETG szybki 0.28 mm (4 obrysy / 15 %) | ~42 h, ~0,7 kg | ~6 h 40 min (03B) | ≤ 5 h |
+| PLA 0.2 mm (3 obrysy / 15 %) | ~50 h, ~0,6 kg | ~7 h 20 min (03B) | ≤ 5 h 25 min |
+| PLA szybki 0.28 mm (3 obrysy / 10 %) | ~36 h, ~0,6 kg | ~6 h (03B) | ≤ 4 h 25 min |
 
 Profile i tabele: [`DRUK_KROK_PO_KROKU.md`](DRUK_KROK_PO_KROKU.md) (PETG),
 [`DRUK_PLA_PRZYMIARKA.md`](DRUK_PLA_PRZYMIARKA.md) (PLA).
@@ -400,8 +405,8 @@ rama 03 stoi licem do kabiny, więc latem używaj osłony przeciwsłonecznej na 
 po upałach coś się odkształci — te same pliki wydrukujesz później z ASA (inne temperatury,
 zamknięta obudowa).
 
-**Rama dzielona 03A + 03B:** cięcie przy x = −8 mm (blisko środka: między wycięciami USB-C
-±13.5…±41.5, obok wkrętu M3 z góry w x = 0, przez wycięcie pokrętła). Ramy nie da się pociąć
+**Rama dzielona 03A + 03B:** cięcie przy x = −36 mm (na lewo od gniazda na wybrzuszenie
+panelu, żeby złącze trafiło w pełną półkę; gniazdo USB-C jest po prawej). Ramy nie da się pociąć
 na 3 części — to „obrazek” z dużym oknem, część środkowa bez boków rozpadłaby się na pasy.
 Jeśli zmierzone gniazdo USB-C wypadnie przy cięciu, generator każe zmienić `frame_split_xs`.
 Połówki łączą się **jaskółczym ogonem wsuwanym pionowo** w półce dolnej i w całej grubości
@@ -413,7 +418,7 @@ dłuższy wszedłby we wnękę ekranu). Podgląd: `out/preview/21_rama_dzielona.
 **Rama dzielona leży tyłem na stole (lico do góry)**, żeby nierówności stołu nie odbiły się
 na licu. Wystająca 9 mm do tyłu górna półka (pod wkręty M3 z góry) uniosłaby wtedy całą
 ramę nad stół, więc w ramie dzielonej to osobna **listwa 03C** (261 × 9 × 2.5 mm): 4 jaskółcze
-ogony (`tab_tongue_xs` = ±40, ±110) wsuwa się **z góry** w gniazda w tylnej krawędzi górnej
+ogony (`tab_tongue_xs` = ±56, ±110) wsuwa się **z góry** w gniazda w tylnej krawędzi górnej
 ścianki obu połówek (luz `tab_fit` 0.15 mm), więc listwa spina połówki także u góry.
 Dociskają ją te same 3 wkręty M3 z góry we wtopki w pasie pokrywy. Rama w całości
 (`out/03_rama`, duży stół) ma półkę jak dawniej i drukuje się licem w dół.
@@ -469,12 +474,12 @@ brimem (sprawdzają to testy `test_ender3_set_fits_220_bed`,
 |---|---|---|---|---|---|---|
 | 01A–01E | `01A_wkladka_czolo` … `01E_wkladka_tyl` | 1 × 5 | stroną bliżej czoła w dół | 192 × 54…66, wys. 21–32 | 5 mm | tak |
 | 02L, 02P | `02L_lapacz_lewy`, `02P_lapacz_prawy` | 1 + 1 | płasko, przodem ramienia w dół | 23.3 × 12.6, wys. 14 | 3 mm | tak |
-| 03A + 03B | `03A_rama_lewa` + `03B_rama_prawa` | 1 + 1 | tyłem w dół, lico do góry (podpory) | 131 × 174 i 141 × 174, wys. 33.5 | 8 mm | tak |
+| 03A + 03B | `03A_rama_lewa` + `03B_rama_prawa` | 1 + 1 | tyłem w dół, lico do góry (podpory) | 103 × 178 i 169 × 178, wys. 33.5 | 10 mm | tak |
 | 03C | `03C_listwa_gorna` | 1 | płasko, po przekątnej | 261 × 12.5, wys. 2.5 | 5 mm | tak |
 | 04 | `04_tulejka` | 4 | pionowo | Ø6, wys. 11.85 | — | tak (lub kupne 12 mm) |
 | 05A–05C | `05A_pokrywa_lewa`, `05B_pokrywa_srodek`, `05C_pokrywa_prawa` | 1 + 1 + 1 | stroną wewnętrzną w dół | 85 / 109 / 79 × 168.6, wys. 16.5 | 4 mm | tak |
 | 06 | `06_nosnik_paska` | 1 | stojąco, po przekątnej (45°) | 251 × 11.4 → na stole 186 × 186, wys. 24 | 5 mm | tak |
-| 01 / 03 / 05 | `out/01_wkladka_din`, `out/03_rama`, `out/05_pokrywa` (w całości) | — | — | 265.9 × 174 / 260.4 × 168.6 | — | **nie** — tylko stół ≥ 270 mm |
+| 01 / 03 / 05 | `out/01_wkladka_din`, `out/03_rama`, `out/05_pokrywa` (w całości) | — | — | 265.9 × 178 / 260.4 × 172.6 | — | **nie** — tylko stół ≥ 270 mm |
 
 Na jednym stole razem: łapacze 02 + tulejki 04 + 05A albo 05C; reszta osobno (krótkie wydruki
 to właśnie po jednej części).

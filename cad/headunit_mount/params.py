@@ -118,18 +118,19 @@ class Params:
     sand_allow: float = 0.0
     sand_allow_bottom: float = 0.0
     # Rama dzielona (Ender-3, krótkie wydruki ≤ ~6 h): 2 części 03A lewa / 03B prawa, cięcie
-    # blisko środka. Rama to „obrazek” z dużym oknem — część środkowa bez boków rozpadłaby się,
-    # więc tylko 2 części. Cięcie x = -8: między gniazdami USB-C (±13.5..±41.5), obok wkrętu
-    # M3 z góry w x = 0; przez wycięcie pokrętła (tam pusto). Złącze: jaskółczy ogon u dołu
+    # na lewo od środka. Rama to „obrazek” z dużym oknem — część środkowa bez boków rozpadłaby się,
+    # więc tylko 2 części. Cięcie x = -36:
+    # na lewo od gniazda na wybrzuszenie panelu (±25), żeby złącze u dołu trafiło w pełną półkę
+    # (gniazdo USB-C jest po prawej). Złącze: jaskółczy ogon u dołu
     # i u góry (z lewej części w prawą) + wkręt 3x10 od dołu, klej.
     split_frame: bool = False       # True = rama z 2 części (jaskółcze ogony + wkręty)
-    frame_split_xs: tuple = (-8.0,)  # gdzie ciąć ramę (patrząc z przodu, rosnąco)
+    frame_split_xs: tuple = (-36.0,)  # gdzie ciąć ramę (patrząc z przodu, rosnąco)
     # Rama dzielona drukuje się TYŁEM na stole (lico do góry — ślady stołu tylko z tyłu).
     # Wystająca do tyłu górna półka (top_tab_d) uniosłaby wtedy resztę ramy nad stół, więc
     # w ramie dzielonej to osobna listwa 03C: wsuwana z góry jaskółczymi ogonami w gniazda
     # w tylnej krawędzi górnej ścianki obu połówek (spina je też u góry), dociskana tymi
     # samymi 3 wkrętami M3 do pasa pokrywy. Ogony omijają wkręty (top_screw_xs) i cięcie.
-    tab_tongue_xs: tuple = (-110.0, -40.0, 40.0, 110.0)  # środki ogonów listwy 03C
+    tab_tongue_xs: tuple = (-110.0, -56.0, 56.0, 110.0)  # środki ogonów listwy 03C
     tab_tongue_l: float = 3.5       # o ile ogon wchodzi w ramę (w strefie rowka pokrywy)
     tab_tongue_w: tuple = (6.0, 10.0)  # szerokość ogona: u nasady, na końcu
     tab_fit: float = 0.15           # luz ogona w gnieździe (na stronę) i listwy do ramy
@@ -147,11 +148,18 @@ class Params:
     bar_w: float = 255.0            # front panelu
     bar_h: float = 24.0
     bar_d: float = 20.0             # ZMIERZ głębokość korpusu
-    bar_z0: float = 12.0            # dolna krawędź panelu nad dnem kieszeni (= góra półki)
+    bar_z0: float = 16.0            # dolna krawędź panelu nad dnem kieszeni (= góra półki); miejsce na wybrzuszenie
     bar_recess: float = 1.5         # front panelu cofnięty za lico ramy
     bar_clr: float = 0.3            # luz otworu na panel (boki)
     bar_clr_top: float = 0.6        # luz nad panelem
     bar_corner_r: float = 3.0       # zmierzone: narożniki panelu (patrząc z przodu) zaokrąglone R ~3
+    # WYBRZUSZENIE korpusu od SPODU, wokół pokrętła (walec na całą głębokość panelu, od góry
+    # panel jest prosty). Wymiary OSZACOWANE ze zdjęć z 2026-12-22 (dopasowanie perspektywy:
+    # 10.7 mm w dół, R ~21; dokładność ok. ±1.5 mm), dlatego wartości są z górką, a luz duży.
+    bulge_drop: float = 11.5        # ZMIERZ o ile wybrzuszenie wystaje pod dolną krawędź panelu
+    bulge_r: float = 21.5           # ZMIERZ promień wybrzuszenia (patrząc z przodu)
+    bulge_blend: float = 6.0        # łagodne przejście wybrzuszenia w prosty spód (zapas na boki)
+    bulge_clr: float = 1.5          # luz gniazda w półce wokół wybrzuszenia
     button_protrusion: float = 16.0  # ZMIERZ ile klawisze wystają przed panel (15-16)
     knob_d: float = 40.0            # pokrętło
     knob_protrusion: float = 16.0   # ZMIERZ ile pokrętło wystaje przed panel
@@ -208,7 +216,7 @@ class Params:
     carrier_pilot_cb_d: float = 3.8  # podcięcie wylotu otworu w spodzie (wypchnięty materiał / stopa słonia)
     carrier_pilot_cb_h: float = 0.6
     carrier_cbore_d: float = 6.5    # pogłębienie na łeb wkrętu w spodzie ramy
-    carrier_cbore_h: float = 4.0    # głębokość pogłębienia (łeb ~2.4 mm schowany)
+    carrier_cbore_h: float = 8.0    # głębokość pogłębienia (pod łbem zostaje 8 mm półki -> wkręt 3.0x16)
     carrier_notch_w: float = 20.0   # wycięcie w górnej krawędzi na kabel odbiornika panelu
     carrier_notch_h: float = 6.0    # wysokość wycięcia (od góry nośnika w dół)
 
@@ -405,6 +413,14 @@ class Params:
     @property
     def knob_cz(self) -> float:
         return self.bar_z0 + self.bar_h / 2
+
+    @property
+    def bulge_cz(self) -> float:      # oś walca wybrzuszenia panelu (Z)
+        return self.bar_z0 - self.bulge_drop + self.bulge_r
+
+    @property
+    def bulge_floor(self) -> float:   # ile półki zostaje pod gniazdem na wybrzuszenie
+        return self.bar_z0 - self.bulge_drop - self.bulge_clr
 
     @property
     def knob_cut_d(self) -> float:

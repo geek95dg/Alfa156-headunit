@@ -376,11 +376,55 @@ def usb_layout(p: Params) -> dict:
 
 
 # ----------------------------------------------------------------------
+# Wybrzuszenie panelu przycisków (od spodu, wokół pokrętła)
+# ----------------------------------------------------------------------
+def bulge_half_w(p: Params, grow: float = 0.0) -> float:
+    """Połowa szerokości wybrzuszenia (z łagodnym przejściem) na wysokości spodu panelu."""
+    r, dz = p.bulge_r + grow, p.bulge_cz - p.bar_z0
+    return math.sqrt(max(r * r - dz * dz, 0.0)) + p.bulge_blend
+
+
+def bulge_solid(p: Params, y0: float, y1: float, grow: float = 0.0) -> Part:
+    """Wybrzuszenie poniżej spodu panelu (z < bar_z0): walec + boki styczne do niego,
+    zaczynające się ``bulge_blend`` dalej (łagodne przejście). ``grow`` = luz gniazda w półce.
+
+    Obrys to jeden wielokąt (łuk z krótkich odcinków), a nie suma walca i skosów: łączenie
+    brył stycznych do siebie w OpenCascade potrafi po cichu zgubić jeden bok."""
+    r, hw, dz = p.bulge_r + grow, bulge_half_w(p, grow), p.bulge_cz - p.bar_z0
+    # kąt (od osi X w dół) punktu styczności prostej wychodzącej z (hw, bar_z0) do walca
+    a0 = math.atan2(dz, hw) + math.acos(min(1.0, r / math.hypot(hw, dz)))
+    n = 48
+    arc = [a0 + (math.pi - 2 * a0) * i / n for i in range(n + 1)]
+    zt = p.bar_z0 + 0.01
+    pts = [(-hw, zt), (hw, zt)] + [(r * math.cos(a), p.bulge_cz - r * math.sin(a)) for a in arc]
+    # szkic w płaszczyźnie XZ (oś y szkicu = -Z)
+    sketch = Plane(origin=(0, y0, 0), x_dir=(1, 0, 0), z_dir=(0, 1, 0)) \
+        * Polygon(*[(x, -z) for x, z in pts], align=None)
+    return extrude(sketch, amount=y1 - y0)
+
+
+def check_bulge(p: Params) -> None:
+    """Pod gniazdem na wybrzuszenie musi zostać ścianka, a złącze ramy omijać gniazdo."""
+    if p.bulge_drop <= 0:
+        return
+    if p.bulge_floor < p.wall - 1e-9:
+        raise ValueError(f"wybrzuszenie panelu: pod gniazdem zostaje {p.bulge_floor:.1f} mm półki "
+                         f"(min. {p.wall:g}) — zwiększ bar_z0 albo zmniejsz bulge_clr")
+    if p.split_frame:
+        hw = bulge_half_w(p, p.bulge_clr)
+        for sx in p.frame_split_xs:
+            if sx - p.wall < hw and sx + 6.15 + p.wall > -hw:   # jaskółczy ogon: sx .. sx + 6
+                raise ValueError(f"złącze ramy x = {sx:g} trafia w gniazdo na wybrzuszenie panelu "
+                                 f"(±{hw:.1f}) — zmień frame_split_xs")
+
+
+# ----------------------------------------------------------------------
 # 03 — rama
 # ----------------------------------------------------------------------
 def build_frame_whole(p: Params = DEFAULT, tab: bool = True) -> Part:
     """Rama w całości. ``tab=False``: bez górnej półki wystającej do tyłu (ta jest wtedy
     osobną listwą 03C, :func:`build_tab_strip`) — tył ramy jest płaski i może leżeć na stole."""
+    check_bulge(p)
     W, H = p.frame_w, p.frame_h
     y0, y1 = p.frame_y0, p.cover_back_y
     pw2 = p.pocket_w / 2
@@ -419,6 +463,10 @@ def build_frame_whole(p: Params = DEFAULT, tab: bool = True) -> Part:
         cone_y(0, p.knob_cz, p.knob_cut_d + 2 * p.knob_relief + 2, p.knob_cut_d,
                y0 - 1, y0 + p.knob_relief),
     ]
+    # gniazdo na wybrzuszenie panelu: otwarte do przodu (panel wsuwa się od frontu), z tyłu
+    # kończy się za panelem — pod nośnikiem 06 półka zostaje pełna i spina ramę
+    if p.bulge_drop > 0:
+        cuts.append(bulge_solid(p, y0 - 1, p.bar_back_y + 1.0, p.bulge_clr))
     # okno ekranu z fazką od frontu
     ww = p.glass_w - 2 * p.lip_overlap
     wh = p.glass_h - 2 * p.lip_overlap
