@@ -310,12 +310,76 @@ starą wersję.
 
 ## 10. Przy drukarce
 
+### 10.0 Lustro 20 × 20 cm na stole
+
+Gotowe pliki z `out/gcode_petg/` są ustawione pod lustro 200 × 200 × 4 mm w **lewym przednim
+rogu** stołu. Zwykłe lustro się nadaje. Rób po kolei, na zimnej i **wyłączonej** drukarce:
+
+**A. Ułożenie lustra**
+
+1. Zdejmij matę magnetyczną i zerwij taśmę. Pod lustrem nie może zostać pęcherz ani okruch.
+2. Krawędzie lustra są ostre: przetrzyj je drobnym papierem ściernym na mokro. Obejrzyj
+   szkło; pękniętego lub wyszczerbionego nie używaj.
+3. Połóż lustro **odbijającą, szklaną stroną do góry** (malowany tył na dół), równo z lewą
+   i przednią krawędzią stołu.
+4. Przyklej krawędzie taśmą **kaptonową** (żółta, odporna na temperaturę). Taśma może wejść na
+   lustro najwyżej **3 mm**. Zwykła taśma puści na gorącym stole.
+5. Klipsy są dodatkiem: **najwyżej 2, tylko na lewej krawędzi**, między 10 a 14 cm od przodu.
+   Mogą zachodzić na lustro do 1 cm. Wybierz płaskie i zdejmij z nich uchwyty.
+
+Przy przedniej krawędzi nie ma miejsca na klipsy: rama 03B i pokrywa 05 zaczynają się 4–5 mm od
+niej. Na prawej i tylnej krawędzi klips nie ma czego złapać, bo stół wystaje poza lustro.
+Lustro waży ok. 0,4 kg i przy przyspieszeniach z tych plików sama taśma wystarczy.
+
+**B. Podniesienie krańcówki Z**
+
+Krańcówka Z to mały wyłącznik na dole lewego słupka. Mówi drukarce, na jakiej wysokości jest
+„zero”. Lustro podnosi powierzchnię o 4 mm, więc krańcówka też musi iść w górę.
+
+1. Kręcąc pokrętłem na lewej śrubie pociągowej, podnieś ręką głowicę o ok. 5 cm.
+2. Dokręć 4 pokrętła pod stołem tak, żeby sprężyny były ściśnięte mniej więcej do połowy.
+3. Poluzuj (nie wykręcaj) dwie śrubki uchwytu krańcówki i przesuń uchwyt w górę o ok. 4 mm.
+   Lekko dokręć.
+4. Przesuń ręką głowicę nad lustro i opuszczaj ją powoli śrubą pociągową. Krańcówka ma
+   **kliknąć, gdy dysza jest jeszcze ok. 1 mm nad lustrem**.
+5. Klika za wcześnie: uchwyt niżej. Dysza dochodzi do szkła bez kliknięcia: uchwyt wyżej.
+   Gdy jest dobrze, dokręć śrubki.
+
+W niektórych Enderach uchwyt ma plastikowy ząbek, który nie pozwala go podnieść. Wtedy trzeba
+go odciąć obcinaczkami, ale dopiero gdy bez tego naprawdę brakuje wysokości.
+
+Przy pierwszym `Auto Home` trzymaj rękę na wyłączniku. Zanim go wybierzesz, zawsze podnieś
+głowicę o 2 cm, żeby nie zahaczyła o klipsy (gotowe pliki robią to same).
+
+**C. Poziomowanie i próba**
+
+1. Wypoziomuj na gorąco (10.2): 4 rogi **lustra**, dwa okrążenia, potem środek.
+2. Puść `00_proba_lustra.gcode`. Na ekranie widać numer kroku:
+
+| Krok | Co powinno być widać |
+|---|---|
+| 1 | Dysza jest nad lewym przednim rogiem lustra. Różnica do 3 mm jest w porządku. |
+| 2–5 | Dysza stoi kolejno nad 4 rogami, za każdym razem **nad lustrem**. |
+| 6–8 | Dysza zjeżdża na 2 mm w pobliżu klipsów. Nic nie dotyka klipsa: ani dysza, ani wentylator. |
+
+Różnica w kroku 1 większa niż 3 mm: przesuń lustro tak, żeby jego róg był pod dyszą, albo podaj
+różnicę w mm, wtedy przesunie się pliki. Wentylator zaczepia o klips: zdejmij klipsy i zostaw
+samą taśmę.
+
+**D. Przed każdym drukiem na lustrze**
+
+- Zimne lustro przetrzyj IPA i nałóż **cienką warstwę kleju w sztyfcie**. PETG na gołym szkle
+  potrafi wyrwać jego kawałek.
+- Nie kładź zimnego lustra na gorący stół i nie chłodź go wodą ani wentylatorem, bo pęknie.
+- Część zdejmuj dopiero, gdy lustro jest zimne.
+
 ### 10.1 Lista kontrolna przed **każdym** wydrukiem
 
 - [ ] Na szpuli jest dość filamentu (Cura pokazała gramy; zważ szpulę i odejmij wagę pustej
       szpuli, zwykle 150–250 g, często podaną na etykiecie). Na każdą część wkładki i ramy
       wystarczy **≥ 100 g**.
-- [ ] Stół przetarty IPA (+ klej, jeśli szyba).
+- [ ] Stół przetarty IPA (+ klej, jeśli szyba lub lustro).
+- [ ] Lustro: nie rusza się pod palcem, klipsy tylko na lewej krawędzi (10.0).
 - [ ] Stół wypoziomowany (10.2) — **zawsze przed szeroką częścią** (01A–01E, 03A, 03B).
 - [ ] Właściwy plik na karcie.
 - [ ] Będziesz przy drukarce przez **pierwsze 10–15 minut**.
@@ -324,11 +388,11 @@ starą wersję.
 
 Stół i dysza muszą być **nagrzane**, bo metal się rozszerza:
 
-1. Nagrzej stół do **80 °C** i dyszę do **150 °C** (ciepła, ale nie cieknie) i odczekaj
-   5 minut.
+1. Nagrzej stół do **80 °C** (lustro: **85 °C**) i dyszę do **150 °C** (ciepła, ale nie
+   cieknie) i odczekaj 5 minut (lustro: 10 minut).
 2. `Prepare → Auto Home` (głowica zjedzie do narożnika).
 3. `Prepare → Disable Steppers` — teraz głowicę i stół możesz przesuwać ręką.
-4. Przesuń dyszę nad pierwszy narożnik stołu (ok. 3 cm od krawędzi). Wsuń pod dyszę
+4. Przesuń dyszę nad pierwszy narożnik stołu albo lustra (ok. 3 cm od krawędzi). Wsuń pod dyszę
    **zwykłą kartkę papieru do drukarki**.
 5. Kręć pokrętłem pod stołem w tym narożniku, aż kartka **przesuwa się z lekkim oporem**
    (dysza ją lekko „drapie”, ale kartka się nie zgina i nie blokuje).
@@ -343,7 +407,7 @@ Ender-3 S1 / V3: drukarka mierzy stół sama czujnikiem; ty ustawiasz tylko `Z-O
 
 1. Włóż kartę → `Print from TF` (V2/S1/V3: `Print`) → wybierz plik.
 2. Drukarka sama nagrzeje stół i dyszę, zbazuje osie i narysuje linię czyszczącą przy
-   lewej krawędzi stołu.
+   krawędzi (gotowe pliki PETG: przy prawej krawędzi lustra, po 10 min czekania na szkło).
 3. **Obserwuj brim i pierwszą warstwę:**
 
 | Jak wygląda pierwsza warstwa | Co znaczy | Co zrobić |
@@ -433,8 +497,8 @@ Dalej: montaż wg [README → „Montaż w aucie”](README.md#montaż-w-aucie).
 
 | Problem | Najczęstsza przyczyna | Co zrobić |
 |---|---|---|
-| Nic nie trzyma się stołu | Dysza za wysoko, tłusty stół, zimny stół | Poziomowanie (10.2), IPA, stół 80 °C, klej na szybie |
-| Rogi dużych części się podnoszą (warping) | Przeciąg, za mały brim, za mocny nawiew | Podpory tego nie naprawią. Gotowe G-code mają krążki na rogach, brim 8–10 mm i nawiew 20 %. Matę przetrzyj IPA, drukarkę osłoń od przeciągów (karton/pudło), wentylator 0 % na pierwszych warstwach (jest w profilu) |
+| Nic nie trzyma się stołu | Dysza za wysoko, tłusty stół, zimny stół | Poziomowanie (10.2), IPA, stół 80 °C (lustro 85 °C), klej na szybie |
+| Rogi dużych części się podnoszą (warping) | Przeciąg, za mały brim, za mocny nawiew | Podpory tego nie naprawią. Gotowe G-code mają krążki na rogach pokrywy, szeroki brim i nawiew 20 %. Matę przetrzyj IPA, drukarkę osłoń od przeciągów (karton/pudło), wentylator 0 % na pierwszych warstwach (jest w profilu) |
 | Dużo „nitek” między częściami | Mokry filament, za gorąco | Wysusz filament, spróbuj 235 °C, retrakcja +0,5 mm |
 | Trzaski, bąbelki, szorstka powierzchnia | **Mokry filament** | Suszenie 65 °C, 4–6 h |
 | Warstwy pękają / łatwo się rozdzielają | Za zimno, za mocne chłodzenie | 240 °C, wentylator 30 % |

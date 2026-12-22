@@ -7,33 +7,46 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 S=slicer; E=out/druk_ender3; T=out/testy_pasowania
-mkdir -p out/gcode_petg out/gcode_pla_probki
+mkdir -p out/gcode_petg out/gcode_petg_dekor out/gcode_pla_probki
+PY=${PYTHON:-python}; TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+AT=110,110; ROT=0           # środek części na stole i obrót
 sl() {  # sl <wyjście.gcode> <plik.stl> <configi...>
   local out=$1 stl=$2; shift 2
   local loads=(--load "$S/base.ini"); for c in "$@"; do loads+=(--load "$S/$c.ini"); done
-  prusa-slicer --export-gcode "${loads[@]}" --center 110,110 -o "$out" "$stl" >/dev/null
+  prusa-slicer --export-gcode "${loads[@]}" --rotate "$ROT" --center "$AT" -o "$out" "$stl" >/dev/null
+  case " $* " in *" szklo "*) "$PY" "$S/omin_klipsy.py" "$out";; esac
   echo "$(basename "$out"): $(grep -m1 'estimated printing time (normal' "$out" | sed 's/.*= //')"
 }
-PY=${PYTHON:-python}; TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
-ears() {  # jak sl, ale z krążkami na rogach przeciw odklejaniu (slicer/krazki.py)
+ears() {  # jak sl, ale z krążkami na rogach przeciw odklejaniu (slicer/krazki.py); tylko części BEZ podpór
   local out=$1 stl=$2; shift 2
   local tmp; tmp="$TMP/$(basename "$stl")"
   "$PY" "$S/krazki.py" "$stl" "$tmp"
   sl "$out" "$tmp" "$@"
 }
-# Duże części PETG podwijały rogi (~5 mm): krążki na rogach ramy i pokrywy, nawiew 20 % (gcpetg.ini).
-# Wkładka 01 bez krążków (zakryłyby rowki na styku części), ma za to brim 8 mm.
-# PETG (wspólne: gcpetg = start/koniec, 240/80 °C); rama: 4 obrysy/20 %, warstwa 0,25 + podpory od stołu
-# wkładka 01A–01E (pozycje uszu wg pomiaru kieszeni 2026-12-20): 4 obrysy/20 %, licem w dół
+# PETG na LUSTRZE 200 x 200 x 4 mm: lewy przedni róg lustra pod dyszą po bazowaniu (X0 Y0).
+# Środek części jest 1 mm na lewo od środka lustra (linia czyszcząca przy prawej krawędzi, X196).
+# Klipsy: tylko lewa krawędź, Y 100–140; przejazdy omijają je dzięki slicer/omin_klipsy.py.
+# Wspólne: gcpetg = start/koniec, 240/85 °C, nawiew 20 %, 10 min na nagrzanie lustra.
+AT=99,100; G=out/gcode_petg
+# wkładka 01A–01E: 4 obrysy/20 %, licem w dół, po przekątnej lustra (191 mm + brim się inaczej nie mieści);
+# bez krążków, bo zakryłyby rowki na styku części
+ROT=45
 for n in 01A_wkladka_czolo 01B_wkladka_kolnierz 01C_wkladka_tuleja_przod 01D_wkladka_lapacze 01E_wkladka_tyl; do
-  sl out/gcode_petg/$n.gcode $E/$n.stl petg4 brim8 gcpetg; done
-for n in 02L_lapacz_lewy 02P_lapacz_prawy; do sl out/gcode_petg/$n.gcode $E/$n.stl petg full brim3 gcpetg; done
-for n in 03A_rama_lewa 03B_rama_prawa; do ears out/gcode_petg/$n.gcode $E/$n.stl petg4 sup2 brim10 gcpetg lh25; done
-sl out/gcode_petg/03C_listwa_gorna.gcode $E/03C_listwa_gorna.stl petg brim5 gcpetg
-for n in 05A_pokrywa_lewa 05B_pokrywa_srodek 05C_pokrywa_prawa; do ears out/gcode_petg/$n.gcode $E/$n.stl petg brim4 gcpetg; done
-sl out/gcode_petg/06_nosnik_paska.gcode $E/06_nosnik_paska.stl petg brim5 gcpetg
+  sl $G/$n.gcode $E/$n.stl petg4 brim8 gcpetg szklo; done
+ROT=0
+for n in 02L_lapacz_lewy 02P_lapacz_prawy; do sl $G/$n.gcode $E/$n.stl petg full brim3 gcpetg szklo; done
+# rama: 4 obrysy/20 %, warstwa 0,25, podpory od stołu; BEZ krążków:
+# krążek leży pod nawisami i slicer nie stawia wtedy pod nimi podpór od stołu
+for n in 03A_rama_lewa 03B_rama_prawa; do sl $G/$n.gcode $E/$n.stl petg4 sup2 brim7 gcpetg lh25 szklo; done
+AT=100,100; sl $G/03C_listwa_gorna.gcode $E/03C_listwa_gorna.stl petg brim1 gcpetg szklo; AT=99,100   # na styk
+for n in 05A_pokrywa_lewa 05B_pokrywa_srodek 05C_pokrywa_prawa; do ears $G/$n.gcode $E/$n.stl petg brim4 gcpetg szklo; done
+sl $G/06_nosnik_paska.gcode $E/06_nosnik_paska.stl petg brim4 gcpetg szklo
 prusa-slicer --export-gcode --load $S/base.ini --load $S/petg.ini --load $S/full.ini --load $S/brim3.ini \
-  --load $S/gcpetg.ini --duplicate 4 -o out/gcode_petg/04_tulejka.gcode $E/04_tulejka.stl >/dev/null
+  --load $S/gcpetg.ini --load $S/szklo.ini --duplicate 4 -o $G/04_tulejka.gcode $E/04_tulejka.stl >/dev/null
 echo "04_tulejka.gcode (x4)"
-# próbki pasowania PLA
+# dekor 07 (po python dekor_build.py) tylko na życzenie: DEKOR=1 bash slicer/gcode.sh
+[ -z "${DEKOR:-}" ] || for n in 07A_dekor_lewy 07B_dekor_prawy; do sl out/gcode_petg_dekor/$n.gcode out/dekor/$n.stl petg4 sup2 brim8 gcpetg szklo; done
+"$PY" $S/sprawdz_szklo.py $G
+AT=110,110
+# próbki pasowania PLA (wyśrodkowane na stole 220 x 220, bez szkła)
 for f in $T/T*.stl; do n=$(basename "$f" .stl); sl out/gcode_pla_probki/$n.gcode "$f" pla gc; done
