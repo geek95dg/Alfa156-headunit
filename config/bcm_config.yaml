@@ -410,8 +410,8 @@ hardware:
     enabled: true
     # Skąd brać NMEA: auto | demo | serial | udp | tcp albo lista — wszystkie
     # wejścia z listy działają naraz i karmią jeden parser. auto = stare
-    # zachowanie (x86 → trasa demo po Mediolanie). W aucie nie ma odbiornika
-    # GPS, więc pozycję daje telefon. W aucie: Redmi na USB (car_phone) —
+    # zachowanie (x86 → trasa demo po Mediolanie). Odbiornik GPS na UART:
+    # docs/GPS_MODUL.md; dopóki go nie ma, pozycję daje telefon. W aucie: Redmi na USB (car_phone) —
     # tcp z host: auto bierze adb forward (port 950 niżej). Bluetooth PAN
     # (phone_tether) jest tu wyłączony, więc ścieżki po PAN niżej działają
     # dopiero po jego włączeniu (zapas, gdy Redmi wypadnie z auta):

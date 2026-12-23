@@ -1095,7 +1095,7 @@ z wykryciem ekranu.
 | Arduino Nano #2 | `/dev/ttyUSB1` |
 | CP2102 (K-Line) | `/dev/ttyUSB_kline` |
 | ESP32-S3 (wyświetlacz 1,8", § 11) | `/dev/ttyACM_display` |
-| GPS u-blox NEO-M8N | — |
+| GPS na przejściówce USB-UART 3,3 V ([`GPS_MODUL.md`](GPS_MODUL.md)) | `/dev/serial/by-path/…` |
 | Modem LTE Huawei E3372 | — |
 | Mikrofon USB | — |
 | Dotyk wyświetlacza głównego | — |
