@@ -118,11 +118,13 @@ class TestModeValue:
         jvc = ast.output_profile(Cfg(), "jvc_aux")
         assert jvc == {"channels": 2, "hw_volume": 100, "hpf_front_hz": 0, "hpf_front_slope": 12,
                        "startup_volume": 55, "startup_volume_max": 70, "fader": False,
-                       "dta": False, "volume_ref_offset_db": -12.0, "eq_headroom_db": 0.0}
+                       "dta": False, "volume_ref_offset_db": -12.0, "eq_headroom_db": 0.0,
+                       "voice_follow_volume": False}
         tda = ast.output_profile(Cfg(), "tda")
         assert tda == {"channels": 4, "hw_volume": 100, "hpf_front_hz": 50, "hpf_front_slope": 12,
                        "startup_volume": 25, "startup_volume_max": 45, "fader": True,
-                       "dta": True, "volume_ref_offset_db": 0.0, "eq_headroom_db": 0.0}
+                       "dta": True, "volume_ref_offset_db": 0.0, "eq_headroom_db": 0.0,
+                       "voice_follow_volume": True}
         assert ast.output_profile(Cfg(), "evil") == tda
         # A copy: callers may not change the built-in table.
         jvc["channels"] = 4

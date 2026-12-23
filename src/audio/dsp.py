@@ -622,6 +622,23 @@ def volume_db(volume_pct: Any) -> float:
     return max(-120.0, 60.0 * math.log10(pct / 100.0))
 
 
+#: Spoken announcements in an output mode with ``voice_follow_volume`` (tda):
+#: they play straight into the card, past the EQ sink and so past the volume
+#: knob. With a power amplifier behind the card that is full output whatever
+#: the knob says, so the voice level is computed from the knob instead.
+#: +6 dB over the knob: the relation the voice has in jvc_aux at its usual
+#: ~80 % (-5.8 dB music, 0 dB voice). The floor keeps a warning audible
+#: with the music turned right down.
+VOICE_OVER_MUSIC_DB = 6.0
+VOICE_FLOOR_DB = -24.0
+
+
+def voice_follow_gain(volume_pct: Any) -> float:
+    """Linear gain (0..1) of an announcement at this knob position."""
+    db = volume_db(volume_pct) + VOICE_OVER_MUSIC_DB
+    return 10.0 ** (max(VOICE_FLOOR_DB, min(0.0, db)) / 20.0)
+
+
 def _ramp(x: float, x0: float, x1: float) -> float:
     """0 at x0, 1 at x1, linear in between, clamped (x0 != x1)."""
     t = (x - x0) / (x1 - x0)

@@ -16,6 +16,7 @@ No process is started and no PipeWire is touched: every runner is a fake.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import stat
@@ -28,6 +29,8 @@ from types import SimpleNamespace
 import pytest
 
 from src.audio import announce_api
+from src.audio import audio_state as ast
+from src.audio import dsp
 from src.audio import pipewire_ctrl as pwc
 from src.audio import tts
 from src.audio import voice_announce as va
@@ -236,6 +239,7 @@ class FakePlayer:
     def __init__(self, result="ok", on_play=None):
         self.result = result
         self.played = []
+        self.gains = []
         self.on_play = on_play
         self.stopped = 0
 
@@ -245,8 +249,9 @@ class FakePlayer:
     def begin(self):
         pass
 
-    def play(self, path, target, volume):
+    def play(self, path, target, volume, gain=1.0):
         self.played.append((path, target, volume))
+        self.gains.append(gain)
         if self.on_play:
             self.on_play()
         if isinstance(self.result, Exception):
@@ -634,6 +639,37 @@ class TestPlayer:
         player = va.Player(popen=lambda *a, **k: proc, which=lambda n: "/usr/bin/" + n,
                            env=lambda: {})
         assert player.play(str(wav), None, 1) == "failed" and proc.terminated
+
+
+class TestOutputGain:
+    """The voice bypasses the volume knob; in tda its level follows it."""
+
+    def test_follow_curve(self):
+        db = [20 * math.log10(dsp.voice_follow_gain(v)) for v in (0, 25, 50, 80, 100, None)]
+        assert db == pytest.approx([-24, -24, -12.06, 0, 0, -24], abs=0.2)
+
+    @pytest.mark.parametrize("mode, follows", [("jvc_aux", False), ("tda", True)])
+    def test_controller_gain_per_mode(self, mode, follows):
+        c = SimpleNamespace(_profile=ast.output_profile(None, mode), _fallback_volume=lambda: 50)
+        want = dsp.voice_follow_gain(50) if follows else 1.0
+        assert pwc.PipeWireController.voice_gain(c) == want
+
+    def test_player_scales(self):
+        argv = va.Player.argv("pw-play", "/x.wav", None, 1.0, 0.25)
+        assert argv[argv.index("--volume") + 1] == "0.25"
+        # paplay's volume is cubic: cube root of the linear gain.
+        assert "--volume=32768" in va.Player.argv("paplay", "/x.wav", None, 1.0, 0.125)
+
+    @pytest.mark.parametrize("gain, want", [(lambda: 0.25, 0.25), (None, 1.0)])
+    def test_announcer_passes_gain(self, gain, want):
+        a = _announcer()
+        pw = FakePW()
+        if gain:
+            pw.voice_gain = gain            # else: a controller without it
+        a.bus.publish("audio._internals", {"pipewire": pw})
+        a.mod.offer(_req())
+        assert a.mod.step() is True
+        assert set(a.mod.player.gains) == {want}
 
 
 # ── real ducking ─────────────────────────────────────────────────────────

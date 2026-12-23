@@ -523,15 +523,21 @@ audio:
   # środek jest ta sama), a całe wyjście jest o tyle dB cichsze — to samo co
   # gałka BCM o tyle niżej. Np. jvc_aux: {eq_headroom_db: 6} w local.yaml
   # (JVC wtedy ok. 6 dB głośniej, § 14.4).
+  # voice_follow_volume: komunikaty głosowe omijają pokrętło głośności. true =
+  # BCM liczy ich poziom z pokrętła (6 dB nad muzyką, najciszej -24 dB) —
+  # potrzebne, gdy za kartą stoi od razu wzmacniacz mocy (tda). W jvc_aux
+  # false: głośność trzyma radio JVC.
   # Zmiana profilu (np. w config/local.yaml) działa od następnego startu BCM
   # także w aktywnym trybie — dla wartości, których w nim nie zmieniałeś.
   output_profiles:
     jvc_aux: {channels: 2, hw_volume: 100, hpf_front_hz: 0, hpf_front_slope: 12,
               startup_volume: 55, startup_volume_max: 70,
-              fader: false, dta: false, volume_ref_offset_db: -12, eq_headroom_db: 0}
+              fader: false, dta: false, volume_ref_offset_db: -12, eq_headroom_db: 0,
+              voice_follow_volume: false}
     tda: {channels: 4, hw_volume: 100, hpf_front_hz: 50, hpf_front_slope: 12,
           startup_volume: 25, startup_volume_max: 45,
-          fader: true, dta: true, volume_ref_offset_db: 0, eq_headroom_db: 0}
+          fader: true, dta: true, volume_ref_offset_db: 0, eq_headroom_db: 0,
+          voice_follow_volume: true}
   # Sink sprzętowy trzymamy na maksimum, a użytkownik reguluje głośność na
   # sinku EQ. Inaczej regulacja działa na jednym, a cichy jest drugi.
   # Z output_mode ustawia je profil trybu (§ 14.4).
@@ -1027,7 +1033,8 @@ voice_announce:
   # instaluje config/scripts/install-piper.sh z apply-fixes.sh), a bez niego
   # espeak-ng. Głos idzie na wyjście sprzętowe z pominięciem EQ, muzyka jest
   # na ten czas ściszana o 12 dB (strumień wyjściowy EQ — głośność
-  # kierowcy się nie zmienia). Nigdy w trakcie rozmowy telefonicznej.
+  # kierowcy się nie zmienia). W trybie TDA poziom głosu idzie za pokrętłem
+  # (audio.output_profiles.tda.voice_follow_volume). Nigdy w trakcie rozmowy telefonicznej.
   enabled: true            # Wł./Wył. z Ustawień → „Komunikaty głosowe”
                            # (zapisywane w local.yaml; moduł zostaje
                            # uruchomiony, tylko milczy)
