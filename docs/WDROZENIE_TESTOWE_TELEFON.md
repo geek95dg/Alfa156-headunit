@@ -581,6 +581,8 @@ metryka wygrywa, więc gdy działają oba, ruch idzie przez USB).
 
 ### 5.2 GPS z głównego telefonu
 
+> Zamiast telefonu może być osobny moduł GPS: [`GPS_MODUL.md`](GPS_MODUL.md).
+
 Potrzebny tylko bez telefonu w aucie (Redmi podaje pozycję przez kabel
 i ma pierwszeństwo — `hardware.gps.priority: [tcp, udp]`). Wiersz GPS
 w Ustawieniach pokazuje źródło, stan i podpowiedź, gdzie wysyłać NMEA.
