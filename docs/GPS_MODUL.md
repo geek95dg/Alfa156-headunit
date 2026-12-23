@@ -2,7 +2,7 @@
 
 Headunit czyta NMEA z portu szeregowego (`src/location/gps.py`), więc
 zwykły moduł GPS z wyjściem UART nie wymaga zmian w kodzie: wystarczy
-przejściówka USB-UART i kilka linii w `config/local.yaml`.
+przejściówka USB-UART (albo wolne Arduino, §3.1) i kilka linii w `config/local.yaml`.
 
 Opis dotyczy modułu z kamerki iMAGEBON H9 (zielona płytka z anteną
 ceramiczną, gniazdo 4-pin, opisy VCC, TXD, RXD, GND), ale kroki są te same
@@ -16,6 +16,8 @@ dla innych modułów.
 - Przejściówka USB-UART z logiką **3,3 V**, najlepiej **FT232RL**. Można użyć
   CP2102 albo CH340, ale w tym projekcie CP2102 obsługuje K-Line, a CH340 siedzi
   w obu Arduino Nano, więc łatwiej o pomyłkę portu (§5).
+- Zamiast przejściówki może być wolne Arduino Uno albo Nano, a w ostateczności
+  Pro Micro (§3.1).
 - Multimetr.
 - Oryginalny przewód z białą wtyczką do modułu i jackiem 2,5 mm.
 
@@ -49,6 +51,55 @@ wtyczce**. Uwaga: ucięty przewód nie wróci już do kamerki.
   może mu brakować prądu; potrzebny jest wtedy osobny stabilizator 3,3 V.
 - Przy zasilaniu 5 V zmierz napięcie na TXD, zanim połączysz je z RX: ma być
   około 3,3 V.
+
+### 3.1 Arduino zamiast przejściówki
+
+**Uno albo Nano (bez szkicu).** Zewrzyj `RESET` z `GND`: procesor śpi, a płytka
+działa jak sama przejściówka.
+
+| Żyła | Uno / Nano |
+|------|------------|
+| czarna (GND) | GND |
+| biała (TXD modułu) | **TX / D1**, nie RX |
+| czerwona (VCC) | 3V3 albo 5V, jak w §3 |
+
+- Opisy na płytce są z punktu widzenia procesora, stąd biała żyła do TX: to
+  wejście układu USB.
+- Zworka RESET–GND zostaje na stałe. Bez niej procesor może nadawać na tej samej
+  linii co moduł.
+- W wielu klonach Nano pin 3V3 pochodzi z CH340 i daje za mało prądu. Jeśli
+  moduł milczy albo się restartuje, zasil go z osobnego stabilizatora 3,3 V.
+- Port to zwykle `/dev/ttyUSB*` (klony z CH340) albo `/dev/ttyACM*` (oryginalne
+  Uno).
+
+**Pro Micro / Leonardo (ze szkicem).** Procesor sam obsługuje USB, więc sztuczka
+z RESET nie zadziała. Biała żyła idzie do **RXI / D0**, a szkic przekazuje dane
+(nie był jeszcze sprawdzony na płytce):
+
+```cpp
+// Most GPS: Serial1 (RXI/D0) -> USB. Tylko odczyt, D1 zostaje wolne.
+unsigned long baud = 0;
+
+void setup() { Serial.begin(9600); }
+
+void loop() {
+  // Prędkość UART taka, jaką wybrał komputer (gps_probe.py, BCM).
+  const unsigned long wanted = Serial.baud();
+  if (wanted >= 4800 && wanted != baud) {
+    baud = wanted;
+    Serial1.begin(baud);
+  }
+  while (Serial1.available()) Serial.write(Serial1.read());
+}
+```
+
+- Pro Micro 5 V nie ma pinu 3V3. Jeśli kamerka dawała 3,3 V, potrzebny jest
+  stabilizator.
+- Nie używaj Pro Micro, który obsługuje przyciski: ma własny firmware. Drugi
+  w aucie ma tę samą nazwę USB, więc BCM może pomylić płytki. Trzeba wtedy
+  ustawić `arduino.promicro.port` na ścieżkę `by-path` tego od przycisków.
+
+Dalej wszystko jest takie samo: `tools/gps_probe.py` i `by-path` w konfiguracji.
 
 ## 4. Rozpoznanie modułu
 
