@@ -2063,6 +2063,18 @@ class PipeWireController:
         """
         return self._eq_target_override or self._hw_sink
 
+    def voice_gain(self) -> float:
+        """Extra linear gain (0..1) for spoken announcements.
+
+        They bypass ``bcm_eq_sink`` and its volume (see :meth:`voice_sink`).
+        1.0 in jvc_aux, where the JVC's own volume limits them; in a mode
+        with ``voice_follow_volume`` (tda: a power amplifier right behind the
+        card) the level follows the user's volume, dsp.voice_follow_gain.
+        """
+        if not self._profile.get("voice_follow_volume", False):
+            return 1.0
+        return dsp.voice_follow_gain(self._fallback_volume())
+
     def music_sink(self) -> Optional[str]:
         """The sink the music is played into — what the spectrum listens to.
 

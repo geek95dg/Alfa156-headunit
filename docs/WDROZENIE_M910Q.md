@@ -1890,6 +1890,7 @@ Dwa układy toru:
 | filtr tyłu, „Przestrzeń”, poszerzenie | czekają (brak tylnego wyjścia) | tak |
 | loudness / korekcja z głośnością | odniesienie −12 dB (`volume_ref_offset_db`) | 0 dB |
 | stały zapas na korektor (`eq_headroom_db`, opcja) | 0 dB | 0 dB |
+| komunikaty głosowe (`voice_follow_volume`) | stały poziom (ścisza JVC) | za pokrętłem: 6 dB nad muzyką, najciszej −24 dB |
 | korektor, bas / środek / sopran, efekty, balans, głośność źródeł, limiter | wspólne | wspólne |
 
 Profil trybu (`audio.output_profiles.<tryb>` w `config/bcm_config.yaml`)
@@ -1917,6 +1918,21 @@ robią to same). Pierwszy start z tą wersją: dotychczasowe płaskie klucze
 (układ TDA) idą do `output_mode_store.tda`, tryb = `jvc_aux` (w logu
 `Audio output mode: tda -> jvc_aux (first start with output modes …)`).
 Brak klucza `output_mode` = zachowanie sprzed trybów (jak TDA).
+
+#### TDA7850 z dwoma wejściami minijack
+
+* SB1560 **FRONT** → wejście przednich głośników (L+P), **REAR** → wejście
+  tylnych (L+P). Nie „jedno wejście = jedna strona auta”: wtedy fader
+  i balans działają na złe głośniki.
+* Najpierw przełącz tryb na TDA, dopiero potem włącz zasilanie wzmacniacza.
+* Opisywanie wyjść: Audio → Scena → tył **Lustro**, DTA **Wył.**
+  W „Przestrzeni” lewy sygnał gra też (ciszej, w przeciwfazie) z prawego
+  tyłu i łatwo źle podpisać kanały.
+* Kontrola: fader P10 = tylko przód, T10 = tylko tył; balans L10 / P10 =
+  tylko jedna strona. Fader gra odwrotnie → zamień wtyczki FRONT i REAR.
+* Fader i balans obejmują wszystko, co gra przez `bcm_eq_sink`: Android
+  Auto, Bluetooth, pliki. **Komunikaty głosowe** idą prosto na kartę, więc
+  fader i balans ich nie dotyczą, a poziom BCM liczy z pokrętła.
 
 #### Zapas na korektor (`eq_headroom_db`, opcja — domyślnie wyłączona)
 

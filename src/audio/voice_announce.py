@@ -36,7 +36,9 @@ src/audio/announce_api.py). Until now nothing read them. This module:
    media.role Notification, targeted at
    :meth:`PipeWireController.voice_sink` — the hardware sink, NOT
    ``bcm_eq_sink``, so ducking the music does not duck the voice. Volume
-   ``voice_announce.volume`` (0–100 %). An optional chime first.
+   ``voice_announce.volume`` (0–100 %), times
+   :meth:`PipeWireController.voice_gain` (tda mode: follows the volume
+   knob, which this path bypasses). An optional chime first.
 
 4. **Ducking** — ``audio.voice_announcement`` True before the chime and
    False after the phrase (always: ``finally``), so DuckingManager (-12 dB,
@@ -394,8 +396,15 @@ class Player:
         return "none"
 
     @staticmethod
-    def argv(backend: str, path: str, target: Optional[str], volume: float) -> list[str]:
-        vol = max(0.0, min(1.0, float(volume)))
+    def argv(backend: str, path: str, target: Optional[str], volume: float,
+             gain: float = 1.0) -> list[str]:
+        """``volume`` is the player's own volume setting, ``gain`` an extra
+        LINEAR amplitude factor: pw-play's volume is linear, paplay's is
+        cubic, hence the cube root there."""
+        gain = max(0.0, min(1.0, float(gain)))
+        if backend != "pw-play":
+            gain = gain ** (1.0 / 3.0)
+        vol = max(0.0, min(1.0, float(volume))) * gain
         if backend == "pw-play":
             argv = ["pw-play", "--media-role", "Notification",
                     "-P", "{ node.name = " + VOICE_NODE_NAME
@@ -411,7 +420,8 @@ class Player:
             argv.append(f"--device={target}")
         return argv + [path]
 
-    def play(self, path: str, target: Optional[str], volume: float) -> str:
+    def play(self, path: str, target: Optional[str], volume: float,
+             gain: float = 1.0) -> str:
         """'ok' | 'no_player' | 'failed' | 'interrupted' (timeout = failed)."""
         backend = self.backend()
         if backend == "none":
@@ -422,7 +432,7 @@ class Player:
             if self._interrupted:
                 return "interrupted"
             try:
-                proc = self._popen(self.argv(backend, path, target, volume),
+                proc = self._popen(self.argv(backend, path, target, volume, gain),
                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                    stderr=subprocess.DEVNULL, env=self._env(),
                                    close_fds=True)
@@ -679,14 +689,27 @@ class VoiceAnnouncer:
                           "without ducking")
             self._ducker = False         # do not retry every tick
 
-    def _target(self) -> Optional[str]:
+    def _pipewire(self) -> Any:
+        """The audio module's PipeWireController, None while it is not up."""
         last = self._bus.get_last("audio._internals")
         internals = last[0] if last else None
-        pw = internals.get("pipewire") if isinstance(internals, dict) else None
+        return internals.get("pipewire") if isinstance(internals, dict) else None
+
+    def _target(self) -> Optional[str]:
+        pw = self._pipewire()
         try:
             return pw.voice_sink() if pw is not None else None
         except Exception:
             return None
+
+    def _gain(self) -> float:
+        """Level factor of the output mode (1.0 = the plain voice volume)."""
+        pw = self._pipewire()
+        try:
+            return float(pw.voice_gain()) if pw is not None else 1.0
+        except Exception:
+            log.debug("Voice: no output gain — using the plain volume", exc_info=True)
+            return 1.0
 
     # -- worker --------------------------------------------------------------
     def _loop(self) -> None:
@@ -732,6 +755,7 @@ class VoiceAnnouncer:
             return True
         chime = self.synth.chime() if self.settings.chime else None
         target = self._target()
+        gain = self._gain()
         volume = self.settings.volume / 100.0
         if volume > 1.0:
             # The player's stream volume stops at 100 %: louder = a gained copy.
@@ -754,9 +778,9 @@ class VoiceAnnouncer:
         try:
             self._sleep(DUCK_LEAD_S)
             if chime:
-                result = self.player.play(chime, target, volume)
+                result = self.player.play(chime, target, volume, gain)
             if result in ("ok", "failed") or not chime:
-                result = self.player.play(path, target, volume)
+                result = self.player.play(path, target, volume, gain)
         finally:
             self._set_speaking(False)
         with self._lock:

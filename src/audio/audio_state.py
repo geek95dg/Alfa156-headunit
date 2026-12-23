@@ -137,8 +137,8 @@ DSP_KEYS = ("loudness", "bass_boost", "vol_link", "sound_response", "sound_lift"
 #     ACTIVE mode (so every existing reader works unchanged); the other
 #     mode's own tweaks wait in ``audio.output_mode_store.<mode>``, stored
 #     as deviations from that mode's profile;
-# (b) profile flags (fader / dta / volume_ref_offset_db / eq_headroom_db) —
-#     never stored flat, read live from :func:`output_profile`;
+# (b) profile flags (fader / dta / volume_ref_offset_db / eq_headroom_db /
+#     voice_follow_volume) — never stored flat, read live from :func:`output_profile`;
 # (c) everything else (EQ, effects, balance, the fader / rear / DTA values,
 #     the limiter …) is shared and never touched by a switch. In jvc_aux the
 #     TDA-only values are kept and saved but masked at runtime, so a return
@@ -174,16 +174,19 @@ MODE_KEYS = ("channels", "hw_volume", "hpf_front_hz", "hpf_front_slope",
 #:   "EQ headroom reserve"). It keeps the level steady when a boost is set
 #:   near the top of the knob, but does not change what the EQ does to the
 #:   sound (the tilt is the band gain either way) and costs that many dB of
-#:   output, so it is off unless local.yaml sets it (e.g. 6 for jvc_aux).
+#:   output, so it is off unless local.yaml sets it (e.g. 6 for jvc_aux);
+#: * voice_follow_volume off — announcements bypass the BCM volume, which is
+#:   fine into the JVC (its own volume limits them). In tda nothing else
+#:   does, so there they follow the knob (dsp.voice_follow_gain).
 OUTPUT_PROFILES: dict[str, dict[str, Any]] = {
     "jvc_aux": {"channels": 2, "hw_volume": 100, "hpf_front_hz": 0, "hpf_front_slope": 12,
                 "startup_volume": 55, "startup_volume_max": 70,
                 "fader": False, "dta": False, "volume_ref_offset_db": -12.0,
-                "eq_headroom_db": 0.0},
+                "eq_headroom_db": 0.0, "voice_follow_volume": False},
     "tda": {"channels": 4, "hw_volume": 100, "hpf_front_hz": 50, "hpf_front_slope": 12,
             "startup_volume": 25, "startup_volume_max": 45,
             "fader": True, "dta": True, "volume_ref_offset_db": 0.0,
-            "eq_headroom_db": 0.0},
+            "eq_headroom_db": 0.0, "voice_follow_volume": True},
 }
 #: Layout keys a legacy local.yaml may override; such an override predates
 #: the modes (maybe a JVC-era workaround) and is not carried into the tda
@@ -641,7 +644,7 @@ def _repair_mode_value(key: str, value: Any) -> Any:
         return dsp.valid_hpf_hz(value, None)
     if key == "hpf_front_slope":
         return dsp.valid_hpf_slope(value, None)
-    if key in ("fader", "dta"):
+    if key in ("fader", "dta", "voice_follow_volume"):
         return value if isinstance(value, bool) else None
     if key == "volume_ref_offset_db":
         v = clamp_float(value, dsp.REF_OFFSET_MIN_DB, dsp.REF_OFFSET_MAX_DB, float("nan"))
