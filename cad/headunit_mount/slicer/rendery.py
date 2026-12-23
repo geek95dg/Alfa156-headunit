@@ -11,6 +11,7 @@ Użycie (z katalogu cad/headunit_mount, po bash slicer/gcode.sh):
 
 from __future__ import annotations
 
+import os
 import re
 import sys
 from concurrent.futures import ProcessPoolExecutor
@@ -73,7 +74,7 @@ def gcode_info(path: Path) -> str:
     return out + (", w druku dojdą podpory" if ";TYPE:Support" in txt else "")
 
 
-def render_one(gcode: Path, stl: Path) -> str:
+def render_one(gcode: Path, stl: Path, color=None) -> str:
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -86,7 +87,7 @@ def render_one(gcode: Path, stl: Path) -> str:
         c = np.sqrt(0.5)
         v0 = v0 @ np.array([[c, c, 0], [-c, c, 0], [0, 0, 1]])
     v, f = on_bed(v0, f0, copies)
-    part = (v, f, V.COLORS.get(name[:2], DEKOR_RGB))
+    part = (v, f, color or V.COLORS.get(name[:2], DEKOR_RGB))
 
     # skala zbliżenia dobrana do wielkości części (małe łapacze też mają być czytelne)
     span = max(np.ptp(v, axis=0))
@@ -114,7 +115,7 @@ def render_one(gcode: Path, stl: Path) -> str:
     out = gcode.with_suffix(".png")
     fig.savefig(out)
     plt.close(fig)
-    return str(out.relative_to(ROOT))
+    return os.path.relpath(out, ROOT)
 
 
 def main() -> None:
