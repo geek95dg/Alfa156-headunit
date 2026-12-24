@@ -63,10 +63,10 @@ przed przymiarką (pomarańczowe na obrazku):
 
 <img src="03_podpory_do_wylamania.png" width="600" alt="Podpory do wyłamania">
 
-- [ ] **03A_rama_lewa** · 5 h 5 min · 81 g · warstwa 0,25, 4 obrysy / 20 %, brim 7 mm, podpory od stołu<br>
+- [x] **03A_rama_lewa** · 5 h 5 min · 81 g · warstwa 0,25, 4 obrysy / 20 %, brim 7 mm, podpory od stołu<br>
   <img src="03A_rama_lewa.png" width="600" alt="03A_rama_lewa">
 
-- [ ] **03B_rama_prawa** · 7 h · 115 g · warstwa 0,25, 4 obrysy / 20 %, brim 7 mm, podpory od stołu<br>
+- [x] **03B_rama_prawa** · 7 h · 115 g · warstwa 0,25, 4 obrysy / 20 %, brim 7 mm, podpory od stołu<br>
   <img src="03B_rama_prawa.png" width="600" alt="03B_rama_prawa">
 
 - [ ] **03C_listwa_gorna** · 40 min · 8 g · 6 obrysów / 30 %, brim 1 mm<br>
