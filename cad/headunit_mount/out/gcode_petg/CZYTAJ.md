@@ -36,10 +36,10 @@ Jak odhaczać: na GitHubie otwórz ten plik, kliknij ołówek (Edit), zmień `[ 
 - [ ] **01A_wkladka_czolo** · 5 h 45 min · 64 g · 4 obrysy / 20 %, brim 8 mm<br>
   <img src="01A_wkladka_czolo.png" width="600" alt="01A_wkladka_czolo">
 
-- [ ] **01B_wkladka_kolnierz** · 6 h 30 min · 71 g · 4 obrysy / 20 %, brim 8 mm<br>
+- [x] **01B_wkladka_kolnierz** · 6 h 30 min · 71 g · 4 obrysy / 20 %, brim 8 mm<br>
   <img src="01B_wkladka_kolnierz.png" width="600" alt="01B_wkladka_kolnierz">
 
-- [ ] **01C_wkladka_tuleja_przod** · 6 h 30 min · 78 g · 4 obrysy / 20 %, brim 8 mm<br>
+- [x] **01C_wkladka_tuleja_przod** · 6 h 30 min · 78 g · 4 obrysy / 20 %, brim 8 mm<br>
   <img src="01C_wkladka_tuleja_przod.png" width="600" alt="01C_wkladka_tuleja_przod">
 
 - [ ] **01D_wkladka_lapacze** · 5 h 50 min · 63 g · 4 obrysy / 20 %, brim 8 mm<br>
