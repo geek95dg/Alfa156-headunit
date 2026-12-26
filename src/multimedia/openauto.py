@@ -17,6 +17,7 @@ import time
 from typing import Any, Optional
 
 from src.core import display_profile as _display_profile
+from src.core import seat_bars as _seat_bars
 from src.core.event_bus import EventBus
 from src.core.fsutil import atomic_write_text, cleanup_stale_tmp
 from src.core.logger import get_logger
@@ -93,13 +94,14 @@ def _aa_panel_size(app_config: Any) -> tuple[int, int]:
     this is the whole dashboard viewport: the main screen size in effect
     (src/core/display_profile.py — detected, or forced by display.profile;
     an explicit ``display.multimedia/dashboard.{width,height}`` in
-    config/local.yaml still wins in ``auto``). Without a config (or with
+    config/local.yaml still wins in ``auto``), minus the permanent seat bars
+    when they are on (src/core/seat_bars.py). Without a config (or with
     junk in it) the 7" 1024x600 default applies.
     """
     if not app_config:
         return _AA_DEFAULT_PANEL
     try:
-        w, h = _display_profile.panel_size(app_config)
+        w, h = _seat_bars.content_size(app_config, *_display_profile.panel_size(app_config))
     except Exception:
         log.debug("display profile unavailable", exc_info=True)
         return _AA_DEFAULT_PANEL

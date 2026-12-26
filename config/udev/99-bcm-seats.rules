@@ -1,0 +1,25 @@
+# BCM — stała nazwa portu sterownika foteli (seat_controller, CH340) — SZABLON
+#
+# Ten plik NIE jest instalowany przez żaden skrypt i celowo do niczego nie
+# pasuje, dopóki nie wpiszesz w nim ścieżki USB swojego gniazda.
+#
+# Po co: wszystkie Nano mają ten sam mostek CH340 (1a86:7523), zwykle bez
+# numeru seryjnego, a numeracja /dev/ttyUSB* zależy od kolejności wykrycia.
+# Rozróżnia je tylko gniazdo USB (ID_PATH).
+#
+#  1. Ustal, który ttyUSB to fotele (otwarcie portu resetuje Nano, więc po
+#     chwili się przedstawi):
+#         stty -F /dev/ttyUSB0 115200 raw -echo; timeout 5 cat /dev/ttyUSB0
+#     Szukasz linii: READY:SEAT,1
+#  2. Odczytaj ścieżkę gniazda:
+#         udevadm info -q property -n /dev/ttyUSB0 | grep '^ID_PATH='
+#  3. Wpisz ją niżej w ENV{ID_PATH} i zainstaluj:
+#         sudo cp config/udev/99-bcm-seats.rules /etc/udev/rules.d/
+#         sudo udevadm control --reload-rules && sudo udevadm trigger
+#         ls -l /dev/ttyBCM_SEATS
+#  4. config/local.yaml:
+#         seat_climate: {port: /dev/ttyBCM_SEATS}
+#
+# Przełożenie kabla do innego gniazda wymaga nowej ścieżki.
+
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", ENV{ID_PATH}=="UZUPELNIJ-ID_PATH-z-udevadm-info", SYMLINK+="ttyBCM_SEATS", GROUP="dialout", MODE="0660"

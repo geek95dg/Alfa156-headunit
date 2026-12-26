@@ -1096,6 +1096,7 @@ z wykryciem ekranu.
 | CP2102 (K-Line) | `/dev/ttyUSB_kline` |
 | ESP32-S3 (wyświetlacz 1,8", § 11) | `/dev/ttyACM_display` |
 | GPS na przejściówce USB-UART 3,3 V ([`GPS_MODUL.md`](GPS_MODUL.md)) | `/dev/serial/by-path/…` |
+| Sterownik foteli, osobne Nano ([`FOTELE.md`](FOTELE.md)) | `/dev/ttyBCM_SEATS` |
 | Modem LTE Huawei E3372 | — |
 | Mikrofon USB | — |
 | Dotyk wyświetlacza głównego | — |

@@ -11,8 +11,8 @@
 #     --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
 #
 # Użycie:
-#   make            # kompiluje wszystkie cztery sketche
-#   make rotary_encoder | sensor_hub | output_controller | esp32_display
+#   make            # kompiluje wszystkie sketche
+#   make rotary_encoder | sensor_hub | output_controller | seat_controller | esp32_display
 #   make rotary_encoder-upload PORT=/dev/ttyACM0
 #   make sensor_hub-upload PORT=/dev/ttyUSB0
 #   make sensor_hub-upload PORT=/dev/ttyUSB0 SENSOR_HUB_FEATURES=BATT_ADC
@@ -21,11 +21,14 @@
 #        SENSOR_HUB_FEATURES="BATT_INA226 WAKE_IR WAKE_DOOR"
 #                             # wersja z buforem: pobudka IR i drzwiami
 #   make output_controller-upload PORT=/dev/ttyUSB1
+#   make seat_controller-upload PORT=/dev/ttyUSB2 SEAT_VCC_MV=4650
+#                             # fotele; SEAT_VCC_MV = zmierzone 5V Nano w mV
 #   make esp32_display-upload PORT=/dev/ttyACM_display
 #   make esp32_display-test   # testy hosta (g++), bez płytki i bez arduino-cli
 #   make sensor_hub-test      # testy hosta: przycisk zasilania i wybudzanie (g++)
 #   make rotary_encoder-test  # testy hosta Pro Micro: drabinki, OSD, polecenia,
 #                             # czujnik światła, wskaźniki, telemetria (g++)
+#   make seat_controller-test # testy hosta foteli: zabezpieczenia grzania (g++)
 #   make test                 # wszystkie powyższe
 #   make sensor_hub-variants  # sensor_hub z każdą opcjonalną funkcją osobno
 #                             # i z zestawami (WAKE_* razem z BATT_*)
@@ -35,7 +38,7 @@
 # stanu bibliotek.
 
 ARDUINO_CLI ?= arduino-cli
-AVR_SKETCHES := rotary_encoder sensor_hub output_controller
+AVR_SKETCHES := rotary_encoder sensor_hub output_controller seat_controller
 SKETCHES := $(AVR_SKETCHES) esp32_display
 PORT ?=
 
@@ -115,18 +118,23 @@ SENSOR_HUB_FLAGS = $(if $(SENSOR_HUB_DEFINES),--build-property \
                      "compiler.cpp.extra_flags=$(SENSOR_HUB_DEFINES)")
 SENSOR_HUB_TEST_BIN := $(VARIANTS_BUILD_DIR)/sensor_hub-test/test_power_logic
 SENSOR_HUB_WAKE_TEST_BIN := $(VARIANTS_BUILD_DIR)/sensor_hub-test/test_wake_logic
+# Zmierzone napięcie pinu 5V Nano foteli [mV] (docs/FOTELE.md); puste = 4700.
+SEAT_VCC_MV ?=
+SEAT_FLAGS = $(if $(strip $(SEAT_VCC_MV)),--build-property \
+               "compiler.cpp.extra_flags=-DSEAT_VCC_MV=$(strip $(SEAT_VCC_MV))")
+SEAT_TEST_BIN := $(VARIANTS_BUILD_DIR)/seat_controller-test/test_seat_logic
 ROTARY_PRESS_TEST_BIN := $(VARIANTS_BUILD_DIR)/rotary_encoder-test/test_press_logic
 # Testy hosta Pro Micro: rotary_encoder/test/test_<nazwa>.cpp
 ROTARY_HOST_TESTS := press_logic ladder_logic osd_logic cmd_parse lux_logic gauge_logic telemetry_fmt
 
 .PHONY: all $(SKETCHES) $(addsuffix -upload,$(SKETCHES)) esp32_display-test test clean \
-        sensor_hub-variants sensor_hub-test rotary_encoder-test
+        sensor_hub-variants sensor_hub-test rotary_encoder-test seat_controller-test
 
 all: $(SKETCHES)
 
-test: esp32_display-test sensor_hub-test rotary_encoder-test
+test: esp32_display-test sensor_hub-test rotary_encoder-test seat_controller-test
 
-$(filter-out sensor_hub,$(AVR_SKETCHES)):
+$(filter-out sensor_hub seat_controller,$(AVR_SKETCHES)):
 	$(ARDUINO_CLI) compile --profile default --warnings default $(CURDIR)/$@
 
 # Bez SENSOR_HUB_FEATURES polecenie jest identyczne jak dla pozostałych AVR.
@@ -140,6 +148,11 @@ sensor_hub:
 		szesnastkowe, np. WAKE_IR_ADDRESS=0x1B2C WAKE_IR_COMMAND=0x3D))
 	$(ARDUINO_CLI) compile --profile default --warnings default $(SENSOR_HUB_FLAGS) \
 		$(CURDIR)/sensor_hub
+
+seat_controller:
+	$(if $(call _strip,$(SEAT_VCC_MV),0 1 2 3 4 5 6 7 8 9),$(error SEAT_VCC_MV: tylko cyfry, np. 4650))
+	$(ARDUINO_CLI) compile --profile default --warnings default $(SEAT_FLAGS) \
+		$(CURDIR)/seat_controller
 
 esp32_display:
 	$(ARDUINO_CLI) compile --profile default --warnings default \
@@ -197,6 +210,14 @@ sensor_hub-test:
 	$(CXX) $(HOST_CXXFLAGS) -o $(SENSOR_HUB_WAKE_TEST_BIN) \
 		$(CURDIR)/sensor_hub/test/test_wake_logic.cpp
 	$(SENSOR_HUB_WAKE_TEST_BIN)
+
+# Fotele — seat_logic.h: przegrzanie, czujnik, utrata łączności, napięcie,
+# zwarty klucz mocy, limit czasu, wentylatory.
+seat_controller-test:
+	@mkdir -p $(dir $(SEAT_TEST_BIN))
+	$(CXX) $(HOST_CXXFLAGS) -o $(SEAT_TEST_BIN) \
+		$(CURDIR)/seat_controller/test/test_seat_logic.cpp
+	$(SEAT_TEST_BIN)
 
 # Pro Micro — czysty C++ z nagłówków sketcha, test na hoście (g++):
 #   press_logic.h  potwierdzanie odczytu drabinki i długie naciśnięcie PLAY

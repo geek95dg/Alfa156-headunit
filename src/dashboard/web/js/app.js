@@ -611,9 +611,11 @@ const App = (() => {
         const nav = document.getElementById("bcm-navbar");
         if (!nav) return;
         nav.classList.add("bcm-navbar-shown");
+        if (typeof SeatBars !== "undefined" && SeatBars) SeatBars.setOpen(true);
         _scheduleNavHide();
     }
     function hideNavBar() {
+        if (typeof SeatBars !== "undefined" && SeatBars) SeatBars.setOpen(false);
         const nav = document.getElementById("bcm-navbar");
         if (!nav) return;
         nav.classList.remove("bcm-navbar-shown");
@@ -789,6 +791,15 @@ const App = (() => {
         WakeBanner.sync(data ? data.remote_session : null);
     }
 
+    // --- Seat heating / ventilation (modules.seat_climate, vehicle.seats
+    // from src/vehicle/seat_climate.py) ---
+    // components/seat_bars.js: a bar per seat at the screen's edges and the
+    // balloon with the levels. No data.seat_bars (module off) = nothing.
+    function _syncSeatBars(data) {
+        if (typeof SeatBars === "undefined" || !SeatBars) return;
+        SeatBars.sync(data);
+    }
+
     // --- Pilot WWW pairing PIN (src/dashboard/web_pilot.py) ---
     // components/pilot_pin.js: when a phone asks to pair, data.web_pilot.
     // pairing is true and the box with the PIN (fetched from the
@@ -832,6 +843,7 @@ const App = (() => {
         try { _syncCrashState(data); } catch (e) { /* never break the data loop */ }
         try { _syncDim(data); } catch (e) { /* never break the data loop */ }
         try { _syncWakeBanner(data); } catch (e) { /* never break the data loop */ }
+        try { _syncSeatBars(data); } catch (e) { /* never break the data loop */ }
         try { _syncPilotPin(data); } catch (e) { /* never break the data loop */ }
         // Calls first: may switch to A8, whose update() then sees fresh state.
         try { _syncCallState(data); } catch (e) { /* never break the data loop */ }

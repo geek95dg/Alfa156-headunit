@@ -203,6 +203,10 @@ modules:
   coolant_gauge: true      # temperatura płynu z przewodu wskaźnika (Pro
                            # Micro); OBD ma pierwszeństwo, gdy będzie;
                            # blok coolant_gauge niżej
+  seat_climate: false      # fotele: grzanie i wentylacja, paski po bokach
+                           # ekranu. Włącz po zamontowaniu sterownika
+                           # (docs/FOTELE.md) i wpisaniu seat_climate.port;
+                           # podgląd bez sprzętu: seat_climate.simulation: true
   remote_session: false    # sesja po zdalnym wybudzeniu — TYLKO wersja
                            # z buforem (Nano #2 z FEATURE_WAKE_*)
 dashboard:
@@ -280,6 +284,12 @@ display:
   #   a1 główny, a2 Android Auto, a8 telefon, a3 podróż, a4 pogoda,
   #   a5 serwis, a6 nagrania DVR, a7 performance
   screen_order: [a1, a2, a8, a3, a4, a5, a6, a7]
+  # Paski foteli po bokach ekranu (tylko z modules.seat_climate): auto = na
+  # 10,1" stałe, między nimi zostaje dokładnie 16:9 (Android Auto 1280×720
+  # bez skalowania); na 7" wysuwane razem z dolnym paskiem (przeciągnięcie
+  # od dołu). fixed / slide wymusza jedno z nich. AA dopasuje się po
+  # restarcie AA.
+  seat_bars: auto
   dashboard:
     # Bez width/height: rozmiar jest wykrywany (wyżej). Jawne
     # width/height (local.yaml) = stary sposób, zob. profile.
@@ -1245,6 +1255,14 @@ arduino:
     # od startu BCM wciśnięto choć jeden przycisk panelu. Bez panelu znika
     # tylko podpowiedź „kręć pokrętłem” na ekranie Audio — nic się nie psuje.
     panel: auto
+seat_climate:
+  # Sterownik foteli (modules.seat_climate, arduino/seat_controller). Progi
+  # bezpieczeństwa (temperatura, czujnik, napięcie, 60 min) siedzą w Nano.
+  port: ''                 # np. /dev/ttyBCM_SEATS z config/udev/99-bcm-seats.rules;
+                           # portu nie szukamy sami: otwarcie resetuje cudze Nano
+  simulation: false        # true = udawany sterownik (pasek pokazuje „SYMULACJA”)
+  heat_timeout_min: 30     # grzanie gaśnie tyle minut po ostatnim dotknięciu (5–60)
+  vent_percent: [40, 70, 100]   # moc wentylatorów na stopniach 1–3 (20–100 %)
 coolant_gauge:
   # Temperatura płynu z przewodu wskaźnika na konsoli (modules.coolant_gauge,
   # src/vehicle/coolant_gauge.py). Punkty kalibracji zapisują się same do
