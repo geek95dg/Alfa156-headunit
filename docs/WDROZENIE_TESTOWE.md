@@ -2333,7 +2333,7 @@ i weryfikowalny osobno:
 | 2 | wzmacniacz TDA7850 pod deską (głośniki już są): blok wejściowy skrzynki → F14 ATO 20 A → KA → +12 V, cewka KA przez F15 1 A za LVD i moduł 5 V z portu USB M910q; wyjścia przez adapter ISO na fabryczną wiązkę (ISO B), RCA z DAC 0,5–1 m (ZB §2.2, §8.1) | bez zmian w configu — wzmacniacz ma zasilanie tylko, gdy M910q pracuje (S3, wyłączenie i LVD go gaszą); w BIOS wyłącz ładowanie USB w S3/S5 i sprawdź multimetrem 0 V na porcie w S3 |
 | 3 | DAC USB ES9038Q2M (RCA, UAC2) wprost w port M910q, nie w hub; krótkie RCA + rozgałęźniki Y do 4 wejść wzmacniacza | bez zmian w kodzie — `bcm_config.yaml` ma już `audio.dac: ES9038Q2M` i `audio.sink: alsa_output.usb-`; w configu testowym (`audio.sink: auto`) wystarczy ustawić DAC jako domyślny sink PipeWire; sprawdź `aplay -l` i `cat /proc/asound/cardX/stream0` |
 | 4 | FT232RL + L9637D albo kabel KKL | `obd`, `obd.use_real_hardware: true` |
-| 5 | Nano #2 (sensor hub) | `environment`, `rain_sensor`, `blinker_monitor` |
+| 5 | Nano #2 (sensor hub) z DS18B20 | `environment` + `arduino.sensor_hub_port` (`URUCHAMIANIE_MODULOW_2026-12-26.md` §9A) |
 | 6 | Nano #1 + przekaźniki + MP1584 domeny A | `central_lock`, `lighting` — wtedy dopina się też **regulacja jasności** z §3.1c |
 | 7 | kamery + graber | `camera` (`crash_detect` działa bez kamer — §5.8; z nimi chroni też nagranie) |
 | 8 | GPS | `location`, `tracking` |

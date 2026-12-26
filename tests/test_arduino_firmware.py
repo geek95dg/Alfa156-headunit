@@ -432,7 +432,8 @@ def _syntax(host_tree, *defines):
 
 @pytest.mark.parametrize("defines", [(), ("-DFEATURE_BATT_ADC",), ("-DFEATURE_BATT_INA226",),
                                      ("-DFEATURE_FUEL_ADC", "-DFEATURE_BATT_ADC"),
-                                     ("-DFEATURE_FUEL_ADC", "-DFEATURE_FUEL_DRIVE")])
+                                     ("-DFEATURE_FUEL_ADC", "-DFEATURE_FUEL_DRIVE"),
+                                     ("-DFEATURE_ONLY_TEMP",)])
 def test_host_syntax_of_each_variant(host_tree, defines):
     res = _syntax(host_tree, *defines)
     assert res.returncode == 0, res.stderr
@@ -449,6 +450,16 @@ def test_host_guards_fire(host_tree, defines, message):
     res = _syntax(host_tree, *defines)
     assert res.returncode != 0
     assert message in res.stderr
+
+
+def test_only_temp_leaves_just_the_thermometer(host_tree):
+    """Unwired inputs must not report an ignition or doors, and nothing may
+    press the computer's power button."""
+    gxx, root, src = host_tree
+    out = subprocess.run([gxx, "-E", "-dM", f"-I{root}", f"-I{SKETCH.parent}",
+                          "-DFEATURE_ONLY_TEMP", str(src)],
+                         capture_output=True, text=True, timeout=60).stdout
+    assert set(re.findall(r"#define FEATURE_(\w+)", out)) == {"ONLY_TEMP", "TEMP"}
 
 
 # ── power_logic.h on the host ──────────────────────────────────────────────

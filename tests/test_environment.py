@@ -5,6 +5,8 @@ import pytest
 from src.core.event_bus import EventBus
 from src.core.hal import HAL
 from src.environment.ds18b20 import TemperatureReader, DEFAULT_READ_INTERVAL
+from src.environment.sensor_hub import SensorHubTemperature
+from src.environment.simulator import start_environment, temperature_source
 from src.environment.icing import (
     IcingDetector,
     ICING_ALERT_THRESHOLD,
@@ -215,3 +217,98 @@ class TestThresholds:
 
     def test_min_trend_samples(self):
         assert MIN_TREND_SAMPLES >= 2
+
+
+# ---------------------------------------------------------------------------
+# DS18B20 on Nano #2 (sensor_hub) → env.temperature
+# ---------------------------------------------------------------------------
+
+class _Config:
+    def __init__(self, platform="x86", **values):
+        self.platform = platform
+        self._values = values
+
+    def get(self, key, default=None):
+        return self._values.get(key.replace(".", "_"), default)
+
+
+class TestSensorHubTemperature:
+    def setup_method(self):
+        self.now = 0.0
+        self.out = []
+        self.bus = EventBus()
+        self.bus.subscribe("env.temperature", lambda t, v, ts: self.out.append(v))
+        self.bridge = SensorHubTemperature(self.bus, clock=lambda: self.now)
+        self.bridge.start()
+
+    def teardown_method(self):
+        self.bridge.stop()
+
+    def feed(self, *values, step=5.0):
+        for value in values:
+            self.bus.publish("vehicle.ext_temp_raw", value)
+            self.now += step
+
+    def test_reading_is_forwarded(self):
+        self.feed(4.25, -7.0)
+        assert self.out[0] == pytest.approx(4.2, abs=0.051) and len(self.out) == 1
+        self.feed(-7.0)                      # the second one confirms the drop
+        assert self.out[-1] == -7.0
+
+    @pytest.mark.parametrize("bad", [85.0, -127.0, 61, float("nan"), float("inf"), True, "4", None])
+    def test_impossible_values_are_dropped(self, bad):
+        self.feed(bad)
+        assert self.out == []
+
+    def test_single_glitch_is_not_shown(self):
+        self.feed(5.0, -30.0, 5.1)
+        assert self.out == [5.0, 5.1]
+
+    def test_old_reading_does_not_block_a_new_one(self):
+        self.feed(20.0)
+        self.now += 3600
+        self.feed(2.0)
+        assert self.out == [20.0, 2.0]
+
+    def test_line_from_the_nano_reaches_the_top_bar(self):
+        from src.dashboard.web_viewer import _ext_temp
+        from src.input.arduino_serial import ArduinoSerialListener
+        nano = ArduinoSerialListener(self.bus, port="/dev/ttyBCM_SENSOR", probe=False)
+        nano._parse_line("TEMP:NONE")
+        assert self.out == []
+        nano._parse_line("TEMP:-3.4")
+        last = self.bus.get_last("env.temperature")
+        weather = {"temp": 9}, {"source": "live"}
+        assert _ext_temp(last, *weather, last[1] + 1) == (-3.4, "sensor")
+        assert _ext_temp(last, *weather, last[1] + 600) == (9.0, "weather")
+
+    def test_silence_is_reported_once(self, monkeypatch):
+        lines = []
+        monkeypatch.setattr("src.environment.sensor_hub.log.warning",
+                            lambda msg, *a: lines.append(msg))
+        self.bridge.warn_if_silent()
+        self.feed(5.0)
+        self.bridge.warn_if_silent()
+        assert len(lines) == 1 and "sensor_hub_port" in lines[0]
+
+
+class TestStartEnvironment:
+    def start(self, config):
+        bus = EventBus()
+        start_environment(config, bus, hal=HAL(platform="x86"))
+        internals = bus.get_last("environment._internals")[0]
+        for part in internals.values():
+            if hasattr(part, "stop"):
+                part.stop()
+        return internals
+
+    def test_the_car_never_gets_the_simulator_by_default(self):
+        assert "sensor_hub" in self.start(_Config())
+        assert "simulator" not in self.start(_Config())
+        assert "simulator" not in self.start(_Config(environment_source="sensorhub"))
+
+    def test_simulator_only_by_name(self):
+        assert "simulator" in self.start(_Config(environment_source="simulator"))
+
+    def test_orange_pi_keeps_its_own_pin(self):
+        assert temperature_source(_Config(platform="opi")) == "onewire"

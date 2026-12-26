@@ -15,6 +15,7 @@ from src.core.event_bus import EventBus
 from src.core.logger import get_logger
 from src.environment.ds18b20 import TemperatureReader
 from src.environment.icing import IcingDetector
+from src.environment.sensor_hub import SensorHubTemperature
 
 log = get_logger("environment.simulator")
 
@@ -92,38 +93,46 @@ class TemperatureSimulator:
         return base + noise
 
 
+def temperature_source(config: Any) -> str:
+    """``environment.source`` → ``sensor_hub`` | ``onewire`` | ``simulator``.
+
+    ``auto`` (the default, also for an unknown value) never means the
+    simulator: a made-up temperature on the car's screen is worse than none.
+    """
+    source = config.get("environment.source", "auto")
+    if source in ("sensor_hub", "onewire", "simulator"):
+        return source
+    if source != "auto":
+        log.warning("environment.source=%r — nieznana wartość, używam auto", source)
+    return "sensor_hub" if config.platform == "x86" else "onewire"
+
+
 def start_environment(config: Any, event_bus: EventBus, hal: Any = None,
                       **kwargs) -> None:
     """Entry point called from main.py to start the environment module.
 
-    On x86: starts temperature simulator + icing detector.
-    On OPi: reads from real DS18B20 sensor.
+    ``sensor_hub``: DS18B20 on Arduino Nano #2 (the car, x86).
+    ``onewire``: DS18B20 on the board's own 1-Wire pin (Orange Pi).
+    ``simulator``: a generated curve, only when asked for by name.
     """
-    platform = config.platform
+    source = temperature_source(config)
+    # Subscribes to env.temperature on its own.
+    internals: dict[str, Any] = {"icing": IcingDetector(event_bus)}
 
-    # Faster polling for demo on x86
-    read_interval = 2.0 if platform == "x86" else 10.0
+    if source == "sensor_hub":
+        bridge = SensorHubTemperature(event_bus)
+        bridge.start()
+        internals["sensor_hub"] = bridge
+    else:
+        simulated = source == "simulator"
+        reader = TemperatureReader(hal, event_bus,
+                                   read_interval=2.0 if simulated else 10.0)
+        if simulated:
+            simulator = TemperatureSimulator(reader)
+            simulator.start()
+            internals["simulator"] = simulator
+        reader.start()
+        internals["reader"] = reader
 
-    # Create temperature reader
-    reader = TemperatureReader(hal, event_bus, read_interval=read_interval)
-
-    # Create icing detector (subscribes to env.temperature automatically)
-    icing = IcingDetector(event_bus)
-
-    # Start simulator on x86
-    simulator = None
-    if platform == "x86":
-        simulator = TemperatureSimulator(reader)
-        simulator.start()
-
-    # Start periodic reading
-    reader.start()
-
-    log.info("Environment module running (platform=%s)", platform)
-
-    # Store references for cleanup
-    event_bus.publish("environment._internals", {
-        "reader": reader,
-        "icing": icing,
-        "simulator": simulator,
-    })
+    log.info("Environment module running (source=%s)", source)
+    event_bus.publish("environment._internals", internals)  # kept for cleanup

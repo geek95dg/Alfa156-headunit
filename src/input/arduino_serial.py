@@ -23,7 +23,8 @@ but also sends plain-text serial data for sensors and vehicle status:
         WAKESTAT:3,RATE    — refusals since the Nano lost power, the last
                              one (NONE = none yet)
         RAIN:1             — rain sensor triggered
-        TEMP:23.5          — DS18B20 external temperature
+        TEMP:23.5          — DS18B20 external temperature (TEMP:NONE = the
+                             sensor does not answer)
         PARK:FL=123,FR=45,RL=200,RR=180  — parking sensor distances (cm)
         CRUISE:1           — cruise control active
         IMMO:1             — immobilizer recognized key
@@ -686,6 +687,9 @@ class ArduinoSerialListener:
 
             elif line.startswith("RAIN:"):
                 self._bus.publish("vehicle.rain", line[5:] == "1")
+
+            elif line == "TEMP:NONE":
+                pass    # the Nano runs, the DS18B20 does not answer
 
             elif line.startswith("TEMP:"):
                 self._bus.publish("vehicle.ext_temp_raw", float(line[5:]))

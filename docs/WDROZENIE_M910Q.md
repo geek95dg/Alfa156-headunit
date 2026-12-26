@@ -859,6 +859,7 @@ Na górze `sensor_hub.ino` każda grupa wejść ma `#define FEATURE_*`:
   `FEATURE_RAIN`, `FEATURE_TEMP`
 - domyślnie wyłączone: `FEATURE_PARK`, `FEATURE_CRUISE`, `FEATURE_IMMO`,
   `FEATURE_AIRBAG`
+- `FEATURE_ONLY_TEMP`: Nano tylko z czujnikiem temperatury, reszta wyłączona
 
 Zakomentowanie `#define` usuwa funkcję z firmware i zwalnia pin. Po zmianie
 wgraj sketch ponownie.

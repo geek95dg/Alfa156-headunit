@@ -113,7 +113,7 @@ modules:
   # --- WYŁĄCZONE: brak podłączonego sprzętu ---
   obd: false               # brak adaptera K-Line (FT232 + L9637D)
   parking: false           # brak HC-SR04
-  environment: false       # brak DS18B20
+  environment: false       # temperatura z DS18B20 na Nano #2 (niepodłączony)
   camera: false            # brak grabera i kamer
   power: false             # przekaźnik zapłonu jest, ale PowerManager na x86
                            # reaguje tylko na zdarzenia sim.ignition /

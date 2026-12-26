@@ -500,7 +500,7 @@ optoizolatora. Tryb `INPUT_PULLUP`, stan aktywny LOW.
 
 | Czujnik | Dopasowanie | Dokąd |
 |---------|-------------|-------|
-| DS18B20 (temperatura) | 4,7 kΩ z DATA do 5 V | Nano #2 **D11** |
+| DS18B20 (temperatura na zewnątrz) | 4,7 kΩ z DATA do 5 V; krok po kroku: `URUCHAMIANIE_MODULOW_2026-12-26.md` §9A | Nano #2 **D11** |
 | Czujnik deszczu | wyjście cyfrowe DO modułu | Nano #2 **D10** |
 | HC-SR04 TRIG (wspólny ×4) | wprost | Nano #2 **D12** |
 | HC-SR04 ECHO ×4 | dzielnik 1 kΩ / 2 kΩ | Nano #2 **A0–A3** |
