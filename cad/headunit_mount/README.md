@@ -11,6 +11,9 @@ Wszystkie wymiary są w jednym pliku: [`params.py`](params.py). Po zmianie wysta
 > 2. [`DRUK_PLA_PRZYMIARKA.md`](DRUK_PLA_PRZYMIARKA.md) — **próbny komplet z PLA** od zera
 >    (Cura, profil PLA, kolejność z czasami, sklejanie, przymiarka w aucie, poprawki),
 > 3. [`DRUK_KROK_PO_KROKU.md`](DRUK_KROK_PO_KROKU.md) — komplet docelowy z PETG (po przymiarce).
+>
+> **Masz już wydruki?** [`SKLADANIE.md`](SKLADANIE.md) — co odciąć, czego nie usuwać i jak skleić
+> części w całość. [`FORNIR.md`](FORNIR.md) — okleina z forniru: szablony 1:1 i zaślepka gniazda USB-C.
 
 ![przód](out/preview/02_przod_z_ekranem.png)
 

@@ -28,6 +28,8 @@ przyklej taśmą kaptonową, najwyżej 3 mm na lustro.
 części podpór. Teraz rama ma sam brim, a krążki (0,5 mm, do odcięcia razem z brimem) ma tylko
 pokrywa 05A–05C.
 
+**Co odciąć, a czego nie ruszać, i jak to poskładać:** [SKLADANIE.md](../../SKLADANIE.md) (obrazek do każdej części).
+
 Jak odhaczać: na GitHubie otwórz ten plik, kliknij ołówek (Edit), zmień `[ ]` na `[x]` i zapisz
 (Commit changes). Obrazek o tej samej nazwie co G-code pokazuje część tak, jak leży na lustrze: z lewej widok od przodu, z prawej z góry (dół obrazka = przód drukarki).
 
@@ -93,6 +95,13 @@ przed przymiarką (pomarańczowe na obrazku):
 - [x] **06_nosnik_paska** · 3 h 30 min · 43 g · 6 obrysów / 30 %, brim 4 mm<br>
   <img src="06_nosnik_paska.png" width="600" alt="06_nosnik_paska">
 
+## Zaślepka gniazda USB-C (08, tylko do okleiny)
+
+Zasłania z przodu otwór pod wtyk ładowania panelu. Po co i jak: [FORNIR.md](../../FORNIR.md).
+
+- [ ] **08_zaslepka_usb** · 10 min · 1,5 g · 6 obrysów / 100 %, brim 3 mm<br>
+  <img src="08_zaslepka_usb.png" width="600" alt="08_zaslepka_usb">
+
 ## Ustawienia wspólne
 
 - Dysza 240 °C, stół 85 °C (powierzchnia lustra jest o kilka stopni chłodniejsza), warstwa 0,2 mm (rama 03A/03B 0,25; pierwsza 0,28), wiatrak 20 % od 6. warstwy (mosty 60 %).
@@ -113,5 +122,6 @@ przed przymiarką (pomarańczowe na obrazku):
 Przegenerowanie (po zmianie `params.py`), z katalogu `cad/headunit_mount`:
 
 ```
-python build.py && python testy_pasowania.py && bash slicer/gcode.sh && python slicer/rendery.py && python slicer/podpory.py
+python build.py && python fornir.py && python testy_pasowania.py && bash slicer/gcode.sh
+python slicer/rendery.py && python slicer/podpory.py && python slicer/co_usunac.py && python skladanie.py
 ```
