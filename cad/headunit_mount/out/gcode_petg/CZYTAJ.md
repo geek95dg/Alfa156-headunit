@@ -42,7 +42,7 @@ Jak odhaczać: na GitHubie otwórz ten plik, kliknij ołówek (Edit), zmień `[ 
 - [x] **01C_wkladka_tuleja_przod** · 6 h 30 min · 78 g · 4 obrysy / 20 %, brim 8 mm<br>
   <img src="01C_wkladka_tuleja_przod.png" width="600" alt="01C_wkladka_tuleja_przod">
 
-- [ ] **01D_wkladka_lapacze** · 5 h 50 min · 63 g · 4 obrysy / 20 %, brim 8 mm<br>
+- [x] **01D_wkladka_lapacze** · 5 h 50 min · 63 g · 4 obrysy / 20 %, brim 8 mm<br>
   <img src="01D_wkladka_lapacze.png" width="600" alt="01D_wkladka_lapacze">
 
 - [x] **01E_wkladka_tyl** · 3 h 50 min · 45 g · 4 obrysy / 20 %, brim 8 mm<br>
