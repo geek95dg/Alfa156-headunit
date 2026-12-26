@@ -40,6 +40,8 @@ log = get_logger("multimedia.phonebook")
 
 try:
     import dbus
+    import dbus.bus
+    import dbus.mainloop
     HAS_DBUS = True
 except ImportError:
     HAS_DBUS = False
@@ -64,6 +66,33 @@ _OBEXD_BIN_CANDIDATES = (
     "/usr/lib/bluetooth/obexd",
     "/usr/lib/bluez/obexd",
 )
+
+
+def _open_private_bus(address: str) -> "dbus.Bus":
+    """Open a connection that ONLY the calling thread uses.
+
+    NULL_MAIN_LOOP is the point: bluetooth.py makes GLib the default D-Bus
+    main loop, so a plain ``BusConnection(address)`` is also watched and
+    dispatched by the GLib threads. When the sync thread then dropped its
+    last reference, the connection was freed under a GLib thread still
+    using it: BCM died with SIGSEGV about 25 s after start (right after
+    "PBAP ...: N contacts"), systemd restarted it and the kiosk showed
+    DISCONNECTED plus the boot splash. Every call here is a blocking one,
+    so no main loop is needed.
+    """
+    bus = dbus.bus.BusConnection(address, mainloop=dbus.mainloop.NULL_MAIN_LOOP)
+    # Losing this helper bus (e.g. its dbus-daemon died) must never make
+    # libdbus _exit() the whole BCM process.
+    bus.set_exit_on_disconnect(False)
+    return bus
+
+
+def _close_bus(bus: Any) -> None:
+    """Close a connection from :func:`_open_private_bus`; never raises."""
+    try:
+        bus.close()
+    except Exception:
+        log.debug("PBAP: closing the session bus connection failed", exc_info=True)
 
 
 def _cache_path(addr: str) -> str:
@@ -384,16 +413,18 @@ class PhonebookSync:
         autolaunch fails with ``Unable to autolaunch a dbus-daemon without
         a $DISPLAY``. Spin up a private session ``dbus-daemon`` for this
         process (once), point obexd at it, and hand back the connection.
-        Returns None if the bus or obexd can't be brought up.
+        Returns None if the bus or obexd can't be brought up. The caller
+        owns the returned connection and must close it (_close_bus).
         """
         # Reuse an already-working session bus (real user session, or the
         # private one we started on a previous connect).
         addr = os.environ.get("DBUS_SESSION_BUS_ADDRESS")
         if addr:
             try:
-                bus = dbus.bus.BusConnection(addr)
+                bus = _open_private_bus(addr)
                 if self._ensure_obexd(bus):
                     return bus
+                _close_bus(bus)
             except Exception:
                 pass
 
@@ -421,11 +452,12 @@ class PhonebookSync:
 
         os.environ["DBUS_SESSION_BUS_ADDRESS"] = self._session_addr or ""
         try:
-            bus = dbus.bus.BusConnection(self._session_addr)
+            bus = _open_private_bus(self._session_addr)
         except Exception as e:
             log.warning("PBAP: failed to connect private session bus: %s", e)
             return None
         if not self._ensure_obexd(bus):
+            _close_bus(bus)
             return None
         return bus
 
@@ -505,6 +537,13 @@ class PhonebookSync:
             log.warning("PBAP: no session bus / obexd available — "
                         "phonebook & call history unavailable")
             return
+        try:
+            self._pull(bus, addr, gen)
+        finally:
+            _close_bus(bus)
+
+    def _pull(self, bus: "dbus.Bus", addr: str, gen: int) -> None:
+        """Pull contacts and call history over ``bus``, cache and publish them."""
         try:
             client = dbus.Interface(
                 bus.get_object(OBEX_BUS, OBEX_ROOT), OBEX_CLIENT_IFACE,
