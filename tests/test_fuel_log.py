@@ -821,11 +821,11 @@ class TestReviewFixes:
             assert not t.is_alive(), "trip end deadlocked on the tracker lock"
             assert len(ended) == 1
             # The tick thread recomputes right away (dirty flag), not after TICK_S.
-            before = len(seen)
+            # Wait for the value, not for "one more message": on a busy machine
+            # the tick may publish before this line is reached.
             deadline = time.monotonic() + 3
-            while len(seen) == before and time.monotonic() < deadline:
+            while not (seen[-1]["km_since_full"] or 0) > 5 and time.monotonic() < deadline:
                 time.sleep(0.02)
-            assert len(seen) > before
             assert seen[-1]["km_since_full"] == pytest.approx(5.6, abs=0.1)
         finally:
             flog.stop()

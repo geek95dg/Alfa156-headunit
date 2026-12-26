@@ -163,6 +163,8 @@
         ws.onclose = () => {
             wsReady = false;
             ws = null;
+            // Serwer puścił przytrzymany przycisk razem z gniazdem.
+            $("#drag").classList.remove("on");
             if (!token || !$("#pair").hidden) return;
             status("rozłączony — ponawiam", "bad");
             setTimeout(connect, retryMs);

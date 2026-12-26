@@ -130,6 +130,13 @@ class TestPlaceNames:
         assert n.lookup((51.0, 17.0)) is None and n.pending() == 0
         assert net.snapshot()["ors"]["http_code"] == 403
 
+    def test_refused_point_does_not_block_the_queue(self, tmp_path):
+        n = _names(tmp_path, FakeHttp([(400, b"")]))
+        n.lookup(P)
+        n.lookup((51.0, 17.0))
+        assert n.process_one() == pn.NETWORK_BACKOFF_S
+        assert list(n._queue)[0] == (51.0, 17.0) and n.pending() == 2
+
     def test_no_address_is_remembered(self, tmp_path):
         http = FakeHttp([(200, json.dumps({"features": []}).encode())])
         n = _names(tmp_path, http)
@@ -163,6 +170,9 @@ class TestPlaceNames:
         names = pn.from_config(cfg)
         assert names is not None and names._key_fn() == "abc"
         assert names.path == str(tmp_path / "a.json")
+        assert names._lang == "pl"
+        cfg.set("language", "en")               # the key Settings saves
+        assert pn.from_config(cfg)._lang == "en"
 
     def test_car_config_enables_addresses(self):
         cfg = BCMConfig(config_path=os.path.join(os.path.dirname(__file__), "..", "config",
