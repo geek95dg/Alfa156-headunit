@@ -518,6 +518,10 @@ def main() -> None:
                 # = the process really was restarted.
                 log.info("BCM v8.5 running (frontend mode, PID %d). Press Ctrl+C to stop.",
                          os.getpid())
+                # The car's screen: X runs apart from BCM, as root only.
+                if config.platform == "x86" and os.geteuid() == 0:
+                    from src.power.kiosk_watchdog import KioskWatchdog
+                    KioskWatchdog().start()
                 while not shutdown:
                     time.sleep(0.5)
             except Exception:

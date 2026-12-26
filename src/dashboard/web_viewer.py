@@ -77,6 +77,10 @@ log = get_logger("web_viewer")
 # PID + start time in ms, so a restart that reuses a PID still differs.
 SERVER_INSTANCE = f"{os.getpid()}-{int(time.time() * 1000)}"
 
+#: Restarts BCM and the X session (POST /api/kiosk/restart).
+_KIOSK_RESTART_SCRIPT = os.path.abspath(os.path.join(
+    os.path.dirname(__file__), "..", "..", "config", "scripts", "bcm-kiosk-restart.sh"))
+
 # Optional imports — Flask/gevent not required on OPi if using Pygame only
 try:
     from flask import Flask, send_from_directory, jsonify, request, Response
@@ -5305,47 +5309,31 @@ class WebViewer:
 
         @app.route("/api/kiosk/restart", methods=["POST"])
         def api_kiosk_restart():
-            """Restart the kiosk UI and display processes.
+            """Restart BCM (with Android Auto, EQ, Wi-Fi AP) and the kiosk.
 
-            On baremetal (systemd): restarts bcm-kiosk or kills chromium so xinitrc
-            respawns it fresh, and notifies the UI.
+            The work is done by config/scripts/bcm-kiosk-restart.sh in its
+            own transient unit, so it outlives this process.
             """
-            log.info("Kiosk restart requested via API")
-            data = request.get_json(silent=True) or {}
-            scope = data.get("scope", "kiosk")
+            # The only place BCM restarts itself — say so and why.
+            log.warning("Restart BCM: requested from the UI (/api/kiosk/restart)")
 
             def _perform_restart():
-                time.sleep(0.5)
-                # 1. Try systemd service restart for bcm-kiosk if active
-                try:
-                    rc = subprocess.run(
-                        ["systemctl", "is-active", "--quiet", "bcm-kiosk.service"],
-                        timeout=3
-                    ).returncode
-                    if rc == 0:
-                        subprocess.run(["systemctl", "restart", "bcm-kiosk.service"], timeout=5)
-                        log.info("Restarted bcm-kiosk.service via systemctl")
-                        return
-                except Exception as e:
-                    log.debug("systemctl bcm-kiosk check failed: %s", e)
-
-                # 2. On x86 setup where bcm-kiosk is masked and Chromium runs via xinitrc:
-                # Killing chromium causes xinitrc to finish wait and relaunch clean Chromium.
-                try:
-                    subprocess.run(["pkill", "-f", "chromium"], timeout=3)
-                    log.info("Sent pkill to chromium processes for kiosk relaunch")
-                except Exception as e:
-                    log.debug("pkill chromium failed: %s", e)
-
-                # 3. If scope is 'system' or 'bcm', also restart bcm-headunit service
-                if scope in ("system", "all", "bcm"):
-                    # The only place BCM restarts itself — say so and why.
-                    log.warning("Restart BCM: requested from the UI "
-                                "(/api/kiosk/restart, scope=%s)", scope)
+                time.sleep(0.5)     # let the HTTP response out first
+                commands = [
+                    ["systemd-run", "--collect", "--quiet",
+                     "--unit=bcm-kiosk-restart", "/bin/bash", _KIOSK_RESTART_SCRIPT],
+                    # Without the helper: at least BCM; the page reloads itself.
+                    ["systemctl", "restart", "--no-block", "bcm-headunit.service"],
+                ]
+                for cmd in commands:
                     try:
-                        subprocess.run(["systemctl", "restart", "bcm-headunit.service"], timeout=5)
-                    except Exception as e:
-                        log.debug("systemctl bcm-headunit restart failed: %s", e)
+                        res = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+                        if res.returncode == 0:
+                            return
+                        log.warning("Kiosk restart: %s failed: %s", cmd[0],
+                                    (res.stderr or "").strip()[:300])
+                    except (OSError, subprocess.SubprocessError) as e:
+                        log.warning("Kiosk restart: %s failed: %s", cmd[0], e)
 
             threading.Thread(target=_perform_restart, daemon=True, name="kiosk-restart-worker").start()
             return jsonify({"ok": True, "message": "kiosk restarting"})
