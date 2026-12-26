@@ -85,6 +85,8 @@ MAX_QUERY_WORDS = 8
 #: Space left free on the BCM disk after a copy/download.
 FREE_MARGIN_BYTES = 500 * 1024 * 1024
 MAX_NAME = 120
+#: ext4 allows 255 BYTES per name; the rest is room for ".", " (999)", ".part".
+MAX_NAME_BYTES = 235
 COPY_CHUNK = 1024 * 1024
 
 # ── paths ────────────────────────────────────────────────────────────────
@@ -93,10 +95,20 @@ _BAD_NAME = re.compile(r'[\x00-\x1f\x7f/\\:*?"<>|]')
 
 def clean_filename(name: Any, fallback: str = "plik") -> str:
     """A safe single file/folder name: no separators or control characters,
-    no leading dots (hidden files, ``..``), at most :data:`MAX_NAME` chars."""
+    no leading dots (hidden files, ``..``), at most :data:`MAX_NAME` chars and
+    :data:`MAX_NAME_BYTES` bytes.
+
+    A long name is cut BEFORE its audio extension: a file saved without
+    ".mp3" would sit on the disk but never show up in the library."""
     text = _BAD_NAME.sub(" ", str(name or ""))
     text = " ".join(text.split()).strip(". ")
-    return text[:MAX_NAME].strip() or fallback
+    ext = os.path.splitext(text)[1]
+    if ext.lower() not in AUDIO_EXTS:
+        ext = ""
+    stem = text[:len(text) - len(ext)][:MAX_NAME - len(ext)]
+    # Cut on a character boundary: "ignore" drops a half of a UTF-8 letter.
+    stem = stem.encode("utf-8", "ignore")[:MAX_NAME_BYTES - len(ext)].decode("utf-8", "ignore")
+    return (stem.strip() + ext).strip() or fallback
 
 
 def safe_join(root: Path, rel: Any) -> Optional[Path]:
@@ -718,6 +730,7 @@ class Jobs:
                 if self._cancel.is_set():
                     return
                 self._set(current=dst.name)
+                part = dst.with_name("." + dst.name + ".part")
                 try:
                     size = src.stat().st_size
                     if dst.exists() and dst.stat().st_size == size:
@@ -727,7 +740,6 @@ class Jobs:
                             self._state["bytes_done"] += size
                         continue
                     dst.parent.mkdir(parents=True, exist_ok=True)
-                    part = dst.with_name("." + dst.name + ".part")
                     with open(src, "rb") as fin, open(part, "wb") as fout:
                         while True:
                             if self._cancel.is_set():
@@ -746,6 +758,12 @@ class Jobs:
                     os.replace(part, dst)
                 except OSError as e:
                     log.warning("Copy %s failed: %s", src.name, e)
+                    # The stick was pulled out / the disk is full: do not
+                    # leave a hidden half of the file behind.
+                    try:
+                        part.unlink(missing_ok=True)
+                    except OSError:
+                        pass
                     self._set(error="io")
                 with self._lock:
                     self._state["files_done"] += 1
@@ -811,6 +829,10 @@ class Jobs:
                     if self._cancel.is_set():
                         part.unlink(missing_ok=True)
                         return
+                    # A dropped connection ends like a finished file; the
+                    # listing does not always carry an md5 to catch it.
+                    if t["size"] and got < t["size"]:
+                        raise ValueError("truncated download")
                     if t.get("md5") and md5.hexdigest() != t["md5"]:
                         raise ValueError("checksum mismatch")
                     os.replace(part, dst)
@@ -1016,7 +1038,11 @@ class DownloadInbox:
                         dst = self._write(src, folder, name, info.file_size)
                     added.append(rel_of(self._lib.root, dst))
             path.unlink()
-        except (OSError, ValueError, zipfile.BadZipFile, RuntimeError) as e:
+        except Exception as e:
+            # Broad on purpose: a damaged archive also raises zlib.error,
+            # EOFError, lzma.LZMAError… Any of them left unparked meant a new
+            # copy of every readable track on each sweep (5 s), until the
+            # disk was full.
             log.warning("Unpacking %s failed: %s", path.name, type(e).__name__)
             self._park(path)
         return added

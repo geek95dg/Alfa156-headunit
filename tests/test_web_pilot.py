@@ -130,6 +130,22 @@ class TestPairing:
         assert p.start()["ok"]
         assert p.pair("123456")["ok"]
 
+    def test_new_pin_does_not_reset_the_lockout(self, tmp_path):
+        """4 guesses, a new PIN, 4 guesses… must still end in the lockout."""
+        clock = Clock()
+        p = _pairing(tmp_path, clock)
+        guesses, last = 0, {}
+        while last.get("error") != "locked" and guesses < 100:
+            clock.t += wp.PIN_START_INTERVAL_S
+            assert p.start()["ok"]
+            for _ in range(wp.PIN_MAX_ATTEMPTS - 1):
+                last = p.pair("000000")
+                guesses += 1
+                if last["error"] == "locked":
+                    break
+        assert guesses == wp.LOCKOUT_AFTER_BURNT * wp.PIN_MAX_ATTEMPTS
+        assert p.kiosk_pin() is None
+
     def test_right_pin_resets_burnt_counter(self, tmp_path):
         clock = Clock()
         p = _pairing(tmp_path, clock)

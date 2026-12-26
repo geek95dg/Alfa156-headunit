@@ -256,7 +256,10 @@ class PilotPairing:
         self._pin_attempts = 0
         self._pin_seq = 0           # bumps with every new PIN (kiosk overlay key)
         self._last_start = None     # type: Optional[float]
-        self._burnt_in_row = 0
+        # Wrong PINs since the last successful pairing. Counted one by one,
+        # not per burnt PIN: asking for a new PIN after 4 of 5 attempts would
+        # otherwise never burn one and never reach the lockout.
+        self._wrong_total = 0
         self._locked_until = 0.0
         self._devices: list[dict] = self._load()
 
@@ -339,22 +342,23 @@ class PilotPairing:
             if not hmac.compare_digest(given.strip().encode("utf-8"),
                                        self._pin.encode("utf-8")):
                 self._pin_attempts += 1
+                self._wrong_total += 1
                 left = PIN_MAX_ATTEMPTS - self._pin_attempts
+                if self._wrong_total >= LOCKOUT_AFTER_BURNT * PIN_MAX_ATTEMPTS:
+                    self._pin = None
+                    self._locked_until = now + LOCKOUT_S
+                    self._wrong_total = 0
+                    log.warning("Pilot: pairing locked for %.0f s", LOCKOUT_S)
+                    return {"ok": False, "error": "locked", "retry_after": int(LOCKOUT_S)}
                 if left <= 0:
                     self._pin = None
-                    self._burnt_in_row += 1
-                    log.warning("Pilot: PIN burnt after %d wrong attempts (%d in a row)",
-                                PIN_MAX_ATTEMPTS, self._burnt_in_row)
-                    if self._burnt_in_row >= LOCKOUT_AFTER_BURNT:
-                        self._locked_until = now + LOCKOUT_S
-                        self._burnt_in_row = 0
-                        log.warning("Pilot: pairing locked for %.0f s", LOCKOUT_S)
-                        return {"ok": False, "error": "locked", "retry_after": int(LOCKOUT_S)}
+                    log.warning("Pilot: PIN burnt after %d wrong attempts (%d since the "
+                                "last pairing)", PIN_MAX_ATTEMPTS, self._wrong_total)
                     return {"ok": False, "error": "no_pin"}
                 return {"ok": False, "error": "bad_pin", "attempts_left": left}
             # Correct PIN: one use only.
             self._pin = None
-            self._burnt_in_row = 0
+            self._wrong_total = 0
             token = self._token_factory()
             dev_id = secrets.token_hex(6)
             self._devices.append({"id": dev_id, "hash": hash_token(token),

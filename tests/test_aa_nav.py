@@ -17,6 +17,7 @@
 
 import importlib.util
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -124,6 +125,13 @@ def test_patch_cli_and_install_script(tmp_path):
     text = (REPO / "config" / "scripts" / "install-openauto.sh").read_text()
     at = text.index('openauto-patches/nav_events.py" "$PWD"')
     assert at < text.index("cmake ..", at) and "|| die" in text[at:at + 200]
+    # The build mode names every patch: without its word a binary built before
+    # the patch passes as current and `install-openauto.sh` never rebuilds it.
+    mode = re.search(r'^BUILD_MODE="(.*)"$', text, re.M).group(1)
+    words = {"album_art": "ART=", "audio_output": "AUDIO=", "nav_events": "NAV="}
+    patches = {f.stem for f in (REPO / "config" / "scripts" / "openauto-patches").glob("*.py")}
+    assert patches == set(words)
+    assert all(w in mode for w in words.values())
 
 
 # ── parsing ─────────────────────────────────────────────────────────────

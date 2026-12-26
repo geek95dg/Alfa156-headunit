@@ -16,11 +16,17 @@ worked through the kiosk browser — i.e. only while Chromium had keyboard
 focus (after a tap on the screen). Now every node of the Arduino is read,
 each by its own thread.
 
+The board can vanish and come back: after a suspend, a USB glitch or a
+firmware upload the old nodes are dead and new ones appear. A watcher thread
+then looks for them again (every RESCAN_MIN_S, slowing down to RESCAN_MAX_S),
+also when the board was missing at BCM start.
+
 Falls back gracefully if evdev is not available or no device found.
 """
 
+import logging
 import threading
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
 
 from src.core.event_bus import EventBus
 from src.core.logger import get_logger
@@ -38,6 +44,11 @@ except ImportError:
 # Arduino Pro Micro identifies with these USB IDs
 ARDUINO_VENDOR_IDS = [0x2341, 0x1B4F, 0x2A03]  # Arduino, SparkFun, Arduino.org
 ARDUINO_DEVICE_NAME_PATTERNS = ["Arduino", "Pro Micro", "Leonardo", "ATmega32U4"]
+
+
+#: Looking for a lost board (s): first pause, longest pause.
+RESCAN_MIN_S = 2.0
+RESCAN_MAX_S = 30.0
 
 
 def _is_arduino(dev: Any) -> str:
@@ -61,14 +72,15 @@ def _has_keys(dev: Any) -> bool:
     return ecodes.EV_KEY in caps if isinstance(caps, dict) else True
 
 
-def find_arduino_devices() -> list[Any]:
+def find_arduino_devices(skip: Iterable[str] = (), quiet: bool = False) -> list[Any]:
     """All evdev nodes of the Arduino (keyboard, consumer control, …),
-    sorted by path so the log reads the same on every boot."""
+    sorted by path so the log reads the same on every boot. ``skip``: paths
+    already being read; ``quiet``: a repeated scan, "none found" only as debug."""
     if not _EVDEV_AVAILABLE:
         return []
     found: list[Any] = []
     try:
-        for path in sorted(evdev.list_devices()):
+        for path in sorted(set(evdev.list_devices()) - set(skip)):
             try:
                 dev = evdev.InputDevice(path)
             except Exception as e:
@@ -85,7 +97,7 @@ def find_arduino_devices() -> list[Any]:
                 except Exception:
                     pass
         if not found:
-            log.info("No Arduino HID device found")
+            log.log(logging.DEBUG if quiet else logging.INFO, "No Arduino HID device found")
     except Exception as e:
         log.warning("Error scanning input devices: %s", e)
     return found
@@ -115,7 +127,10 @@ class ArduinoHidListener:
         self._event_bus = event_bus
         self._devices: list[Any] = find_arduino_devices()
         self._running = False
-        self._threads: list[threading.Thread] = []
+        self._stop_event = threading.Event()
+        #: Reader threads by node path (a dead thread = a lost node).
+        self._threads: dict[str, threading.Thread] = {}
+        self._watcher: Optional[threading.Thread] = None
 
     @property
     def available(self) -> bool:
@@ -126,7 +141,7 @@ class ArduinoHidListener:
         """At least one node is open AND its reader thread still runs (a
         device lost mid-drive ends its thread; ``available`` stays True)."""
         return bool(self._running and self.available
-                    and any(t.is_alive() for t in self._threads))
+                    and any(t.is_alive() for t in list(self._threads.values())))
 
     @property
     def device_name(self) -> str:
@@ -140,13 +155,15 @@ class ArduinoHidListener:
             return
 
         self._running = True
+        self._stop_event.clear()
 
+        for dev in self._devices:
+            self._read(dev)
+        if _EVDEV_AVAILABLE:
+            self._watcher = threading.Thread(target=self._watch_loop,
+                                             name="arduino-hid-watch", daemon=True)
+            self._watcher.start()
         if self.available:
-            for dev in self._devices:
-                t = threading.Thread(target=self._listen_loop, args=(dev,),
-                                     name="arduino-hid", daemon=True)
-                t.start()
-                self._threads.append(t)
             log.info("Arduino HID listener started: %s", self.device_name)
         else:
             log.info("Arduino HID: no device (use keyboard fallback)")
@@ -154,9 +171,59 @@ class ArduinoHidListener:
     def stop(self) -> None:
         """Stop listening."""
         self._running = False
-        for t in self._threads:
+        self._stop_event.set()
+        if self._watcher is not None:
+            self._watcher.join(timeout=2.0)
+            self._watcher = None
+        for t in self._threads.values():
             t.join(timeout=2.0)
-        self._threads = []
+        self._threads = {}
+
+    def _read(self, dev: Any) -> None:
+        """Start the reader thread of one node."""
+        t = threading.Thread(target=self._listen_loop, args=(dev,),
+                             name="arduino-hid", daemon=True)
+        self._threads[dev.path] = t
+        t.start()
+
+    def _watch_loop(self) -> None:
+        """Reopen the board after it was lost (or plugged in late)."""
+        delay = RESCAN_MIN_S
+        settled = bool(self._threads)
+        while not self._stop_event.wait(delay):
+            if settled and all(t.is_alive() for t in self._threads.values()):
+                delay = RESCAN_MIN_S
+                continue
+            try:
+                found = self.rescan()
+            except Exception:
+                log.exception("Arduino HID rescan failed")
+                found = False
+            # The board's nodes do not appear all at once: after a find look
+            # once more, and rest only when a scan brings nothing new.
+            settled = bool(self._threads) and not found
+            delay = RESCAN_MIN_S if self._threads else min(delay * 2, RESCAN_MAX_S)
+
+    def rescan(self) -> bool:
+        """Drop dead nodes and open new ones. True = something was opened."""
+        alive = {p for p, t in self._threads.items() if t.is_alive()}
+        kept = []
+        for dev in self._devices:
+            if dev.path in alive:
+                kept.append(dev)
+                continue
+            try:
+                dev.close()
+            except Exception:
+                pass
+        fresh = find_arduino_devices(skip=alive, quiet=True)
+        self._threads = {p: t for p, t in self._threads.items() if p in alive}
+        self._devices = kept + fresh
+        for dev in fresh:
+            self._read(dev)
+        if fresh:
+            log.info("Arduino HID listening again: %s", self.device_name)
+        return bool(fresh)
 
     def _listen_loop(self, device: Any) -> None:
         """Read key presses from one input node."""

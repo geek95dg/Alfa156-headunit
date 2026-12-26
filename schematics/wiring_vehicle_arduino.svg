@@ -173,7 +173,7 @@
   <!-- Nano 1 -->
   <rect class="modA" x="830" y="346" width="380" height="248"/>
   <text class="mt" x="1020" y="368">Nano #1 — wyjścia (output controller)</text>
-  <text class="ms" x="1020" y="386">domena A — zasilany zawsze · 9600 baud · /dev/ttyUSB0</text>
+  <text class="ms" x="1020" y="386">domena A — zasilany zawsze · 9600 baud · /dev/ttyBCM_NANO</text>
   <text class="tl" x="846" y="410">D2 ← RXB6 433 MHz DATA</text>
   <text class="tl" x="846" y="428">D3 → HM-10 RXD · D4 ← HM-10 TXD</text>
   <text class="tl" x="846" y="446">D5 → przekaźnik bagażnika (impuls 200 ms)</text>
@@ -188,7 +188,7 @@
   <!-- Nano 2 -->
   <rect class="modA" x="830" y="610" width="380" height="264"/>
   <text class="mt" x="1020" y="632">Nano #2 — sensor hub</text>
-  <text class="ms" x="1020" y="650">domena A · 115200 baud · /dev/ttyUSB1</text>
+  <text class="ms" x="1020" y="650">domena A · 115200 baud · /dev/ttyBCM_SENSOR</text>
   <text class="tl" x="846" y="674">D2–D5 ← drzwi FL, FR, RL, RR</text>
   <text class="tl" x="846" y="692">D6 ← maska · D7 ← klapa bagażnika</text>
   <text class="tl" x="846" y="710">D8 ← hamulec ręczny (LOW = zaciągnięty)</text>

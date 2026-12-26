@@ -58,6 +58,60 @@ def test_listener_reports_every_node(fake_evdev):
     assert "Consumer Control" in listener.device_name and "Keyboard" in listener.device_name
 
 
+def test_lost_board_is_reopened(fake_evdev, monkeypatch):
+    """After a suspend / USB glitch the nodes come back: keys must too."""
+    import queue
+    import time
+
+    def readable(dev):
+        dev.q = queue.Queue()
+
+        def read_loop():
+            while True:
+                ev = dev.q.get()
+                if ev is None:
+                    raise OSError("No such device")
+                yield ev
+        dev.read_loop = read_loop
+        return dev
+
+    def until(cond):
+        end = time.monotonic() + 5
+        while not cond() and time.monotonic() < end:
+            time.sleep(0.01)
+        assert cond()
+
+    key = SimpleNamespace(type=1, code=163, value=1)
+    fake_evdev.pop("/dev/input/event3")
+    fake_evdev.pop("/dev/input/event6")
+    old = [readable(d) for d in fake_evdev.values()]
+    monkeypatch.setattr(arduino_hid, "RESCAN_MIN_S", 0.02)
+    bus, seen = EventBus(), []
+    bus.subscribe("input.raw_keycode", lambda t, v, ts: seen.append(v))
+    listener = arduino_hid.ArduinoHidListener(bus)
+    listener.start()
+    try:
+        assert listener.listening
+        fake_evdev.clear()
+        for d in old:
+            d.q.put(None)
+        until(lambda: not listener.listening and all(d.closed for d in old))
+        # Back, one node after the other, on the SAME path as before.
+        kbd = readable(_FakeDev("/dev/input/event5", "Arduino Leonardo Keyboard"))
+        fake_evdev[kbd.path] = kbd
+        until(lambda: listener.listening)
+        media = readable(_FakeDev("/dev/input/event9", "Arduino Leonardo Consumer Control"))
+        media.q.put(key)
+        fake_evdev[media.path] = media
+        until(lambda: seen == [163])
+        assert len(listener._threads) == 2
+    finally:
+        listener._running = False
+        for d in list(fake_evdev.values()):
+            d.q.put(None)
+        listener.stop()
+
+
 class _Clock:
     def __init__(self):
         self.t = 100.0

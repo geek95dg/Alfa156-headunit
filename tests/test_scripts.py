@@ -1038,8 +1038,8 @@ class TestInstallOpenautoUsbPatch:
         assert "--force" in header and "BCM_AA_USB=1" in header
 
     def test_mode_is_recorded_and_checked_without_force(self):
-        # The mode names every BCM patch (USB off/on + album art + audio).
-        assert 'BUILD_MODE="BCM_AA_USB=$BCM_AA_USB ART=1 AUDIO=2"' in self.text
+        # The mode names every BCM patch (USB off/on + album art + audio + navigation).
+        assert 'BUILD_MODE="BCM_AA_USB=$BCM_AA_USB ART=1 AUDIO=2 NAV=1"' in self.text
         assert 'echo "$BUILD_MODE" > "$MODE_FILE"' in self.text
         early = self.text[self.text.index('if [[ -x "$BIN" && $FORCE -eq 0 ]]'):]
         early = early[:early.index("exit 0")]

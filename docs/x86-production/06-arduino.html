@@ -482,6 +482,13 @@
             <code>{"cmd":"set_ble_rssi","threshold":-75}</code>.
           </p>
 
+          <p>
+            Lowering a window also needs the tag (seen in the last 10&nbsp;s),
+            because the remote's fixed code can be recorded and replayed.
+            The tag itself is only a MAC address and can be cloned: see
+            <code>docs/ARDUINO_SETUP_GUIDE.md</code> &sect; 6.8.
+          </p>
+
           <div class="box box-info">
             <div class="box-title">Why D9/D10 are the backlight outputs</div>
             <p>
@@ -548,7 +555,12 @@
                 <tr>
                   <td>Set BLE threshold</td>
                   <td><code>{"cmd":"set_ble_rssi","threshold":-75}</code></td>
-                  <td>Trunk-arm RSSI threshold in dBm. Default &minus;80.</td>
+                  <td>RSSI threshold in dBm, &minus;120 to &minus;20. Default &minus;80. Used for the trunk and for lowering windows.</td>
+                </tr>
+                <tr>
+                  <td>Protection switches</td>
+                  <td><code>{"cmd":"set_policy","window_down_needs_tag":true,"trunk_ble":true}</code></td>
+                  <td>Both on by default. Limits of the protection: <code>docs/ARDUINO_SETUP_GUIDE.md</code> &sect; 6.8.</td>
                 </tr>
                 <tr>
                   <td>Factory reset</td>
