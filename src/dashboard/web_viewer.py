@@ -58,6 +58,7 @@ from src.trip import trip_history as _trip_history
 from src.trip import place_names as _place_names
 from src.vehicle import coolant_gauge as _coolant_gauge
 from src.vehicle import fuel_sender as _fuel_sender
+from src.vehicle import seat_climate as _seat_climate
 from src.network._proc import clean_error
 from src.audio import voice_announce as _voice
 from src.audio import tts as _tts
@@ -67,6 +68,7 @@ from src.dashboard import web_pilot as _web_pilot
 from src.dashboard import web_music as _web_music
 from src.dashboard import screen_order as _screen_order
 from src.core import display_profile as _display_profile
+from src.core import seat_bars as _seat_bars
 from src.core import knob_panel as _knob_panel
 
 log = get_logger("web_viewer")
@@ -74,6 +76,10 @@ log = get_logger("web_viewer")
 # Identifies this BCM process to the kiosk (see _get_dashboard_data):
 # PID + start time in ms, so a restart that reuses a PID still differs.
 SERVER_INSTANCE = f"{os.getpid()}-{int(time.time() * 1000)}"
+
+#: Restarts BCM and the X session (POST /api/kiosk/restart).
+_KIOSK_RESTART_SCRIPT = os.path.abspath(os.path.join(
+    os.path.dirname(__file__), "..", "..", "config", "scripts", "bcm-kiosk-restart.sh"))
 
 # Optional imports — Flask/gevent not required on OPi if using Pygame only
 try:
@@ -2245,6 +2251,32 @@ def _display_dim_summary(value: Any) -> Optional[dict]:
     return {"level": round(float(level), 3), "brightness_pct": pct}
 
 
+def _seats_summary(value: Any) -> Optional[dict]:
+    """``vehicle.seats`` (src/vehicle/seat_climate.py) for the seat bars
+    (components/seat_bars.js), whitelisted field by field. Malformed or
+    never published (module not running) = None."""
+    if not isinstance(value, dict) or value.get("status") not in _seat_climate.STATUSES:
+        return None
+    out: dict = {"status": value["status"]}
+    for name in _seat_climate.SEATS:
+        seat = value.get(name)
+        if not isinstance(seat, dict):
+            return None
+
+        def number(key: str, low: int, high: int) -> Optional[int]:
+            v = seat.get(key)
+            return v if isinstance(v, int) and not isinstance(v, bool) and low <= v <= high else None
+
+        fault = seat.get("fault")
+        out[name] = {
+            **{kind: number(kind, 0, _seat_climate.MAX_LEVEL) or 0 for kind in _seat_climate.KINDS},
+            "temp": number("temp", -50, 150),
+            "heat_left_min": number("heat_left_min", 0, 60),
+            "fault": fault if fault in _seat_climate.FAULTS else "",
+        }
+    return out
+
+
 def _call112_summary(value: Any) -> Optional[dict]:
     """``crash.call112_state`` → the 112 part of the crash window.
 
@@ -3431,6 +3463,11 @@ class WebViewer:
             # (app.js → components/wake_banner.js) and the Settings row.
             # None = module not running (no banner, no row — production).
             "remote_session": _remote_session_summary(_val(_remote_session.TOPIC_STATE)),
+            # Seat heating / ventilation (src/vehicle/seat_climate.py): the
+            # bars at the screen's edges (components/seat_bars.js).
+            "seat_bars": _seat_bars.layout(
+                self._config, running=_seat_climate.get_seat_climate() is not None),
+            "seats": _seats_summary(_val(_seat_climate.TOPIC_STATE)),
             # Phone battery / signal / operator for the top bar
             # (src/multimedia/phone_status.py). Re-sanitised here: values come
             # from the phone; None = module not running (no cluster drawn).
@@ -4161,6 +4198,8 @@ class WebViewer:
                                 mimetype="text/plain")
             page = _ui_scale.inject_into_html(
                 page, _ui_scale.ui_scale_from_config(viewer._config))
+            page = _seat_bars.inject_into_html(page, _seat_bars.layout(
+                viewer._config, running=_seat_climate.get_seat_climate() is not None))
             resp = Response(page, mimetype="text/html")
             resp.headers["Cache-Control"] = "no-cache"
             return resp
@@ -5270,47 +5309,31 @@ class WebViewer:
 
         @app.route("/api/kiosk/restart", methods=["POST"])
         def api_kiosk_restart():
-            """Restart the kiosk UI and display processes.
+            """Restart BCM (with Android Auto, EQ, Wi-Fi AP) and the kiosk.
 
-            On baremetal (systemd): restarts bcm-kiosk or kills chromium so xinitrc
-            respawns it fresh, and notifies the UI.
+            The work is done by config/scripts/bcm-kiosk-restart.sh in its
+            own transient unit, so it outlives this process.
             """
-            log.info("Kiosk restart requested via API")
-            data = request.get_json(silent=True) or {}
-            scope = data.get("scope", "kiosk")
+            # The only place BCM restarts itself — say so and why.
+            log.warning("Restart BCM: requested from the UI (/api/kiosk/restart)")
 
             def _perform_restart():
-                time.sleep(0.5)
-                # 1. Try systemd service restart for bcm-kiosk if active
-                try:
-                    rc = subprocess.run(
-                        ["systemctl", "is-active", "--quiet", "bcm-kiosk.service"],
-                        timeout=3
-                    ).returncode
-                    if rc == 0:
-                        subprocess.run(["systemctl", "restart", "bcm-kiosk.service"], timeout=5)
-                        log.info("Restarted bcm-kiosk.service via systemctl")
-                        return
-                except Exception as e:
-                    log.debug("systemctl bcm-kiosk check failed: %s", e)
-
-                # 2. On x86 setup where bcm-kiosk is masked and Chromium runs via xinitrc:
-                # Killing chromium causes xinitrc to finish wait and relaunch clean Chromium.
-                try:
-                    subprocess.run(["pkill", "-f", "chromium"], timeout=3)
-                    log.info("Sent pkill to chromium processes for kiosk relaunch")
-                except Exception as e:
-                    log.debug("pkill chromium failed: %s", e)
-
-                # 3. If scope is 'system' or 'bcm', also restart bcm-headunit service
-                if scope in ("system", "all", "bcm"):
-                    # The only place BCM restarts itself — say so and why.
-                    log.warning("Restart BCM: requested from the UI "
-                                "(/api/kiosk/restart, scope=%s)", scope)
+                time.sleep(0.5)     # let the HTTP response out first
+                commands = [
+                    ["systemd-run", "--collect", "--quiet",
+                     "--unit=bcm-kiosk-restart", "/bin/bash", _KIOSK_RESTART_SCRIPT],
+                    # Without the helper: at least BCM; the page reloads itself.
+                    ["systemctl", "restart", "--no-block", "bcm-headunit.service"],
+                ]
+                for cmd in commands:
                     try:
-                        subprocess.run(["systemctl", "restart", "bcm-headunit.service"], timeout=5)
-                    except Exception as e:
-                        log.debug("systemctl bcm-headunit restart failed: %s", e)
+                        res = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+                        if res.returncode == 0:
+                            return
+                        log.warning("Kiosk restart: %s failed: %s", cmd[0],
+                                    (res.stderr or "").strip()[:300])
+                    except (OSError, subprocess.SubprocessError) as e:
+                        log.warning("Kiosk restart: %s failed: %s", cmd[0], e)
 
             threading.Thread(target=_perform_restart, daemon=True, name="kiosk-restart-worker").start()
             return jsonify({"ok": True, "message": "kiosk restarting"})
@@ -6106,6 +6129,25 @@ class WebViewer:
         def _crash_accepted(key: str, now: float) -> None:
             with viewer._crash_lock:
                 viewer._crash_last[key] = now
+
+        @app.route("/api/seats", methods=["POST"])
+        def api_seats():
+            """One tap in the seat balloon: ``{"seat": "left"|"right",
+            "levels": {"heat"|"back"|"cushion": 0..3}}``. Only from the head
+            unit's own screen: a phone must not switch a heater on."""
+            refused = _crash_kiosk_only("controlling the seats")
+            if refused is not None:
+                return refused
+            data, err = _crash_body()
+            if err is not None:
+                return err
+            seats = _seat_climate.get_seat_climate()
+            if seats is None:
+                return jsonify({"ok": False, "error": "not_running"}), 409
+            result = seats.set_levels(data.get("seat"), data.get("levels"))
+            if result["ok"]:
+                return jsonify(result)
+            return jsonify(result), 400 if result["error"] == "bad_request" else 409
 
         def _crash_command(action: str):
             refused = _crash_kiosk_only("controlling the crash SMS")

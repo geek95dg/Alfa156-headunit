@@ -71,17 +71,17 @@ przed przymiarką (pomarańczowe na obrazku):
 - [x] **03B_rama_prawa** · 7 h · 115 g · warstwa 0,25, 4 obrysy / 20 %, brim 7 mm, podpory od stołu<br>
   <img src="03B_rama_prawa.png" width="600" alt="03B_rama_prawa">
 
-- [ ] **03C_listwa_gorna** · 40 min · 8 g · 6 obrysów / 30 %, brim 1 mm<br>
+- [z] **03C_listwa_gorna** · 40 min · 8 g · 6 obrysów / 30 %, brim 1 mm<br>
   <img src="03C_listwa_gorna.png" width="600" alt="03C_listwa_gorna">
 
 ## Tulejki (04)
 
-- [ ] **04_tulejka** · 20 min · 2 g · **4 szt. w jednym pliku**, 6 obrysów / 100 %, brim 3 mm<br>
+- [x] **04_tulejka** · 20 min · 2 g · **4 szt. w jednym pliku**, 6 obrysów / 100 %, brim 3 mm<br>
   <img src="04_tulejka.png" width="600" alt="04_tulejka">
 
 ## Pokrywa (05)
 
-- [ ] **05A_pokrywa_lewa** · 5 h 40 min · 70 g · 6 obrysów / 30 %, brim 4 mm + krążki<br>
+- [x] **05A_pokrywa_lewa** · 5 h 40 min · 70 g · 6 obrysów / 30 %, brim 4 mm + krążki<br>
   <img src="05A_pokrywa_lewa.png" width="600" alt="05A_pokrywa_lewa">
 
 - [ ] **05B_pokrywa_srodek** · 5 h 50 min · 75 g · 6 obrysów / 30 %, brim 4 mm + krążki<br>
@@ -97,7 +97,7 @@ przed przymiarką (pomarańczowe na obrazku):
 
 ## Zaślepka gniazda USB-C (08, tylko do okleiny)
 
-Zasłania z przodu otwór pod wtyk ładowania panelu. Po co i jak: [FORNIR.md](../../FORNIR.md).
+Wklejana na stałe zakrywa otwór pod wtyk ładowania, a lico oklejasz jednym kawałkiem. Po co i jak: [FORNIR.md](../../FORNIR.md).
 
 - [ ] **08_zaslepka_usb** · 10 min · 1,5 g · 6 obrysów / 100 %, brim 3 mm<br>
   <img src="08_zaslepka_usb.png" width="600" alt="08_zaslepka_usb">

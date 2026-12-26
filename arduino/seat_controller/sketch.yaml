@@ -1,0 +1,10 @@
+# arduino-cli build profile — kompilacja: make -C arduino seat_controller
+# Bez dodatkowych bibliotek. Klon z ATmega328PB: patrz uwaga w
+# arduino/sensor_hub/sketch.yaml (wgrywanie przez MiniCore).
+profiles:
+  default:
+    fqbn: arduino:avr:nano    # nowy bootloader; stary: arduino:avr:nano:cpu=atmega328old
+    platforms:
+      - platform: arduino:avr (1.8.6)
+
+default_profile: default

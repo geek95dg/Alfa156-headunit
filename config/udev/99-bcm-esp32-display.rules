@@ -23,8 +23,6 @@
 # UART (CH343/CP2102) i ma inny VID:PID — ta reguła go nie złapie i nie
 # powinna. Protokół chodzi po natywnym USB.
 #
-# Reguła K-Line (CP2102 -> /dev/ttyUSB_kline) jest opisana w
-# docs/KLINE_SNIFFING.md §5.4 i nie jest tu powielana, żeby nie robić
-# drugiego źródła prawdy.
+# Port adaptera K-Line ma osobną regułę: config/udev/99-bcm-kline.rules.
 
 SUBSYSTEM=="tty", ATTRS{idVendor}=="303a", ATTRS{idProduct}=="1001", SYMLINK+="ttyACM_display", GROUP="dialout", MODE="0660"

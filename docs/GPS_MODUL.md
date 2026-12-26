@@ -13,8 +13,8 @@ dla innych modułów.
 
 ## 1. Co jest potrzebne
 
-- Przejściówka USB-UART z logiką **3,3 V**, najlepiej **FT232RL**. Można użyć
-  CP2102 albo CH340, ale w tym projekcie CP2102 obsługuje K-Line, a CH340 siedzi
+- Przejściówka USB-UART z logiką **3,3 V**, najlepiej **CP2102**: do GPS
+  wystarcza, a do K-Line się nie nadaje. FT232RL zostaw dla K-Line, a CH340 siedzi
   w obu Arduino Nano, więc łatwiej o pomyłkę portu (§5).
 - Zamiast przejściówki może być wolne Arduino Uno albo Nano, a w ostateczności
   Pro Micro (§3.1).
@@ -146,9 +146,9 @@ pokazać „port szeregowy” i „jest pozycja”.
 - Nazwa `by-path` oznacza **gniazdo USB**: po przełożeniu wtyczki do innego
   gniazda trzeba ją odczytać ponownie. Nie wpisuj `/dev/ttyUSB0`, bo numer
   zmienia się między restartami.
-- Przejściówka **CP2102** ma ten sam VID:PID co adapter K-Line, więc reguła
-  `ttyUSB_kline` (`KLINE_SNIFFING.md` §5.4) może wskazać GPS. Mając oba,
-  dopisz do reguły K-Line `ENV{ID_PATH}` albo weź FT232.
+- Reguła K-Line (`config/udev/99-bcm-kline.rules`) łapie każdy FT232RL. Jeśli
+  GPS też jest na FT232RL, dopisz do niej `ATTRS{serial}` kabla K-Line. Z GPS
+  na CP2102 nie ma konfliktu.
 
 ## 6. Montaż
 

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from build123d import Axis, extrude
+from build123d import Axis, Rot, extrude
 
 import build as B
 import fornir as F
@@ -77,20 +77,31 @@ def main() -> None:
          (-0.95, 0.55, -0.45), 2.6)
 
     # okleina: płytki 0,6 mm na płaskich polach ramy, numery jak w tabeli w FORNIR.md
-    frame, plug, t = P.build_frame_whole(p.with_(split_frame=True), tab=False), F.build_plug_cover(p), 0.6
-    wood, wood2 = (0.80, 0.55, 0.30), (0.95, 0.72, 0.42)
+    frame, t = P.build_frame_whole(p, tab=False), 0.6
+    wood = (0.80, 0.55, 0.30)
     top = F._biggest(frame, Axis.Z, last=True).bounding_box()
     strip = P.box(top.min.X, top.max.X, top.min.Y, p.cover_back_y + p.top_tab_d, p.frame_h, p.frame_h + t)
     for x in p.top_screw_xs:
         strip = strip - P.cyl_z(x, p.top_screw_y, F.SCREW_HOLE_D, p.frame_h - 1, p.frame_h + 1)
     ms = [mesh(frame, (0.16, 0.17, 0.19), None), mesh(P.build_tab_strip(p), (0.16, 0.17, 0.19), None),
-          mesh(plug, (0.16, 0.17, 0.19), None),
-          mesh(extrude(F._biggest(frame, Axis.Y, last=False), t), wood, "1"),
+          mesh(P.Pos(-p.frame_w / 2 + p.front_chamfer, p.frame_y0, p.front_chamfer) * Rot(90, 0, 0) * extrude(F.veneer_pieces(p)["lico"][2], t), wood, "1"),
           mesh(strip, wood, "2"),
-          mesh(extrude(F._biggest(frame, Axis.X, last=False), t), wood, "3"),
-          mesh(extrude(F._biggest(plug, Axis.Y, last=False), t), wood2, "5")]
-    save(ms, "5_fornir.png", "Kawałki forniru: 1 lico, 2 góra, 3 bok lewy (4 = bok prawy, niewidoczny), 5 zaślepka USB-C",
+          mesh(extrude(F._biggest(frame, Axis.X, last=False), t), wood, "3")]
+    save(ms, "5_fornir.png", "Kawałki forniru: 1 lico, 2 góra, 3 bok lewy (4 = bok prawy, niewidoczny)",
          (0.6, 1.3, -0.6), 5)
+
+    # do czego są otwory na górze ramy: przekrój przez środkową śrubę M3
+    cx, y, z = 0.0, p.top_screw_y, p.frame_h
+    screw = P.cyl_z(cx, y, 5.7, z, z + 1.65) + P.cyl_z(cx, y, 2.9, z - 8, z + 0.01)
+    near = P.box(cx, 1000, -1000, 1000, p.frame_h - 45, 1000)
+    ms = [mesh(s & near, c, t) for s, c, t in (
+        (P.build_frame_whole(p, tab=False), (0.45, 0.47, 0.52), "03A/03B rama"),
+        (P.build_tab_strip(p), FIVE[2], "03C"),
+        (P.build_cover(p), FIVE[3], "05 pokrywa"),
+        (screw, (0.85, 0.15, 0.12), "śruba M3"),
+        (B.mock_screen(p), (0.12, 0.14, 0.18), "ekran"))]
+    save(ms, "6_otwory_gora.png", "Otwory na górze ramy: śruba M3 z góry łączy ramę z pokrywą (przekrój, kierowca z prawej)",
+         (1, 0, 0), 16)
 
 
 if __name__ == "__main__":

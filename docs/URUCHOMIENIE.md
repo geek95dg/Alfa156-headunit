@@ -292,7 +292,7 @@ obd:
   fast_init: false
 serial:
   kline:
-    port_x86: /dev/ttyUSB_kline    # CP2102/VIAKEN KKL + reguła udev
+    port_x86: /dev/ttyUSB_kline    # kabel KKL + config/udev/99-bcm-kline.rules
 ```
 
 Poznanie kodów PID (obroty, temperatury…) i pełna instrukcja podsłuchu:

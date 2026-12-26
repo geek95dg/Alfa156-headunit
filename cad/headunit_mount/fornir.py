@@ -1,5 +1,8 @@
 """Okleina z forniru: zaślepka 08 otworu na wtyk USB-C + szablony do wycięcia 1:1.
 
+Lico jest w JEDNYM kawałku: zaślepkę wkleja się na stałe i okleja razem z ramą, a wtyk
+ładowania wpina się od dołu, przez otwór wycięty w spodzie ramy (szablon na 3. stronie PDF).
+
 Użycie (z katalogu cad/headunit_mount, w venv z requirements.txt):
     python fornir.py        # -> out/fornir/
 
@@ -34,10 +37,11 @@ OUT = HERE / "out" / "fornir"
 ZASLEPKA = "08_zaslepka_usb"
 
 PLUG_D = 6.0          # głębokość zaślepki (wtyk kątowy zaczyna się 8 mm za licem ramy)
-PLUG_LIP = 1.6        # przednia ścianka na pełną wysokość, zasłania taśmę
+PLUG_LIP = 1.6        # przednia ścianka na pełną wysokość, za nią zapas na klej
 PLUG_CLR = 0.2        # luz do ścianek wycięcia i do spodu panelu
-TAPE_GAP = 1.0        # miejsce pod spodem na taśmę dwustronną piankową 1 mm
+GLUE_GAP = 1.0        # cofnięcie spodu za przednią ścianką: miejsce na klej
 TIP_MIN = 1.2         # ostry czubek przy pokrętle ścięty tak, żeby dał się wydrukować
+PORT_TOL = 2.0        # otwór w spodzie ramy szerszy od wtyku o tyle z każdej strony
 SCREW_HOLE_D = 7.0    # otwór w fornirze na łeb wkrętu M3: łeb opiera się na plastiku, nie na drewnie
 
 
@@ -48,7 +52,7 @@ def build_plug_cover(p: Params = DEFAULT) -> Part:
     """Zaślepka w pozycji złożenia: wypełnia wycięcie pod panelem od lica ramy w głąb.
 
     Od strony pokrętła powtarza obrys gniazda na wybrzuszenie panelu (z tym samym luzem),
-    więc z przodu zostaje równa szczelina jak po lewej stronie. Wtyk i kabel zostają za nią."""
+    więc z przodu zostaje równa szczelina jak po lewej stronie. Wtyk i kabel są za nią."""
     k = P.usb_layouts(p)["sockets"][0]
     (a0, a1), s = k["slot"], 1 if k["x"] >= 0 else -1
     y0, y1, z0 = p.frame_y0, p.frame_y0 + PLUG_D, k["z0"]
@@ -58,12 +62,21 @@ def build_plug_cover(p: Params = DEFAULT) -> Part:
     body = P.box(a0 + PLUG_CLR, a1 - PLUG_CLR, y0, y1, z0 + PLUG_CLR / 2, p.bar_z0 - PLUG_CLR)
     if p.bulge_drop > 0:
         body = body - P.bulge_solid(p, y0 - 1, y1 + 1, p.bulge_clr)
-    # spód cofnięty za przednią ścianką: miejsce na taśmę
-    body = body - P.box(a0 - 1, a1 + 1, y0 + PLUG_LIP, y1 + 1, z0 - 1, z0 + TAPE_GAP)
+    # spód cofnięty za przednią ścianką: miejsce na klej
+    body = body - P.box(a0 - 1, a1 + 1, y0 + PLUG_LIP, y1 + 1, z0 - 1, z0 + GLUE_GAP)
     bb = body.bounding_box()
     tip = bb.min.X if s > 0 else bb.max.X
     body = body - P.box(*sorted((tip - s, tip + s * TIP_MIN)), y0 - 1, y1 + 1, z0 - 1, p.bar_z0 + 1)
     return P._single(body)
+
+
+def port_hole(p: Params = DEFAULT) -> tuple[float, float, float, float]:
+    """(x0, x1, y0, y1) otworu w spodzie ramy 03B pod gniazdem USB-C panelu.
+
+    Przy zaklejonym licu panel wsuwa się od przodu BEZ wtyku, a wtyk wchodzi tędy od dołu.
+    Z tyłu otwór sięga do pokrywy, żeby kabel mógł się zgiąć."""
+    x, w = P.usb_layouts(p)["sockets"][0]["x"], p.usb_plug_w / 2 + PORT_TOL
+    return x - w, x + w, p.bar_front_y + p.usb_c_y - p.usb_plug_l / 2 - 1.5, p.cover_in_y
 
 
 # ----------------------------------------------------------------------
@@ -86,9 +99,13 @@ def _biggest(part: Part, axis: Axis, last: bool) -> Face:
 def veneer_pieces(p: Params = DEFAULT) -> dict[str, tuple[int, str, Face]]:
     """nazwa -> (sztuk, opis, płaski kształt). Widok zawsze od strony, którą widać."""
     frame = P.build_frame_whole(p, tab=False)            # 03A + 03B sklejone, bez listwy
-    front = _biggest(frame, Axis.Y, last=False)
+    # lico razem z zaślepką: wycięcie na wtyk wypełnione, zostaje samo gniazdo na wybrzuszenie
+    k = P.usb_layouts(p)["sockets"][0]
+    fill = P.box(*k["slot"], p.frame_y0, p.frame_y0 + PLUG_D, k["z0"] - 0.5, p.bar_z0)
+    if p.bulge_drop > 0:
+        fill = fill - P.bulge_solid(p, p.frame_y0 - 1, p.frame_y0 + PLUG_D + 1, p.bulge_clr)
+    front = _biggest((frame + fill).clean(), Axis.Y, last=False)
     side = _biggest(frame, Axis.X, last=False)
-    cover = _biggest(build_plug_cover(p), Axis.Y, last=False)
     # góra: jeden pasek przez ramę i wklejoną listwę 03C, z otworami na 3 wkręty M3
     top = _biggest(frame, Axis.Z, last=True).bounding_box()
     y0, y1 = top.min.Y, p.cover_back_y + p.top_tab_d
@@ -98,8 +115,7 @@ def veneer_pieces(p: Params = DEFAULT) -> dict[str, tuple[int, str, Face]]:
     top_face = _biggest(strip, Axis.Z, last=True)
     to_front = Rot(-90, 0, 0)                            # X, Z złożenia -> X, Y arkusza
     return {
-        "lico": (1, "lico ramy 03A + 03B", _flat(front, to_front)),
-        "zaslepka": (1, "lico zaślepki 08", _flat(cover, to_front)),
+        "lico": (1, "lico ramy 03A + 03B + zaślepka 08", _flat(front, to_front)),
         "gora": (1, "góra ramy + listwa 03C", _flat(top_face, Rot())),
         "bok": (2, "bok ramy (lewy = prawy)", _flat(side, Rot(0, 90, 0))),
     }
@@ -167,15 +183,11 @@ def write_pdf(pieces: dict, path: Path, p: Params = DEFAULT) -> None:
         size = pieces["lico"][2].bounding_box().size
         x, y = (A4[0] - size.X) / 2, 22.0
         draw(ax, pieces["lico"][2], x, y)
-        # zaślepka na swoim miejscu w licu: kawałek z tego samego arkusza zachowuje ciągły rysunek słoja
-        cover = build_plug_cover(p).bounding_box()
-        front = _biggest(P.build_frame_whole(p, tab=False), Axis.Y, last=False).bounding_box()
-        draw(ax, pieces["zaslepka"][2], x + cover.min.X - front.min.X, y + cover.min.Z - front.min.Z, "#c9e3c4")
         ax.text(A4[0] / 2, y + size.Y * 0.62, "LICO (widok z przodu), 1 szt.", ha="center", fontsize=13, weight="bold")
         ax.text(A4[0] / 2, y + size.Y * 0.53,
-                f"{size.X:.1f} × {size.Y:.1f} mm. Arkusz utnij z zapasem 6 mm z każdej strony.\n"
-                "Okna wycinaj DOPIERO PO PRZYKLEJENIU, nożykiem po krawędzi plastiku.\n"
-                "Zielone pole = zaślepka 08: weź je z odpadu po wycięciu okien, słój będzie ciągły.",
+                f"{size.X:.1f} × {size.Y:.1f} mm, jeden kawałek razem z zaślepką 08.\n"
+                "Tnij z zapasem: 3 mm na zewnątrz i 1 mm w oknach.\n"
+                "Zapas zetnij po przyklejeniu, nożykiem po krawędzi plastiku.",
                 ha="center", va="center", fontsize=9)
         grain(ax, A4[0] / 2 - 20, y + size.Y * 0.38)
         ruler(ax, 20, 9)
@@ -195,6 +207,33 @@ def write_pdf(pieces: dict, path: Path, p: Params = DEFAULT) -> None:
             draw(ax, side, x, yy)
             ax.text(x, yy + ss.Y + 3, f"{name}, 1 szt.: {ss.X:.1f} × {ss.Y:.1f} mm", fontsize=10, weight="bold")
             grain(ax, x + ss.X / 2 - 20, yy + 13)
+        ruler(ax, 20, 9)
+        pdf.savefig(fig)
+        plt.close(fig)
+
+        # otwór na wtyk ładowania: prawa połowa spodu ramy, przód u góry strony (patrząc od dołu
+        # i z przodem u góry prawa strona zostaje po prawej)
+        fig, ax = page()
+        x0, x1, y0, y1 = port_hole(p)
+        w2, yf, yb = p.frame_w / 2, p.frame_y0, p.cover_back_y
+        ox, oy = 90.0, 150.0                              # środek ramy / lico na stronie
+
+        def rect(a, b, c, d, **kw):
+            ax.add_patch(plt.Rectangle((ox + a, oy - (d - yf)), b - a, d - c, ec="black", lw=0.6, **kw))
+
+        rect(0, w2, yf, yb, fc="#e4e6ea")
+        rect(x0, x1, y0, y1, fc="#f2a79c")
+        cx = P.usb_layouts(p)["carrier"][-1]
+        ax.add_patch(plt.Circle((ox + cx, oy - (p.carrier_screw_y - yf)), p.carrier_cbore_d / 2, fc="white", ec="black", lw=0.6))
+        ax.text(ox + cx, oy - (yb - yf) - 5, "istniejący otwór wkrętu:\nma się pokryć", fontsize=7, ha="center", va="top")
+        ax.text(ox + w2 / 2, oy + 3, "PRZÓD (lico)", fontsize=9, ha="center")
+        ax.text(ox - 2, oy - 16, "środek ramy", fontsize=7, ha="right")
+        ax.text(ox + (x0 + x1) / 2, oy - (yb - yf) - 5, f"wytnij na wylot\n{x1 - x0:g} × {y1 - y0:g} mm", fontsize=8,
+                ha="center", va="top", color="#b02010")
+        ax.text(A4[0] / 2, 178, "OTWÓR NA WTYK ŁADOWANIA: spód ramy 03B, prawa połowa, widok od dołu", ha="center",
+                fontsize=12, weight="bold")
+        ax.text(A4[0] / 2, 88, f"Przyłóż prawym bokiem i przodem do krawędzi ramy.\nBez szablonu: od lica {y0 - yf:g} do {y1 - yf:g} mm, "
+                f"od prawego boku {w2 - x1:.1f} do {w2 - x0:.1f} mm.", ha="center", fontsize=9)
         ruler(ax, 20, 9)
         pdf.savefig(fig)
         plt.close(fig)

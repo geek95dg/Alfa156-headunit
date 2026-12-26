@@ -387,12 +387,52 @@ def parse_dotenv(text: str) -> dict[str, str]:
     return result
 
 
+def _join_repeated_blocks(node: Any, joined: list[str], prefix: str = "") -> None:
+    """Join blocks written twice under the same key of a composed YAML node.
+
+    Plain YAML keeps only the last one, so pasting ``modules: {...}`` at the
+    end of local.yaml silently dropped every module toggle saved above it.
+    Repeated single values keep the YAML rule: the last one wins."""
+    if not isinstance(node, yaml.MappingNode):
+        return
+    blocks: dict[str, yaml.MappingNode] = {}
+    pairs = []
+    for key, value in node.value:
+        name = key.value if isinstance(key, yaml.ScalarNode) else None
+        if name is not None and isinstance(value, yaml.MappingNode):
+            first = blocks.get(name)
+            if first is not None and first is not value:
+                first.value.extend(value.value)
+                joined.append(prefix + name)
+                continue
+            blocks[name] = value
+        pairs.append((key, value))
+    node.value = pairs
+    for name, block in blocks.items():
+        _join_repeated_blocks(block, joined, f"{prefix}{name}.")
+
+
+def _load_overlay_yaml(text: str) -> tuple[Any, list[str]]:
+    """``yaml.safe_load`` that joins repeated blocks → (data, their keys)."""
+    loader = yaml.SafeLoader(text)
+    try:
+        node = loader.get_single_node()
+        if node is None:
+            return None, []
+        joined: list[str] = []
+        _join_repeated_blocks(node, joined)
+        return loader.construct_document(node), joined
+    finally:
+        loader.dispose()
+
+
 def _read_overlay_file(path: Path) -> tuple[str, Optional[dict], str, bytes]:
     """Read and validate an overlay file.
 
     Returns ``(status, data, reason, raw)`` where status is ``"ok"``,
     ``"broken"`` (empty, not YAML, not a mapping, not UTF-8) or
-    ``"unreadable"`` (I/O error — the content itself may be fine).
+    ``"unreadable"`` (I/O error — the content itself may be fine). With
+    ``"ok"`` a non-empty reason is a remark: blocks written twice, joined.
 
     "Empty" means what a power cut or truncation leaves behind: zero bytes,
     only whitespace, or NUL-filled blocks. A file that holds only comments
@@ -405,7 +445,7 @@ def _read_overlay_file(path: Path) -> tuple[str, Optional[dict], str, bytes]:
     except OSError as e:
         return "unreadable", None, str(e), b""
     try:
-        data = yaml.safe_load(raw.decode("utf-8"))
+        data, joined = _load_overlay_yaml(raw.decode("utf-8"))
     except UnicodeDecodeError:
         return "broken", None, "not valid UTF-8", raw
     except yaml.YAMLError as e:
@@ -417,7 +457,8 @@ def _read_overlay_file(path: Path) -> tuple[str, Optional[dict], str, bytes]:
         return "ok", {}, "", raw      # comments only (or an explicit `~`)
     if not isinstance(data, dict):
         return "broken", None, f"top level is a {type(data).__name__}, not a mapping", raw
-    return "ok", data, "", raw
+    remark = f"blocks written twice, joined: {', '.join(joined)}" if joined else ""
+    return "ok", data, remark, raw
 
 
 # Public names for the helpers shared with tools/migrate_local_config.py.
@@ -613,6 +654,8 @@ class BCMConfig:
 
         status, data, reason, raw = _read_overlay_file(p)
         if status == "ok":
+            if reason:
+                self._warn(f"local overlay {p}: {reason}")
             self._check_overlay_base(raw, p)
             data = self._sanitize_local(data, p)
             self._last_overlay = to_plain(data)

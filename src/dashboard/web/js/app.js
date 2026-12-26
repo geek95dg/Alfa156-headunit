@@ -611,9 +611,11 @@ const App = (() => {
         const nav = document.getElementById("bcm-navbar");
         if (!nav) return;
         nav.classList.add("bcm-navbar-shown");
+        if (typeof SeatBars !== "undefined" && SeatBars) SeatBars.setOpen(true);
         _scheduleNavHide();
     }
     function hideNavBar() {
+        if (typeof SeatBars !== "undefined" && SeatBars) SeatBars.setOpen(false);
         const nav = document.getElementById("bcm-navbar");
         if (!nav) return;
         nav.classList.remove("bcm-navbar-shown");
@@ -789,6 +791,15 @@ const App = (() => {
         WakeBanner.sync(data ? data.remote_session : null);
     }
 
+    // --- Seat heating / ventilation (modules.seat_climate, vehicle.seats
+    // from src/vehicle/seat_climate.py) ---
+    // components/seat_bars.js: a bar per seat at the screen's edges and the
+    // balloon with the levels. No data.seat_bars (module off) = nothing.
+    function _syncSeatBars(data) {
+        if (typeof SeatBars === "undefined" || !SeatBars) return;
+        SeatBars.sync(data);
+    }
+
     // --- Pilot WWW pairing PIN (src/dashboard/web_pilot.py) ---
     // components/pilot_pin.js: when a phone asks to pair, data.web_pilot.
     // pairing is true and the box with the PIN (fetched from the
@@ -832,6 +843,7 @@ const App = (() => {
         try { _syncCrashState(data); } catch (e) { /* never break the data loop */ }
         try { _syncDim(data); } catch (e) { /* never break the data loop */ }
         try { _syncWakeBanner(data); } catch (e) { /* never break the data loop */ }
+        try { _syncSeatBars(data); } catch (e) { /* never break the data loop */ }
         try { _syncPilotPin(data); } catch (e) { /* never break the data loop */ }
         // Calls first: may switch to A8, whose update() then sees fresh state.
         try { _syncCallState(data); } catch (e) { /* never break the data loop */ }
@@ -1116,7 +1128,7 @@ const App = (() => {
                         <span class="material-symbols-outlined text-3xl">restart_alt</span>
                     </div>
                     <h3 class="text-lg font-bold mb-2">${App.t("kiosk_restart", "Restart kiosku")}</h3>
-                    <p class="text-xs mb-6" style="color:var(--text-dim)">${App.t("kiosk_restart_confirm", "Czy na pewno chcesz zrestartować cały kiosk?")}</p>
+                    <p class="text-xs mb-6" style="color:var(--text-dim)">${App.t("kiosk_restart_confirm", "Uruchomić ponownie BCM, Android Auto i ekran? Dźwięk i nawigacja przerwą się na chwilę.")}</p>
                     <div class="flex gap-3 justify-center">
                         <button class="px-5 py-2.5 rounded-xl text-xs font-bold hover:opacity-80 transition-opacity"
                                 style="background:var(--card-border);color:var(--text-mid)"
@@ -1153,32 +1165,41 @@ const App = (() => {
                 </div>
             `;
 
+            // The old BCM keeps answering until it has shut down: only another
+            // _server_instance means that the restart really happened.
+            const oldInstance = DataStore.get("_server_instance");
             try {
-                await fetch("/api/kiosk/restart", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ scope: "kiosk" })
-                });
+                const res = await fetch("/api/kiosk/restart", { method: "POST" });
+                if (!res.ok) {
+                    // Refused (e.g. a client without the right): no restart.
+                    console.error("Kiosk restart refused:", res.status);
+                    splash.remove();
+                    return;
+                }
             } catch (e) {
                 console.log("Kiosk restart triggered", e);
             }
 
-            // Poll until server is answering again, then reload window
+            // On the car's screen the whole X session is replaced meanwhile;
+            // this reload serves other browsers and a PC without the kiosk.
+            // BCM may take 45 s to stop (TimeoutStopSec), then it starts.
             let checkCount = 0;
             const pollInterval = setInterval(async () => {
                 checkCount++;
                 try {
                     const res = await fetch("/api/data", { cache: "no-store" });
-                    if (res.ok) {
+                    const data = res.ok ? await res.json() : {};
+                    if (data._server_instance && data._server_instance !== oldInstance) {
                         clearInterval(pollInterval);
-                        setTimeout(() => window.location.reload(true), 500);
+                        setTimeout(() => window.location.reload(), 500);
+                        return;
                     }
                 } catch (e) {
                     // still restarting
                 }
-                if (checkCount > 30) {
+                if (checkCount > 120) {
                     clearInterval(pollInterval);
-                    window.location.reload(true);
+                    window.location.reload();
                 }
             }, 1000);
         },

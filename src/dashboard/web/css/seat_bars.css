@@ -1,0 +1,129 @@
+/* Fotele: paski po bokach ekranu i dymek (components/seat_bars.js). Klasy
+   seat-bars-* i --seat-w na <html> ustawia BCMRootFont.setBars (index.html),
+   jeszcze przed pierwszym malowaniem. Bez modules.seat_climate żadna z tych
+   klas nie występuje. */
+
+.seat-bar { position: fixed; top: 0; bottom: 0; width: var(--seat-w, 0); z-index: 35; box-sizing: border-box;
+            display: flex; flex-direction: column; align-items: center; padding: 0 6px;
+            background: linear-gradient(#101013, #050506); color: #f4f4f5; border: 0 solid #232327; cursor: pointer; }
+.seat-bar[data-seat="left"] { left: 0; border-right-width: 1px; }
+.seat-bar[data-seat="right"] { right: 0; border-left-width: 1px; }
+.seat-bar:active, .seat-bar[data-open="true"] { background: linear-gradient(#1d1d21, #111113); }
+.seat-bar[data-online="false"] .seat-pic { opacity: .45; }
+/* Fotel zawsze na tej samej wysokości: na niego wskazuje dzióbek dymka. */
+.seat-bar .seat-pic { width: 88px; margin-top: calc(50vh - 122px); flex: 0 0 auto; }
+.seat-bar .seat-temp { margin: 8px 0 10px; font-size: 20px; }
+
+/* Rysunek (seat_art.js) patrzy w lewo; lewy fotel odbity, żeby oba były
+   zwrócone do środka. Przeszycia świecą kolorem i siłą stopnia. */
+.seat-pic { display: block; aspect-ratio: 420 / 584; }
+[data-seat="left"] .seat-pic { transform: scaleX(-1); }
+[data-seat][data-back="1"] { --back-c: #5cc8fb; --back-o: .66; }
+[data-seat][data-back="2"] { --back-c: #1ea7f0; --back-o: .8; }
+[data-seat][data-back="3"] { --back-c: #0a94ee; --back-o: .92; }
+[data-seat][data-cushion="1"] { --cushion-c: #5cc8fb; --cushion-o: .66; }
+[data-seat][data-cushion="2"] { --cushion-c: #1ea7f0; --cushion-o: .8; }
+[data-seat][data-cushion="3"] { --cushion-c: #0a94ee; --cushion-o: .92; }
+[data-seat][data-heat="1"] { --back-c: #ff8a2b; --cushion-c: #ff8a2b; --back-o: .6; --cushion-o: .6; }
+[data-seat][data-heat="2"] { --back-c: #ff5a0a; --cushion-c: #ff5a0a; --back-o: .72; --cushion-o: .72; }
+[data-seat][data-heat="3"] { --back-c: #f5330a; --cushion-c: #f5330a; --back-o: .92; --cushion-o: .92; }
+
+.seat-temp { font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+/* Na pasku tylko to, co działa. */
+.seat-line { display: flex; flex-direction: column; align-items: center; gap: 4px; margin-bottom: 9px; --lit: #38bdf8; }
+.seat-line[data-kind="heat"] { --lit: #ff7a1a; }
+.seat-line[data-level="0"] { display: none; }
+.seat-label { font-size: 13px; font-weight: 600; color: #a1a1aa; }
+.seat-dots { display: flex; gap: 4px; }
+.seat-dots i { width: 14px; height: 4px; border-radius: 2px; background: #3f3f46; }
+.seat-line[data-level="1"] i:nth-child(-n+1), .seat-line[data-level="2"] i:nth-child(-n+2),
+.seat-line[data-level="3"] i { background: var(--lit); }
+
+.seat-note { font-size: 13px; font-weight: 600; line-height: 1.25; text-align: center; color: #8b8b94; }
+.seat-note[data-tone="warn"] { color: #fbbf24; }
+.seat-note[data-tone="bad"] { color: #f87171; }
+
+/* Stałe: treść ekranu mieści się między paskami. */
+html.seat-bars-fixed #app { margin: 0 var(--seat-w); width: calc(100vw - 2 * var(--seat-w)); }
+html.seat-bars-fixed .jwv-panel[data-place="split"] { right: var(--seat-w); }
+
+/* Wysuwane: nad treścią i górnym paskiem (z-50), kończą się nad NavBarem
+   (h-14) i chodzą razem z nim. */
+html.seat-bars-slide .seat-bar { z-index: 55; bottom: 3.5rem; pointer-events: none; visibility: hidden;
+                                 transition: transform 240ms ease-out, visibility 240ms; }
+html.seat-bars-slide .seat-bar[data-seat="left"] { transform: translateX(-100%); }
+html.seat-bars-slide .seat-bar[data-seat="right"] { transform: translateX(100%); }
+html.seat-bars-slide.seat-bars-open .seat-bar, html.seat-bars-slide.seat-panel-open .seat-bar {
+    transform: none; pointer-events: auto; visibility: visible; }
+/* Otwarty dymek stoi nad NavBarem (z-50), a pod oknem wypadku i kamerą. */
+html.seat-panel-open .seat-bar, html.seat-bars-slide.seat-panel-open .seat-bar { z-index: 62; }
+html.seat-bars-slide.seat-panel-open .seat-bar { bottom: 0; }
+
+/* Dymek: ok. 1/3 szerokości ekranu, przy pasku swojego fotela; reszta ekranu
+   zostaje widoczna. .seat-shade tylko łapie dotknięcie obok (= zamknij). */
+.seat-shade { position: fixed; inset: 0; z-index: 60; }
+.seat-panel { position: fixed; z-index: 61; top: 50vh; width: clamp(372px, 33.3vw, 500px); translate: 0 -50%;
+              box-sizing: border-box; padding: 14px 18px 16px; border-radius: 20px; border: 1px solid #38383e;
+              background: linear-gradient(160deg, #202024, #131316); color: #f4f4f5;
+              box-shadow: 0 18px 50px rgba(0, 0, 0, .65); animation: seat-pop 160ms ease-out; }
+.seat-panel[data-seat="left"] { left: calc(var(--seat-w) + 14px); transform-origin: left center; }
+.seat-panel[data-seat="right"] { right: calc(var(--seat-w) + 14px); transform-origin: right center; }
+.seat-panel::before { content: ""; position: absolute; top: calc(50% - 10px); width: 20px; height: 20px;
+                      background: #1a1a1d; border: solid #38383e; border-width: 0 0 1px 1px; }
+.seat-panel[data-seat="left"]::before { left: -11px; transform: rotate(45deg); }
+.seat-panel[data-seat="right"]::before { right: -11px; transform: rotate(-135deg); }
+@keyframes seat-pop { from { opacity: 0; transform: scale(.92); } }
+.seat-panel header { display: flex; align-items: center; gap: 10px; }
+.seat-title { font-size: 19px; }
+.seat-panel .seat-temp { font-size: 17px; color: #a1a1aa; }
+/* Pole dotyku 48 px, sam znak mały. */
+.seat-close { width: 48px; height: 48px; margin: -6px -10px -6px auto; color: #a1a1aa; }
+.seat-close .material-symbols-outlined { font-size: 22px; }
+.seat-body { display: flex; align-items: center; gap: 16px; margin-top: 4px; }
+.seat-panel .seat-pic { flex: 0 0 34%; min-width: 0; width: 34%; }
+.seat-controls { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+.seat-panel section { display: flex; flex-direction: column; gap: 8px; --lit: #1ea7f0; --ink: #04121d; }
+.seat-panel section[data-part="heat"] { --lit: #ff7a1a; --ink: #2b0f00; }
+.seat-panel h3 { display: flex; align-items: baseline; justify-content: space-between; margin: 0; font-size: 15px; font-weight: 700; }
+.seat-panel h3 small { font-size: 13px; font-weight: 600; color: #a1a1aa; }
+.seat-row[hidden] { display: none; }
+.seat-row-name { display: block; margin-bottom: 4px; font-size: 13px; font-weight: 600; color: #a1a1aa; }
+.seat-row-name:empty { display: none; }
+.seat-steps, .seat-mode { display: flex; border-radius: 12px; background: #0b0b0d; }
+.seat-steps button, .seat-mode button { flex: 1 1 0; min-width: 48px; height: 48px; position: relative; font-weight: 700; color: #b4b4bd; }
+.seat-steps button { font-size: 16px; }
+.seat-mode button { font-size: 14px; }
+/* Zaznaczenie jest mniejsze niż pole dotyku. */
+.seat-steps button::before, .seat-mode button::before { content: ""; position: absolute; inset: 4px; border-radius: 9px; z-index: -1; }
+.seat-steps button, .seat-mode button { z-index: 0; }
+.seat-steps button:active::before { background: #2c2c31; }
+.seat-steps button:disabled { opacity: .35; }
+.seat-steps button[aria-pressed="true"] { color: var(--ink); }
+.seat-steps button[aria-pressed="true"]::before { background: var(--lit); }
+.seat-steps button[data-n="0"][aria-pressed="true"], .seat-mode button[aria-pressed="true"] { color: #fff; }
+.seat-steps button[data-n="0"][aria-pressed="true"]::before, .seat-mode button[aria-pressed="true"]::before { background: #3a3a41; }
+.seat-panel .seat-note { display: block; margin-top: 10px; }
+.seat-panel .seat-note:empty { display: none; }
+
+/* Reguły @media (min-aspect-ratio: 2/1) i jednostki vw z themes.css pytają
+   o CAŁY ekran, a między paskami zostaje 16:9 (html.seat-bars-narrow) — tu
+   wracają wartości dla zwykłych proporcji. Zmieniasz tamte, zmień i te. */
+@media (min-aspect-ratio: 2/1) {
+    html.seat-bars-narrow { --seat-vw: calc((100vw - 2 * var(--seat-w)) / 100); }
+    html.seat-bars-narrow .a1-media { max-width: 42rem; flex-direction: column; align-items: normal; }
+    html.seat-bars-narrow .a1-media > :first-child { flex: 0 1 auto; }
+    html.seat-bars-narrow .a1-media > .a1-eq { flex: 0 1 auto; display: block; }
+    html.seat-bars-narrow .a1-media > .a1-eq canvas { flex: none; height: calc(44px * var(--ui-k, 1)) !important; min-height: 0; }
+    html.seat-bars-narrow .a1-gauge { width: min(calc(132px * var(--ui-k, 1)), calc(14 * var(--seat-vw))) !important; }
+    html.seat-bars-narrow .a1-gauge .a1-gauge-val { font-size: calc(19px * var(--ui-k, 1)) !important; }
+    html.seat-bars-narrow .a1-gauge--ring .a1-gauge-val { font-size: calc(17px * var(--ui-k, 1)) !important; }
+    html.seat-bars-narrow .a1c { gap: calc(12px * var(--ui-k, 1)); padding: calc(14px * var(--ui-k, 1)); }
+    html.seat-bars-narrow .a1c-col { width: min(calc(300px * var(--ui-k, 1)), calc(29 * var(--seat-vw))); }
+    html.seat-bars-narrow .a1m-art { width: min(calc(112px * var(--ui-k, 1)), 22vh); height: min(calc(112px * var(--ui-k, 1)), 22vh); }
+    html.seat-bars-narrow .a1m-title { font-size: calc(24px * var(--ui-k, 1)); }
+    html.seat-bars-narrow .a1t { padding: calc(12px * var(--ui-k, 1)); }
+    html.seat-bars-narrow .a1t-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    html.seat-bars-narrow .a1t-media { grid-column: 3 / span 2; }
+    html.seat-bars-narrow .a1t-wide-only { display: none; }
+    html.seat-bars-narrow .a1t-wide-span { grid-column: auto; }
+}

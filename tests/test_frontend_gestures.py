@@ -601,6 +601,7 @@ def test_call112_in_chromium():
 
 
 @pytest.mark.parametrize("harness", ["app_smoke.js", "aa_screen_smoke.js",
+                                     "kiosk_restart_smoke.js",
                                      "call_nav_smoke.js", "settings_tether_smoke.js",
                                      "appbar_phone_smoke.js", "phone_escape_smoke.js",
                                      "media_cover_smoke.js",
