@@ -76,8 +76,8 @@
   <rect class="modA" x="470" y="278" width="300" height="252"/>
   <text class="ms" x="620" y="300">z szyny buforowanej — własny zasilacz 5 V</text>
   <text class="tl" x="488" y="324">• Arduino Pro Micro — /dev/ttyACM0</text>
-  <text class="tl" x="488" y="344">• Arduino Nano #1 — /dev/ttyUSB0</text>
-  <text class="tl" x="488" y="364">• Arduino Nano #2 — /dev/ttyUSB1</text>
+  <text class="tl" x="488" y="344">• Arduino Nano #1 — /dev/ttyBCM_NANO</text>
+  <text class="tl" x="488" y="364">• Arduino Nano #2 — /dev/ttyBCM_SENSOR</text>
   <text class="tl" x="488" y="384">• CP2102 (K-Line) — /dev/ttyUSB_kline</text>
   <text class="tl" x="488" y="404">• GPS u-blox NEO-M8N</text>
   <text class="tl" x="488" y="424">• Modem LTE Huawei E3372</text>

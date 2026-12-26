@@ -16,8 +16,8 @@ You will end up with:
 | Board | Role | Sketch | USB device |
 |-------|------|--------|------------|
 | **Arduino Pro Micro** (ATmega32U4) — *on the M910q USB, sleeps with it* | Inputs — two button ladders (SWC + knob panel), stalk button, screen brightness via the panel's OSD keys (PC817), BH1750 light sensor, fuel/coolant gauge taps | `arduino/rotary_encoder/rotary_encoder.ino` | `/dev/ttyACM0` (also USB HID keyboard) |
-| **Arduino Nano** (ATmega328P, CH340) — *always on, own 5 V* | 4-window remote, BLE-gated trunk button, **display backlight PWM** | `arduino/output_controller/output_controller.ino` | `/dev/ttyUSB0` |
-| **Arduino Nano #2** (ATmega328P, CH340) — *always on, own 5 V (presses the power button)* | **Vehicle sensor hub** — doors/bonnet/trunk, handbrake, ignition, rain, DS18B20 temp, (opt.) parking, cruise/immo/airbag | `arduino/sensor_hub/sensor_hub.ino` | `/dev/ttyUSB1` |
+| **Arduino Nano** (ATmega328P, CH340) — *always on, own 5 V* | 4-window remote, BLE-gated trunk button, **display backlight PWM** | `arduino/output_controller/output_controller.ino` | `/dev/ttyBCM_NANO` (udev, § 6.9) |
+| **Arduino Nano #2** (ATmega328P, CH340) — *always on, own 5 V (presses the power button)* | **Vehicle sensor hub** — doors/bonnet/trunk, handbrake, ignition, rain, DS18B20 temp, (opt.) parking, cruise/immo/airbag | `arduino/sensor_hub/sensor_hub.ino` | `/dev/ttyBCM_SENSOR` (udev, § 6.9) |
 
 > **Build from the command line (recommended, repeatable):** every sketch
 > has a pinned `sketch.yaml` profile — `make -C arduino` compiles all
@@ -461,11 +461,11 @@ Open **Tools → Serial Monitor** — **change baud to 9600** (different
 from the Pro Micro). You should see immediately after reset:
 
 ```
-{"event":"ready","fw":"bcm-output-v8.5"}
+{"event":"ready","fw":"bcm-domain-a-v8.7"}
 ```
 
-And the on-board LED (D13) starts blinking once per second — that's
-the heartbeat.
+And the on-board LED (D13) gives a short flash every 2 seconds —
+that's the heartbeat.
 
 Now type a test command into the Serial Monitor input box. Make sure
 the line-ending dropdown is set to **Newline**, then send:
@@ -496,7 +496,7 @@ Ask the Nano for its current state:
 Reply (something like):
 
 ```
-{"event":"status","active_slot":"none","ble_mac_set":false,"ble_rssi_threshold":-80,"codes":[0,0,0,0,0,0,0,0]}
+{"event":"status","active_slot":"none","ble_mac_set":false,"ble_rssi_threshold":-80,"window_down_needs_tag":true,"trunk_ble":true,"codes":[0,0,0,0,0,0,0,0]}
 ```
 
 A fresh sketch has no learned RF codes (all zeros) and no BLE MAC set
@@ -518,7 +518,18 @@ slot. The natural mapping for a 4-button remote is:
 If your remote sends the same code on press-and-hold (most do), the
 Nano keeps the relay engaged for as long as the code keeps arriving
 and releases ~250 ms after you let go. A hard safety cutoff at 8 s
-prevents the relay sticking on and burning out the window motor.
+prevents the relay sticking on and burning out the window motor: after
+the cutoff the button must be released before the window moves again.
+Reversing a window (UP straight to DOWN or back) waits 300 ms so the
+motor never gets an instant polarity change. Never pair one button to
+both directions of the same window: the Nano ignores such a slot pair.
+
+**Lowering needs the BLE tag.** By default `*_DOWN` works only when the
+paired tag (§ 6.6) was seen in the last 10 s; raising always works. The
+first press starts a scan and reports
+`{"event":"window_denied","reason":"no_key"}`. Keep the button held: the
+window starts moving as soon as the tag answers (up to about 2.5 s). See
+§ 6.8 for the reason and the switch.
 
 Procedure (run in Serial Monitor with Newline line-ending):
 
@@ -529,7 +540,8 @@ Procedure (run in Serial Monitor with Newline line-ending):
 3. Repeat for the other 7 slots. To pair Button 1 to both `FL_DOWN`
    and `FR_DOWN` (so it drops both front windows together), arm
    `FR_DOWN` and press the *same* Button 1 — the code is recorded
-   into the second slot too.
+   into the second slot too, and both windows then move together
+   (firmware v8.7; older versions moved only the first one).
 4. Verify with `{"cmd":"status"}` — all 8 entries in the `codes` array
    should be non-zero.
 
@@ -540,6 +552,14 @@ hold, and `{"event":"window_release",…}` when you let go.
 ### 6.6 Pair the BLE tag (one-time)
 
 The HM-10 must be wired up first — see § 7 for the wiring table.
+
+> **Not yet checked on the real module:** according to the HM-10
+> datasheet `AT+DISC?` works only in the central role, and modules ship
+> as peripherals. If every scan ends with `no_key` / `no BLE device
+> found`, connect the HM-10 to a 3.3 V USB-UART adapter once and send
+> (9600 baud, no line ending) `AT+ROLE1`, then `AT+IMME1`, then
+> `AT+RESET`. The scan reply must also contain `OK+RSSI:`; some firmware
+> versions add it only after `AT+SHOW` is set (see your module's manual).
 
 The simplest path is **learn-by-scan**: with the BLE tag close to the
 HM-10 antenna (within 30 cm), send:
@@ -568,6 +588,9 @@ Tune the proximity threshold (lower number = farther away):
 {"cmd":"set_ble_rssi","threshold":-75}
 ```
 
+Accepted range: -120 to -20. The same threshold decides about the trunk
+and about lowering the windows.
+
 Defaults to -80 dBm (≈ 5 m line-of-sight with an iTag).
 
 Test: press the trunk button.
@@ -583,7 +606,45 @@ Test: press the trunk button.
 ```
 
 Replies `{"event":"cleared"}` — all 8 window codes and the BLE MAC are
-forgotten and you can re-learn from scratch.
+forgotten, the switches from § 6.8 return to their defaults, and you can
+re-learn from scratch.
+
+### 6.8 What this protects against, and what it does not
+
+- **The window remote sends a fixed code.** Anyone nearby can record one
+  press with a cheap receiver and replay it later. That is why lowering
+  also needs the BLE tag. Raising does not.
+- **The BLE "key" is only a MAC address.** The tag broadcasts it in the
+  open, so a phone or an ESP32 can imitate it. Somebody who recorded the
+  remote **and** cloned the tag can still lower the windows; somebody who
+  cloned the tag can open the trunk after pressing the physical button.
+- A real fix needs different hardware: a rolling-code remote (e.g.
+  KeeLoq) with a matching receiver, and a tag that answers a random
+  challenge (e.g. an ESP32 with HMAC).
+
+Two switches, stored in EEPROM, both `true` by default:
+
+| Command | Effect |
+|---------|--------|
+| `{"cmd":"set_policy","window_down_needs_tag":false}` | Lowering works with the remote alone (**replayable**, use only if you accept it) |
+| `{"cmd":"set_policy","trunk_ble":false}` | The trunk button never opens the trunk (`trunk_denied`, reason `disabled`) |
+
+Set both in one command if you like. Reply: `{"event":"policy_saved"}`.
+From the BCM side the same switch is the `vehicle.cmd.set_nano_policy`
+event.
+
+### 6.9 Fixed port names for both Nanos
+
+Both Nanos use the same CH340 chip, so `/dev/ttyUSB0` and `/dev/ttyUSB1`
+can swap after a reboot. Fill in and install both templates, each has the
+steps in its header:
+
+- `config/udev/99-bcm-nano-output.rules` → `/dev/ttyBCM_NANO` (this Nano,
+  the default of `central_lock.port`)
+- `config/udev/99-bcm-sensor-hub.rules` → `/dev/ttyBCM_SENSOR`
+
+Until the rule is installed the `central_lock` module logs one
+"not available" warning and keeps retrying; it never touches another port.
 
 ---
 
@@ -720,7 +781,7 @@ Confirm both boards enumerate when the M910q is on:
 ```bash
 ls -l /dev/ttyACM* /dev/ttyUSB*
 # /dev/ttyACM0 → Pro Micro
-# /dev/ttyUSB0 → Nano
+# /dev/ttyUSB0, /dev/ttyUSB1 → the Nanos (order varies, see § 6.9)
 ```
 
 Confirm permissions (you should be in `dialout`):
@@ -729,7 +790,7 @@ Confirm permissions (you should be in `dialout`):
 groups | grep dialout
 ```
 
-The BCM Python code auto-detects both ports on startup
+The BCM Python code opens the fixed names from § 6.9
 (`src/input/arduino_serial.py` and `src/vehicle/central_lock.py`).
 Check `journalctl -u bcm-headunit | grep -i arduino` after boot.
 
@@ -773,12 +834,10 @@ Once both Arduinos are flashed and verified:
 - Build out the 9 relay outputs (4 window pairs + trunk) on the
   10-channel relay module. Test each relay channel with the keyfob
   before connecting it to the car wiring.
-- Add a Python-side consumer in the BCM (forwarding
-  `power.backlight_brightness` events to the Nano serial port). This
-  is the last piece needed to wire the existing
-  `src/power/brightness.py` controller — the auto-brightness, stalk
-  button cycle, and Settings screen will all then drive the real
-  hardware. *(Ask Claude to write this — it's a ~40-line module.)*
+- Turn on `modules.central_lock` in `config/local.yaml`.
+  `src/vehicle/central_lock.py` then forwards `power.backlight_brightness`
+  events to this Nano, so auto-brightness and the Settings screen drive the
+  real hardware.
 
 > **Note — features not on this Nano.** The earlier project docs
 > mentioned the same Arduino driving headlights, horn, wipers, and

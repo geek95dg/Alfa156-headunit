@@ -208,6 +208,7 @@ make -C arduino
 make -C arduino rotary_encoder-upload    PORT=/dev/ttyACM0   # Pro Micro
 make -C arduino output_controller-upload PORT=/dev/ttyUSB0   # Nano #1
 make -C arduino sensor_hub-upload        PORT=/dev/ttyUSB1   # Nano #2
+# Numery ttyUSB obu Nano mogą się zamienić; stałe nazwy: ARDUINO_SETUP_GUIDE.md § 6.9
 ```
 
 Okablowanie pin-po-pinie: **[docs/ARDUINO_SETUP_GUIDE.md](ARDUINO_SETUP_GUIDE.md)**

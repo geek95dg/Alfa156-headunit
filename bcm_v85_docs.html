@@ -536,7 +536,7 @@ tr:hover td{background:var(--bg-card)}
   <table>
     <tr><th>Parametr</th><th>Wartość</th></tr>
     <tr><td>Moduł</td><td>u-blox NEO-6M lub NEO-M8N</td></tr>
-    <tr><td>Interfejs</td><td>UART 9600 baud (/dev/ttyUSB0)</td></tr>
+    <tr><td>Interfejs</td><td>UART 9600 baud (/dev/ttyBCM_NANO)</td></tr>
     <tr><td>Protokół</td><td>NMEA ($GPGGA, $GPRMC, $GPGSV)</td></tr>
     <tr><td>Dane</td><td>Lat, Lon, prędkość, kierunek, satelity, fix</td></tr>
   </table>
@@ -666,14 +666,15 @@ Wzmacniacz: osobna gałąź z akumulatora rozruchowego, nie przez bank ani LVD</
   <h4>Pilot szyb 433 MHz (drugi pilot)</h4>
   <p>Drugi 4-przyciskowy pilot 433 MHz (EV1527 / PT2262, kod stały). Odbiornik RXB6 podłączony do D2 (RCSwitch interrupt). 8 kodów (po jednym na slot szyba/kierunek) zapisywanych w EEPROM Arduino.</p>
   <p><strong>Uczenie:</strong> BCM wysyła <code>{"cmd":"learn_window","slot":"FL_DOWN"}</code> → użytkownik naciska odpowiedni przycisk pilota → Arduino zapisuje kod i odpowiada <code>{"event":"learned","slot":"FL_DOWN","code":1234567}</code>. Powtórzyć dla 8 slotów. Slot na pilocie można zmapować dowolnie (np. jeden przycisk = oba przody w dół).</p>
+  <p><strong>Ochrona:</strong> kod stały da się nagrać i odtworzyć, dlatego opuszczanie szyb wymaga domyślnie tagu BLE widzianego w ostatnich 10 s (zamykanie nie). Adres tagu też można podrobić — ograniczenia i przełączniki <code>set_policy</code>: <code>docs/ARDUINO_SETUP_GUIDE.md</code> § 6.8.</p>
 
   <h4>Przycisk bagażnika z BLE-gate</h4>
   <p>Nowy fizyczny przycisk montowany na desce (niezależny od oryginalnej instalacji bagażnika). Naciśnięcie wyzwala skanowanie BLE przez moduł HM-10 (CC2540/CC2541) podłączony do D3/D4 przez SoftwareSerial.</p>
   <p>Arduino wysyła <code>AT+DISC?</code>, czeka 2,5 s, szuka skonfigurowanego MAC-a w odpowiedziach. Jeśli RSSI ≥ próg (domyślnie −80 dBm, ~5 m), wystawia impuls 200 ms na przekaźnik bagażnika. W przeciwnym razie emituje <code>{"event":"trunk_denied",...}</code> i nic się nie dzieje.</p>
   <p><strong>Parowanie taga BLE:</strong> z tagiem w odległości &lt;30 cm od anteny HM-10, BCM wysyła <code>{"cmd":"learn_ble"}</code> → Arduino skanuje 5 s, wybiera urządzenie o najsilniejszym RSSI, zapisuje MAC w EEPROM.</p>
 
-  <p><strong>Serial JSON (BCM → Nano):</strong> <code>{"cmd":"backlight",...}</code>, <code>{"cmd":"ping"}</code>, <code>{"cmd":"status"}</code>, <code>{"cmd":"learn_window","slot":...}</code>, <code>{"cmd":"learn_ble"}</code>, <code>{"cmd":"set_ble_mac","mac":...}</code>, <code>{"cmd":"set_ble_rssi","threshold":...}</code>, <code>{"cmd":"clear"}</code></p>
-  <p><strong>Events (Nano → BCM):</strong> <code>{"event":"window","slot":...}</code>, <code>{"event":"window_release","slot":...}</code>, <code>{"event":"trunk","rssi":...}</code>, <code>{"event":"trunk_denied","reason":...}</code>, <code>{"event":"learned",...}</code>, <code>{"event":"ble_learned",...}</code>, <code>{"event":"rf_unknown","code":...}</code></p>
+  <p><strong>Serial JSON (BCM → Nano):</strong> <code>{"cmd":"backlight",...}</code>, <code>{"cmd":"ping"}</code>, <code>{"cmd":"status"}</code>, <code>{"cmd":"learn_window","slot":...}</code>, <code>{"cmd":"learn_ble"}</code>, <code>{"cmd":"set_ble_mac","mac":...}</code>, <code>{"cmd":"set_ble_rssi","threshold":...}</code>, <code>{"cmd":"set_policy",...}</code>, <code>{"cmd":"clear"}</code></p>
+  <p><strong>Events (Nano → BCM):</strong> <code>{"event":"window","slot":...}</code>, <code>{"event":"window_release","slot":...}</code>, <code>{"event":"window_denied","reason":...}</code>, <code>{"event":"trunk","rssi":...}</code>, <code>{"event":"trunk_denied","reason":...}</code>, <code>{"event":"learned",...}</code>, <code>{"event":"ble_learned",...}</code>, <code>{"event":"rf_unknown","code":...}</code></p>
   <p><strong>Implementacja:</strong> Arduino: <code>arduino/output_controller/output_controller.ino</code>, Python: <code>src/vehicle/central_lock.py</code> (nazwa historyczna — moduł obsługuje teraz bridge do always-on Nano). Pełny przewodnik konfiguracji: <code>docs/ARDUINO_SETUP_GUIDE.md</code>.</p>
 
   <h4>Funkcje porzucone vs. funkcje zachowane</h4>

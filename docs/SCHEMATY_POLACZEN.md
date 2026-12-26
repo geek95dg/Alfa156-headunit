@@ -1091,8 +1091,8 @@ z wykryciem ekranu.
 | Urządzenie | Port |
 |------------|------|
 | Arduino Pro Micro | `/dev/ttyACM0` |
-| Arduino Nano #1 | `/dev/ttyUSB0` |
-| Arduino Nano #2 | `/dev/ttyUSB1` |
+| Arduino Nano #1 | `/dev/ttyBCM_NANO` (reguła udev, `ARDUINO_SETUP_GUIDE.md` § 6.9) |
+| Arduino Nano #2 | `/dev/ttyBCM_SENSOR` (jak wyżej) |
 | CP2102 (K-Line) | `/dev/ttyUSB_kline` |
 | ESP32-S3 (wyświetlacz 1,8", § 11) | `/dev/ttyACM_display` |
 | GPS na przejściówce USB-UART 3,3 V ([`GPS_MODUL.md`](GPS_MODUL.md)) | `/dev/serial/by-path/…` |
