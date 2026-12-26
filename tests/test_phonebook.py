@@ -290,3 +290,85 @@ class TestLateSync:
         sync, got = self._run(monkeypatch, takeover=True)
         assert got == []
         assert sync._books_addr is None
+
+
+class TestPrivateBusConnection:
+    """BCM died with SIGSEGV ~25 s after start, right after "PBAP ...: N
+    contacts" (drive log 2026-12-21): the sync's session-bus connection was
+    hooked into the GLib default main loop and dropped by the sync thread
+    while a GLib thread was still using it. It must stay out of any main
+    loop and be closed by the thread that opened it, on every path."""
+
+    @staticmethod
+    def _fake_dbus(monkeypatch, create_session=lambda *a, **k: "/session/1"):
+        opened = []
+
+        class Conn:
+            def __init__(self, address, mainloop="default (GLib)"):
+                self.address, self.mainloop = address, mainloop
+                self.closed = 0
+                self.exit_on_disconnect = True
+                opened.append(self)
+
+            def set_exit_on_disconnect(self, value):
+                self.exit_on_disconnect = value
+
+            def get_object(self, *a):
+                return None
+
+            def close(self):
+                self.closed += 1
+
+        client = SimpleNamespace(CreateSession=create_session,
+                                 RemoveSession=lambda *a, **k: None)
+        fake = SimpleNamespace(
+            bus=SimpleNamespace(BusConnection=Conn),
+            mainloop=SimpleNamespace(NULL_MAIN_LOOP="null"),
+            Interface=lambda obj, iface: client,
+            Dictionary=lambda d, signature=None: d,
+            exceptions=SimpleNamespace(DBusException=RuntimeError),
+        )
+        monkeypatch.setattr(pb, "dbus", fake, raising=False)
+        monkeypatch.setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/test")
+        return opened
+
+    def _sync(self, obexd=lambda bus: True, pull=lambda *a: []):
+        sync = pb.PhonebookSync(EventBus(), settle_sec=0)
+        sync._ensure_obexd = obexd
+        sync._pull_book = pull
+        # Our own dbus-daemon counts as running: the test never spawns one.
+        sync._session_bus_proc = SimpleNamespace(poll=lambda: None)
+        sync._session_addr = "unix:path=/own"
+        return sync
+
+    def _assert_private_and_closed(self, opened, count=1):
+        assert len(opened) == count
+        for conn in opened:
+            assert conn.mainloop == "null"
+            assert conn.exit_on_disconnect is False
+            assert conn.closed == 1
+
+    def test_closed_after_a_good_sync(self, monkeypatch):
+        opened = self._fake_dbus(monkeypatch)
+        self._sync()._sync(PHONE)
+        self._assert_private_and_closed(opened)
+
+    def test_closed_when_the_phone_refuses(self, monkeypatch):
+        def refuse(*a, **k):
+            raise RuntimeError("Forbidden")
+        opened = self._fake_dbus(monkeypatch, create_session=refuse)
+        self._sync()._sync(PHONE)
+        self._assert_private_and_closed(opened)
+
+    def test_closed_when_the_pull_raises(self, monkeypatch):
+        def boom(*a):
+            raise ValueError("bad vcard")
+        opened = self._fake_dbus(monkeypatch)
+        self._sync(pull=boom)._sync_safe(PHONE)
+        self._assert_private_and_closed(opened)
+
+    def test_closed_when_obexd_is_missing(self, monkeypatch):
+        opened = self._fake_dbus(monkeypatch)
+        # Both the inherited address and our own bus are tried, both closed.
+        self._sync(obexd=lambda bus: False)._sync(PHONE)
+        self._assert_private_and_closed(opened, count=2)
