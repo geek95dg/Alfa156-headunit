@@ -130,7 +130,7 @@ wspornik. Wszystkie kable spinaj opaskami, bo na dziurach będzie grzechotać.
 | 9b | Przejściówka ISO radia | męski wtyk ISO A + B z przewodami albo przejściówka ISO męsko-żeńska — głośniki przez fabryczne **ISO B**, sygnał zapłonu z **ISO A7** ([Allegro](https://allegro.pl/listing?string=przej%C5%9Bci%C3%B3wka%20ISO%20radio%20m%C4%99ska)) | 1 | 15–30 |
 | 9c | Para zasilająca bagażnik → deska | **10 mm² OFC** czerwony ~5 m + czarny ~5 m ([Allegro](https://allegro.pl/listing?string=przew%C3%B3d%2010mm2%20OFC%20miedziany)), **F7 MIDI 40 A** z oprawką przy banku ([Allegro](https://allegro.pl/listing?string=bezpiecznik%20midival%2040A)), oczka M8/M6 na 10 mm², zaciskarka młotkowa / hydrauliczna do 10 mm²; szczegóły: `ZASILANIE_BUFOROWANE.md` §8a.2 | kpl. | 150–300 |
 | 9d | Skrzynka pod deską | mała obudowa ABS albo aluminiowa z wentylacją, blok rozdzielczy (np. 4 × M6 albo 2 wejścia / 4 wyjścia) na wejście 10 mm², kołek punktu gwiazdy | 1 | 40–90 |
-| 10 | Interfejs K-Line | FT232RL albo CP2102 (USB-UART) + L9637D (SO-8) + rezystor 510 Ω | 1 | 30–60 |
+| 10 | Interfejs K-Line | FT232RL (USB-UART; nie CP2102) + L9637D (SO-8) + rezystor 510 Ω | 1 | 30–60 |
 | 11 | Hub USB | 7-portowy USB 3.0 **z własnym zasilaniem** | 1 | 40–60 |
 | 12 | Kable | 2× DP-HDMI, USB-A, zasilanie, RCA | — | 50–80 |
 
@@ -152,7 +152,7 @@ Porty USB M910q
   │     ├── Arduino Pro Micro   (wejścia: SWC, przyciski, enkoder)
   │     ├── Arduino Nano #1     (wyjścia: przekaźniki, PWM podświetlenia)
   │     ├── Arduino Nano #2     (sensor hub: drzwi, zapłon z ISO A7, deszcz, DS18B20, napięcie banku)
-  │     ├── CP2102              (K-Line / OBD)
+  │     ├── FT232RL / kabel KKL (K-Line / OBD)
   │     ├── GPS NEO-M8N
   │     ├── Modem LTE Huawei E3372
   │     └── Mikrofon USB
@@ -961,7 +961,7 @@ się skraca). Ustawienia → „Wskaźniki (Pro Micro)”:
 
 ## 12. K-Line / OBD
 
-Tor na M910q: **USB → CP2102 (USB-UART) → L9637D (transceiver) → pin 7
+Tor na M910q: **USB → FT232RL (USB-UART) → L9637D (transceiver) → pin 7
 złącza OBD-II**. Rezystor podciągający 510 Ω z linii K do 12 V.
 
 Domyślnie x86 pracuje na **symulatorze ECU** — wygodne przy testach na stole.
@@ -974,7 +974,7 @@ obd:
   fast_init: false
 serial:
   kline:
-    port_x86: /dev/ttyUSB_kline    # CP2102 + reguła udev
+    port_x86: /dev/ttyUSB_kline    # reguła config/udev/99-bcm-kline.rules
 ```
 
 Reguła udev jest konieczna — bez niej numeracja `/dev/ttyUSBn` przeskakuje

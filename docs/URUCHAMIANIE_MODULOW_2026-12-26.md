@@ -1,0 +1,971 @@
+# Uruchamianie modułów krok po kroku (stan na 26 grudnia 2026)
+
+Co w projekcie już działa, co czeka na Twoją elektronikę albo montaż, a co na
+kod ode mnie. Pod tabelą jest osobna instrukcja do każdego modułu: części,
+przewody, wgranie, ustawienia, sprawdzenie i co zrobić, gdy nie działa.
+
+**Skąd ten stan:** z kodu na gałęzi `main` z 26.12.2026, z konfiguracji auta
+(`config/bcm_config.yaml`) i z listy `TODO_2026-12-09.md`. Nie widzę Twojego
+auta ani `config/local.yaml`, więc jeśli coś już podłączyłeś, pomiń te kroki
+i przejdź do „Sprawdzenie”.
+
+## Spis treści
+
+- [1. Stan w skrócie](#1-stan-w-skrócie)
+- [2. Kolejność, którą polecam](#2-kolejność-którą-polecam)
+- [3. Kroki wspólne](#3-kroki-wspólne)
+- [4. Pro Micro: firmware v8.7](#4-pro-micro-firmware-v87)
+- [5. Czujnik światła BH1750](#5-czujnik-światła-bh1750)
+- [6. Przycisk w manetce](#6-przycisk-w-manetce)
+- [7. Panel z pokrętłem](#7-panel-z-pokrętłem)
+- [8. Jasność ekranu przyciskami OSD](#8-jasność-ekranu-przyciskami-osd)
+- [9. Paliwo i temperatura ze wskaźników](#9-paliwo-i-temperatura-ze-wskaźników)
+- [10. Moduł GPS](#10-moduł-gps)
+- [11. K-Line: komputer silnika](#11-k-line-komputer-silnika)
+- [12. Wzmacniacz TDA7850](#12-wzmacniacz-tda7850)
+- [13. Ekran 10,1"](#13-ekran-101)
+- [14. Modem LTE](#14-modem-lte)
+- [15. Internet i klucze usług](#15-internet-i-klucze-usług)
+- [16. Traccar: pozycja auta na serwerze](#16-traccar-pozycja-auta-na-serwerze)
+- [17. Stłuczka, SMS, 112, alarm na postoju](#17-stłuczka-sms-112-alarm-na-postoju)
+- [18. Ekranik 1,8" w zegarach (ESP32)](#18-ekranik-18-w-zegarach-esp32)
+- [19. Czego jeszcze nie podłączać](#19-czego-jeszcze-nie-podłączać)
+- [20. Odłożone](#20-odłożone)
+- [21. Gdy coś nie działa](#21-gdy-coś-nie-działa)
+
+---
+
+## 1. Stan w skrócie
+
+### Działa, włączone w konfiguracji auta
+
+| Co | Moduły |
+|---|---|
+| Ekran BCM, motywy, ustawienia | `dashboard` |
+| Android Auto bezprzewodowo | `multimedia`, `wifi_ap`, `bluetooth` |
+| Dźwięk, korektor, przyciski na kierownicy | `audio`, `input` |
+| Kontakty, bateria i zasięg telefonu | `phonebook`, `phone_status` |
+| Pogoda, ostrzeżenia, korki, trasy, głos | `weather`, `weather_alerts`, `traffic_alerts`, `route_planner`, `voice_announce` (potrzebują kluczy, §15) |
+| Pozycja, trasy, komputer podróży, tankowania, ostatni postój | `location`, `tracking`, `trip_gps`, `fuel_log`, `last_park` |
+| Telefon w aucie: internet, GPS, czujniki, agent | `car_phone`, `car_phone_hotspot`, `phone_sensors`, `car_phone_agent` |
+| Stoper 0–100 z GPS | `performance` |
+
+### Kod gotowy, czeka na Ciebie
+
+| Funkcja | Czego brakuje | Części | Opis |
+|---|---|---|---|
+| Czujnik światła | podłączyć, zamontować pod szybą | są | §5 |
+| Przycisk w manetce: następny ekran | znaleźć przewód, podłączyć | są | §6 |
+| Panel z pokrętłem | podłączyć kostkę, skalibrować | są | §7 |
+| Jasność przyciskami OSD | zmierzyć, przylutować do płytki ekranu, policzyć kroki | są | §8 |
+| Paliwo i temperatura | dzielniki, trzy przewody za wskaźnikami, kalibracja | są | §9 |
+| Moduł GPS z kamerki | połączyć trzy żyły z Twoim CP2102 | są | §10 |
+| K-Line: błędy silnika | wpiąć kabel VIAKEN, test łącza | są | §11 |
+| K-Line: obroty, temperatura | znaleźć kody w aucie | drugi kabel z FTDI, **do kupienia** | §11.5 |
+| Wzmacniacz TDA7850 | zasilanie, głośniki, przełączenie trybu | do sprawdzenia | §12 |
+| Ekran 10,1" | podłączyć, raz puścić skrypt | jest | §13 |
+| Modem LTE | modem i karta SIM | **do kupienia** | §14 |
+| Traccar | serwer i dwa wpisy | — | §16 |
+| Stłuczka, SMS, 112, alarm | świadome włączenie i testy | telefon w aucie | §17 |
+| Ekranik 1,8" | ESP32-S3, panel, 10 wejść | **do kupienia** | §18 |
+
+„Części: są” = odhaczone przez Ciebie na liście zakupów z 9 grudnia.
+
+### Czeka na kod ode mnie, nie podłączaj na zapas
+
+Bieg wsteczny, kamery, czujniki parkowania, kierunkowskazy, czujnik deszczu,
+drzwi i ręczny na dużym ekranie, DS18B20, syrena alarmu. Szczegóły: §19.
+
+### Odłożone przez Ciebie
+
+Bufor zasilania, otwieranie po BLE z bagażnikiem, grzanie i wentylacja foteli (§20).
+
+### Otwarte zmiany na GitHubie (26.12)
+
+| PR | Co daje | Ważne dla tego poradnika |
+|---|---|---|
+| [#201](https://github.com/geek95dg/Alfa156-headunit/pull/201) | dwa bloki o tej samej nazwie w `local.yaml` już się nie kasują | tak, patrz §3.2 |
+| [#202](https://github.com/geek95dg/Alfa156-headunit/pull/202) | „Restart kiosku” podnosi BCM i cały ekran | wygoda |
+| [#198](https://github.com/geek95dg/Alfa156-headunit/pull/198) | poprawki Nano #1 i 12 błędów z przeglądu | tylko pośrednio |
+
+---
+
+## 2. Kolejność, którą polecam
+
+1. **§11.1–§11.3**: K-Line kablem VIAKEN. Bez lutowania.
+2. **§4 i §5**: firmware i czujnik światła. Cztery przewody, efekt od razu.
+3. **§6**: manetka.
+4. **§7 i §8**: panel i jasność OSD, najlepiej razem z ekranem 10,1" (§13),
+   gdy obudowa i tak jest otwarta.
+5. **§9**: wskaźniki. Najwięcej lutowania, a kalibracja trwa kilka dni.
+6. **§10**: GPS na CP2102.
+7. Reszta, gdy będą części.
+
+Po każdym punkcie sprawdź działanie, zanim zaczniesz następny.
+
+---
+
+## 3. Kroki wspólne
+
+### 3.1 Aktualizacja i restart
+
+Na M910q, jako użytkownik kiosku (pull bez `sudo`):
+
+```bash
+cd /opt/bcm && git pull --ff-only
+```
+
+```bash
+sudo systemctl restart bcm-headunit
+```
+
+Moduły włączasz w **Ustawienia → Moduły**. Zmiana działa po restarcie BCM.
+
+### 3.2 Ręczna zmiana w `config/local.yaml`
+
+Własne ustawienia trzymasz w tym pliku. `bcm_config.yaml` nie ruszaj, bo
+aktualizacja go nadpisuje. Zawsze przy zatrzymanym BCM, inaczej nadpisze Twoją
+zmianę:
+
+```bash
+sudo systemctl stop bcm-ignition-watcher bcm-headunit
+```
+
+```bash
+sudo cp /opt/bcm/config/local.yaml /opt/bcm/config/local.yaml.moja-kopia
+```
+
+```bash
+sudo nano /opt/bcm/config/local.yaml
+```
+
+Sprawdzenie składni (brak napisu = dobrze):
+
+```bash
+sudo /opt/bcm/.venv/bin/python -c "import yaml; yaml.safe_load(open('/opt/bcm/config/local.yaml'))"
+```
+
+```bash
+sudo systemctl start bcm-ignition-watcher bcm-headunit
+```
+
+Trzy zasady:
+
+- wcięcia spacjami, nigdy tabulatorem;
+- **każda nazwa najwyższego poziomu tylko raz.** Jest już `hardware:` albo
+  `modules:`? Dopisz do środka, nie wklejaj drugiego bloku. Bez PR #201 drugi
+  blok po cichu kasuje pierwszy;
+- hasła i klucze tylko do `/etc/bcm/bcm.env`, nigdy do YAML-a.
+
+Jeśli środowisko nazywa się `venv`, a nie `.venv`, zmień to w poleceniach.
+
+### 3.3 Co wystartowało, a co nie
+
+```bash
+sudo journalctl -u bcm-headunit -b | grep -E 'ENABLED|NOT STARTED'
+```
+
+Log na żywo:
+
+```bash
+sudo journalctl -u bcm-headunit -f
+```
+
+### 3.4 Porty USB
+
+```bash
+ls -l /dev/serial/by-id/ /dev/serial/by-path/
+```
+
+Numery `/dev/ttyUSB0`, `ttyUSB1` zmieniają się między startami. Do prób są
+dobre, w ustawieniach używaj nazw stałych (`/dev/ttyBCM_PROMICRO`,
+`/dev/ttyUSB_kline`, `by-path`).
+
+### 3.5 Zanim dotkniesz instalacji auta
+
+- Odłącz minus akumulatora. Do pomiarów podłącz z powrotem.
+- **12 V nigdy wprost na pin Arduino.** Zawsze przez PC817 albo dzielnik.
+- Każdy odczep +12 V ma bezpiecznik 1 A tuż przy odczepie.
+- Nie przecinaj przewodów fabrycznych. Wpinaj się złączką albo lutem z boku.
+- Nie ruszaj żółtych wiązek i kostek przy poduszkach powietrznych.
+
+---
+
+## 4. Pro Micro: firmware v8.7
+
+Jedna płytka obsługuje §5–§9 i przyciski na kierownicy, które już działają.
+Wgrywasz ją z laptopa.
+
+**Wszystkie piny naraz** (nazwa = napis na płytce):
+
+| Pad | Do czego | Przełącznik w programie |
+|---|---|---|
+| `A0` | przyciski na kierownicy (działa) | `FEATURE_SWC` |
+| `4` | panel z pokrętłem, KEY1 | `FEATURE_PANEL` |
+| `A2` | przycisk w manetce przez PC817 | `FEATURE_STALK` |
+| `14` / `15` | OSD Left/Up i Right/Down przez PC817 | `FEATURE_OSD` |
+| `2` / `3` | czujnik światła SDA / SCL | `FEATURE_LUX` |
+| `A3` | paliwo | `FEATURE_GAUGES` |
+| `10` | temperatura płynu | `FEATURE_GAUGES` |
+| `9` | zasilanie wskaźników | `FEATURE_GAUGES` |
+| `VCC` / `GND` | 5 V i masa | — |
+
+### Wgranie
+
+1. Laptop: zainstaluj **Arduino IDE 2.x**.
+2. Boards Manager → **Arduino AVR Boards** → Install.
+3. Library Manager → **HID-Project** (NicoHood) → Install. Jeśli masz bibliotekę
+   „Keyboard”, usuń ją, bo się gryzą.
+4. Pobierz repo (ZIP z GitHuba wystarczy) i otwórz
+   `arduino/rotary_encoder/rotary_encoder.ino`. Nie przenoś plików z tego folderu.
+5. Na górze pliku wyłącz to, czego jeszcze nie podłączyłeś, dopisując `//`.
+   Na sam początek, z czujnikiem światła:
+
+   ```cpp
+   #define FEATURE_SWC
+   // #define FEATURE_PANEL
+   #define FEATURE_STALK
+   #define FEATURE_OSD
+   #define FEATURE_LUX
+   // #define FEATURE_GAUGES
+   ```
+
+   `PANEL` i `GAUGES` bez przewodów czytałyby śmieci. Pozostałe mogą czekać włączone.
+6. Płytka: **Arduino Micro**. Port: ten, który pojawia się po wpięciu kabla
+   (kabel z danymi, nie sam ładujący).
+7. **Verify**. Przy wszystkich funkcjach ma wyjść około 23 788 bajtów programu
+   (82 %) i 1150 bajtów zmiennych (44 %); tyle daje kompilacja na GitHubie.
+   Mniej funkcji = mniejsze liczby.
+8. **Upload**.
+
+Port znika albo „programmer is not responding”: kliknij Upload, a gdy pojawi się
+„Uploading…”, dwa razy szybko zewrzyj `RST` z `GND`.
+
+### Sprawdzenie
+
+Serial Monitor, **115200**, zakończenie linii **New Line**:
+
+| Wpisz | Ma być |
+|---|---|
+| `VER?` | `BCM v8.7 …` i lista włączonych funkcji `FEAT: …` |
+| `HELP` | lista poleceń |
+| *(przycisk na kierownicy)* | `SWC: VOL+` i podobne |
+
+### W aucie
+
+Stała nazwa portu:
+
+```bash
+cd /opt/bcm
+sudo cp config/udev/99-bcm-promicro.rules /etc/udev/rules.d/
+sudo udevadm control --reload-rules && sudo udevadm trigger
+ls -l /dev/ttyBCM_PROMICRO
+```
+
+Zamknij Serial Monitor, bo port może czytać tylko jeden program. Zrestartuj BCM:
+
+```bash
+sudo journalctl -u bcm-headunit -b | grep -i 'pro micro'
+```
+
+Ma być `Pro Micro serial … connected`.
+
+---
+
+## 5. Czujnik światła BH1750
+
+**Co da:** ekran sam się ściemnia i rozjaśnia, bez telefonu.
+**Części:** moduł GY-302, skrętka 4-żyłowa do 1 m, ewentualnie konwerter BSS138.
+
+1. Płytka odłączona od USB. Połącz:
+
+   | GY-302 | Pro Micro | Skręć z |
+   |---|---|---|
+   | VCC | `VCC` | SCL |
+   | GND | `GND` | SDA |
+   | SDA | `2` | GND |
+   | SCL | `3` | VCC |
+   | ADDR | nie podłączaj | — |
+
+2. Wgraj firmware z `FEATURE_LUX` (§4).
+3. Serial Monitor → `LUX?`. Ma być `LUXSENS:BH1750@0x23` i liczba lx. Zasłoń
+   czujnik ręką: spada. Poświeć latarką: rośnie.
+4. Zmierz napięcie `2` → GND i `3` → GND w spoczynku:
+
+   | Wynik | Co zrobić |
+   |---|---|
+   | 3,6–4,2 V | dobrze |
+   | ok. 3,3 V lub mniej | wstaw konwerter BSS138 |
+   | pełne 5 V | wstaw konwerter BSS138 (czujnik dostaje za dużo) |
+
+   Konwerter: strona HV do Pro Micro i 5 V, strona LV do czujnika i 3,3 V.
+5. Zamontuj na desce pod szybą, **okienkiem do góry**, poza cieniem słupka
+   i poświatą ekranu. Płytka nie może dotykać metalu.
+6. W aucie: Ustawienia → **Jasność ekranu** ma pokazać źródło **„czujnik
+   światła”**.
+7. Wieczorem popraw **Korekta auto** (−5/+5). Dotychczasowe +20 było dobrane do
+   telefonu pod podsufitką, więc teraz ekran może być za jasny.
+
+| Objaw | Przyczyna |
+|---|---|
+| `LUXSENS:NONE` | zamienione SDA/SCL, za długi przewód, poziomy z kroku 4 |
+| Ustawienia dalej pokazują „telefon” | otwarty Serial Monitor albo brak wiersza `connected` w logu (§4) |
+| ekran za ciemny lub za jasny | „Korekta auto” |
+
+---
+
+## 6. Przycisk w manetce
+
+**Co da:** każde wciśnięcie przełącza na następny ekran BCM.
+**Części:** jeden PC817 (goła kostka), 2,2 kΩ, bezpiecznik 1 A z oprawką.
+
+1. **Znajdź przewody.** Zdejmij osłonę kolumny, miernik na ciągłość, akumulator
+   odłączony. Szukaj w kostce manetki pary, która zwiera tylko przy wciśniętym
+   przycisku.
+2. **Sprawdź typ.** Podłącz akumulator, zapłon ON, zmierz względem masy:
+   - po wciśnięciu pojawia się ok. 12 V → wariant **A**;
+   - po wciśnięciu przewód idzie do 0 V → wariant **B**.
+3. **Połącz stronę auta** (kropka na PC817 = nóżka 1):
+
+   | | Nóżka 1 (przez 2,2 kΩ) | Nóżka 2 |
+   |---|---|---|
+   | **A**: przycisk daje +12 V | przewód z przycisku (jego zasilanie przez 1 A) | masa auta |
+   | **B**: przycisk zwiera do masy | +12 V po zapłonie przez 1 A | przewód z przycisku |
+
+4. **Połącz stronę Arduino:** nóżka 4 → `A2`, nóżka 3 → `GND`. Rezystora do 5 V
+   nie dodajesz.
+5. Serial Monitor: wciśnięcie wypisuje `STALK: Next screen`.
+6. W aucie: przycisk przechodzi A1 → A2 → A3 → A4 → A1.
+
+| Objaw | Przyczyna |
+|---|---|
+| nic się nie wypisuje | dioda odwrotnie (zamień nóżki 1 i 2) albo nóżki 3 i 4 |
+| wypisuje bez wciskania | zły wariant A/B |
+| wypisuje, ale ekran się nie zmienia | płytka nie jest wpięta w M910q albo jesteś na ekranie Android Auto w trakcie łączenia; spróbuj z A1 |
+
+> Jeśli przycisk w manetce steruje dziś fabrycznym komputerem, nie odcinaj go.
+> PC817 wpięty równolegle nie przeszkadza.
+
+---
+
+## 7. Panel z pokrętłem
+
+**Co da:** głośność, utwory, odbieranie, mikrofon i pokrętło do suwaków.
+**Części:** kostka odbiornika panelu, 1 kΩ, bezpiecznik 1 A, opcjonalnie 100 nF.
+
+1. Połącz:
+
+   | Kostka panelu | Dokąd |
+   |---|---|
+   | biały (KEY1) | pad `4` Pro Micro |
+   | czarny | `GND` Pro Micro i masa auta |
+   | czerwony | +12 V po zapłonie przez 1 A |
+
+2. **1 kΩ między `4` a `VCC`**, przylutowany przy Pro Micro. Bez niego nic nie
+   zadziała. 100 nF między `4` a `GND` tłumi zakłócenia.
+3. Włącz `FEATURE_PANEL`, wgraj.
+4. Serial Monitor → `CAL2`. Naciskaj po kolei to, o co pyta: VOL+ (pokrętło
+   w prawo), VOL− (w lewo), PLAY, NEXT, PREV, MUTE, ODBIERZ, ODRZUĆ, MIKROFON.
+   Na każdy masz 30 s. Koniec: `CAL:END OK`.
+5. `VAL2` pokazuje zapisane progi. Przyciski wypisują `PANEL: VOL+` itd.
+
+Długie wciśnięcie pokrętła (2 s) **usypia BCM**. Tak ma być.
+
+| Objaw | Przyczyna |
+|---|---|
+| `ADC2` pokazuje w spoczynku mniej niż 1000 | brak 1 kΩ albo wspólnej masy |
+| dwa przyciski się mylą | powtórz `CAL2`; dalej źle: rezystor 2,2 kΩ, `PANEL_PULLUP_OHM 2200` w programie, wgraj, `CAL2` |
+| zła kalibracja | `RESET2` i od nowa `CAL2` |
+
+---
+
+## 8. Jasność ekranu przyciskami OSD
+
+**Co da:** prawdziwe ściemnianie podświetlenia 10,1", a nie przyciemniona
+nakładka. **Części:** 2 × PC817 (gołe kostki), 2 × 1 kΩ. Dotyczy ekranu 10,1".
+
+> Nie używaj gotowej płytki „PC817 4 channel”. Często ma odwrotne sterowanie
+> i trzymałaby przycisk wciśnięty na stałe.
+
+1. **Pomiar.** Ekran włączony, czarna sonda na masie płytki ekranu. Na przyciskach
+   **Left/Up** i **Right/Down** znajdź nóżkę 0 V („masa”) i nóżkę ok. 3,3 V
+   („gorąca”). Wciśnięcie ma ściągać gorącą do 0 V.
+2. **Lutowanie**, jedna kostka na przycisk:
+
+   | PC817 | Left/Up | Right/Down |
+   |---|---|---|
+   | 1 przez 1 kΩ | pad `14` | pad `15` |
+   | 2 | `GND` Pro Micro | `GND` Pro Micro |
+   | 3 | „masa” przycisku | „masa” przycisku |
+   | 4 | „gorąca” przycisku | „gorąca” przycisku |
+
+   **Nie łącz** masy płytki ekranu z GND Pro Micro.
+3. Obie nóżki mają napięcie? Nóżka 4 na wyższe, 3 na niższe. Gdy nie działa,
+   zamień 3 z 4.
+4. Serial Monitor: `OSD TEST` → ekran ciemnieje i po sekundzie wraca.
+5. `OSD UP 3` ma rozjaśniać. Ściemnia? Odkomentuj `#define OSD_SWAP_KEYS`
+   i wgraj ponownie.
+6. **Policz kroki:** `OSD DN 64` (minimum; ekran ma być ciemny, ale nie zgaszony),
+   potem `OSD UP 1` tyle razy, aż przestanie jaśnieć. Zapisz: ______ kroków.
+7. W aucie, Ustawienia → **Jasność ekranu**:
+   1. „Kroki OSD” = Twoja liczba, odczekaj 3 s;
+   2. „Jaśniej” = **Prawy** (także po `OSD_SWAP_KEYS`);
+   3. Ściemnianie = **Przyciski ekranu (OSD)**;
+   4. **Kalibruj (zeruj)**.
+
+| Objaw | Przyczyna |
+|---|---|
+| jasność „pływa” po kilku zmianach | gubione naciśnięcia: `osd_press_ms: 150`, `osd_gap_ms: 200` |
+| „najpierw policz kroki OSD” | krok 7.1 |
+| minimum gasi ekran | nic nie zmieniaj, BCM i tak nie używa zera; zostaw `osd_home: up` |
+| pasek OSD miga za często | zwiększ `osd_min_interval_s` |
+
+Te cztery klucze są w `display.auto_brightness` (`config/local.yaml`, §3.2).
+
+---
+
+## 9. Paliwo i temperatura ze wskaźników
+
+**Co da:** poziom paliwa, zasięg i temperatura płynu na ekranie. Wskaźniki na
+konsoli zostają i działają dalej, bo tylko podglądamy napięcie.
+**Części:** 3 × 100 kΩ, 3 × 33 kΩ, 3 × Zener 5V1, 3 × 100 nF.
+
+1. **Znajdź przewody** w kostce za wskaźnikami, zapłon ON:
+
+   | Przewód | Jak poznać | Twój kolor |
+   |---|---|---|
+   | zasilanie | ok. 12 V, na pracującym silniku ok. 14 V | ______ |
+   | masa | 0 V | ______ |
+   | paliwo | kilka V, zależy od baku | ______ |
+   | temperatura | zmienia się, gdy silnik się grzeje; zimny ____ V, ciepły ____ V | ______ |
+
+   Nie podpinaj się pod czujnik temperatury komputera silnika.
+2. **Zlutuj trzy takie same układy** na płytce przy Pro Micro:
+
+   ```
+   przewód z auta ── 100 kΩ ──┬── pad Pro Micro
+                              ├── 33 kΩ ── GND
+                              ├── Zener 5V1 (pasek do pada) ── GND
+                              └── 100 nF ── GND
+   ```
+
+   | Przewód | Pad |
+   |---|---|
+   | paliwo | `A3` |
+   | temperatura | `10` |
+   | zasilanie wskaźników | `9` |
+
+   Masa układu do `GND` Pro Micro i masy auta. **33 kΩ, nie 47 kΩ.**
+3. **Bezpiecznik zdrowego rozsądku:** USB odpięte, zapłon ON, zmierz `VCC` → `GND`
+   Pro Micro. Ma być poniżej 1 V. Więcej? Dodaj 100 kΩ między `VCC` a `GND`.
+4. Włącz `FEATURE_GAUGES`, wgraj, wpisz `GAUGE?` przy zapłonie ON. Zasilanie ma
+   pokazać 12 000–14 500 mV. `NASYCONY` = zły rezystor.
+5. **Kalibracja paliwa:** Ustawienia → **Wskaźniki (Pro Micro)**. Auto na płaskim,
+   postój co najmniej 30 s, potem wybierz stan i „Zapisz punkt”:
+   - po tankowaniu do pełna: **Pełny**;
+   - gdy zapali się rezerwa: **Rezerwa**.
+   Dwa punkty wystarczą, **Połowa** poprawia dokładność. Do tego czasu paliwo ze
+   wskaźnika się nie pokazuje.
+6. **Kalibracja temperatury:**
+   - zimny punkt BCM bierze sam po co najmniej 6 h postoju (potrzebuje
+     temperatury z pogody) albo przycisk **Zimny silnik** zaraz po włączeniu
+     zapłonu;
+   - ciepły: po 20 min jazdy, wskazówka na zwykłym miejscu, przycisk **Silnik
+     rozgrzany**.
+
+| Objaw | Przyczyna |
+|---|---|
+| „brak odczytu ze wskaźnika” | zapłon OFF albo `FEATURE_GAUGES` wyłączone |
+| „punkt nie pasuje do pozostałych” | zły punkt: „Wyczyść” i od nowa |
+| temperatura **spada**, gdy silnik się grzeje | po obu punktach samo się naprawi; wcześniej `coolant_gauge.ntc_to_ground: false` |
+| wskazówki zmieniły wskazania | rozłącz i sprawdź 100 kΩ, musi być szeregowo z przewodem |
+
+---
+
+## 10. Moduł GPS
+
+**Co da:** pozycję bez telefonu.
+**Części:** moduł z kamerki i Twój konwerter CP2102 (prędkość GPS, zwykle
+9600 bodów, obsługuje bez problemu).
+
+> Twój konwerter umie też RS232 i RS485. Przełącznikami albo zworkami ustaw tryb
+> **USB na TTL** według opisu na płytce i używaj tylko pinów `RX`, `TX`, `GND`,
+> `3,3V`. Wyjścia RS232 mają napięcia, które zniszczą moduł GPS.
+
+1. Napięcie kamerki na białej wtyczce: ______ V. Bez pomiaru zacznij od 3,3 V.
+2. Połącz:
+
+   | Moduł | Żyła | CP2102 |
+   |---|---|---|
+   | GND | czarna | GND |
+   | TXD | biała | RX |
+   | VCC | czerwona | 3,3V (5 V tylko, gdy tyle dawała kamerka) |
+
+   Przy 5 V zmierz najpierw napięcie na TXD: ma być około 3,3 V.
+3. Moduł z widokiem na niebo. Zatrzymaj BCM i sprawdź:
+
+   ```bash
+   sudo systemctl stop bcm-ignition-watcher bcm-headunit
+   cd /opt/bcm && sudo .venv/bin/python tools/gps_probe.py
+   ```
+
+   ```bash
+   cd /opt/bcm && sudo .venv/bin/python tools/gps_probe.py --port /dev/ttyUSB0 --seconds 120
+   ```
+
+4. Narzędzie wypisze gotowy blok. Dopisz go do `config/local.yaml` (§3.2),
+   do istniejącego `hardware:`, jeśli już jest:
+
+   ```yaml
+   hardware:
+     gps:
+       source: [serial, tcp, udp]
+       priority: [serial, tcp, udp]
+       port: /dev/serial/by-path/...   # z wyniku narzędzia
+       baudrate: 9600                  # z wyniku narzędzia
+   ```
+
+5. Uruchom BCM. Ustawienia → „GPS”: „port szeregowy” i „jest pozycja”.
+6. Zamontuj jasnym kwadratem (anteną) do góry, bez blachy nad nim. Przedłużaj
+   kabel USB, nie cienkie żyły.
+
+| Objaw | Przyczyna |
+|---|---|
+| „Cisza” | zasilanie, masa, biała żyła nie na RX, konwerter nie w trybie USB na TTL |
+| „Coś przychodzi, ale nie NMEA” | brak wspólnej masy |
+| dane są, pozycji nie ma | niebo nad anteną; po długim postoju poczekaj kilka minut |
+| po przełożeniu wtyczki nie działa | `by-path` to gniazdo USB; odczytaj ponownie |
+
+Czy stara reguła K-Line nie przechwytuje CP2102:
+
+```bash
+grep -rn 'ttyUSB_kline' /etc/udev/rules.d/
+```
+
+Jeśli jest tam wiersz z `10c4`, usuń go. Więcej: [`GPS_MODUL.md`](GPS_MODUL.md).
+
+---
+
+## 11. K-Line: komputer silnika
+
+**Co da:** najpierw odczyt i kasowanie błędów na ekranie Serwis. Po znalezieniu
+kodów także obroty, temperaturę z komputera silnika, prędkość i doładowanie.
+
+### 11.1 Co masz i co z tym zrobić
+
+| Masz | Do czego |
+|---|---|
+| **Kabel VIAKEN na FTDI** | do K-Line, od razu, bez lutowania |
+| **Konwerter CP2102** | nie do K-Line: pod Linuksem zamiast 10400 bodów dostaje 14400 (sprawdzone w kodzie sterownika). Użyj go do GPS (§10) |
+
+> **Nie podłączaj CP2102 do gniazda OBD.** Na pinie 7 jest 12 V.
+
+Drugi adapter jest potrzebny dopiero do szukania kodów obrotów i temperatury
+(§11.5), bo wtedy jeden kabel zajmuje MES. Kup taki sam albo „KKL 409.1” ze
+słowami „FTDI” lub „FT232RL” w opisie (ok. 40–90 zł). Najtańsze mają CH340.
+Potem jeden kabel może zostać w aucie na stałe, a drugi przy laptopie. Własny
+moduł do zabudowy: §11.6.
+
+**Kod poprawiony 26.12.** Poprzednia wersja nie mogła połączyć się z prawdziwym
+sterownikiem: brała własne echo za odpowiedź silnika. **Nowa nie była jeszcze
+sprawdzona na aucie**, tylko na symulowanym sterowniku. Nie mam też
+potwierdzonego adresu EDC15C7 w 156, więc test próbuje kilku.
+
+### 11.2 Test łącza
+
+1. Stała nazwa portu (reguła dla FT232RL):
+
+   ```bash
+   cd /opt/bcm
+   sudo cp config/udev/99-bcm-kline.rules /etc/udev/rules.d/
+   sudo udevadm control --reload-rules && sudo udevadm trigger
+   ls -l /dev/ttyUSB_kline
+   ```
+
+2. VIAKEN w gnieździe OBD i w USB M910q, zapłon ON, **silnik zgaszony**, MES
+   zamknięty, moduł `obd` w BCM wyłączony. Kabel ma przełącznik pinów? Ustaw 7.
+3. Uruchom:
+
+   ```bash
+   cd /opt/bcm && sudo .venv/bin/python tools/kline_sniffer.py --probe --port /dev/ttyUSB_kline
+   ```
+
+| Wynik | Co to znaczy |
+|---|---|
+| `Nie mogę otworzyć` | nie ma `/dev/ttyUSB_kline`: `lsusb` ma pokazać `0403:6001`. Inny numer? Podaj w teście port z `ls /dev/ttyUSB*` |
+| `Zła prędkość adaptera` | wybrany jest port CP2102, nie VIAKEN |
+| `[2/3] Echo … BRAK` | kabel bez 12 V albo zła masa: piny 16, 4, 5 |
+| echo OK, wszędzie „cisza” | zapłon, pin 7, albo inny adres: podsłuch z §11.5 |
+| „odpowiedział”, a na końcu blok `obd:` | działa, idź dalej |
+
+4. Zgaś i zapal silnik normalnie, żeby upewnić się, że podłączony adapter
+   w niczym nie przeszkadza. Coś nie tak? Wypnij go i nie włączaj modułu.
+
+### 11.3 Włączenie: błędy silnika
+
+1. Zatrzymaj BCM i dopisz do `config/local.yaml` (§3.2) blok z końca testu, np.:
+
+   ```yaml
+   obd:
+     use_real_hardware: true
+     fast_init: false
+   serial:
+     kline:
+       port_x86: /dev/ttyUSB_kline
+       ecu_address: 1
+   ```
+
+   > `use_real_hardware: true` jest konieczne. Bez niego moduł pokazuje
+   > zmyślone wartości z symulatora.
+2. Uruchom BCM, Ustawienia → Moduły → `obd`, restart BCM.
+3. Zapłon ON, do 30 s:
+
+   ```bash
+   sudo journalctl -u bcm-headunit -b | grep 'OBD:'
+   ```
+
+   Ma być `połączono ze sterownikiem`.
+4. Ekran **Serwis** → odczyt błędów.
+
+Kasuj błędy dopiero, gdy je spiszesz.
+
+### 11.4 Kiedy MES, a kiedy BCM
+
+MES i moduł `obd` nie mogą rozmawiać naraz. Przed użyciem MES wyłącz moduł
+`obd` i zrestartuj BCM albo wypnij jego kabel z OBD.
+
+### 11.5 Obroty, temperatura, doładowanie
+
+Kodów tych wartości dla Twojego sterownika nie ma w repo. Dopóki ich nie
+wpiszesz, BCM ich nie pokazuje. Znajdziesz je tak:
+
+1. Potrzebujesz MES na laptopie z jednym kablem i **drugiego** kabla K-Line
+   (FTDI) w M910q. Oba wpinasz równolegle rozgałęźnikiem OBD.
+   CP2102 tu nie pomoże: słuchałby ze złą prędkością.
+2. Moduł `obd` w BCM wyłączony. Podsłuch na M910q:
+
+   ```bash
+   cd /opt/bcm && sudo .venv/bin/python tools/kline_sniffer.py --passive --port /dev/ttyUSB_kline --log /tmp/kline.txt
+   ```
+
+3. W MES włącz podgląd **jednego** parametru na 10–15 s. W oknie podsłuchu wpisz,
+   co pokazuje MES, np. `obroty 850`, i naciśnij Enter. Opis trafia do logu obok
+   ramek. Zmień stan silnika (dodaj gazu), wpisz drugą wartość. Potem następny
+   parametr.
+4. **Ctrl+C** kończy i wypisuje zestawienie: każde zapytanie, bajty najmniejsze
+   i największe oraz które się zmieniały. `21 0b` oznacza `id: 0x0B`.
+   - `scale` = różnica wartości z MES ÷ różnica surowych;
+   - `offset` = wartość − surowa × `scale`;
+   - kilka parametrów z jednym zapytaniem to normalne: różni je `pos`.
+
+   Nie chcesz liczyć? Wyślij mi `/tmp/kline.txt` z opisami, a wypełnię tabelę.
+
+   Sniffer łapie tylko to, o co MES **zapyta**, więc przejdź przez wszystkie
+   parametry na jego liście. Wiersze `SUROWE` przy starcie są normalne. Same
+   `SUROWE` i zero zestawienia = MES mówi do sterownika innym protokołem; wtedy
+   też wyślij mi log.
+5. Wpisz do `config/local.yaml`, do istniejącego bloku `obd:`:
+
+   ```yaml
+   obd:
+     use_real_hardware: true
+     pids:
+       - {topic: obd.rpm,          id: 0x0B, pos: 0, bytes: 2, scale: 0.25}
+       - {topic: obd.coolant_temp, id: 0x08, pos: 0, bytes: 1, offset: -40}
+   ```
+
+   Numery `id` w przykładzie są zmyślone. `pos` = numer bajtu z zestawienia, liczony od 0.
+
+Bez MES zostaje skan, który tylko czyta, ale nie mówi, co jest czym:
+
+```bash
+cd /opt/bcm && sudo .venv/bin/python tools/kline_sniffer.py --scan --port /dev/ttyUSB_kline --from 0x01 --to 0x40
+```
+
+Adres inny niż 1 albo fast init z testu: dopisz `--ecu 0x10` lub `--fast`.
+Pełna lista nazw i jednostek: [`KLINE_SNIFFING.md`](KLINE_SNIFFING.md) §5.1.
+
+### 11.6 Własny moduł zamiast kabla (opcja)
+
+Moduł FT232RL (zworka 5 V) i kostka L9637D na przejściówce SO-8:
+
+| L9637D | Dokąd |
+|---|---|
+| 1 RX | RXD modułu FT232RL |
+| 2 LO | wolne |
+| 3 VCC | 5 V z FT232RL, 100 nF do masy przy kostce |
+| 4 TX | TXD modułu FT232RL |
+| 5 GND | GND FT232RL i OBD pin 4/5 |
+| 6 K | OBD **pin 7**; z tego punktu 510 Ω 0,5 W do +12 V |
+| 7 VS | OBD **pin 16** przez 1N4007 (pasek do kostki) |
+| 8 LI | wolne; potwierdź z kartą układu |
+
+Na przewodzie z pinu 16 daj bezpiecznik 1 A. Przed wpięciem zmierz: pin 16 ma
+12 V, piny 4 i 5 to masa.
+
+---
+
+## 12. Wzmacniacz TDA7850
+
+**Co da:** cztery kanały prosto z BCM, fader i wyrównanie czasowe bez radia JVC.
+
+1. **Radiator** przykręcony do układu, z pastą. Profil 90 × 27 mm bez wentylatora
+   szacuję tylko na cichą i średnią głośność. Przy głośnej muzyce po 10 minutach
+   dotknij: jeśli parzy, dołóż wentylator.
+2. **Zasilanie bez bufora:** +12 V z akumulatora → **bezpiecznik 20 A tuż przy
+   akumulatorze** → przekaźnik 30 A → „+” płytki, przewód 4–6 mm². Masa takim
+   samym przewodem do punktu masy M910q.
+3. **Włączanie razem z BCM:** cewka przekaźnika na +12 V po zapłonie przez 1 A
+   i styk modułu przekaźnika 5 V zasilanego z portu USB M910q. Dioda 1N4007
+   równolegle do cewki, pasek do plusa.
+4. **Sygnał:** Sound Blaster **FRONT** → wejście przednich, **REAR** → wejście
+   tylnych.
+5. **Głośniki** przez przejściówkę ISO:
+
+   | ISO B | Głośnik |
+   |---|---|
+   | 1 / 2 | tył prawy + / − |
+   | 3 / 4 | przód prawy + / − |
+   | 5 / 6 | przód lewy + / − |
+   | 7 / 8 | tył lewy + / − |
+
+   Sprawdź każdą parę baterią 1,5 V (klik, membrana w przód = dobry plus).
+   **Żaden przewód głośnika nie może dotykać masy** ani innego kanału.
+6. **Najpierw** Audio → Głośność → „Tryb pracy wyjścia” → **Wzmacniacz TDA** →
+   Przełącz. **Dopiero potem** daj wzmacniaczowi prąd.
+7. Audio → Scena: tył **Lustro**, DTA **Wył.**. Graj cicho i sprawdź fader
+   (przód/tył) i balans (lewo/prawo). Po teście ustaw po swojemu.
+
+| Objaw | Przyczyna |
+|---|---|
+| fader zablokowany | tryb dalej JVC (AUX) |
+| fader działa odwrotnie | zamień wtyki FRONT i REAR |
+| kanał milknie | zwarcie głośnika do masy |
+| pisk zmienny z obrotami | masa wzmacniacza w innym punkcie niż masa M910q |
+
+---
+
+## 13. Ekran 10,1"
+
+1. **Przed wymianą:** Ustawienia → Ekran → **Przywróć domyślne**.
+2. Podłącz obraz i USB dotyku.
+3. Raz uruchom, inaczej dotyk nie trafi w obraz:
+
+   ```bash
+   cd /opt/bcm && sudo config/scripts/setup-x86.sh
+   ```
+
+   ```bash
+   sudo reboot
+   ```
+
+4. Ustawienia → Ekran ma pokazać **1540×720 (10,1")**, a Android Auto tryb
+   **Szeroki**.
+5. Dotyk obok palca: `cat /tmp/bcm-xinput.log` ma zawierać `Touch mapped`.
+
+Obudowa: `cad/headunit_mount/SKLADANIE.md` i `cad/headunit_mount/FORNIR.md`.
+
+---
+
+## 14. Modem LTE
+
+**Co da:** internet w BCM bez telefonu. Kod zna **Huawei E3372**.
+
+> **Modem nie zastąpi telefonu we wszystkim.** Traccar, SMS po stłuczce i alarm
+> na postoju wysyła dziś telefon. Przeniesienie ich na modem to osobny kod.
+
+1. Wyłącz PIN karty SIM (w zwykłym telefonie), włóż modem i sprawdź:
+
+   ```bash
+   lsusb | grep -i 12d1
+   ```
+
+   ```bash
+   nmcli device
+   ```
+
+   Ma być urządzenie typu `gsm`. Jest tylko nowe `ethernet`? Modem działa jak
+   router (HiLink) i internet jest bez dalszych kroków.
+2. Dane operatora (`APN`, `LTE_USER`, `LTE_PASS`), domyślnie Orange:
+
+   ```bash
+   sudo nano /etc/bcm/lte.conf
+   ```
+
+3. Uruchom i odczekaj minutę:
+
+   ```bash
+   sudo systemctl enable --now bcm-lte.service
+   ```
+
+   ```bash
+   sudo journalctl -t bcm-lte -b
+   ```
+
+   ```bash
+   ip route get 1.1.1.1
+   ```
+
+4. Stan w ustawieniach: moduł `network`, restart BCM.
+5. Telefon po USB ma pierwszeństwo przed LTE, więc do próby go odłącz.
+
+Modem dodaje porty `/dev/ttyUSB*`. Dlatego GPS i K-Line muszą mieć stałe nazwy (§3.4).
+
+---
+
+## 15. Internet i klucze usług
+
+Ustawienia → **Internet i usługi** → **Test**.
+
+| Klucz w `/etc/bcm/bcm.env` | Do czego |
+|---|---|
+| `BCM_OWM_API_KEY` | pogoda, ostrzeżenia, wyszukiwanie celu |
+| `BCM_ORS_API_KEY` | trasy |
+| `BCM_TOMTOM_API_KEY` | korki i utrudnienia |
+
+```bash
+sudo nano /etc/bcm/bcm.env
+```
+
+Linia `NAZWA=wartość`, bez komentarza za wartością. Potem restart BCM. „błąd 401”
+= zły albo świeżo założony klucz (OpenWeatherMap potrafi ruszyć po 2 h). „klucz:
+nie” = linia zakomentowana.
+
+---
+
+## 16. Traccar: pozycja auta na serwerze
+
+Moduł jest włączony, ale nic nie robi bez dwóch wpisów. Pozycje wysyła telefon.
+
+1. Postaw serwer i dodaj urządzenie: [`TRACCAR_SERWER.md`](TRACCAR_SERWER.md) §2–§6.
+2. W `/etc/bcm/bcm.env`: `BCM_TRACCAR_DEVICE_ID=…` (identyfikator z Traccara).
+3. W `config/local.yaml`:
+
+   ```yaml
+   traccar:
+     url: https://DOMENA/traccar-gps/
+   ```
+
+4. Agent w telefonie co najmniej 1.6.0, restart BCM.
+5. Ustawienia → „Traccar” → **Wyślij pozycję teraz**.
+
+---
+
+## 17. Stłuczka, SMS, 112, alarm na postoju
+
+Kod jest gotowy, ale wszystko jest wyłączone, a wykrywanie stłuczki wyłączyłeś
+sam. Każda funkcja potrzebuje sparowanego telefonu w aucie. Włączaj po kolei:
+
+| Krok | Moduł | Co zrobić |
+|---|---|---|
+| 1 | `crash_detect` | telefon w sztywnym uchwycie; „Czujniki telefonu” → Test → „wszystko działa” |
+| 2 | `crash_sms` | wpisz odbiorców, „Wyślij testowy SMS”. W trybie próbnym po stłuczce nic nie wychodzi |
+| 3 | `call112` | wpisz **numer zaufanej osoby** jako testowy; root dla Termuxa |
+| 4 | `parking_guard` | w Termuxie `python ~/bcm_agent/bcm_agent.py --park-setup` |
+| 5 | `cabin_watch` | dopiero, gdy krok 4 działa |
+
+> **Nigdy nie testuj prawdziwym 112.** Tryb testowy jest domyślny i ma zostać,
+> dopóki nie przejdą wszystkie próby.
+
+Kroki w telefonie: [`PRZYGOTOWANIE_TELEFONU.md`](PRZYGOTOWANIE_TELEFONU.md)
+§10–§13.
+
+---
+
+## 18. Ekranik 1,8" w zegarach (ESP32)
+
+**Części:** ESP32-S3 N16R8, panel ST7735 128×160, przetwornica 5 V, do 10 × PC817
+z 4,7 kΩ.
+
+1. Panel do ESP32: SCK → 12, SDA → 11, CS → 10, DC → 13, RST → 14, BLK → 21,
+   zasilanie według opisu modułu.
+2. Program (Arduino IDE: „USB CDC On Boot: **Enabled**”) albo z M910q:
+
+   ```bash
+   cd /opt/bcm && make -C arduino esp32_display-upload PORT=/dev/ttyACM_display
+   ```
+
+3. Kabel w **natywne** gniazdo USB-C płytki, potem reguła:
+
+   ```bash
+   cd /opt/bcm
+   sudo cp config/udev/99-bcm-esp32-display.rules /etc/udev/rules.d/
+   sudo udevadm control --reload-rules && sudo udevadm trigger
+   ls -l /dev/ttyACM_display
+   ```
+
+4. Ustawienia → Moduły → `esp32_display`, restart BCM. Na ekraniku ma być
+   tytuł utworu.
+5. Sygnały z auta (drzwi, ręczny, maska) dodaj na końcu:
+   [`SCHEMATY_POLACZEN.md`](SCHEMATY_POLACZEN.md) §11.1. To jedyne miejsce,
+   gdzie otwarte drzwi są dziś naprawdę wyświetlane. Każdy przewód najpierw zmierz.
+
+Własne 5 V dla płytki? Przetnij żyłę + w kablu USB.
+
+---
+
+## 19. Czego jeszcze nie podłączać
+
+Tu brakuje kodu, więc przewody nic nie dadzą. Napisz, gdy będziesz chciał którąś
+z tych rzeczy, a dorobię resztę.
+
+| Co | Co jest teraz |
+|---|---|
+| **Moduły `environment` i `parking`** | na M910q pokazują **zmyślone** wartości. Nie włączaj ich w aucie |
+| DS18B20 (temperatura na zewnątrz) | Nano #2 ją wysyła, ale BCM nic z nią nie robi. Na ekranie jest temperatura z pogody |
+| Czujniki parkowania na Nano #2 | jak wyżej |
+| Drzwi, maska, ręczny, deszcz na Nano #2 | BCM je odbiera, ale żaden ekran ich nie pokazuje. Wyjątek: §18 |
+| Bieg wsteczny i kamery | jest podgląd z kamer, ale nic nie mówi BCM, że wrzuciłeś wsteczny |
+| Kierunkowskazy, wycieraczki od deszczu | kod czyta piny, których M910q nie ma. Włączony `blinker_monitor` nic nie robi i nie szkodzi |
+| Alarm z syreną, światła „odprowadź do domu” | brak czujników i wyjść |
+| Martwa strefa | pomysł, bez kodu |
+
+Nano #2 ma dziś sens tylko dla czujnika paliwa w baku bez wskaźników
+([`SCHEMATY_POLACZEN.md`](SCHEMATY_POLACZEN.md) §4.4.3) i dla bufora. Jeśli je
+wpinasz, wyłącz `FEATURE_PWRBTN` i `FEATURE_PWRLED`: sterują przyciskiem
+zasilania M910q.
+
+---
+
+## 20. Odłożone
+
+Nic nie rób, moduły są wyłączone. Gdy wrócisz do tematu:
+
+| Co | Opis |
+|---|---|
+| Bufor zasilania | [`ZASILANIE_BUFOROWANE.md`](ZASILANIE_BUFOROWANE.md) |
+| Otwieranie po BLE i bagażnik | [`ARDUINO_SETUP_GUIDE.md`](ARDUINO_SETUP_GUIDE.md) §6 (najpierw PR #198) |
+| Grzanie i wentylacja foteli | [`FOTELE.md`](FOTELE.md) |
+
+Moduł `seat_climate` zostaw wyłączony także dlatego, że zgłosiłeś przy nim
+przycinanie muzyki. Przyczyna nie jest jeszcze potwierdzona.
+
+---
+
+## 21. Gdy coś nie działa
+
+1. Czy moduł wystartował? §3.3.
+2. Czy port istnieje? §3.4.
+3. Czy portu nie trzyma inny program (Serial Monitor, MES, drugi terminal)?
+
+   ```bash
+   sudo fuser -v /dev/ttyBCM_PROMICRO
+   ```
+
+4. Czy `local.yaml` ma tylko jeden blok o danej nazwie? §3.2.
+
+   ```bash
+   sudo grep -nE '^[a-z_]+:' /opt/bcm/config/local.yaml
+   ```
+
+5. BCM nie wstaje po Twojej zmianie: zatrzymaj go, przywróć kopię i uruchom:
+
+   ```bash
+   sudo cp /opt/bcm/config/local.yaml.moja-kopia /opt/bcm/config/local.yaml
+   ```
+
+6. Dalej nic? Zapisz log, wystarczy mi do diagnozy:
+
+   ```bash
+   sudo journalctl -u bcm-headunit -b > /tmp/bcm-log.txt
+   ```

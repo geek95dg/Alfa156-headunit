@@ -9,7 +9,7 @@ import time
 from typing import Optional
 
 from src.core.logger import get_logger
-from src.obd.kline import KLine
+from src.obd.kline import P3_MIN, KLine, header_layout
 
 log = get_logger("obd.kwp2000")
 
@@ -21,6 +21,8 @@ SID_READ_DATA_BY_LOCAL_ID = 0x21
 SID_READ_DATA_BY_COMMON_ID = 0x22
 SID_READ_DTC_BY_STATUS = 0x18
 SID_CLEAR_DIAG_INFO = 0x14
+SID_READ_ECU_ID = 0x1A
+SID_START_COMMUNICATION = 0x81
 
 # readDTCByStatus request parameters (ISO 14230-3)
 DTC_STATUS_ALL = 0x02        # "all identified DTCs"
@@ -28,6 +30,12 @@ DTC_GROUP_ALL = 0xFF00       # all DTC groups
 
 # Positive response = SID + 0x40
 POSITIVE_RESPONSE_OFFSET = 0x40
+
+# Negative response codes that are not a final "no"
+NRC_BUSY_REPEAT = 0x21       # ask again
+NRC_PENDING = 0x78           # wait, the real answer is on its way
+P3_MAX = 5.0                 # longest wait for an announced answer
+BUSY_RETRIES = 3
 
 # Diagnostic session types
 DIAG_SESSION_DEFAULT = 0x81
@@ -62,20 +70,16 @@ def _parse_response(raw: bytes) -> Optional[tuple[int, bytes]]:
     Returns:
         Tuple of (service_id, data_payload) or None if invalid.
     """
-    if not raw or len(raw) < 4:
+    if not raw or len(raw) < 3:
         return None
 
-    fmt = raw[0]
-    addr_mode = fmt & 0xC0
-
-    if addr_mode == 0x80:
-        data_len = fmt & 0x3F
-        data_start = 3  # after fmt, target, source
-    elif addr_mode == 0xC0:
-        data_len = raw[3]
-        data_start = 4  # after fmt, target, source, length
-    else:
-        return None
+    has_address, data_len = header_layout(raw[0])
+    data_start = 3 if has_address else 1    # fmt [target source] [length]
+    if not data_len:
+        if len(raw) <= data_start:
+            return None
+        data_len = raw[data_start]
+        data_start += 1
 
     data_end = data_start + data_len
     if data_end + 1 > len(raw):  # +1 for checksum
@@ -104,75 +108,86 @@ class KWP2000:
         self.kline = kline
         self.ecu_address = ecu_address
         self._session_active = False
-        self._last_request_time = 0.0
+        self._last_exchange = 0.0       # monotonic time of the last bus traffic
+        self.last_nrc: Optional[int] = None
 
     @property
     def session_active(self) -> bool:
         return self._session_active
 
+    def _request_once(self, request: bytes) -> Optional[tuple[int, bytes]]:
+        """One request on the bus and its final answer (None = silence)."""
+        # Respect P3 timing (min time since the end of the last exchange)
+        wait = self._last_exchange + P3_MIN - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+
+        self.kline.flush()      # leftovers of a broken frame, line noise
+        self.kline.send(_build_message(self.ecu_address, TESTER_ADDRESS, request))
+        deadline = time.monotonic() + P3_MAX
+        timeout = 0.5
+        while True:
+            raw = self.kline.receive(timeout=timeout)
+            self._last_exchange = time.monotonic()
+            result = _parse_response(raw) if raw else None
+            if (result and result[0] == 0x7F and result[1][1:2] == bytes([NRC_PENDING])
+                    and self._last_exchange < deadline):
+                timeout = P3_MAX
+                continue
+            return result
+
     def _send_request(self, service_id: int, data: bytes = b"") -> Optional[tuple[int, bytes]]:
         """Send a KWP2000 request and wait for response.
 
         Returns:
-            Tuple of (response_sid, payload) or None on failure.
+            Tuple of (response_sid, payload) or None on failure. After a
+            failure ``last_nrc`` holds the ECU's refusal code, or None when
+            the ECU did not answer at all.
         """
-        # Respect P3 timing (min time between requests)
-        elapsed = time.time() - self._last_request_time
-        if elapsed < 0.055:
-            time.sleep(0.055 - elapsed)
+        self.last_nrc = None
+        for _ in range(BUSY_RETRIES):
+            result = self._request_once(bytes([service_id]) + data)
+            if result is None:
+                log.debug("No valid response for SID 0x%02X", service_id)
+                return None
 
-        msg = _build_message(self.ecu_address, TESTER_ADDRESS, bytes([service_id]) + data)
-        self.kline.send(msg)
-        self._last_request_time = time.time()
-
-        # Wait for response
-        raw = self.kline.receive(timeout=0.5)
-        if raw is None:
-            log.debug("No response for SID 0x%02X", service_id)
-            return None
-
-        result = _parse_response(raw)
-        if result is None:
-            log.debug("Invalid response for SID 0x%02X", service_id)
-            return None
-
-        resp_sid, payload = result
-
-        # Check for negative response (0x7F)
-        if resp_sid == 0x7F:
-            if len(payload) >= 2:
+            resp_sid, payload = result
+            if resp_sid == 0x7F:
+                self.last_nrc = payload[1] if len(payload) >= 2 else 0x10
+                if self.last_nrc == NRC_BUSY_REPEAT:
+                    continue
                 log.warning("Negative response: SID=0x%02X, NRC=0x%02X",
-                            payload[0], payload[1])
-            return None
+                            service_id, self.last_nrc)
+                return None
 
-        # Verify positive response
-        expected = service_id + POSITIVE_RESPONSE_OFFSET
-        if resp_sid != expected:
-            log.warning("Unexpected response SID: 0x%02X (expected 0x%02X)",
-                        resp_sid, expected)
-            return None
+            # Verify positive response
+            expected = service_id + POSITIVE_RESPONSE_OFFSET
+            if resp_sid != expected:
+                log.warning("Unexpected response SID: 0x%02X (expected 0x%02X)",
+                            resp_sid, expected)
+                return None
+            return (resp_sid, payload)
+        return None
 
-        return (resp_sid, payload)
+    def request(self, service_id: int, data: bytes = b"") -> Optional[tuple[int, bytes]]:
+        """Send any single service; see :meth:`_send_request` for the result."""
+        return self._send_request(service_id, data)
 
-    def init_fast(self) -> bool:
-        """Fast initialization (address-based, no 5-baud).
+    def init_fast(self, wake_up: bool = False) -> bool:
+        """Fast initialization (no 5-baud address): startCommunication.
 
-        Sends a startCommunication request directly at 10400 baud.
-        Some ECUs support this instead of slow 5-baud init.
+        Args:
+            wake_up: send the 25/25 ms wake-up pulse first. A real ECU needs
+                it; the simulator's PTY has no line level to pull.
         """
         log.info("Attempting fast init...")
-        msg = _build_message(self.ecu_address, TESTER_ADDRESS,
-                             bytes([0x81]))  # startCommunication
-        self.kline.send(msg)
-        self._last_request_time = time.time()
-
-        raw = self.kline.receive(timeout=0.5)
-        if raw:
-            result = _parse_response(raw)
-            if result and result[0] == 0xC1:  # positive response
-                log.info("Fast init successful")
-                self._session_active = True
-                return True
+        if wake_up:
+            self.kline.wake_up_pulse()
+            self._last_exchange = 0.0   # the request must follow at once
+        if self._send_request(SID_START_COMMUNICATION):
+            log.info("Fast init successful")
+            self._session_active = True
+            return True
 
         log.info("Fast init failed, will need 5-baud init")
         return False
@@ -208,9 +223,15 @@ class KWP2000:
         """Send testerPresent keepalive to prevent session timeout.
 
         Should be called at least every 2 seconds during active session.
+        A refusal also proves that the ECU is there and restarts its timer.
         """
         result = self._send_request(SID_TESTER_PRESENT)
-        return result is not None
+        return result is not None or self.last_nrc is not None
+
+    def read_ecu_id(self, option: int = 0x80) -> Optional[bytes]:
+        """Read the ECU identification block (readEcuIdentification)."""
+        result = self._send_request(SID_READ_ECU_ID, bytes([option]))
+        return result[1][1:] if result else None
 
     def read_local_id(self, local_id: int) -> Optional[bytes]:
         """Read data by local identifier (readDataByLocalIdentifier).

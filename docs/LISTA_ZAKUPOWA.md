@@ -227,7 +227,7 @@ Dwa kosze stalowe wg [`mechanika/kosze_HR1221W_4+3.pdf`](mechanika/kosze_HR1221W
 |---|---------|----------------------|------|-----------|-------|
 | C1 | **L9637D** (ST, SO-8) | transceiver K-Line | 1–2 | 5–15 | 🔎 [TME](https://www.tme.eu/pl/katalog/?search=L9637D) |
 | C2 | **Płytka-przejściówka SO-8 → DIP-8** | do przylutowania L9637D | 2 | 3–8 | 🔎 [Allegro](https://allegro.pl/listing?string=adapter%20SO8%20DIP8%20p%C5%82ytka) |
-| C3 | **Moduł USB-UART FT232RL** (oryginalny FTDI, przełącznik 3,3/5 V) — albo CP2102 | port `/dev/ttyUSB*` dla BCM; FTDI ma najpewniejsze taktowanie inicjalizacji 5 bodów | 1 | 15–30 | 🔎 [Allegro](https://allegro.pl/listing?string=ft232rl%20modu%C5%82%20usb%20uart) |
+| C3 | **Moduł USB-UART FT232RL** (oryginalny FTDI, przełącznik 3,3/5 V) — **nie CP2102**: w Linuksie nie ma prędkości 10400 | port `/dev/ttyUSB*` dla BCM; FTDI ma najpewniejsze taktowanie inicjalizacji 5 bodów | 1 | 15–30 | 🔎 [Allegro](https://allegro.pl/listing?string=ft232rl%20modu%C5%82%20usb%20uart) |
 | C4 | Rezystor **510 Ω 0,5 W**, 100 nF, 1N4007 (A15), płytka uniwersalna, mała obudowa | pull-up linii K do +12 V, odsprzęganie, ochrona VS | kpl. | 10–20 | 🔎 [TME](https://www.tme.eu/pl/katalog/?search=510R%200.5W) |
 | C5 | **Wtyk OBD-II męski z przewodem** (pigtail 16-pin) albo przewody wpięte za gniazdem | podłączenie pin 4/5 (masa), 7 (K), 16 (+12 V) | 1 | 15–30 | 🔎 [Allegro](https://allegro.pl/listing?string=wtyk%20OBD2%20m%C4%99ski%20z%20przewodem) |
 | C6 | *(jeśli nie masz kabla KKL)* **Kabel KKL 409.1 z FTDI FT232RL** — do podsłuchu MES | sniffing kodów; potem zostaje do diagnostyki | 0–1 | 40–90 | 🔎 [Allegro](https://allegro.pl/listing?string=kabel%20kkl%20409.1%20ftdi%20ft232rl) |
