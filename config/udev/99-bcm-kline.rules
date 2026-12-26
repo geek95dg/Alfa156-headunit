@@ -1,0 +1,28 @@
+# BCM — stała nazwa portu adaptera K-Line: /dev/ttyUSB_kline
+#
+# Instalacja:
+#     sudo cp config/udev/99-bcm-kline.rules /etc/udev/rules.d/
+#     sudo udevadm control --reload-rules && sudo udevadm trigger
+#     ls -l /dev/ttyUSB_kline        # oczekiwane: dowiązanie do ttyUSBn
+#
+# Włączona jest jedna reguła: FT232RL (kabel KKL 409.1 z FTDI albo moduł
+# FT232RL + L9637D). Masz inny układ — zakomentuj ją i odkomentuj swoją.
+# Co jest w kablu, pokaże:   lsusb
+#
+# Zwykły CP2102 (bez N) NIE nadaje się do K-Line: sterownik Linuksa zaokrągla
+# 10400 bodów do 14400. CP2102 i CP2102N mają ten sam identyfikator USB, więc
+# rozróżni je tylko:   python tools/kline_sniffer.py --probe --port …
+#
+# Dwa urządzenia z tym samym układem (np. GPS na drugim FT232): dopisz numer
+# seryjny z   udevadm info -a -n /dev/ttyUSB0 | grep -m1 'ATTRS{serial}'
+# jako ATTRS{serial}=="…", a gdy układ go nie ma — ENV{ID_PATH}=="…" z
+#     udevadm info -q property -n /dev/ttyUSB0 | grep '^ID_PATH='
+
+# FTDI FT232RL
+SUBSYSTEM=="tty", ATTRS{idVendor}=="0403", ATTRS{idProduct}=="6001", SYMLINK+="ttyUSB_kline", GROUP="dialout", MODE="0660"
+
+# Silicon Labs CP2102N
+# SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", SYMLINK+="ttyUSB_kline", GROUP="dialout", MODE="0660"
+
+# CH340 — ten sam układ mają oba Nano, więc tylko z ID_PATH gniazda USB
+# SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", ENV{ID_PATH}=="UZUPELNIJ", SYMLINK+="ttyUSB_kline", GROUP="dialout", MODE="0660"

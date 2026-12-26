@@ -532,11 +532,11 @@ analogowe**.
 
 | Skąd | Dokąd | Uwagi |
 |------|-------|-------|
-| M910q, port USB | CP2102 | reguła udev → `/dev/ttyUSB_kline` |
-| CP2102 **TX** | L9637D **pin 4** (TX — wejście nadajnika) | |
-| CP2102 **RX** | L9637D **pin 1** (RX — wyjście odbiornika) | |
+| M910q, port USB | FT232RL | reguła `config/udev/99-bcm-kline.rules` → `/dev/ttyUSB_kline`. Zwykły CP2102 odpada: nie ma prędkości 10400 ([`KLINE_SNIFFING.md`](KLINE_SNIFFING.md) §0) |
+| FT232RL **TXD** | L9637D **pin 4** (TX — wejście nadajnika) | |
+| FT232RL **RXD** | L9637D **pin 1** (RX — wyjście odbiornika) | |
 | L9637D **pin 3** (VCC) | +5 V | kondensator 100 nF do masy, przy kostce |
-| L9637D **pin 5** (GND) | masa | wspólna z CP2102 i OBD-II pin 4/5 |
+| L9637D **pin 5** (GND) | masa | wspólna z FT232RL i OBD-II pin 4/5 |
 | L9637D **pin 6** (K) | OBD-II **pin 7** | rezystor 510 Ω z linii K do +12 V (OBD pin 16) |
 | L9637D **pin 7** (VS) | +12 V z OBD-II **pin 16** | przez diodę 1N4007 (ochrona przed odwrotną polaryzacją) |
 | L9637D **pin 2** (LO), **pin 8** (LI) | — | linia L nieużywana (EDC15C7 rozmawia tylko po K) — podłącz wg karty ST |
@@ -1093,7 +1093,7 @@ z wykryciem ekranu.
 | Arduino Pro Micro | `/dev/ttyACM0` |
 | Arduino Nano #1 | `/dev/ttyUSB0` |
 | Arduino Nano #2 | `/dev/ttyUSB1` |
-| CP2102 (K-Line) | `/dev/ttyUSB_kline` |
+| FT232RL albo kabel KKL (K-Line) | `/dev/ttyUSB_kline` |
 | ESP32-S3 (wyświetlacz 1,8", § 11) | `/dev/ttyACM_display` |
 | GPS na przejściówce USB-UART 3,3 V ([`GPS_MODUL.md`](GPS_MODUL.md)) | `/dev/serial/by-path/…` |
 | Sterownik foteli, osobne Nano ([`FOTELE.md`](FOTELE.md)) | `/dev/ttyBCM_SEATS` |

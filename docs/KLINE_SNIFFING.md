@@ -10,41 +10,44 @@ Dotyczy Alfy 156 1.9 JTD 8V ze sterownikiem **Bosch EDC15C7**, protokół
 
 ---
 
-## 0. Najpierw sprostowanie sprzętowe (bo o to pytałeś)
-
-**W wersji produkcyjnej K-Line NIE idzie przez Arduino i NIE przez FTDI.**
-Projekt zakłada dedykowany moduł na USB:
+## 0. Sprzęt: jaki adapter
 
 ```
-M910q USB ──► CP2102 (USB-UART, Silicon Labs) ──► L9637D (transceiver K-Line) ──► OBD-II pin 7
+M910q USB ──► FT232RL (USB-UART) ──► L9637D (transceiver K-Line) ──► OBD-II pin 7
+              └────────── to samo jest w środku kabla KKL 409.1 ──────────┘
 ```
 
-- **CP2102** to mostek USB↔UART (jak FTDI FT232, ale inny producent —
-  Silicon Labs, VID:PID `10c4:ea60`). To on daje `/dev/ttyUSB*`.
-- **L9637D** to układ transceivera ISO 9141/14230 — zamienia logikę
-  TTL 5 V na sygnalizację 12 V K-Line i realizuje półdupleks. Bez niego
-  UART nie „dogada się" z magistralą 12 V.
-- **Arduino** w tym projekcie obsługuje wyłącznie przyciski, wyjścia i
-  czujniki (Pro Micro, 2× Nano) — **nie** diagnostykę silnika.
+| Co masz | Czy zadziała |
+|---|---|
+| Kabel **VIAKEN / KKL 409.1 z FT232RL** | tak, najprościej: nic nie lutujesz |
+| Moduł **FT232RL** + L9637D | tak, do zabudowy na stałe |
+| Moduł **CP2102N** + L9637D | prędkość tak; reszta niesprawdzona |
+| Moduł **CP2102** (bez N) | **nie**: sterownik Linuksa (`cp210x`) ustawia tylko prędkości z tabeli i zamiast 10400 bodów daje 14400 |
+| Kabel KKL z **CH340** | prędkość tak, powolna inicjalizacja niepewna; rozstrzygnie `--probe` |
+| Sam moduł USB-UART, bez L9637D | **nie** i nie podłączaj: na pinie 7 jest 12 V |
 
-Pełny schemat: `docs/x86-production/05-kline-obd.html` +
-`schematics/kline_circuit.svg`. Koszt modułu ~25–40 PLN.
+- **L9637D** zamienia logikę 5 V na 12-woltową linię K i zasila się z pinu 16
+  gniazda OBD.
+- **Arduino** w tym projekcie nie obsługuje diagnostyki silnika.
 
-> **Twój kabel VIAKEN KKL** ma w środku dokładnie to samo w jednej
-> obudowie: mostek USB-UART (FTDI/CH340) + transceiver K-Line. Do
-> **podsłuchu i inżynierii wstecznej używaj właśnie jego** — jest
-> idealny. Moduł CP2102+L9637D zbudujesz dopiero do docelowej instalacji
-> w aucie (żeby nie wisiał kabel diagnostyczny na stałe). Oba rozwiązania
-> mówią tym samym protokołem, więc kody PID znalezione VIAKEN-em zadziałają
-> 1:1 na module produkcyjnym.
+Schemat modułu: `docs/SCHEMATY_POLACZEN.md` §3.5 i
+`schematics/kline_circuit.svg` (tam, gdzie rysunek mówi CP2102, wstaw FT232RL).
 
-> **Alternatywa na Arduino** — teoretycznie K-Line da się obsłużyć
-> bezpośrednio na Arduino (UART sprzętowy + L9637D, bez CP2102), bo
-> ATmega ma UART. To realne, ale **obecny kod BCM czyta K-Line przez
-> `/dev/ttyUSB*` (pyserial), nie przez Arduino** — więc trzymając się
-> repo, zostań przy CP2102. Jeśli świadomie chcesz wariant „Arduino jako
-> interfejs K-Line", to osobny firmware i most szeregowy — napiszę go,
-> jeśli zdecydujesz, ale nie jest to ścieżka z tego projektu.
+### 0.1 Pierwszy test łącza
+
+Zapłon ON, silnik zgaszony, MES zamknięty, moduł `obd` w BCM wyłączony:
+
+```bash
+cd /opt/bcm && sudo .venv/bin/python tools/kline_sniffer.py --probe --port /dev/ttyUSB0
+```
+
+Sprawdza po kolei port, prawdziwą prędkość adaptera, echo na przewodzie K
+i budzi sterownik różnymi adresami. Na końcu wypisuje gotowy fragment do
+`config/local.yaml` albo mówi, na czym się zatrzymało.
+
+> **Niesprawdzone na aucie.** Inicjalizacja jest napisana według ISO 14230
+> i przetestowana na symulowanym sterowniku. Adresu EDC15C7 w Alfie 156 nie
+> znamy na pewno, dlatego `--probe` próbuje kilku.
 
 ---
 
@@ -54,8 +57,8 @@ K-Line to **jeden przewód, półdupleks** — tester (MES) i ECU nadają na
 przemian po tej samej linii. Każdy widzi też echo własnych bajtów.
 
 ### Sekwencja rozmowy
-1. **Inicjalizacja 5-baud**: tester „wybija" adres ECU (0x01 dla silnika)
-   bardzo wolno (5 bit/s), ECU odpowiada bajtem sync `0x55` i dwoma
+1. **Inicjalizacja 5-baud**: tester „wybija" adres ECU (zwykle 0x01
+   dla silnika) bardzo wolno (5 bit/s), ECU odpowiada bajtem sync `0x55` i dwoma
    key-byte. Potem obie strony przełączają się na **10400 baud**.
 2. **Sesja diagnostyczna**: `startDiagnosticSession` (0x10).
 3. **Odczyt wartości**: tester wysyła `readDataByLocalIdentifier`
@@ -103,11 +106,11 @@ Potrzebujesz **drugiego** adaptera do samego czytania, podpiętego
 **równolegle** do K-Line, podczas gdy VIAKEN prowadzi rozmowę z ECU.
 Opcje:
 
-- **Najprościej — drugi kabel VIAKEN/KKL** (albo moduł CP2102+L9637D):
+- **Najprościej — drugi kabel VIAKEN/KKL** (albo moduł FT232RL+L9637D):
   podepnij jego **K (pin 7)** i **GND (pin 4/5)** do tych samych pinów
   OBD-II co pierwszy. Transceiver drugiego adaptera tylko słucha —
   nie nadaje. Nic nie konfigurujesz po stronie ECU.
-- **Analizator logiczny / drugi UART** na sygnale TTL między CP2102 a
+- **Analizator logiczny / drugi UART** na sygnale TTL między FT232RL a
   L9637D pierwszego adaptera (jeśli budujesz własny) — też działa, ale
   wygodniej dwoma adapterami.
 
@@ -126,7 +129,17 @@ Z katalogu głównego repo (venv aktywny):
 ```bash
 python tools/kline_sniffer.py --passive --port /dev/ttyUSB1 --log kline_capture.txt
 ```
-Zobaczysz strumień zdekodowanych ramek. `--log` zapisuje wszystko do pliku.
+Zobaczysz strumień zdekodowanych ramek. `--log` dopisuje wszystko do pliku.
+
+- **Opis na żywo:** wpisz w tym samym oknie, co pokazuje MES (np. `obroty 850`),
+  i naciśnij Enter. Trafi do logu jako `# OPIS:` z godziną.
+- **Zestawienie:** Ctrl+C wypisuje każde zapytanie, które dostało odpowiedź,
+  z najmniejszymi i największymi bajtami i listą bajtów, które się zmieniały.
+- **`SUROWE`** to bajty, które nie są ramką KWP2000. Kilka przy inicjalizacji
+  jest normalnych. Same `SUROWE` oznaczają inny protokół.
+
+Sniffer widzi tylko to, o co MES zapyta. Parametr, którego nie wybierzesz
+w MES, nie pojawi się w logu.
 
 ### 3.4 Wywołaj konkretną funkcję w MES
 Teraz w **MES/Multiecuscan** wejdź w podgląd parametrów i **zaznaczaj po
@@ -135,8 +148,8 @@ wyłącz; potem tylko „temperatura cieczy", itd.). W snifferze wyłapiesz,
 które `readDataByLocalIdentifier` odpowiada której funkcji:
 
 ```
-14:22:31  [F1->01] 82 01 f1 21 0b a0        |  REQ  readDataByLocalIdentifier  args=0b
-14:22:31  [01->F1] 84 f1 01 61 0b 1a f0 ec  |  RESP readDataByLocalIdentifier  data=1a f0
+14:22:31.120  [F1->01] 82 01 f1 21 0b a0        |  REQ  readDataByLocalIdentifier  args=0b
+14:22:31.160  [01->F1] 84 f1 01 61 0b 1a f0 ec  |  RESP readDataByLocalIdentifier  data=0b 1a f0
 ```
 → Gdy w MES aktywne są tylko obroty, powtarza się **ID `0x0B`** →
 to jest local ID obrotów. Zapisz sobie: `RPM = local ID 0x0B, 2 bajty`.
@@ -188,73 +201,80 @@ Typowe zależności EDC15C7 (dla orientacji — potwierdź podsłuchem u siebie)
 
 ## 5. Wpisanie znalezionych PID-ów do BCM
 
-Wszystko żyje w **`src/obd/edc15c7.py`**. To jedyny plik, który edytujesz,
-żeby dodać/poprawić parametr.
+Kody wpisujesz do **`config/local.yaml`** (BCM zatrzymany). Kodu programu nie
+zmieniasz, więc `git pull` niczego nie nadpisze. Dopóki lista jest pusta, BCM
+utrzymuje połączenie i czyta kody błędów (ekran Serwis), ale nie pokazuje
+żadnych wartości: numery z symulatora nie są prawdziwymi kodami Twojego ECU.
 
-### 5.1 Dopisz dekoder (jeśli nowy wzór)
-```python
-def _decode_boost(data: bytes) -> float:
-    """Ciśnienie doładowania w mbar (2 bajty, big-endian)."""
-    if len(data) < 2:
-        return 0.0
-    return (data[0] << 8) | data[1]
-```
+### 5.1 Lista `obd.pids`
 
-### 5.2 Dodaj wpis do tabeli `PIDS`
-Format: `PID(local_id, nazwa, temat_event_bus, funkcja_dekodująca, jednostka)`
-```python
-PIDS = [
-    PID(0x0B, "Engine RPM",      "obd.rpm",           _decode_rpm,         "rpm"),
-    PID(0x10, "Vehicle Speed",   "obd.speed",         _decode_vehicle_speed, "km/h"),
-    PID(0x08, "Coolant Temp",    "obd.coolant_temp",  _decode_coolant_temp, "°C"),
-    PID(0x0C, "Boost Pressure",  "obd.turbo_pressure", _decode_boost,       "mbar"),
-    # ... podmień local_id (pierwsza liczba) na to, co znalazłeś podsłuchem
-]
-```
-> **Uwaga:** wartości `local_id` w repo (0x01, 0x02…) to placeholdery z
-> symulatora. **Prawdziwe ID z Twojego ECU wstaw tutaj** — to jedyna
-> zmiana potrzebna, żeby dashboard czytał realne dane.
-
-### 5.3 Wybierz, co ma być odpytywane w kółko
-```python
-# Najważniejsze parametry — pętla round-robin (co ~100 ms na jeden)
-DEFAULT_ACTIVE_PIDS = [0x0B, 0x10, 0x08, 0x0C, 0x06]
-```
-Im mniej ID w tej liście, tym częściej odświeżany każdy (magistrala ma
-skończoną przepustowość). Obroty i prędkość warto mieć, temperatury mogą
-być rzadziej.
-
-### 5.4 Ustaw port na prawdziwy sprzęt
-W `config/bcm_config.yaml` (x86 / M910q) K-Line czyta port
-`serial.kline.port_<platforma>`. Dodaj klucz dla x86 i regułę udev na
-stabilną nazwę (żeby nie skakało `ttyUSB0/1`):
 ```yaml
+obd:
+  use_real_hardware: true
+  fast_init: false                # wynik --probe
+  pids:
+    - {topic: obd.rpm,          id: 0x0B, bytes: 2, scale: 0.25}
+    - {topic: obd.coolant_temp, id: 0x08, bytes: 1, offset: -40}
 serial:
   kline:
-    port_x86: /dev/ttyUSB_kline    # patrz reguła udev niżej
-    baudrate: 10400
-    ecu_address: 1
-```
-Reguła udev (`/etc/udev/rules.d/99-kline.rules`) dla CP2102:
-```
-SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", SYMLINK+="ttyUSB_kline"
+    port_x86: /dev/ttyUSB_kline
+    ecu_address: 1                # wynik --probe
 ```
 
-> **Realny odczyt na x86 (produkcja):** ustaw w `config/bcm_config.yaml`:
-> ```yaml
-> obd:
->   use_real_hardware: true    # x86 czyta z prawdziwego ECU zamiast symulatora
->   fast_init: false           # true tylko jeśli adapter/ECU wspiera fast init
-> serial:
->   kline:
->     port_x86: /dev/ttyUSB_kline
-> ```
-> Przy `use_real_hardware: false` (domyślnie) x86 nadal używa symulatora
-> ECU — wygodne do developmentu. Przy `true` BCM otwiera realny port,
-> robi inicjalizację 5-baud i odpytuje PID-y z tabeli `edc15c7.py`. Jeśli
-> port nie istnieje/nie odpowiada, moduł OBD wyłącza się sam (bez wywalania
-> BCM). Do samego **podsłuchu `tools/kline_sniffer.py` niczego nie
-> wymaga** — działa niezależnie od BCM.
+Liczby `id` powyżej to tylko przykład zapisu. Wpisz swoje z §3.
+
+| Pole | Znaczenie | Gdy pominiesz |
+|---|---|---|
+| `topic` | co to za wielkość (tabela niżej) | wymagane |
+| `id` | local ID z podsłuchu, 0x00–0xFF | wymagane |
+| `pos` | od którego bajtu odpowiedzi (licząc od 0, po echu ID) | 0 |
+| `bytes` | ile bajtów, 1–4 | 1 |
+| `scale`, `offset` | wartość = surowe × `scale` + `offset` | 1 i 0 |
+| `signed` | `true`, gdy liczba może być ujemna | `false` |
+
+Kilka wielkości w jednej odpowiedzi: kilka wpisów z tym samym `id` i różnym
+`pos`. BCM zapyta o nie raz.
+
+| `topic` | Jednostka | Gdzie widać |
+|---|---|---|
+| `obd.rpm` | obr/min | Osiągi (A7) |
+| `obd.speed` | km/h | Osiągi (A7), zamiast GPS |
+| `obd.coolant_temp` | °C | ekran główny i Serwis, przed odczytem ze wskaźnika |
+| `obd.boost` | **bar** nadciśnienia | Osiągi (A7) |
+| `obd.battery_voltage` | V | Serwis (A5) |
+| `obd.oil_pressure` | bar | Serwis (A5) |
+| `obd.fuel_rate`, `obd.injector_qty`, `obd.turbo_pressure`, `obd.intake_air_temp`, `obd.throttle_position` | l/h, mg/skok, mbar, °C, % | tylko dane, bez kafelka |
+
+Doładowanie: ECU zwykle podaje ciśnienie bezwzględne w mbar. Na `obd.boost`
+to `scale: 0.001, offset: -1`.
+
+Zły wpis BCM pomija i pisze w logu, który i dlaczego:
+
+```bash
+sudo journalctl -u bcm-headunit -b | grep -E 'obd|OBD'
+```
+
+### 5.2 Stała nazwa portu
+
+```bash
+cd /opt/bcm
+sudo cp config/udev/99-bcm-kline.rules /etc/udev/rules.d/
+sudo udevadm control --reload-rules && sudo udevadm trigger
+ls -l /dev/ttyUSB_kline
+```
+
+Reguła jest dla FT232RL; warianty dla innych układów są w pliku.
+
+### 5.3 Włączenie
+
+Ustawienia → Moduły → `obd`, restart BCM. Połączenie nawiązuje się w tle:
+przy wyłączonym zapłonie sterownik milczy, a BCM ponawia próbę co 5–30 s.
+
+> Przy `use_real_hardware: false` moduł `obd` pokazuje **zmyślone** wartości
+> z symulatora. W aucie nie włączaj go bez tego przełącznika.
+
+> **MES i BCM nie mogą rozmawiać naraz.** Przed użyciem MES wyłącz moduł
+> `obd` albo wypnij adapter BCM.
 
 ---
 
@@ -278,9 +298,12 @@ ustalasz skalę (§4).
 ### Weryfikacja pojedynczego kodu
 Znalazłeś w logu ramkę i chcesz ją sprawdzić ręcznie:
 ```bash
-python tools/kline_sniffer.py --replay 82 01 F1 21 0B --port /dev/ttyUSB0
+python tools/kline_sniffer.py --replay 21 0B --port /dev/ttyUSB0
 ```
-Skrypt wyśle ją raz i zdekoduje odpowiedź.
+Podajesz samą usługę i argumenty, bez nagłówka i sumy. Skrypt budzi sterownik,
+wysyła zapytanie raz i pokazuje odpowiedź. Przyjmuje tylko usługi do odczytu.
+Adres albo fast init inny niż domyślny: `--ecu 0x10`, `--fast` (jak w wyniku
+`--probe`; działa też ze `--scan`).
 
 ---
 
@@ -307,15 +330,15 @@ Skrypt wyśle ją raz i zdekoduje odpowiedź.
 ## 8. Ściąga — cały przepływ w skrócie
 
 ```
-1. VIAKEN KKL → OBD-II   (rozmowa, jak zwykle w MES)
+0. python tools/kline_sniffer.py --probe --port /dev/ttyUSB0   (łącze działa?)
+1. Kabel KKL → OBD-II   (rozmowa, jak zwykle w MES)
 2. Drugi adapter → OBD-II pin 7 + GND   (tylko podsłuch)
 3. python tools/kline_sniffer.py --passive --port /dev/ttyUSB1 --log cap.txt
 4. MES → podgląd parametrów, zaznaczaj JEDNĄ wielkość na raz
 5. Wynotuj: która wielkość = które local ID + ile bajtów
 6. Ustal skalę/offset metodą dwóch punktów (§4)
-7. Wpisz PID-y do src/obd/edc15c7.py (tabela PIDS + DEFAULT_ACTIVE_PIDS)
-8. Ustaw serial.kline.port_x86 + reguła udev
-9. (jeśli trzeba) dorób gałąź realnego serialu na x86 — patrz §5.4
+7. Wpisz kody do obd.pids w config/local.yaml (§5.1)
+8. Reguła udev, use_real_hardware: true, moduł obd, restart BCM
 ```
 
 Po tym dashboard BCM czyta obroty, temperatury itd. **bezpośrednio z ECU**,

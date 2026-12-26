@@ -294,82 +294,46 @@ class ECUSimulator:
 def start_obd(config, event_bus: EventBus, **kwargs) -> None:
     """Entry point called from main.py to start the OBD module.
 
-    On x86: starts the ECU simulator + KWP2000 reader.
-    On OPi: connects to real UART via L9637D.
+    With real hardware (always on the OPi, on x86 when
+    ``obd.use_real_hardware`` is set) a supervisor thread owns the K-Line
+    and keeps reconnecting; otherwise the ECU simulator is read on a PTY.
     """
     from src.obd.kline import KLine
     from src.obd.kwp2000 import KWP2000
     from src.obd.edc15c7 import EDC15C7Reader
 
-    platform = config.platform
+    if config.platform != "x86" or config.get("obd.use_real_hardware", False):
+        from src.obd.link import ObdLink
+        link = ObdLink.from_config(config, event_bus)
+        link.start()
+        event_bus.publish("obd._internals", {"link": link})
+        return
 
-    # Real hardware vs simulated ECU. x86 is now a production target
-    # (Lenovo M910q + CP2102/L9637D or VIAKEN KKL on USB), so x86 can
-    # talk to a real ECU when obd.use_real_hardware is set. OPi always
-    # uses real hardware; the PTY simulator is x86-dev-only.
-    use_real = (platform != "x86") or config.get("obd.use_real_hardware", False)
+    simulator = ECUSimulator()
+    port = simulator.start()
+    time.sleep(0.3)  # let PTY settle
 
-    if not use_real:
-        # x86 dev: start mock ECU simulator on a PTY pair
-        simulator = ECUSimulator()
-        port = simulator.start()
-        time.sleep(0.3)  # let PTY settle
-    else:
-        # Platform-specific port key first (port_x86 for the M910q USB
-        # adapter, port_opi_pc for the bench rig), then the generic
-        # port_opi.
-        port = config.get(
-            f"serial.kline.port_{platform}",
-            config.get("serial.kline.port_opi", "/dev/ttyS3"))
-        simulator = None
-        log.info("OBD: real K-Line hardware on %s (platform=%s)", port, platform)
-
-    # Open K-Line. echo=True on a real half-duplex K-Line (we see our
-    # own TX); False on the PTY simulator which has no echo.
-    kline = KLine(port, echo=use_real)
+    kline = KLine(port, echo=False)
     try:
         kline.open()
     except Exception:
-        log.exception("OBD: cannot open K-Line port %s — module disabled", port)
-        if simulator:
-            simulator.stop()
+        log.exception("OBD: cannot open simulator port %s — module disabled", port)
+        simulator.stop()
         return
 
-    # Initialize connection
-    kwp = KWP2000(kline, ecu_address=config.get("serial.kline.ecu_address", 0x01))
-
-    if not use_real:
-        # Simulator supports fast init
-        if not kwp.init_fast():
-            log.warning("Fast init failed on simulator")
-    else:
-        # Real ECU (EDC15C7): 5-baud slow init. Optionally try fast init
-        # first for ECUs/adapters that support it (obd.fast_init: true).
-        ecu_addr = config.get("serial.kline.ecu_address", 0x01)
-        inited = False
-        if config.get("obd.fast_init", False):
-            inited = kwp.init_fast()
-            if inited:
-                log.info("OBD: fast init OK")
-        if not inited and not kline.five_baud_init(ecu_addr):
-            log.error("5-baud init failed — cannot communicate with ECU "
-                      "(check wiring, ignition ON, ECU address 0x%02X)", ecu_addr)
-            kline.close()
-            return
-
-    # Start diagnostic session
+    kwp = KWP2000(kline, ecu_address=ECUSimulator.ECU_ADDR)
+    if not kwp.init_fast():
+        log.warning("Fast init failed on simulator")
     if not kwp.start_session():
         log.error("Failed to start diagnostic session")
-        if simulator:
-            simulator.stop()
+        simulator.stop()
         kline.close()
         return
 
-    # Start polling
     reader = EDC15C7Reader(kwp, event_bus)
     reader.start()
 
-    log.info("OBD module running — polling ECU data")
+    log.info("OBD module running — polling simulated ECU data")
 
     # Store references for cleanup (attached to event_bus for access)
     event_bus.publish("obd._internals", {

@@ -3,11 +3,18 @@
 The EDC15C7 is the engine ECU in the Alfa Romeo 156 1.9 JTD 8V.
 This module defines the local identifiers for reading live data
 and provides decoding functions for each parameter.
+
+The local identifiers in ``PIDS`` are the ones of the built-in simulator.
+The real ones are not published anywhere we know of: they are found in the
+car (docs/KLINE_SNIFFING.md) and written to ``obd.pids`` in the config, see
+:func:`load_live_pids`. On a real ECU only those are read, so the dashboard
+never shows a number decoded from a guessed identifier.
 """
 
-import time
+import math
 import threading
-from typing import Optional, Callable
+import time
+from typing import Any, Callable, Optional
 
 from src.core.event_bus import EventBus
 from src.core.logger import get_logger
@@ -119,6 +126,71 @@ PID_MAP = {pid.local_id: pid for pid in PIDS}
 DEFAULT_ACTIVE_PIDS = [0x01, 0x02, 0x03, 0x04, 0x06]
 
 
+# Topics that obd.pids may feed: everything the simulator provides plus what
+# the dashboard reads only from a real ECU (both in bar).
+LIVE_TOPICS = {pid.event_topic for pid in PIDS} | {"obd.boost", "obd.oil_pressure"}
+
+
+def _live_pid(entry: Any) -> PID:
+    """Build a PID from one obd.pids entry; ValueError says what is wrong."""
+    if not isinstance(entry, dict):
+        raise ValueError("wpis nie jest mapą {topic: ..., id: ...}")
+    unknown = set(entry) - {"topic", "id", "pos", "bytes", "scale", "offset", "signed"}
+    if unknown:
+        raise ValueError(f"nieznane pola: {sorted(map(str, unknown))}")
+    topic = entry.get("topic")
+    if topic not in LIVE_TOPICS:
+        raise ValueError(f"topic {topic!r} spoza listy {sorted(LIVE_TOPICS)}")
+
+    def integer(key: str, default: Optional[int], low: int, high: int) -> int:
+        value = entry.get(key, default)
+        if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+            raise ValueError(f"{key} = {value!r}, ma być liczbą całkowitą {low}..{high}")
+        return value
+
+    def number(key: str, default: float) -> float:
+        value = entry.get(key, default)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) \
+                or not math.isfinite(value):
+            raise ValueError(f"{key} = {value!r} nie jest liczbą")
+        return float(value)
+
+    local_id = integer("id", None, 0x00, 0xFF)
+    pos = integer("pos", 0, 0, 252)
+    size = integer("bytes", 1, 1, 4)
+    scale, offset = number("scale", 1.0), number("offset", 0.0)
+    signed = entry.get("signed") is True
+
+    def decode(data: bytes) -> float:
+        chunk = data[pos:pos + size]
+        if len(chunk) < size:
+            raise ValueError(f"odpowiedź ma {len(data)} B, potrzeba {pos + size}")
+        return int.from_bytes(chunk, "big", signed=signed) * scale + offset
+
+    return PID(local_id, topic, topic, decode, "")
+
+
+def load_live_pids(entries: Any) -> list[PID]:
+    """Read ``obd.pids`` from the config. A bad entry is logged and skipped.
+
+    Each entry: ``{topic: obd.rpm, id: 0x0B, pos: 0, bytes: 2, scale: 0.25,
+    offset: 0, signed: false}``; value = raw * scale + offset, where raw is
+    ``bytes`` bytes (big-endian) from position ``pos`` of the answer.
+    """
+    if entries is None:
+        return []
+    if not isinstance(entries, list):
+        log.error("obd.pids ma być listą — pomijam")
+        return []
+    pids = []
+    for number, entry in enumerate(entries, 1):
+        try:
+            pids.append(_live_pid(entry))
+        except ValueError as exc:
+            log.error("obd.pids, wpis %d pominięty: %s", number, exc)
+    return pids
+
+
 def dtc_to_code(raw: int) -> str:
     """Convert a 16-bit DTC to its display code (e.g. 0x0380 -> 'P0380')."""
     letter = "PCBU"[(raw >> 14) & 0x03]
@@ -158,22 +230,39 @@ DTC_DESCRIPTIONS = {
 class EDC15C7Reader:
     """Continuously polls the EDC15C7 ECU and publishes data to event bus.
 
-    Runs in a background thread, polling active PIDs in round-robin fashion.
-    Sends testerPresent keepalive every 2 seconds.
+    Polls the identifiers round-robin and sends testerPresent every
+    2 seconds. start() runs it in its own thread; the supervisor of the real
+    link (src/obd/link.py) calls :meth:`poll_until_lost` from its thread.
     """
+
+    KEEPALIVE_S = 2.0
+    MAX_SILENCES = 5        # unanswered requests in a row = link lost
 
     def __init__(
         self,
         kwp: KWP2000,
         event_bus: EventBus,
         active_pids: Optional[list[int]] = None,
+        live_pids: Optional[list[PID]] = None,
     ) -> None:
+        """
+        Args:
+            active_pids: identifiers from the built-in (simulator) table.
+            live_pids: definitions for a real ECU; replaces the table, and
+                an empty list means "keep the session, read no values".
+        """
         self.kwp = kwp
         self.bus = event_bus
-        self.active_pids = active_pids or DEFAULT_ACTIVE_PIDS
+        if live_pids is None:
+            live_pids = [PID_MAP[i] for i in active_pids or DEFAULT_ACTIVE_PIDS
+                         if i in PID_MAP]
+        # Several values may sit in one answer: ask for it once
+        self._plan: dict[int, list[PID]] = {}
+        for pid in live_pids:
+            self._plan.setdefault(pid.local_id, []).append(pid)
+        self._bad_decode: set[str] = set()      # topics already reported
         self._running = False
         self._thread: Optional[threading.Thread] = None
-        self._last_keepalive = 0.0
         self._poll_interval = 0.1  # ~100ms between PID reads
 
         # Latest values cache
@@ -193,6 +282,12 @@ class EDC15C7Reader:
 
     def _on_dtc_clear_request(self, topic, value, ts=None) -> None:
         self._dtc_clear_pending = True
+
+    def drop_dtc_requests(self) -> None:
+        """Forget requests made while there was no link: nobody waits for
+        them any more, and codes must not be cleared long after the tap."""
+        self._dtc_read_pending = False
+        self._dtc_clear_pending = False
 
     def _service_dtc_requests(self) -> None:
         """Handle pending DTC read/clear inside the polling thread."""
@@ -223,7 +318,7 @@ class EDC15C7Reader:
         self._running = True
         self._thread = threading.Thread(target=self._poll_loop, daemon=True)
         self._thread.start()
-        log.info("EDC15C7 reader started (polling %d PIDs)", len(self.active_pids))
+        log.info("EDC15C7 reader started (polling %d PIDs)", len(self._plan))
 
     def stop(self) -> None:
         """Stop the polling thread."""
@@ -233,48 +328,57 @@ class EDC15C7Reader:
         log.info("EDC15C7 reader stopped")
 
     def _poll_loop(self) -> None:
-        """Main polling loop — round-robin through active PIDs."""
-        pid_index = 0
-        consecutive_errors = 0
-
+        """Thread body of start(): keep polling, pause when nothing answers."""
         while self._running:
+            self.poll_until_lost(lambda: self._running)
+            if self._running:
+                log.error("Too many consecutive errors, pausing polling")
+                time.sleep(1.0)
+
+    def _publish(self, local_id: int, raw: bytes) -> None:
+        for pid in self._plan[local_id]:
+            try:
+                value = pid.decode(raw)
+            except Exception as exc:
+                if pid.event_topic not in self._bad_decode:
+                    self._bad_decode.add(pid.event_topic)
+                    log.error("Cannot decode PID 0x%02X (%s): %s",
+                              local_id, pid.name, exc)
+                continue
+            self.values[pid.event_topic] = value
+            self.bus.publish(pid.event_topic, value)
+
+    def poll_until_lost(self, keep_going: Callable[[], bool]) -> None:
+        """Poll until ``keep_going()`` is False or the ECU stops answering.
+
+        A refused identifier (negative response) is not a lost link: only
+        silence counts, as after switching the ignition off.
+        """
+        ids = list(self._plan)
+        index = silences = 0
+        last_keepalive = time.monotonic()
+
+        while keep_going() and silences < self.MAX_SILENCES:
             # Service queued DTC read/clear requests first
             try:
                 self._service_dtc_requests()
             except Exception:
                 log.exception("DTC request handling failed")
 
-            # Send keepalive every 2 seconds
-            now = time.time()
-            if now - self._last_keepalive > 2.0:
-                if self.kwp.session_active:
-                    if self.kwp.tester_present():
-                        self._last_keepalive = now
-                    else:
-                        log.warning("Keepalive failed")
-                        consecutive_errors += 1
-
-            # Read next PID
-            local_id = self.active_pids[pid_index]
-            pid = PID_MAP.get(local_id)
-
-            if pid:
-                raw = self.kwp.read_local_id(local_id)
-                if raw is not None:
-                    try:
-                        value = pid.decode(raw)
-                        self.values[pid.event_topic] = value
-                        self.bus.publish(pid.event_topic, value)
-                        consecutive_errors = 0
-                    except Exception:
-                        log.exception("Error decoding PID 0x%02X (%s)", local_id, pid.name)
+            now = time.monotonic()
+            if now - last_keepalive > self.KEEPALIVE_S:
+                if self.kwp.tester_present():
+                    last_keepalive = now
+                    silences = 0
                 else:
-                    consecutive_errors += 1
-                    if consecutive_errors > 10:
-                        log.error("Too many consecutive errors, pausing polling")
-                        time.sleep(1.0)
-                        consecutive_errors = 0
+                    silences += 1
 
-            # Advance to next PID
-            pid_index = (pid_index + 1) % len(self.active_pids)
+            if ids:
+                raw = self.kwp.read_local_id(ids[index])
+                if raw is not None:
+                    self._publish(ids[index], raw)
+                    silences = 0
+                elif self.kwp.last_nrc is None:
+                    silences += 1
+                index = (index + 1) % len(ids)
             time.sleep(self._poll_interval)

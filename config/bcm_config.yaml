@@ -182,7 +182,7 @@ modules:
                            # w local.yaml auta
   performance: true        # stoper 0–100 km/h z prędkości GPS (doładowanie
                            # tylko z OBD) — było true w local.yaml auta
-  obd: false               # brak CP2102 + L9637D
+  obd: false               # brak adaptera K-Line (FT232 + L9637D)
   parking: false           # brak HC-SR04
   environment: false       # brak DS18B20
   camera: false            # brak grabera i kamer
@@ -407,14 +407,18 @@ esp32_display:
 serial:
   kline:
     port_opi: /dev/ttyS3
-    port_x86: /dev/ttyUSB_kline   # CP2102/VIAKEN KKL — patrz reguła udev
-                                  # w docs/KLINE_SNIFFING.md §5.4
+    port_x86: /dev/ttyUSB_kline   # kabel KKL / FT232 + L9637D — reguła
+                                  # config/udev/99-bcm-kline.rules
     baudrate: 10400
     ecu_address: 1
 obd:
   use_real_hardware: false   # z adapterem K-Line: ustaw true, żeby czytać z
                              # prawdziwego ECU zamiast symulatora
-  fast_init: false           # true tylko jeśli adapter/ECU wspiera fast init
+  fast_init: false           # true tylko, gdy tak każe tools/kline_sniffer.py --probe
+  # Co czytać z prawdziwego ECU: kody znalezione w aucie (docs/KLINE_SNIFFING.md
+  # §5). Wpisuj w config/local.yaml. Pusta lista = tylko odczyt błędów (Serwis).
+  #   - {topic: obd.rpm, id: 0x0B, pos: 0, bytes: 2, scale: 0.25, offset: 0}
+  pids: []
 hardware:
   gps:
     enabled: true

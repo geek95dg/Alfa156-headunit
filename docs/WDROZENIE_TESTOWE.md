@@ -2315,7 +2315,7 @@ razem pamiętać o wyłączniku głównym (§3.1a).
 | Sprzężenia zwrotnego o stanie maszyny | wejściu z diody zasilania panelu przedniego — §3.1a |
 | Regulacji podświetlenia (PWM) z BCM | Nano #1 — §3.1c; przyciemnianie obrazu (nakładka, opcjonalnie DDC/CI) daje już `modules.auto_brightness` — §5.14 |
 | Drugiego ekranu | panelu 6,86" — hot-plug, ale **nie na USB M910q**: dwa panele nie zmieszczą się w budżecie portu USB (§3.1b) |
-| OBD / K-Line | CP2102 + L9637D |
+| OBD / K-Line | FT232RL + L9637D albo kabel KKL |
 | Kamer, parkowania, czujników | grabera, HC-SR04, DS18B20, obu Nano |
 | Wzmacniacza (głośniki Kenwood KFC-S1756 są już w drzwiach) | płytce TDA7850 pod deską, zasilanej z bloku wejściowego skrzynki (przed LVD) przez F14 ATO 20 A + przekaźnik KA, włączanej razem z BCM; głośniki przez adapter ISO (ISO B) (ZB §2.2, [`LISTA_ZAKUPOWA.md`](LISTA_ZAKUPOWA.md) sekcja E) |
 | Współdzielenia internetu (ALFA-NET) | osobnym dongle'u WiFi — §5.6 |
@@ -2332,7 +2332,7 @@ i weryfikowalny osobno:
 | 1 | ekran 10,1" 1280×800 | `display.dashboard` → 1280×800 (czyli `bcm_config.yaml`) — sprawdź pobór, 10,1" częściej wychodzi poza budżet USB niż 7" |
 | 2 | wzmacniacz TDA7850 pod deską (głośniki już są): blok wejściowy skrzynki → F14 ATO 20 A → KA → +12 V, cewka KA przez F15 1 A za LVD i moduł 5 V z portu USB M910q; wyjścia przez adapter ISO na fabryczną wiązkę (ISO B), RCA z DAC 0,5–1 m (ZB §2.2, §8.1) | bez zmian w configu — wzmacniacz ma zasilanie tylko, gdy M910q pracuje (S3, wyłączenie i LVD go gaszą); w BIOS wyłącz ładowanie USB w S3/S5 i sprawdź multimetrem 0 V na porcie w S3 |
 | 3 | DAC USB ES9038Q2M (RCA, UAC2) wprost w port M910q, nie w hub; krótkie RCA + rozgałęźniki Y do 4 wejść wzmacniacza | bez zmian w kodzie — `bcm_config.yaml` ma już `audio.dac: ES9038Q2M` i `audio.sink: alsa_output.usb-`; w configu testowym (`audio.sink: auto`) wystarczy ustawić DAC jako domyślny sink PipeWire; sprawdź `aplay -l` i `cat /proc/asound/cardX/stream0` |
-| 4 | CP2102 + L9637D | `obd`, `obd.use_real_hardware: true` |
+| 4 | FT232RL + L9637D albo kabel KKL | `obd`, `obd.use_real_hardware: true` |
 | 5 | Nano #2 (sensor hub) | `environment`, `rain_sensor`, `blinker_monitor` |
 | 6 | Nano #1 + przekaźniki + MP1584 domeny A | `central_lock`, `lighting` — wtedy dopina się też **regulacja jasności** z §3.1c |
 | 7 | kamery + graber | `camera` (`crash_detect` działa bez kamer — §5.8; z nimi chroni też nagranie) |
