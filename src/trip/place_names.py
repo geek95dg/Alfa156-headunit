@@ -288,7 +288,12 @@ class PlaceNames:
                     log.warning("Place names: ORS refused the key (%s) — addresses off "
                                 "until restart", status)
                     return None
-                self._queue.appendleft(p)
+                if isinstance(status, int) and 400 <= status < 500 and status != 429:
+                    # The service dislikes THIS point: to the back of the
+                    # queue, or it would block all the others for good.
+                    self._queue.append(p)
+                else:
+                    self._queue.appendleft(p)
                 self._next_at = self._clock() + NETWORK_BACKOFF_S
             return NETWORK_BACKOFF_S
         try:
@@ -326,7 +331,7 @@ def from_config(config: Any) -> Optional[PlaceNames]:
     path = get("trip_history.addresses_path", DEFAULT_PATH)
     if not isinstance(path, str) or not path.strip():
         path = DEFAULT_PATH
-    lang = get("display.language", "pl")
+    lang = get("language", "pl")        # the UI language (Settings → Język)
 
     def key_fn() -> str:
         v = get(_net.KEY_PATHS["ors"], "")

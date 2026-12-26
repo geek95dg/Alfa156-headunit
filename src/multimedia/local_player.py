@@ -47,6 +47,8 @@ _OBSERVED = ("pause", "media-title", "time-pos", "duration", "playlist-pos",
              "playlist-count", "path", "metadata", "idle-active")
 #: music.state is republished at most this often for time-pos ticks.
 STATE_MIN_INTERVAL_S = 1.0
+#: Longest playlist sent to mpv (each track is one IPC command).
+MAX_PLAYLIST = 5000
 
 
 def _player_env() -> dict:
@@ -134,6 +136,10 @@ class LocalPlayer:
                 self._close_locked()
                 return False
             self._sock = sock
+            # A new mpv starts in order and without repeat; after a crash the
+            # screen would otherwise show the modes of the dead one.
+            self._shuffle = False
+            self._repeat = "off"
             for i, prop in enumerate(_OBSERVED, start=1):
                 self._send_locked({"command": ["observe_property", i, prop]})
             self._reader = threading.Thread(target=self._read_loop, args=(sock,),
@@ -296,10 +302,14 @@ class LocalPlayer:
     def play_files(self, paths: list, start: int = 0, folder: str = "") -> bool:
         """Replace the playlist with ``paths`` (absolute, already checked to
         be inside the library) and start at ``start``."""
-        files = [str(p) for p in paths][:5000]
+        files = [str(p) for p in paths]
         if not files:
             return False
         start = start if isinstance(start, int) and 0 <= start < len(files) else 0
+        if len(files) > MAX_PLAYLIST:
+            # Keep a window around the chosen track, never cut it off.
+            first = max(0, min(start - MAX_PLAYLIST // 2, len(files) - MAX_PLAYLIST))
+            files, start = files[first:first + MAX_PLAYLIST], start - first
         if not self._command("loadfile", files[0], "replace"):
             return False
         for f in files[1:]:

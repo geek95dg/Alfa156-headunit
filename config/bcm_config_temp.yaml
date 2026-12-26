@@ -256,7 +256,10 @@ power:
 rain_sensor:
   sensitivity: medium
 central_lock:
-  port: /dev/ttyUSB1
+  # Nano #1 (output_controller). Dowiązanie z config/udev/99-bcm-nano-output.rules
+  # (szablon: wpisz ID_PATH gniazda). Nie /dev/ttyUSBn: sensor hub ma ten sam
+  # układ CH340, a numery zależą od kolejności wykrycia.
+  port: /dev/ttyBCM_NANO
   baudrate: 9600
 lighting:
   follow_me_home_seconds: 60

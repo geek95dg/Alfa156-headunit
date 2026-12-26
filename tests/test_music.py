@@ -53,6 +53,14 @@ class TestPaths:
         assert ml.clean_filename(".hidden") == "hidden"
         assert len(ml.clean_filename("x" * 500)) == ml.MAX_NAME
 
+    def test_long_names_keep_the_audio_extension(self):
+        name = ml.clean_filename("Kazanie " + "bardzo długi tytuł " * 12 + ".MP3")
+        assert name.endswith(".MP3") and len(name) <= ml.MAX_NAME
+        # ext4 counts bytes: 4 bytes per emoji, cut on a character boundary.
+        emoji = ml.clean_filename("🎵" * 119 + ".mp3")
+        assert emoji.endswith("🎵.mp3") and len(emoji.encode()) <= ml.MAX_NAME_BYTES
+        assert len(ml.clean_filename("x" * 300)) == ml.MAX_NAME
+
     def test_list_and_walk_natural_order(self, tmp_path):
         root = tmp_path / "lib"
         for n in ("10 Ten.mp3", "2 Two.mp3", "1 One.MP3", "notes.txt", ".part.mp3"):
@@ -288,6 +296,28 @@ class TestJobs:
         folder = tmp_path / "lib" / "jw.org" / "Śpiewajmy z radością"
         assert sorted(p.name for p in folder.iterdir()) == ["01 Pieśń 1.mp3"]   # no .part left
 
+    def test_copy_error_leaves_no_partial_file(self, tmp_path, monkeypatch):
+        lib = ml.MusicLibrary(str(tmp_path / "lib"))
+        _write(tmp_path / "usb" / "a.mp3", b"a" * 50)
+
+        def broken(_fd):
+            raise OSError("stick pulled out")
+        monkeypatch.setattr(ml.os, "fsync", broken)
+        jobs = ml.Jobs(lib, free_fn=lambda p: 10**12)
+        assert jobs.start_copy(tmp_path / "usb", ["a.mp3"])["ok"]
+        assert _wait(jobs)["error"] == "io"
+        assert [p for p in lib.root.rglob("*") if p.is_file()] == []
+
+    def test_truncated_download_without_md5_is_refused(self, tmp_path):
+        import io
+        lib = ml.MusicLibrary(str(tmp_path / "lib"))
+        jobs = ml.Jobs(lib, stream=lambda url: io.BytesIO(b"polowa"), free_fn=lambda p: 10**12)
+        track = {"track": 1, "title": "T", "size": 100, "md5": "",
+                 "url": "https://b.jw-cdn.org/x.mp3"}
+        assert jobs.start_download({"ok": True, "name": "S", "pub": "s", "tracks": [track]}, [])["ok"]
+        assert _wait(jobs)["error"] == "download"
+        assert [p for p in lib.root.rglob("*") if p.is_file()] == []
+
     def test_one_job_at_a_time(self, tmp_path):
         import threading
         gate = threading.Event()
@@ -435,6 +465,26 @@ class TestPlayer:
         assert p.up_next() == {"shuffle": True, "items": []}
         # A new list starts in order again.
         assert p.play_files(files, 0, "") and p.up_next()["shuffle"] is False
+
+    def test_long_playlist_keeps_the_chosen_track(self, player, monkeypatch):
+        monkeypatch.setattr(lp, "MAX_PLAYLIST", 4)
+        files = [player.root / f"{i}.mp3" for i in range(10)]
+        for start in (0, 5, 9):
+            assert player.p.play_files(files, start)
+            cmds = _commands(player.mpv)
+            pos = [c[2] for c in cmds if c[:2] == ["set_property", "playlist-pos"]] or [0]
+            assert len(player.p._queue) == 4
+            assert player.p._queue[pos[0]] == str(files[start])
+
+    def test_restarted_mpv_forgets_shuffle_and_repeat(self, player):
+        assert player.p.play_files([player.root / "1.mp3"])
+        assert player.p.control("shuffle") and player.p.control("repeat")
+        assert player.p.state()["shuffle"] and player.p.state()["repeat"] == "all"
+        with player.p._lock:
+            player.p._close_locked()        # mpv died
+        player.p._ensure()
+        st = player.p.state()
+        assert st["shuffle"] is False and st["repeat"] == "off"
 
     def test_inactive_player_ignores_media_keys(self, player):
         player.bus.publish("bt.cmd.media", "next")
@@ -881,6 +931,23 @@ class TestDownloadInbox:
         assert box.sweep() == []
         assert (inbox / ".zly.zip.pominiety").exists()
         assert box.sweep() == []            # not retried
+
+    def test_damaged_zip_entry_is_parked_not_retried(self, env):
+        """zlib.error used to escape: a new copy of track 1 on every sweep."""
+        import zipfile
+        lib, inbox, box = env
+        path = inbox / "album.zip"
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("1.mp3", b"dobry" * 100)
+            zf.writestr("2.mp3", bytes(range(256)) * 40)
+            offset = zf.getinfo("2.mp3").header_offset
+        raw = bytearray(path.read_bytes())
+        raw[offset + 35:offset + 60] = b"\xff" * 25       # inside the deflate stream
+        path.write_bytes(raw)
+        assert box.sweep() == ["jw.org/Pobrane/album/1.mp3"]
+        assert not path.exists() and (inbox / ".album.zip.pominiety").exists()
+        assert box.sweep() == []
+        assert [p.name for p in lib.root.rglob("*.mp3")] == ["1.mp3"]
 
     def test_no_space_parks_file(self, env, monkeypatch):
         lib, inbox, box = env

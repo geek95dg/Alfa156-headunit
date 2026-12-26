@@ -1,0 +1,33 @@
+# BCM v8.7 — stała nazwa portu Nano #1 (output_controller, CH340) — SZABLON
+#
+# Ten plik NIE jest instalowany przez żaden skrypt. Reguła poniżej celowo nie
+# pasuje do niczego, dopóki nie wpiszesz w nią ścieżki USB swojego gniazda.
+#
+# Po co: Nano #1 (szyby, bagażnik, podświetlenie) i Nano #2 (sensor hub) mają
+# ten sam mostek CH340 (1a86:7523), zwykle BEZ numeru seryjnego, a numeracja
+# /dev/ttyUSB* zależy od kolejności wykrycia. Bez stałej nazwy mostek
+# src/vehicle/central_lock.py mógłby otworzyć port sensor huba. Config
+# (central_lock.port) wskazuje na /dev/ttyBCM_NANO.
+#
+# Jak uzupełnić:
+#  1. Ustal, który ttyUSB to Nano #1. Otwarcie portu resetuje Nano, więc po
+#     chwili wypisze baner (tu: /dev/ttyUSB0 — sprawdź po kolei):
+#         stty -F /dev/ttyUSB0 9600 raw -echo; timeout 5 cat /dev/ttyUSB0
+#     Nano #1: {"event":"ready","fw":"bcm-domain-a-v8.7"}
+#     (sensor hub mówi na 115200 bodów: tu zobaczysz krzaki).
+#  2. Odczytaj ścieżkę gniazda:
+#         udevadm info -q property -n /dev/ttyUSB0 | grep '^ID_PATH='
+#     np. ID_PATH=pci-0000:00:14.0-usb-0:3:1.0
+#  3. Wpisz tę wartość w ENV{ID_PATH} poniżej (w cudzysłowie, bez "ID_PATH=")
+#     i zainstaluj:
+#         sudo cp config/udev/99-bcm-nano-output.rules /etc/udev/rules.d/
+#         sudo udevadm control --reload-rules && sudo udevadm trigger
+#         ls -l /dev/ttyBCM_NANO        # oczekiwane: dowiązanie do ttyUSBn
+#
+# Uwaga: reguła wiąże się z GNIAZDEM, nie z płytką — przełożenie kabla do
+# innego portu (albo huba USB) wymaga nowej ścieżki. Bez udev to samo daje
+# central_lock.port: /dev/serial/by-path/<ID_PATH>-port0.
+#
+# ID_PATH ustawia systemowe 60-serial.rules, dlatego ten plik ma numer 99.
+
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", ENV{ID_PATH}=="UZUPELNIJ-ID_PATH-z-udevadm-info", SYMLINK+="ttyBCM_NANO", GROUP="dialout", MODE="0660"

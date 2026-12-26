@@ -26,6 +26,8 @@
 #   make sensor_hub-test      # testy hosta: przycisk zasilania i wybudzanie (g++)
 #   make rotary_encoder-test  # testy hosta Pro Micro: drabinki, OSD, polecenia,
 #                             # czujnik światła, wskaźniki, telemetria (g++)
+#   make output_controller-test # testy hosta Nano #1: szyby, parser HM-10,
+#                             # walidacja MAC/RSSI, przepełnienie millis() (g++)
 #   make test                 # wszystkie powyższe
 #   make sensor_hub-variants  # sensor_hub z każdą opcjonalną funkcją osobno
 #                             # i z zestawami (WAKE_* razem z BATT_*)
@@ -115,16 +117,17 @@ SENSOR_HUB_FLAGS = $(if $(SENSOR_HUB_DEFINES),--build-property \
                      "compiler.cpp.extra_flags=$(SENSOR_HUB_DEFINES)")
 SENSOR_HUB_TEST_BIN := $(VARIANTS_BUILD_DIR)/sensor_hub-test/test_power_logic
 SENSOR_HUB_WAKE_TEST_BIN := $(VARIANTS_BUILD_DIR)/sensor_hub-test/test_wake_logic
+OUTPUT_TEST_BIN := $(VARIANTS_BUILD_DIR)/output_controller-test/test_output_logic
 ROTARY_PRESS_TEST_BIN := $(VARIANTS_BUILD_DIR)/rotary_encoder-test/test_press_logic
 # Testy hosta Pro Micro: rotary_encoder/test/test_<nazwa>.cpp
 ROTARY_HOST_TESTS := press_logic ladder_logic osd_logic cmd_parse lux_logic gauge_logic telemetry_fmt
 
 .PHONY: all $(SKETCHES) $(addsuffix -upload,$(SKETCHES)) esp32_display-test test clean \
-        sensor_hub-variants sensor_hub-test rotary_encoder-test
+        sensor_hub-variants sensor_hub-test rotary_encoder-test output_controller-test
 
 all: $(SKETCHES)
 
-test: esp32_display-test sensor_hub-test rotary_encoder-test
+test: esp32_display-test sensor_hub-test rotary_encoder-test output_controller-test
 
 $(filter-out sensor_hub,$(AVR_SKETCHES)):
 	$(ARDUINO_CLI) compile --profile default --warnings default $(CURDIR)/$@
@@ -197,6 +200,14 @@ sensor_hub-test:
 	$(CXX) $(HOST_CXXFLAGS) -o $(SENSOR_HUB_WAKE_TEST_BIN) \
 		$(CURDIR)/sensor_hub/test/test_wake_logic.cpp
 	$(SENSOR_HUB_WAKE_TEST_BIN)
+
+# Nano #1 — output_logic.h: szyby (puszczenie, limit 8 s, nawrót, tag BLE),
+# strumieniowy parser odpowiedzi HM-10, walidacja MAC i progu RSSI.
+output_controller-test:
+	@mkdir -p $(dir $(OUTPUT_TEST_BIN))
+	$(CXX) $(HOST_CXXFLAGS) -o $(OUTPUT_TEST_BIN) \
+		$(CURDIR)/output_controller/test/test_output_logic.cpp
+	$(OUTPUT_TEST_BIN)
 
 # Pro Micro — czysty C++ z nagłówków sketcha, test na hoście (g++):
 #   press_logic.h  potwierdzanie odczytu drabinki i długie naciśnięcie PLAY
