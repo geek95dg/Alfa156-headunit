@@ -9,6 +9,8 @@ przewody, wgranie, ustawienia, sprawdzenie i co zrobić, gdy nie działa.
 auta ani `config/local.yaml`, więc jeśli coś już podłączyłeś, pomiń te kroki
 i przejdź do „Sprawdzenie”.
 
+**Uzupełnienie 26.12 wieczorem:** doszła temperatura na zewnątrz, §9A.
+
 ## Spis treści
 
 - [1. Stan w skrócie](#1-stan-w-skrócie)
@@ -20,6 +22,7 @@ i przejdź do „Sprawdzenie”.
 - [7. Panel z pokrętłem](#7-panel-z-pokrętłem)
 - [8. Jasność ekranu przyciskami OSD](#8-jasność-ekranu-przyciskami-osd)
 - [9. Paliwo i temperatura ze wskaźników](#9-paliwo-i-temperatura-ze-wskaźników)
+- [9A. Temperatura na zewnątrz (DS18B20)](#9a-temperatura-na-zewnątrz-ds18b20)
 - [10. Moduł GPS](#10-moduł-gps)
 - [11. K-Line: komputer silnika](#11-k-line-komputer-silnika)
 - [12. Wzmacniacz TDA7850](#12-wzmacniacz-tda7850)
@@ -59,6 +62,7 @@ i przejdź do „Sprawdzenie”.
 | Panel z pokrętłem | podłączyć kostkę, skalibrować | są | §7 |
 | Jasność przyciskami OSD | zmierzyć, przylutować do płytki ekranu, policzyć kroki | są | §8 |
 | Paliwo i temperatura | dzielniki, trzy przewody za wskaźnikami, kalibracja | są | §9 |
+| Temperatura na zewnątrz | Nano z czujnikiem, przewód do zderzaka | DS18B20 i Nano: do sprawdzenia | §9A |
 | Moduł GPS z kamerki | połączyć trzy żyły z Twoim CP2102 | są | §10 |
 | K-Line: błędy silnika | wpiąć kabel VIAKEN, test łącza | są | §11 |
 | K-Line: obroty, temperatura | znaleźć kody w aucie | drugi kabel z FTDI, **do kupienia** | §11.5 |
@@ -74,19 +78,11 @@ i przejdź do „Sprawdzenie”.
 ### Czeka na kod ode mnie, nie podłączaj na zapas
 
 Bieg wsteczny, kamery, czujniki parkowania, kierunkowskazy, czujnik deszczu,
-drzwi i ręczny na dużym ekranie, DS18B20, syrena alarmu. Szczegóły: §19.
+drzwi i ręczny na dużym ekranie, syrena alarmu. Szczegóły: §19.
 
 ### Odłożone przez Ciebie
 
 Bufor zasilania, otwieranie po BLE z bagażnikiem, grzanie i wentylacja foteli (§20).
-
-### Otwarte zmiany na GitHubie (26.12)
-
-| PR | Co daje | Ważne dla tego poradnika |
-|---|---|---|
-| [#201](https://github.com/geek95dg/Alfa156-headunit/pull/201) | dwa bloki o tej samej nazwie w `local.yaml` już się nie kasują | tak, patrz §3.2 |
-| [#202](https://github.com/geek95dg/Alfa156-headunit/pull/202) | „Restart kiosku” podnosi BCM i cały ekran | wygoda |
-| [#198](https://github.com/geek95dg/Alfa156-headunit/pull/198) | poprawki Nano #1 i 12 błędów z przeglądu | tylko pośrednio |
 
 ---
 
@@ -98,8 +94,9 @@ Bufor zasilania, otwieranie po BLE z bagażnikiem, grzanie i wentylacja foteli (
 4. **§7 i §8**: panel i jasność OSD, najlepiej razem z ekranem 10,1" (§13),
    gdy obudowa i tak jest otwarta.
 5. **§9**: wskaźniki. Najwięcej lutowania, a kalibracja trwa kilka dni.
-6. **§10**: GPS na CP2102.
-7. Reszta, gdy będą części.
+6. **§9A**: temperatura na zewnątrz.
+7. **§10**: GPS na CP2102.
+8. Reszta, gdy będą części.
 
 Po każdym punkcie sprawdź działanie, zanim zaczniesz następny.
 
@@ -153,8 +150,8 @@ Trzy zasady:
 
 - wcięcia spacjami, nigdy tabulatorem;
 - **każda nazwa najwyższego poziomu tylko raz.** Jest już `hardware:` albo
-  `modules:`? Dopisz do środka, nie wklejaj drugiego bloku. Bez PR #201 drugi
-  blok po cichu kasuje pierwszy;
+  `modules:`? Dopisz do środka, nie wklejaj drugiego bloku. Po aktualizacji
+  z 26.12 BCM takie bloki łączy, starsza wersja po cichu kasowała pierwszy;
 - hasła i klucze tylko do `/etc/bcm/bcm.env`, nigdy do YAML-a.
 
 Jeśli środowisko nazywa się `venv`, a nie `.venv`, zmień to w poleceniach.
@@ -479,6 +476,107 @@ konsoli zostają i działają dalej, bo tylko podglądamy napięcie.
 | „punkt nie pasuje do pozostałych” | zły punkt: „Wyczyść” i od nowa |
 | temperatura **spada**, gdy silnik się grzeje | po obu punktach samo się naprawi; wcześniej `coolant_gauge.ntc_to_ground: false` |
 | wskazówki zmieniły wskazania | rozłącz i sprawdź 100 kΩ, musi być szeregowo z przewodem |
+
+---
+
+## 9A. Temperatura na zewnątrz (DS18B20)
+
+**Co da:** temperaturę z czujnika na aucie zamiast tej z pogody: na górnym
+pasku, na kaflu ekranu A1 i do kalibracji „Zimny silnik” (§9). Działa bez internetu.
+**Części:** wodoodporna sonda DS18B20 na kablu, rezystor 4,7 kΩ, Arduino Nano,
+kabel USB, przewód 3-żyłowy do zderzaka (ok. 3–5 m).
+
+### Program w Nano
+
+1. Arduino IDE → Library Manager → zainstaluj **OneWire** (Paul Stoffregen)
+   i **DallasTemperature** (Miles Burton).
+2. Otwórz `arduino/sensor_hub/sensor_hub.ino`. Do tego Nano podłączasz **tylko
+   czujnik temperatury**, więc na górze usuń `// ` z początku tej linii:
+
+   ```cpp
+   #define FEATURE_ONLY_TEMP
+   ```
+
+   Wyłącza to resztę funkcji, w tym sterowanie przyciskiem zasilania M910q.
+3. Płytka **Arduino Nano**, właściwy port, **Upload**.
+   - Nie wgrywa się: spróbuj Tools → Processor → **ATmega328P (Old Bootloader)**.
+   - `Expected signature for ATmega328P`: masz układ 328PB, zrób
+     [`ARDUINO_OD_ZERA.md`](ARDUINO_OD_ZERA.md) §11 (MiniCore).
+
+### Podłączenie
+
+Nano odłączone od USB:
+
+| Sonda (typowe kolory) | Nano |
+|---|---|
+| czerwona, VDD | `5V` |
+| czarna, GND | `GND` |
+| żółta, DATA | `D11` |
+
+Do tego **4,7 kΩ między `D11` a `5V`**, przylutowany przy Nano. Kolory sprawdź
+w opisie swojej sondy, bo bywają inne. Zamiana VDD z GND może zniszczyć czujnik.
+Nie podłączaj tu 12 V.
+
+### Sprawdzenie na biurku
+
+Serial Monitor, **115200**:
+
+| Widzisz | Co to znaczy |
+|---|---|
+| `TEMP:21.4` co 5 s | działa; złap sondę w dłoń, ma rosnąć |
+| `TEMP:NONE` | Nano działa, czujnik nie odpowiada: rezystor, żółty przewód, kolory |
+| nic | zła prędkość w Serial Monitorze albo stary program |
+
+### Montaż
+
+- Za przednim zderzakiem, nisko, tam gdzie wieje powietrze.
+- **Z dala od chłodnicy, intercoolera, wydechu i świateł**, i nie na metalu.
+  Inaczej pokaże ciepło silnika.
+- Przewód przez istniejącą gumową przelotkę w grodzi, z dala od kabli
+  zapłonowych i alternatora. Złącza w komorze silnika: lut i koszulka z klejem.
+- Nano zostaje w kabinie, zasilane z USB M910q.
+
+Na postoju z ciepłym silnikiem wskazanie rośnie. Po ruszeniu wraca do normy.
+
+### W aucie
+
+1. Wepnij Nano w M910q i znajdź jego stałą nazwę:
+
+   ```bash
+   ls -l /dev/serial/by-path/
+   ```
+
+   Nie wiesz, która to? Wypnij Nano i sprawdź, która linia znika. Nazwa należy
+   do gniazda USB, więc potem nie przekładaj wtyczki.
+2. Dopisz do `config/local.yaml` (§3.2). Jeśli `arduino:` już jest, dodaj tylko
+   linię z portem:
+
+   ```yaml
+   arduino:
+     sensor_hub_port: /dev/serial/by-path/...   # nazwa z kroku 1
+   ```
+
+3. Uruchom BCM, Ustawienia → Moduły → włącz `environment` (moduł `input` musi
+   być włączony, u Ciebie jest), restart BCM.
+4. Sprawdź:
+
+   ```bash
+   sudo journalctl -u bcm-headunit -b | grep 'Temperatura zewn'
+   ```
+
+   Ma być `czujnik działa, 4.2 °C`. Z kafla na A1 znika dopisek „z pogody”.
+
+| Objaw | Przyczyna |
+|---|---|
+| w logu `brak odczytu z DS18B20` | zły port albo `TEMP:NONE` na biurku |
+| dalej „z pogody” | moduł `environment` wyłączony albo brak odczytu; po 5 min bez odczytu BCM sam wraca do pogody |
+| stale o kilka stopni za dużo | czujnik grzeje się od silnika, przesuń go |
+| `—` zamiast liczby | nie ma ani czujnika, ani pogody |
+
+Pojedyncze błędne odczyty BCM odrzuca. Wyskakujące okno o oblodzeniu zostaje
+wyłączone, jak prosiłeś; przy 3 °C i mniej kafel na A1 pisze „możliwa gołoledź”.
+
+**Nie sprawdzone na prawdziwym czujniku**, tylko testami na komputerze.
 
 ---
 
@@ -911,16 +1009,15 @@ z tych rzeczy, a dorobię resztę.
 
 | Co | Co jest teraz |
 |---|---|
-| **Moduły `environment` i `parking`** | na M910q pokazują **zmyślone** wartości. Nie włączaj ich w aucie |
-| DS18B20 (temperatura na zewnątrz) | Nano #2 ją wysyła, ale BCM nic z nią nie robi. Na ekranie jest temperatura z pogody |
-| Czujniki parkowania na Nano #2 | jak wyżej |
+| **Moduł `parking`** | na M910q pokazuje **zmyślone** odległości. Nie włączaj go w aucie |
+| Czujniki parkowania na Nano #2 | Nano #2 je wysyła, ale BCM nic z nimi nie robi |
 | Drzwi, maska, ręczny, deszcz na Nano #2 | BCM je odbiera, ale żaden ekran ich nie pokazuje. Wyjątek: §18 |
 | Bieg wsteczny i kamery | jest podgląd z kamer, ale nic nie mówi BCM, że wrzuciłeś wsteczny |
 | Kierunkowskazy, wycieraczki od deszczu | kod czyta piny, których M910q nie ma. Włączony `blinker_monitor` nic nie robi i nie szkodzi |
 | Alarm z syreną, światła „odprowadź do domu” | brak czujników i wyjść |
 | Martwa strefa | pomysł, bez kodu |
 
-Nano #2 ma dziś sens tylko dla czujnika paliwa w baku bez wskaźników
+Nano #2 ma dziś sens dla temperatury (§9A), czujnika paliwa w baku bez wskaźników
 ([`SCHEMATY_POLACZEN.md`](SCHEMATY_POLACZEN.md) §4.4.3) i dla bufora. Jeśli je
 wpinasz, wyłącz `FEATURE_PWRBTN` i `FEATURE_PWRLED`: sterują przyciskiem
 zasilania M910q.
@@ -934,7 +1031,7 @@ Nic nie rób, moduły są wyłączone. Gdy wrócisz do tematu:
 | Co | Opis |
 |---|---|
 | Bufor zasilania | [`ZASILANIE_BUFOROWANE.md`](ZASILANIE_BUFOROWANE.md) |
-| Otwieranie po BLE i bagażnik | [`ARDUINO_SETUP_GUIDE.md`](ARDUINO_SETUP_GUIDE.md) §6 (najpierw PR #198) |
+| Otwieranie po BLE i bagażnik | [`ARDUINO_SETUP_GUIDE.md`](ARDUINO_SETUP_GUIDE.md) §6 |
 | Grzanie i wentylacja foteli | [`FOTELE.md`](FOTELE.md) |
 
 Moduł `seat_climate` zostaw wyłączony także dlatego, że zgłosiłeś przy nim

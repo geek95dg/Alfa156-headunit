@@ -184,7 +184,7 @@ modules:
                            # tylko z OBD) — było true w local.yaml auta
   obd: false               # brak adaptera K-Line (FT232 + L9637D)
   parking: false           # brak HC-SR04
-  environment: false       # brak DS18B20
+  environment: false       # temperatura z DS18B20 na Nano #2 (niepodłączony)
   camera: false            # brak grabera i kamer
   power: false             # PowerManager na x86 reaguje tylko na zdarzenia
                            # sim.* — zapłon obsługuje bcm-ignition-watcher
@@ -1267,6 +1267,11 @@ seat_climate:
   simulation: false        # true = udawany sterownik (pasek pokazuje „SYMULACJA”)
   heat_timeout_min: 30     # grzanie gaśnie tyle minut po ostatnim dotknięciu (5–60)
   vent_percent: [40, 70, 100]   # moc wentylatorów na stopniach 1–3 (20–100 %)
+environment:
+  # Temperatura zewnętrzna (modules.environment). Skąd: auto = na M910q
+  # DS18B20 na Nano #2 (linie TEMP:, port arduino.sensor_hub_port), na Orange
+  # Pi własny pin 1-Wire; simulator = ZMYŚLONA krzywa, tylko do prób na biurku.
+  source: auto             # auto | sensor_hub | onewire | simulator
 coolant_gauge:
   # Temperatura płynu z przewodu wskaźnika na konsoli (modules.coolant_gauge,
   # src/vehicle/coolant_gauge.py). Punkty kalibracji zapisują się same do

@@ -11,6 +11,7 @@
  *   IGN:1                                        1 = zapłon/ACC 12V
  *   RAIN:1                                       1 = deszcz wykryty
  *   TEMP:23.5                                    DS18B20 [°C]
+ *   TEMP:NONE                                    DS18B20 nie odpowiada
  *   PARK:FL=123,FR=45,RL=200,RR=180              dystanse [cm]
  *   CRUISE:1 / IMMO:1 / AIRBAG:1                 opcjonalne
  *   PWR:RUNNING|SLEEP|OFF|UNKNOWN                stan M910q
@@ -42,18 +43,24 @@
  * flagą — patrz blok „Pomiar banku buforowego” niżej:
  *   make -C arduino sensor_hub-upload PORT=/dev/ttyUSB0 SENSOR_HUB_FEATURES=BATT_ADC
  */
+// #define FEATURE_ONLY_TEMP   // sam czujnik temperatury: wyłącza wszystkie
+                               // domyślne funkcje oprócz FEATURE_TEMP. Dla
+                               // Nano, do którego podpięty jest tylko DS18B20
+                               // (wolne wejścia nie udają zapłonu ani drzwi).
+#ifndef FEATURE_ONLY_TEMP
 #define FEATURE_DOORS      // 6x krańcówki drzwi/maski/klapy (D2-D7)
 #define FEATURE_HBRAKE     // ręczny (D8)
 #define FEATURE_IGN        // zapłon 12V przez transoptor PC817 (D9)
 #define FEATURE_RAIN       // moduł czujnika deszczu, wyjście cyfrowe (D10)
-#define FEATURE_TEMP       // DS18B20 1-Wire (D11) — wymaga bibliotek
-                           // OneWire + DallasTemperature
 #define FEATURE_PWRBTN     // sterowanie przyciskiem zasilania M910q (A0)
                            // — zapłon usypia do S3 i wybudza. Wymaga
                            // FEATURE_IGN. Szczegóły niżej.
 #define FEATURE_PWRLED     // odczyt diody zasilania panelu przedniego (A1)
                            // — zamyka pętlę: firmware WIE, czy maszyna
                            // pracuje, zamiast zgadywać. Opcjonalne.
+#endif
+#define FEATURE_TEMP       // DS18B20 1-Wire (D11) — wymaga bibliotek
+                           // OneWire + DallasTemperature
 // #define FEATURE_PARK    // 4x HC-SR04 (TRIG D12, ECHO A0-A3).
                            // DOMYŚLNIE WYŁĄCZONE — czujniki parkowania
                            // obsługuje moduł parking na GPIO (Part 4).
@@ -714,9 +721,13 @@ void handleTemp(unsigned long now) {
     float t = tempSensor.getTempCByIndex(0);
     tempRequested = false;
     lastTempReport = now;
-    if (t > -100 && t < 100) {  // DEVICE_DISCONNECTED_C = -127
+    // DEVICE_DISCONNECTED_C = -127; 85.0 to wartość DS18B20 po włączeniu
+    // zasilania, czyli pomiar się nie odbył (np. luźna wtyczka).
+    if (t > -100 && t < 100 && t != 85.0f) {
       Serial.print(F("TEMP:"));
       Serial.println(t, 1);
+    } else {
+      Serial.println(F("TEMP:NONE"));
     }
   }
 }

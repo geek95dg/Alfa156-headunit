@@ -59,8 +59,11 @@ MODULES: dict[str, dict] = {
                     "entry": ("src.obd.simulator", "start_obd"), "default": False},
     "parking":     {"part": 4,  "description": "Parking Sensors System",
                     "entry": ("src.parking.simulator", "start_parking"), "default": False},
-    "environment": {"part": 5,  "description": "Temperature & Environment Monitoring",
-                    "entry": ("src.environment.simulator", "start_environment"), "default": False},
+    "environment": {"part": 5,  "description": "Temperatura zewnętrzna z czujnika DS18B20",
+                    "entry": ("src.environment.simulator", "start_environment"), "default": False,
+                    "requires": ("input",),
+                    "hardware": "Arduino Nano #2 (sensor_hub) z DS18B20 na D11 i "
+                                "arduino.sensor_hub_port w config/local.yaml"},
     "audio":       {"part": 6,  "description": "Audio System & PipeWire",
                     "entry": ("src.audio.volume", "start_audio"), "default": False},
     "input":       {"part": 8,  "description": "Input Controllers",
