@@ -843,3 +843,22 @@ class TestConfigEndpointValidation:
                 raise RuntimeError("disk on fire")
 
         assert _save_config(Boom(), "test") is False
+
+
+def test_block_pasted_twice_is_joined_not_replaced(tmp_path):
+    """``modules: {...}`` pasted at the end of local.yaml used to drop every
+    toggle saved above it (and the next save made the loss permanent)."""
+    base = tmp_path / "base.yaml"
+    base.write_text("modules: {car_phone: true, esp32_display: false, seat_climate: false}\n"
+                    "audio: {out: {a: 1, b: 1}}\n", encoding="utf-8")
+    local = tmp_path / "local.yaml"
+    local.write_text("modules:\n  car_phone: false\n  esp32_display: true\n"
+                     "audio: {out: {a: 2}}\naudio: {out: {b: 3}}\n"
+                     "modules: {seat_climate: true, esp32_display: false}\n", encoding="utf-8")
+    cfg = BCMConfig(config_path=str(base), platform_override="x86",
+                    local_path=str(local), env={})
+    assert cfg.get("modules.car_phone") is False
+    assert cfg.get("modules.seat_climate") is True
+    assert cfg.get("modules.esp32_display") is False      # a value: the last one wins
+    assert (cfg.get("audio.out.a"), cfg.get("audio.out.b")) == (2, 3)
+    assert any("written twice" in w and "modules" in w for w in cfg.load_warnings)
