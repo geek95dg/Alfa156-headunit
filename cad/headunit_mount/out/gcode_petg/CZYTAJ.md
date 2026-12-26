@@ -81,7 +81,7 @@ przed przymiarką (pomarańczowe na obrazku):
 
 ## Pokrywa (05)
 
-- [ ] **05A_pokrywa_lewa** · 5 h 40 min · 70 g · 6 obrysów / 30 %, brim 4 mm + krążki<br>
+- [x] **05A_pokrywa_lewa** · 5 h 40 min · 70 g · 6 obrysów / 30 %, brim 4 mm + krążki<br>
   <img src="05A_pokrywa_lewa.png" width="600" alt="05A_pokrywa_lewa">
 
 - [ ] **05B_pokrywa_srodek** · 5 h 50 min · 75 g · 6 obrysów / 30 %, brim 4 mm + krążki<br>
