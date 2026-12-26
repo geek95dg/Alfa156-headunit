@@ -140,11 +140,14 @@ async function panelTargets(page, tag) {
             const r = b.getBoundingClientRect();
             const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
             const ok = r.height >= 48 && r.width >= 48 && b.contains(hit)
-                && r.left >= p.left && r.right <= p.right && r.bottom <= p.bottom - 4;
+                && r.left >= p.left && r.right <= p.right && r.bottom <= p.bottom && p.top >= 0 && p.bottom <= innerHeight;
             return ok ? null : `${b.textContent.trim()} ${Math.round(r.width)}x${Math.round(r.height)}`;
         }).filter(Boolean);
     });
     check(!bad.length, `${tag}: balloon buttons ${bad.join(", ")}`);
+    // Dymek ma zostawić widoczną resztę ekranu: ok. 1/3 szerokości.
+    const share = (await box(page, ".seat-panel")).w / (await page.evaluate(() => innerWidth));
+    check(share <= 0.37, `${tag}: balloon takes ${Math.round(share * 100)} % of the width`);
 }
 const row = (page, name) => page.locator(".seat-row:visible", { hasText: name });
 const step = async (page, name, n) => row(page, name).locator(`[data-n="${n}"]`).click();
@@ -172,6 +175,13 @@ async function fixed(browser) {
         const media = await box(page, ".a1-media");
         check(!media || (media.y >= 0 && media.b <= 720), `A1 ${theme}: media ${JSON.stringify(media)}`);
         await shot(page, `a1-${theme}`);
+    }
+    if (SHOTS) {
+        await push(page, Object.assign({}, idle, { ui_theme: "cannocchiale" }));
+        await page.click('.seat-bar[data-seat="left"]');
+        await page.waitForTimeout(250);
+        await shot(page, "dymek-na-ekranie-glownym");
+        await page.click(".seat-close");
     }
     await push(page, Object.assign({}, idle, { ui_theme: "heritage" }));
     await page.evaluate(() => App.navigateTo("a2"));

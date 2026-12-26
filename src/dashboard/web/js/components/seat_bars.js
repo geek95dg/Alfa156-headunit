@@ -24,7 +24,7 @@ const SeatBars = (() => {
     // Po stuknięciu pokazujemy wybrany stopień od razu i przez ten czas nie
     // cofamy go paczką, która była już w drodze.
     const PENDING_MS = 800;
-    // Dymek zasłania ekran (także mapę), więc bez dotyku znika sam.
+    // Dymek zasłania część ekranu (także mapę), więc bez dotyku znika sam.
     const AUTO_CLOSE_MS = 12000;
     // Klucze i18n; stan z serwera spoza list nie trafia na ekran.
     const FAULTS = {
@@ -49,15 +49,10 @@ const SeatBars = (() => {
         left: ["seat_left", "Lewy fotel"], right: ["seat_right", "Prawy fotel"],
         heat: ["seat_heat", "Grzanie"], cool: ["seat_cool", "Chłodzenie"],
         back: ["seat_back", "Oparcie"], cushion: ["seat_cushion", "Siedzisko"],
-        whole: ["seat_whole", "cały fotel"], off: ["seat_off", "Wył."],
+        off: ["seat_off", "Wył."],
         together: ["seat_together", "Razem"], split: ["seat_split", "Osobno"],
         close: ["seat_close", "Zamknij"], failed: ["seat_failed", "Nie wysłano, spróbuj ponownie"],
     };
-    const SEAT_SVG = `<svg class="seat-pic" viewBox="0 0 80 100" aria-hidden="true">
-        <rect class="seat-z" data-zone="back" x="20" y="4" width="22" height="13" rx="6"/>
-        <path class="seat-z" data-zone="back" d="M17 22h24q5 0 6 5l5 38q0 5-5 5H27q-5 0-6-5L12 28q0-6 5-6z"/>
-        <path class="seat-z" data-zone="cushion" d="M26 75h42q8 0 8 8t-8 9H30q-7 0-8-8t4-9z"/></svg>`;
-
     let _bars = null;           // {left: {root, temp, note, dots…}, right: …}
     let _panel = null;          // otwarty dymek: {seat, root, …} albo null
     let _seats = null;          // ostatnie data.seats
@@ -106,9 +101,10 @@ const SeatBars = (() => {
 
     // --- Pasek --------------------------------------------------------------
     function _buildBars() {
+        SeatArt.install();
         _bars = {};
         for (const seat of SEATS) {
-            const root = _el("button", "seat-bar", `<b class="seat-temp"></b>${SEAT_SVG}`
+            const root = _el("button", "seat-bar", `${SeatArt.PIC}<b class="seat-temp"></b>`
                 + KINDS.map((kind) => `<span class="seat-line" data-kind="${kind}"><span class="seat-label"></span>
                     <span class="seat-dots"><i></i><i></i><i></i></span></span>`).join("")
                 + `<span class="seat-note" role="status"></span>`);
@@ -174,11 +170,13 @@ const SeatBars = (() => {
     function open(seat) {
         close();
         const root = _el("div", "seat-panel", `<header><b class="seat-title"></b><span class="seat-temp"></span>
-                <span class="seat-note" role="status"></span>
                 <button type="button" class="seat-close"><span class="material-symbols-outlined">close</span></button></header>
-            <section data-part="heat"><h3><span class="material-symbols-outlined">seat_heat_${seat}</span><span></span><small></small></h3></section>
-            <section data-part="cool"><h3><span class="material-symbols-outlined">seat_vent_${seat}</span><span></span>
-                <div class="seat-mode"><button type="button" data-mode="together"></button><button type="button" data-mode="split"></button></div></h3></section>`);
+            <div class="seat-body">${SeatArt.PIC}<div class="seat-controls">
+                <section data-part="heat"><h3><span></span><small></small></h3></section>
+                <section data-part="cool"><h3><span></span></h3>
+                    <div class="seat-mode"><button type="button" data-mode="together"></button><button type="button" data-mode="split"></button></div></section>
+            </div></div>
+            <span class="seat-note" role="status"></span>`);
         root.setAttribute("role", "dialog");
         root.setAttribute("data-seat", seat);
         const shade = _el("div", "seat-shade");
@@ -232,13 +230,14 @@ const SeatBars = (() => {
         const note = _panel.failed ? { text: _t(TEXT.failed), tone: "bad" } : _note(seat);
         const noteEl = root.querySelector(".seat-note");
         const left = ((_seats && _seats[seat]) || {}).heat_left_min;
+        KINDS.forEach((kind) => _attr(root, `data-${kind}`, String(shown[kind])));
         _set(root.querySelector(".seat-title"), _t(TEXT[seat]));
         _set(root.querySelector(".seat-temp"), _temp(seat));
         _set(noteEl, note.text);
         _attr(noteEl, "data-tone", note.tone);
         _attr(root.querySelector(".seat-close"), "aria-label", _t(TEXT.close));
-        _set(root.querySelector('[data-part="heat"] h3 > :nth-child(2)'), _t(TEXT.heat));
-        _set(root.querySelector('[data-part="cool"] h3 > :nth-child(2)'), _t(TEXT.cool));
+        _set(root.querySelector('[data-part="heat"] h3 > :first-child'), _t(TEXT.heat));
+        _set(root.querySelector('[data-part="cool"] h3 > :first-child'), _t(TEXT.cool));
         _set(root.querySelector("small"), shown.heat && Number.isInteger(left) ? `${left} min` : "");
         modes.forEach((btn, i) => {
             _set(btn, _t(i ? TEXT.split : TEXT.together));
@@ -246,8 +245,6 @@ const SeatBars = (() => {
         });
         both.row.hidden = split;
         zones.forEach((z) => { z.row.hidden = !split; });
-        _set(heat.name, _t(TEXT.whole));
-        _set(both.name, _t(TEXT.whole));
         zones.forEach((z, i) => _set(z.name, _t(TEXT[ZONES[i]])));
         for (const r of rows) {
             const level = shown[r.kinds[0]];
