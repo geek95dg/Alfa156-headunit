@@ -35,6 +35,7 @@ CENTER = (99.0, 100.0)           # środek części (gcode.sh: AT)
 GLASS_RGB = (0.72, 0.84, 0.88)
 BED_RGB = (0.86, 0.87, 0.89)
 DEKOR_RGB = (0.62, 0.40, 0.24)   # 07 nie ma koloru w preview.COLORS
+EXTRA = {"08_zaslepka_usb": ROOT / "out/fornir"}   # część spoza katalogu druk_ender3
 COPIES = {"04_tulejka": 4}       # gcode.sh: --duplicate 4
 COPY_PITCH = 12.0                # rozstaw kopii: Ø6 + odstęp PrusaSlicera 6 mm
 
@@ -119,7 +120,7 @@ def render_one(gcode: Path, stl: Path, color=None) -> str:
 
 
 def main() -> None:
-    jobs = [(g, stl_dir / f"{g.stem}.stl") for d, stl_dir in SETS.items() for g in sorted(d.glob("0[1-9]*.gcode"))]
+    jobs = [(g, EXTRA.get(g.stem, stl_dir) / f"{g.stem}.stl") for d, stl_dir in SETS.items() for g in sorted(d.glob("0[1-9]*.gcode"))]
     with ProcessPoolExecutor() as ex:
         for line in ex.map(render_one, *zip(*jobs)):
             print(line)

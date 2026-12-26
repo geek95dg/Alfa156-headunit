@@ -1,9 +1,10 @@
 #!/bin/bash
 # Gotowe G-code na Ender-3 z plików STL (PrusaSlicer CLI: apt install prusa-slicer).
-# Użycie (z katalogu cad/headunit_mount, po python build.py i python testy_pasowania.py):
+# Użycie (z katalogu cad/headunit_mount, po python build.py, python fornir.py i python testy_pasowania.py):
 #   bash slicer/gcode.sh          # -> out/gcode_petg/ (komplet z wkładką 01A–01E) + out/gcode_pla_probki/
 # Potem: python slicer/rendery.py   # rendery PNG obok plików G-code PETG
 #        python slicer/podpory.py   # obrazek: co wyłamać z ramy po druku
+#        python slicer/co_usunac.py # obrazki do SKLADANIE.md: brim, podpory i co zostawić
 set -euo pipefail
 cd "$(dirname "$0")/.."
 S=slicer; E=out/druk_ender3; T=out/testy_pasowania
@@ -44,6 +45,8 @@ sl $G/06_nosnik_paska.gcode $E/06_nosnik_paska.stl petg brim4 gcpetg szklo
 prusa-slicer --export-gcode --load $S/base.ini --load $S/petg.ini --load $S/full.ini --load $S/brim3.ini \
   --load $S/gcpetg.ini --load $S/szklo.ini --duplicate 4 -o $G/04_tulejka.gcode $E/04_tulejka.stl >/dev/null
 echo "04_tulejka.gcode (x4)"
+# zaślepka otworu na wtyk USB-C, potrzebna tylko do okleiny (po python fornir.py)
+sl $G/08_zaslepka_usb.gcode out/fornir/08_zaslepka_usb.stl petg full brim3 gcpetg szklo
 # dekor 07 (po python dekor_build.py) tylko na życzenie: DEKOR=1 bash slicer/gcode.sh
 [ -z "${DEKOR:-}" ] || for n in 07A_dekor_lewy 07B_dekor_prawy; do sl out/gcode_petg_dekor/$n.gcode out/dekor/$n.stl petg4 sup2 brim8 gcpetg szklo; done
 "$PY" $S/sprawdz_szklo.py $G

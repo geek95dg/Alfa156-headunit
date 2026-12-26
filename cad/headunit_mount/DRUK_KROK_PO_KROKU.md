@@ -435,6 +435,9 @@ Przerwanie i ponowny start to normalna rzecz, nie porażka. Lepiej stracić 5 mi
 
 ## 11. Po druku: sprawdzenie i obróbka
 
+> Obrazek do każdej części (co odciąć, a co zostawić) i składanie krok po kroku: [`SKLADANIE.md`](SKLADANIE.md).
+> Okleina z forniru: [`FORNIR.md`](FORNIR.md).
+
 ### 11.1 Szybkie sprawdzenie każdej części
 
 | Wydruk | Co sprawdzić |
