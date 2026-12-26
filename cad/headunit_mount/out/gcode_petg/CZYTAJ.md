@@ -97,7 +97,7 @@ przed przymiarką (pomarańczowe na obrazku):
 
 ## Zaślepka gniazda USB-C (08, tylko do okleiny)
 
-Zasłania z przodu otwór pod wtyk ładowania panelu. Po co i jak: [FORNIR.md](../../FORNIR.md).
+Wklejana na stałe zakrywa otwór pod wtyk ładowania, a lico oklejasz jednym kawałkiem. Po co i jak: [FORNIR.md](../../FORNIR.md).
 
 - [ ] **08_zaslepka_usb** · 10 min · 1,5 g · 6 obrysów / 100 %, brim 3 mm<br>
   <img src="08_zaslepka_usb.png" width="600" alt="08_zaslepka_usb">

@@ -48,6 +48,31 @@ def test_plug_cover_rejects_no_room_for_connector():
         F.build_plug_cover(p.with_(usb_c_y=6.0))
 
 
+def test_glued_front_panel_first_then_connector_from_below(plug):
+    """Lico zaklejone: panel z nośnikiem wchodzi od przodu bez wtyku, a wtyk od dołu przez otwór."""
+    frame = P.build_frame_whole(p) + plug
+    unit = B.mock_bar(p) + P.build_carrier(p)
+    for dy in (0.0, -2.0, -10.0, -25.0):
+        assert vol((P.Pos(0, dy, 0) * unit) & frame) < 1e-2, dy
+    x0, x1, y0, y1 = F.port_hole(p)
+    drilled = frame - P.box(x0, x1, y0, y1, -1, p.bar_z0)
+    tip = P.box(p.usb_c_x - 4.5, p.usb_c_x + 4.5, p.bar_front_y + p.usb_c_y - 1.6, p.bar_front_y + p.usb_c_y + 1.6,
+                p.bar_z0 - 0.01, p.bar_z0 + 6.5)
+    plugged = B.mock_plug(p) + tip
+    for dz in (0.0, -2.0, -6.5, -12.0, -25.0):
+        moved = P.Pos(0, 0, dz) * plugged
+        for part in (drilled, P.build_cover(p), P.build_carrier(p)):
+            assert vol(moved & part) < 1e-2, dz
+
+
+def test_front_veneer_is_one_piece_with_plug_cover(plug, pieces):
+    """Lico: jeden kształt, obejmuje też pole zaślepki 08."""
+    assert "zaslepka" not in pieces
+    face = pieces["lico"][2]
+    bare = F._biggest(P.build_frame_whole(p, tab=False), F.Axis.Y, last=False)
+    assert face.area > bare.area + 0.9 * F._biggest(plug, F.Axis.Y, last=False).area
+
+
 def test_veneer_pieces_match_frame_and_a4(pieces):
     size = {n: f.bounding_box().size for n, (_q, _o, f) in pieces.items()}
     ch, r = p.front_chamfer, p.corner_r

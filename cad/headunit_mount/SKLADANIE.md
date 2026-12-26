@@ -182,12 +182,15 @@ To skrót, żeby się nie zgubić. Dokładny opis śrub i ustawień jest w
 2. **Kieszeń do auta:** wsuń, przykręć 4 uszy, dokręć łapacze, wykręć rozpórkę do oporu.
    Przeciągnij kable, także kabel USB-C do ładowania panelu.
 3. **Ekran do ramy:** pianka na rant ramy 03, szyba od tyłu, podłącz kable ekranu.
-4. **Pokrywa 05 na ramę** od tyłu: 3 śruby M3 z góry i 2 z tyłu. Potem 4 śruby M2,5 przez pokrywę
+4. **Pokrywa 05 na ramę** od tyłu: 3 śruby M3 z góry (po to są otwory na górze ramy,
+   [rysunek](out/skladanie/6_otwory_gora.png)) i 2 z tyłu. Potem 4 śruby M2,5 przez pokrywę
    i **tulejki 04** w słupki ekranu.
 5. **Zespół ekranu na kieszeń:** szyny 05 z góry w gniazda „T” 01A, od dołu 2 śruby M4×16.
 6. **Panel przycisków:** uchwyt przykręć do nośnika 06, nasuń panel z góry, wepnij wtyk USB-C
    i wsuń całość od przodu w ramę. Od spodu 2 wkręty 3×16.
-7. **Zaślepka 08**, jeśli ją robisz ([FORNIR.md](FORNIR.md#zaślepka-gniazda-usb-c-08)): na samym końcu, od przodu.
+
+**Rama z fornirem i zaślepką 08:** w kroku 6 wsuń panel bez wtyku, a wtyk wepnij na końcu od dołu
+([FORNIR.md](FORNIR.md#zaślepka-08-i-otwór-na-wtyk-od-dołu)).
 
 ---
 
