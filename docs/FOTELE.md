@@ -11,12 +11,11 @@ chłodziłby czujnik, a nie całą matę.
 
 ## Podgląd bez sprzętu
 
-W `config/local.yaml`:
+1. W `config/local.yaml` dopisz na końcu: `seat_climate: {simulation: true}`.
+2. Włącz moduł w Ustawienia → Moduły → Fotele.
 
-```yaml
-modules: {seat_climate: true}
-seat_climate: {simulation: true}
-```
+Nie dopisuj drugiego bloku `modules:`, jeśli plik już go ma: starsze wersje BCM
+brały tylko ostatni i gubiły pozostałe przełączniki.
 
 Restart BCM; na paskach widać „SYMULACJA”. Po podłączeniu sterownika usuń
 `simulation` i wpisz `port`.
@@ -112,8 +111,8 @@ foteli. Sterować można tylko z ekranu auta, nie z telefonu.
 2. Zmierz napięcie między 5V a GND Nano zasilanego z USB i wgraj program:
    `make -C arduino seat_controller-upload PORT=/dev/ttyUSB0 SEAT_VCC_MV=4650`
 3. Nazwa portu: instrukcja w `config/udev/99-bcm-seats.rules`.
-4. `config/local.yaml`: `modules: {seat_climate: true}` i
-   `seat_climate: {port: /dev/ttyBCM_SEATS}`.
+4. W `config/local.yaml`: `seat_climate: {port: /dev/ttyBCM_SEATS}`, potem włącz
+   moduł w Ustawienia → Moduły i zrestartuj BCM.
 5. Najpierw **bez mat** (wyjęte bezpieczniki): sprawdź temperatury na paskach,
    każdy wentylator osobno i to, że odłączenie NTC daje „Awaria czujnika”.
 6. Potem jedna mata, na siedząco obok fotela, z miernikiem w obwodzie.
