@@ -58,6 +58,7 @@ from src.trip import trip_history as _trip_history
 from src.trip import place_names as _place_names
 from src.vehicle import coolant_gauge as _coolant_gauge
 from src.vehicle import fuel_sender as _fuel_sender
+from src.vehicle import seat_climate as _seat_climate
 from src.network._proc import clean_error
 from src.audio import voice_announce as _voice
 from src.audio import tts as _tts
@@ -67,6 +68,7 @@ from src.dashboard import web_pilot as _web_pilot
 from src.dashboard import web_music as _web_music
 from src.dashboard import screen_order as _screen_order
 from src.core import display_profile as _display_profile
+from src.core import seat_bars as _seat_bars
 from src.core import knob_panel as _knob_panel
 
 log = get_logger("web_viewer")
@@ -2245,6 +2247,32 @@ def _display_dim_summary(value: Any) -> Optional[dict]:
     return {"level": round(float(level), 3), "brightness_pct": pct}
 
 
+def _seats_summary(value: Any) -> Optional[dict]:
+    """``vehicle.seats`` (src/vehicle/seat_climate.py) for the seat bars
+    (components/seat_bars.js), whitelisted field by field. Malformed or
+    never published (module not running) = None."""
+    if not isinstance(value, dict) or value.get("status") not in _seat_climate.STATUSES:
+        return None
+    out: dict = {"status": value["status"]}
+    for name in _seat_climate.SEATS:
+        seat = value.get(name)
+        if not isinstance(seat, dict):
+            return None
+
+        def number(key: str, low: int, high: int) -> Optional[int]:
+            v = seat.get(key)
+            return v if isinstance(v, int) and not isinstance(v, bool) and low <= v <= high else None
+
+        fault = seat.get("fault")
+        out[name] = {
+            **{kind: number(kind, 0, _seat_climate.MAX_LEVEL) or 0 for kind in _seat_climate.KINDS},
+            "temp": number("temp", -50, 150),
+            "heat_left_min": number("heat_left_min", 0, 60),
+            "fault": fault if fault in _seat_climate.FAULTS else "",
+        }
+    return out
+
+
 def _call112_summary(value: Any) -> Optional[dict]:
     """``crash.call112_state`` → the 112 part of the crash window.
 
@@ -3431,6 +3459,11 @@ class WebViewer:
             # (app.js → components/wake_banner.js) and the Settings row.
             # None = module not running (no banner, no row — production).
             "remote_session": _remote_session_summary(_val(_remote_session.TOPIC_STATE)),
+            # Seat heating / ventilation (src/vehicle/seat_climate.py): the
+            # bars at the screen's edges (components/seat_bars.js).
+            "seat_bars": _seat_bars.layout(
+                self._config, running=_seat_climate.get_seat_climate() is not None),
+            "seats": _seats_summary(_val(_seat_climate.TOPIC_STATE)),
             # Phone battery / signal / operator for the top bar
             # (src/multimedia/phone_status.py). Re-sanitised here: values come
             # from the phone; None = module not running (no cluster drawn).
@@ -4161,6 +4194,8 @@ class WebViewer:
                                 mimetype="text/plain")
             page = _ui_scale.inject_into_html(
                 page, _ui_scale.ui_scale_from_config(viewer._config))
+            page = _seat_bars.inject_into_html(page, _seat_bars.layout(
+                viewer._config, running=_seat_climate.get_seat_climate() is not None))
             resp = Response(page, mimetype="text/html")
             resp.headers["Cache-Control"] = "no-cache"
             return resp
@@ -6106,6 +6141,25 @@ class WebViewer:
         def _crash_accepted(key: str, now: float) -> None:
             with viewer._crash_lock:
                 viewer._crash_last[key] = now
+
+        @app.route("/api/seats", methods=["POST"])
+        def api_seats():
+            """One tap in the seat balloon: ``{"seat": "left"|"right",
+            "levels": {"heat"|"back"|"cushion": 0..3}}``. Only from the head
+            unit's own screen: a phone must not switch a heater on."""
+            refused = _crash_kiosk_only("controlling the seats")
+            if refused is not None:
+                return refused
+            data, err = _crash_body()
+            if err is not None:
+                return err
+            seats = _seat_climate.get_seat_climate()
+            if seats is None:
+                return jsonify({"ok": False, "error": "not_running"}), 409
+            result = seats.set_levels(data.get("seat"), data.get("levels"))
+            if result["ok"]:
+                return jsonify(result)
+            return jsonify(result), 400 if result["error"] == "bad_request" else 409
 
         def _crash_command(action: str):
             refused = _crash_kiosk_only("controlling the crash SMS")

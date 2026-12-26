@@ -1,0 +1,114 @@
+/* Fotele: paski po bokach ekranu i dymek (components/seat_bars.js). Klasy
+   seat-bars-* i --seat-w na <html> ustawia BCMRootFont.setBars (index.html),
+   jeszcze przed pierwszym malowaniem. Bez modules.seat_climate żadna z tych
+   klas nie występuje. */
+
+.seat-bar { position: fixed; top: 0; bottom: 0; width: var(--seat-w, 0); z-index: 35; box-sizing: border-box;
+            display: flex; flex-direction: column; align-items: center; justify-content: space-evenly; gap: 6px;
+            padding: 12px 6px; background: #09090b; color: #f4f4f5; border: 0 solid #27272a; cursor: pointer; }
+.seat-bar[data-seat="left"] { left: 0; border-right-width: 1px; }
+.seat-bar[data-seat="right"] { right: 0; border-left-width: 1px; }
+.seat-bar:active, .seat-bar[data-open="true"] { background: #1c1c20; }
+.seat-bar[data-online="false"] .seat-pic, .seat-bar[data-online="false"] .seat-line { opacity: .4; }
+
+.seat-temp { font-size: 28px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+.seat-pic { width: 84px; height: 105px; flex: 0 1 auto; min-height: 60px; }
+/* Prawy fotel to lustrzane odbicie lewego. */
+.seat-bar[data-seat="right"] .seat-pic { transform: scaleX(-1); }
+.seat-z { fill: #27272a; stroke: #71717a; stroke-width: 2; }
+.seat-bar[data-back="1"] [data-zone="back"], .seat-bar[data-cushion="1"] [data-zone="cushion"] { fill: #0c4a6e; stroke: #38bdf8; }
+.seat-bar[data-back="2"] [data-zone="back"], .seat-bar[data-cushion="2"] [data-zone="cushion"] { fill: #0369a1; stroke: #38bdf8; }
+.seat-bar[data-back="3"] [data-zone="back"], .seat-bar[data-cushion="3"] [data-zone="cushion"] { fill: #0ea5e9; stroke: #7dd3fc; }
+.seat-bar[data-heat="1"] .seat-z { fill: #7c2d12; stroke: #fb923c; }
+.seat-bar[data-heat="2"] .seat-z { fill: #c2410c; stroke: #fb923c; }
+.seat-bar[data-heat="3"] .seat-z { fill: #f97316; stroke: #fdba74; }
+
+.seat-line { display: flex; flex-direction: column; align-items: center; gap: 6px; --lit: #38bdf8; }
+.seat-line[data-kind="heat"] { --lit: #fb923c; }
+.seat-label { font-size: 15px; font-weight: 600; color: #a1a1aa; }
+.seat-line:not([data-level="0"]) .seat-label { color: var(--lit); }
+.seat-dots { display: flex; gap: 5px; }
+.seat-dots i { width: 20px; height: 8px; border-radius: 4px; background: #3f3f46; }
+.seat-line[data-level="1"] i:nth-child(-n+1), .seat-line[data-level="2"] i:nth-child(-n+2),
+.seat-line[data-level="3"] i { background: var(--lit); }
+
+.seat-note { font-size: 14px; font-weight: 700; line-height: 1.2; text-align: center; color: #a1a1aa; }
+.seat-note[data-tone="warn"] { color: #fbbf24; }
+.seat-note[data-tone="bad"] { color: #f87171; }
+
+/* Stałe: treść ekranu mieści się między paskami. */
+html.seat-bars-fixed #app { margin: 0 var(--seat-w); width: calc(100vw - 2 * var(--seat-w)); }
+html.seat-bars-fixed .jwv-panel[data-place="split"] { right: var(--seat-w); }
+
+/* Wysuwane: nad treścią i górnym paskiem (z-50), kończą się nad NavBarem
+   (h-14) i chodzą razem z nim. */
+html.seat-bars-slide .seat-bar { z-index: 55; bottom: 3.5rem; pointer-events: none; visibility: hidden;
+                                 transition: transform 240ms ease-out, visibility 240ms; }
+html.seat-bars-slide .seat-bar[data-seat="left"] { transform: translateX(-100%); }
+html.seat-bars-slide .seat-bar[data-seat="right"] { transform: translateX(100%); }
+html.seat-bars-slide.seat-bars-open .seat-bar, html.seat-bars-slide.seat-panel-open .seat-bar {
+    transform: none; pointer-events: auto; visibility: visible; }
+/* Otwarty dymek stoi nad NavBarem (z-50), a pod oknem wypadku i kamerą. */
+html.seat-panel-open .seat-bar, html.seat-bars-slide.seat-panel-open .seat-bar { z-index: 62; }
+html.seat-bars-slide.seat-panel-open .seat-bar { bottom: 0; }
+
+/* Dymek: cała treść między paskami, z dzióbkiem w stronę swojego fotela. */
+.seat-shade { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, .6); }
+.seat-panel { position: fixed; z-index: 61; top: 16px; bottom: 16px; left: calc(var(--seat-w) + 22px); right: calc(var(--seat-w) + 22px);
+              box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; padding: 18px 26px;
+              border-radius: 24px; border: 1px solid #3f3f46; background: #18181b; color: #f4f4f5;
+              animation: seat-pop 160ms ease-out; }
+.seat-panel[data-seat="left"] { transform-origin: left 30%; }
+.seat-panel[data-seat="right"] { transform-origin: right 30%; }
+.seat-panel::before { content: ""; position: absolute; top: 24%; width: 28px; height: 28px; background: #18181b;
+                      border: solid #3f3f46; border-width: 0 0 1px 1px; }
+.seat-panel[data-seat="left"]::before { left: -15px; transform: rotate(45deg); }
+.seat-panel[data-seat="right"]::before { right: -15px; transform: rotate(-135deg); }
+@keyframes seat-pop { from { opacity: 0; transform: scale(.94); } }
+.seat-panel header { display: flex; align-items: center; gap: 18px; min-height: 56px; }
+.seat-title { font-size: 28px; }
+.seat-panel .seat-temp { color: #a1a1aa; }
+.seat-panel .seat-note { flex: 1; text-align: left; font-size: 18px; }
+.seat-close { width: 60px; height: 56px; border-radius: 14px; background: #27272a; }
+.seat-close .material-symbols-outlined { font-size: 32px; }
+.seat-panel section { display: flex; flex-direction: column; gap: 12px; min-height: 0; --lit: #38bdf8; --ink: #082f49; }
+.seat-panel section[data-part="heat"] { flex: 1.5 1 0; --lit: #fb923c; --ink: #431407; }
+.seat-panel section[data-part="cool"] { flex: 2.5 1 0; }
+.seat-panel h3 { display: flex; align-items: center; gap: 12px; margin: 0; min-height: 52px; font-size: 24px; font-weight: 700; color: var(--lit); }
+.seat-panel h3 .material-symbols-outlined { font-size: 38px; }
+.seat-panel h3 small { font-size: 18px; color: #a1a1aa; }
+.seat-mode { display: flex; margin-left: auto; padding: 4px; gap: 4px; border-radius: 14px; background: #27272a; }
+.seat-mode button { min-width: 130px; height: 48px; border-radius: 11px; font-size: 18px; font-weight: 700; color: #a1a1aa; }
+.seat-mode button[aria-pressed="true"] { background: #52525b; color: #fff; }
+.seat-row { flex: 1 1 0; min-height: 56px; max-height: 120px; display: flex; align-items: stretch; gap: 16px; }
+.seat-row[hidden] { display: none; }
+.seat-row-name { flex: 0 0 116px; align-self: center; font-size: 19px; font-weight: 600; color: #d4d4d8; }
+.seat-steps { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.seat-steps button { border-radius: 16px; border: 1px solid #3f3f46; background: #27272a; font-size: 26px; font-weight: 700; color: #f4f4f5; }
+.seat-steps button:active { background: #3f3f46; }
+.seat-steps button:disabled { opacity: .35; }
+.seat-steps button[aria-pressed="true"] { background: var(--lit); border-color: var(--lit); color: var(--ink); }
+.seat-steps button[data-n="0"][aria-pressed="true"] { background: #52525b; border-color: #71717a; color: #fff; }
+
+/* Reguły @media (min-aspect-ratio: 2/1) i jednostki vw z themes.css pytają
+   o CAŁY ekran, a między paskami zostaje 16:9 (html.seat-bars-narrow) — tu
+   wracają wartości dla zwykłych proporcji. Zmieniasz tamte, zmień i te. */
+@media (min-aspect-ratio: 2/1) {
+    html.seat-bars-narrow { --seat-vw: calc((100vw - 2 * var(--seat-w)) / 100); }
+    html.seat-bars-narrow .a1-media { max-width: 42rem; flex-direction: column; align-items: normal; }
+    html.seat-bars-narrow .a1-media > :first-child { flex: 0 1 auto; }
+    html.seat-bars-narrow .a1-media > .a1-eq { flex: 0 1 auto; display: block; }
+    html.seat-bars-narrow .a1-media > .a1-eq canvas { flex: none; height: calc(44px * var(--ui-k, 1)) !important; min-height: 0; }
+    html.seat-bars-narrow .a1-gauge { width: min(calc(132px * var(--ui-k, 1)), calc(14 * var(--seat-vw))) !important; }
+    html.seat-bars-narrow .a1-gauge .a1-gauge-val { font-size: calc(19px * var(--ui-k, 1)) !important; }
+    html.seat-bars-narrow .a1-gauge--ring .a1-gauge-val { font-size: calc(17px * var(--ui-k, 1)) !important; }
+    html.seat-bars-narrow .a1c { gap: calc(12px * var(--ui-k, 1)); padding: calc(14px * var(--ui-k, 1)); }
+    html.seat-bars-narrow .a1c-col { width: min(calc(300px * var(--ui-k, 1)), calc(29 * var(--seat-vw))); }
+    html.seat-bars-narrow .a1m-art { width: min(calc(112px * var(--ui-k, 1)), 22vh); height: min(calc(112px * var(--ui-k, 1)), 22vh); }
+    html.seat-bars-narrow .a1m-title { font-size: calc(24px * var(--ui-k, 1)); }
+    html.seat-bars-narrow .a1t { padding: calc(12px * var(--ui-k, 1)); }
+    html.seat-bars-narrow .a1t-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    html.seat-bars-narrow .a1t-media { grid-column: 3 / span 2; }
+    html.seat-bars-narrow .a1t-wide-only { display: none; }
+    html.seat-bars-narrow .a1t-wide-span { grid-column: auto; }
+}

@@ -266,6 +266,15 @@ MODULES: dict[str, dict] = {
                      "hardware": "Pro Micro v8.7 z FEATURE_GAUGES: dzielniki na A10 (temp.) "
                                  "i A9 (zasilanie wskaźników); kalibracja w Ustawieniach → "
                                  "Wskaźniki"},
+    # Seat heating / ventilation in the kiosk's side bars. The board
+    # (arduino/seat_controller) owns the safety cut-offs; this module sends
+    # the wanted levels — src/vehicle/seat_climate.py, src/core/seat_bars.py.
+    "seat_climate": {"part": 21, "description": "Fotele: grzanie i wentylacja (paski po bokach ekranu)",
+                     "entry": ("src.vehicle.seat_climate", "start_seat_climate"),
+                     "default": False,
+                     "hardware": "osobne Nano z arduino/seat_controller, klucze mocy mat, "
+                                 "NTC w fotelach, wentylatory 4-pin (docs/FOTELE.md); bez "
+                                 "sprzętu: seat_climate.simulation: true"},
     "battery":     {"part": 21, "description": "Battery Backup Monitor",
                     "entry": ("src.power.battery", "start_battery"), "default": False},
 

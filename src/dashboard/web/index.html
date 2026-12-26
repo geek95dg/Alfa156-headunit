@@ -14,6 +14,7 @@
     <script defer src="/assets/vendor/leaflet/leaflet.js"></script>
     <link rel="stylesheet" href="/css/themes.css">
     <link rel="stylesheet" href="/css/jw_video.css">
+    <link rel="stylesheet" href="/css/seat_bars.css">
     <script id="bcm-adaptive-rem">
         /* Resolution-adaptive rem base. Tailwind utilities are rem-based,
          * so scaling html font-size rescales the whole dashboard chrome
@@ -63,8 +64,17 @@
             var root = document.documentElement;
             var scale = sanitizeScale(root.getAttribute("data-ui-scale"));
 
+            /* Seat bars (src/core/seat_bars.py, css/seat_bars.css): fixed
+             * ones narrow the area the screens are laid out in. First from
+             * <html data-seat-bars>, later live from the data push. */
+            var bars = { mode: "off", width: 0 };
+
             function apply() {
-                var r = compute(window.innerWidth, window.innerHeight, scale);
+                var w = window.innerWidth - (bars.mode === "fixed" ? 2 * bars.width : 0);
+                var r = compute(w, window.innerHeight, scale);
+                if (bars.mode === "fixed") {
+                    root.classList.toggle("seat-bars-narrow", w < 2 * window.innerHeight);
+                }
                 root.style.fontSize = r.px.toFixed(2) + "px";
                 root.style.setProperty("--ui-k", String(r.k));
                 return r;
@@ -79,8 +89,26 @@
                     root.setAttribute("data-ui-scale", String(scale));
                     return apply();
                 },
+                /* The car's own screen, not a phone browsing the head unit. */
+                isKiosk: function () {
+                    return /^(localhost|127\.0\.0\.1|\[::1\])$/.test(window.location.hostname);
+                },
+                setBars: function (mode, width) {
+                    var n = Number(width);
+                    var ok = (mode === "fixed" || mode === "slide") && n >= 60 && n <= 200;
+                    bars = { mode: ok ? mode : "off", width: ok ? n : 0 };
+                    root.classList.toggle("seat-bars-fixed", bars.mode === "fixed");
+                    root.classList.toggle("seat-bars-slide", bars.mode === "slide");
+                    root.classList.remove("seat-bars-narrow");   // apply() decides
+                    root.style.setProperty("--seat-w", bars.width + "px");
+                    return apply();
+                },
                 apply: apply,
             };
+            if (root.getAttribute("data-seat-bars") && window.BCMRootFont.isKiosk()) {
+                window.BCMRootFont.setBars(root.getAttribute("data-seat-bars"),
+                                           root.getAttribute("data-seat-bars-w"));
+            }
             apply();
             window.addEventListener("resize", apply);
             window.addEventListener("DOMContentLoaded", apply);
@@ -116,6 +144,7 @@
     <script defer src="/js/components/hold.js"></script>
     <script defer src="/js/components/crash_modal.js"></script>
     <script defer src="/js/components/dim_overlay.js"></script>
+    <script defer src="/js/components/seat_bars.js"></script>
     <script defer src="/js/components/wake_banner.js"></script>
     <script defer src="/js/components/pilot_pin.js"></script>
     <script defer src="/js/components/music_overlay.js"></script>
