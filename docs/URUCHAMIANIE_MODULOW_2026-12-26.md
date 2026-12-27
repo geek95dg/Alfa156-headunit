@@ -701,17 +701,17 @@ potwierdzonego adresu EDC15C7 w 156, więc test próbuje kilku.
 
 ### 11.3 Włączenie: błędy silnika
 
-1. Zatrzymaj BCM i dopisz do `config/local.yaml` (§3.2) blok z końca testu, np.:
+1. Zatrzymaj BCM i dopisz do `config/local.yaml` (§3.2):
 
    ```yaml
    obd:
      use_real_hardware: true
-     fast_init: false
-   serial:
-     kline:
-       port_x86: /dev/ttyUSB_kline
-       ecu_address: 1
    ```
+
+   Adres sterownika (16), szybkie budzenie i pierwsze kody parametrów są już
+   w `config/bcm_config.yaml`, z Twojego nagrania MES z 27.12. Jeśli masz
+   w `local.yaml` starsze `fast_init`, `ecu_address` albo `pids` w `obd:`
+   lub `serial: kline:`, **usuń je**, bo mają pierwszeństwo.
 
    > `use_real_hardware: true` jest konieczne. Bez niego moduł pokazuje
    > zmyślone wartości z symulatora.
@@ -740,6 +740,22 @@ zapisuje trzy rzeczy: rozmowę MES ze sterownikiem (z kabla VIAKEN), wartości
 z ekranu MES i Twoje kliknięcia. Z tego na bieżąco liczy, które zapytanie i który
 bajt to który parametr. Tylko słucha: nic nie wysyła do auta i niczego nie
 zmienia w MES. Wystarcza jeden kabel.
+
+**Co już mamy** (nagranie z 27.12.2026, wpisane do BCM; nakładka pokazuje je jako
+`✓ mam`, a z zaznaczonym **Tylko brakujące** ukrywa):
+
+| Parametr | Zapytanie | Wartość |
+|---|---|---|
+| Obroty silnika | `21 30` | 2 bajty |
+| Temperatura silnika | `21 42` | 2 bajty x 0,1 − 273,1 |
+| Temperatura powietrza | `21 41` | 2 bajty x 0,1 − 273,1 |
+| Licznik przebiegu | `21 03` | 3 bajty x 0,1 |
+| Przyciski tempomatu | `21 45` | drugi bajt: bit 5 włącznik, 2 „+”, 3 „−”, 4 RES |
+| Prędkość | `21 44` | 2 bajty x 0,01; skala z jednego odczytu, porównaj |
+| Napięcie | `21 43` | 2 bajty x 0,0236; skala z jednego odczytu, porównaj |
+
+**Najbardziej brakuje:** stanu „tempomat trzyma prędkość” i ustawionej prędkości
+(oba tylko w jeździe z włączonym tempomatem), ciśnienia doładowania i oleju.
 
 **Czego się spodziewać** (z Twojej listy parametrów w MES):
 
@@ -849,7 +865,9 @@ obd:
     - {topic: vehicle.cruise,   id: 0x21, pos: 3, bit: 4}
 ```
 
-Numery w przykładzie są zmyślone. Wiersze z `#` na początku sprawdź i odkomentuj
+Numery w przykładzie są zmyślone. Twoja lista `pids:` w `local.yaml` zastępuje
+całą listę z `bcm_config.yaml`, więc przepisz też stamtąd to, co chcesz zachować
+(albo wyślij mi raport, a dopiszę nowe kody na stałe). Wiersze z `#` na początku sprawdź i odkomentuj
 sam. MES ma kilka pozycji tempomatu: do `vehicle.cruise` wybierz tę, która mówi,
 że tempomat **teraz trzyma prędkość**, nie sam przycisk.
 

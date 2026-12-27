@@ -81,6 +81,13 @@ class ObdLink:
                 f"(adres 0x{self.kwp.ecu_address:02X}, {self.kline.last_failure}); "
                 "przy wyłączonym zapłonie to normalne")
 
+        # startCommunication already opened the default session; MES asks this
+        # ECU for no other, so neither do we.
+        if awake:
+            self._last_problem = ""
+            log.info("OBD: połączono ze sterownikiem na %s", self.kline.port)
+            return True
+
         # Some ECUs refuse an explicit session: the default one is then
         # already open. Only silence means that there is no link.
         if not self.kwp.start_session() and self.kwp.last_nrc is None:

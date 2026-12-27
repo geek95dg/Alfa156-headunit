@@ -312,15 +312,24 @@ serial:
     port_x86: /dev/ttyUSB_kline   # kabel KKL / FT232 + L9637D — reguła
                                   # config/udev/99-bcm-kline.rules
     baudrate: 10400
-    ecu_address: 1
+    ecu_address: 16            # 0x10: tak MES rozmawia z EDC15C7 w tym aucie
 obd:
   use_real_hardware: false   # x86 produkcja: ustaw true, żeby czytać z
                              # prawdziwego ECU zamiast symulatora
-  fast_init: false           # true tylko, gdy tak każe tools/kline_sniffer.py --probe
+  fast_init: true            # MES budzi ten sterownik szybko (nagranie z 27.12.2026)
   # Co czytać z prawdziwego ECU: kody znalezione w aucie (docs/KLINE_SNIFFING.md
-  # §5). Wpisuj w config/local.yaml. Pusta lista = tylko odczyt błędów (Serwis).
-  #   - {topic: obd.rpm, id: 0x0B, pos: 0, bytes: 2, scale: 0.25, offset: 0}
-  pids: []
+  # §5). Lista w config/local.yaml zastępuje całą tę. Pusta = tylko odczyt błędów.
+  # Kody z nagrania MES w tym aucie, 27.12.2026:
+  pids:
+    - {topic: obd.rpm,             id: 0x30, bytes: 2}
+    - {topic: obd.coolant_temp,    id: 0x42, bytes: 2, scale: 0.1, offset: -273.1}
+    - {topic: obd.intake_air_temp, id: 0x41, bytes: 2, scale: 0.1, offset: -273.1}
+    - {topic: obd.odometer,        id: 0x03, bytes: 3, scale: 0.1}
+    # Skala z jednego odczytu, porównaj z zegarami / miernikiem:
+    - {topic: obd.speed,           id: 0x44, bytes: 2, scale: 0.01}
+    - {topic: obd.battery_voltage, id: 0x43, bytes: 2, scale: 0.0236}
+    # Główny włącznik tempomatu (nie „teraz trzyma prędkość”, tego jeszcze nie znamy):
+    # - {topic: vehicle.cruise,    id: 0x45, pos: 1, bit: 5}
 hardware:
   gps:
     enabled: true

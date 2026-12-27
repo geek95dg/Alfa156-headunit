@@ -329,7 +329,7 @@ SURE_VALUES = 5                         # different values that make a fit certa
 EXACT_SHARE = 0.85                      # of the values given exactly by a usual scale
 _SCALES = (1.0, 0.5, 0.25, 0.2, 0.125, 0.1, 0.05, 0.04, 0.025, 0.02, 0.01, 0.005, 0.001,
            100 / 255, 100 / 256, 2.0, 4.0, 5.0, 8.0, 10.0, 16.0, 20.0, 100.0)
-_OFFSETS = (0.0, -40.0, -48.0, -50.0, -100.0, -273.0, -273.1, -273.15)
+_OFFSETS = (0.0, -40.0, -48.0, -50.0, -100.0, -273.1, -273.0, -273.15)
 _READS = (0x21, 0x22, 0x23)
 
 
@@ -375,6 +375,8 @@ def _still_places(samples: Samples) -> list[_Place]:
     for request, answers in samples.items():
         for size in (1, 2, 3, 4):
             for pos in range(len(answers[0][1]) - size + 1):
+                if pos and len({v[pos - 1] for _, v in answers}) > 1:
+                    continue        # the low end of a longer number, not a number
                 places.append(_Place(request, pos, size, False, [
                     int.from_bytes(v[pos:pos + size], "big") for _, v in answers]))
     return places

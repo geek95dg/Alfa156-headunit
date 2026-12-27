@@ -219,17 +219,18 @@ utrzymuje połączenie i czyta kody błędów (ekran Serwis), ale nie pokazuje
 ```yaml
 obd:
   use_real_hardware: true
-  fast_init: false                # wynik --probe
+  fast_init: true                 # wynik --probe
   pids:
     - {topic: obd.rpm,          id: 0x0B, bytes: 2, scale: 0.25}
     - {topic: obd.coolant_temp, id: 0x08, bytes: 1, offset: -40}
 serial:
   kline:
     port_x86: /dev/ttyUSB_kline
-    ecu_address: 1                # wynik --probe
+    ecu_address: 16               # wynik --probe
 ```
 
-Liczby `id` powyżej to tylko przykład zapisu. Wpisz swoje z §3.
+Liczby `id` powyżej to tylko przykład zapisu. Kody znalezione w Twoim aucie są
+w `config/bcm_config.yaml`, w bloku `obd:`.
 
 | Pole | Znaczenie | Gdy pominiesz |
 |---|---|---|

@@ -37,6 +37,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from src.obd import mes_session, pid_match  # noqa: E402
+from src.obd.mes_known import KNOWN  # noqa: E402
 from src.obd.mes_screen import NAMES, UNITS, Piece, find_name, read_rows  # noqa: E402
 from src.obd.usb_capture import CaptureError, LiveCapture  # noqa: E402
 
@@ -583,6 +584,9 @@ class App:
         line.pack(fill="x", pady=(10, 4))
         ttk.Label(line, text="Szukaj").pack(side="left")
         ttk.Entry(line, textvariable=self.filter).pack(side="left", fill="x", expand=True, padx=6)
+        self.missing = tk.BooleanVar(value=True)
+        ttk.Checkbutton(line, text="Tylko brakujące", variable=self.missing,
+                        command=self.fill).pack(side="left")
 
         middle = ttk.Frame(box)
         middle.pack(fill="both", expand=True)
@@ -637,7 +641,7 @@ class App:
         wanted, chosen = self.filter.get().casefold(), self.selected()
         self.list.delete(*self.list.get_children())
         for name in NAMES:
-            if wanted in name.casefold():
+            if wanted in name.casefold() and not (self.missing.get() and name in KNOWN):
                 self.list.insert("", "end", iid=name, text=name)
                 self.refresh(name)
         if chosen and self.list.exists(chosen):
@@ -647,7 +651,10 @@ class App:
         if not self.list.exists(name):
             return
         points, found = self.recorder.points.get(name, []), self.found.get(name)
-        if found and found.sure:
+        known = name in KNOWN
+        if known:
+            result = "✓ mam"
+        elif found and found.sure:
             result = "✓ pewne"
         elif found and found.match:
             result = "sprawdź"
@@ -656,7 +663,7 @@ class App:
         else:
             result = "szukam" if points else ""
         self.list.item(name, values=(points[-1][1] if points else "", result),
-                       tags=("sure",) if found and found.sure else ())
+                       tags=("sure",) if known or (found and found.sure) else ())
 
     def chosen(self, _event=None):
         name = self.selected()
@@ -678,9 +685,11 @@ class App:
         if name:
             count = len(self.recorder.points.get(name, []))
             lines.append(f"Zebrane wartości: {count}")
-        if found and found.match:
+        if name in KNOWN:
+            lines.append(f"Już znany: {KNOWN[name]}")
+        elif found and found.match:
             lines.append(pid_match.describe(found.match))
-        if found and found.note:
+        if found and found.note and name not in KNOWN:
             lines.append(found.note)
         self.detail.config(text="\n".join(lines))
 
@@ -781,7 +790,7 @@ class App:
             elif kind == "wynik" and self.recorder.points.get(name):
                 before = self.found.get(name)
                 self.found[name] = rest[0]
-                if rest[0].sure and not (before and before.sure):
+                if rest[0].sure and not (before and before.sure) and name not in KNOWN:
                     self.root.bell()
                     self.say(f"Znalezione: {name}", self.GREEN)
         for name in list(self.recorder.points):

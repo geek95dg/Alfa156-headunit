@@ -56,6 +56,8 @@ def main(mode):
     recorder = mes_session.Recorder(folder / "mes.jsonl")
     app = mes_overlay.App(recorder, mes_overlay.Cable(recorder, str(program)), folder)
     app.root.geometry("+700+0")
+    mes_overlay.KNOWN.clear()           # the stand-in reuses names already found
+    app.fill()
     app.root.update()
     if mode == "area":
         # Drag over the list the way a person does, on the real cover window

@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from src.obd import mes_session, pid_match
 from src.obd.edc15c7 import load_live_pids
+from src.obd.mes_known import KNOWN
 from src.obd.mes_screen import NAMES, PARAMETERS, Piece, clean_value, find_name, read_rows
 from src.obd.usb_capture import CaptureError, Chunk, LiveCapture
 from tests.test_kline_usb_capture import baud_request, frame, ftdi_in, pcap, usb
@@ -218,6 +219,37 @@ def test_overlay_needs_nothing_that_windows_lacks():
     code = ("import sys; sys.modules['fcntl'] = sys.modules['serial'] = None;"
             "import tools.mes_overlay")
     subprocess.run([sys.executable, "-c", code], cwd=REPO, check=True)
+
+
+# --- What the owner's car answered (recording of 2026-12-27) -------------------
+
+@pytest.mark.parametrize("topic, raw, shown, margin", [
+    ("obd.odometer", "28 02 6f", 262206.3, 0.01), ("obd.rpm", "03 50", 850, 3),
+    ("obd.coolant_temp", "0c 92", 48.8, 0.11), ("obd.intake_air_temp", "0b 1b", 11.2, 0.01),
+    ("obd.speed", "02 00", 5, 0.5), ("obd.battery_voltage", "02 40", 13.6, 0.05)])
+@pytest.mark.parametrize("file", ["bcm_config.yaml", "bcm_config_test.yaml"])
+def test_shipped_codes_give_what_mes_showed(file, topic, raw, shown, margin):
+    config = yaml.safe_load((REPO / "config" / file).read_text(encoding="utf-8"))
+    assert config["obd"]["use_real_hardware"] is False      # switched on in local.yaml
+    pids = {p.event_topic: p for p in load_live_pids(config["obd"]["pids"])}
+    assert len(pids) == len(config["obd"]["pids"]) == 6
+    assert pids[topic].decode(bytes.fromhex(raw)) == pytest.approx(shown, abs=margin)
+
+
+def test_known_parameters_are_names_from_the_mes_list():
+    assert set(KNOWN) <= set(NAMES)
+
+
+def test_low_byte_of_a_changing_number_is_not_offered(recorder):
+    """Speed 5 typed once matched the low byte of 02 40 as x0.05."""
+    for i, raw in enumerate(["00 00", "01 9c", "02 40", "02 40", "02 40"]):
+        ask = frame(0x01, 0xF1, 0x21, 0x44)
+        recorder.cable("1.5", Chunk(START + i, True, ask + frame(
+            0xF1, 0x01, 0x61, 0x44, *bytes.fromhex(raw))))
+    recorder.value(START + 4.5, "Prędkość pojazdu", "3,2", "reka")
+    found = recorder.find("Prędkość pojazdu")
+    assert found.requests == [b"\x21\x44"]
+    assert found.match is None or found.match.pos == 0
 
 
 # --- Live USB capture ---------------------------------------------------------
