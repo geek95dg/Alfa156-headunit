@@ -132,7 +132,7 @@ DEFAULT_ACTIVE_PIDS = [0x01, 0x02, 0x03, 0x04, 0x06]
 # listens to. SWITCH_TOPICS are on/off and read one bit.
 SWITCH_TOPICS = {"vehicle.cruise"}
 LIVE_TOPICS = {pid.event_topic for pid in PIDS} | SWITCH_TOPICS \
-    | {"obd.boost", "obd.oil_pressure", "vehicle.cruise_set_speed"}
+    | {"obd.boost", "obd.odometer", "obd.oil_pressure", "vehicle.cruise_set_speed"}
 
 
 def _live_pid(entry: Any) -> PID:

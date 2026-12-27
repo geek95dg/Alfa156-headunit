@@ -42,7 +42,6 @@ import argparse
 import datetime
 import os
 import queue
-import re
 import sys
 import threading
 import time
@@ -54,182 +53,23 @@ from src.obd.kline import (  # noqa: E402
     KLine,
     KLineBaudError,
     check_baudrate,
-    header_layout,
+)
+from src.obd.frames import (  # noqa: E402
+    NRC_NAMES,
+    SID_NAMES,
+    PassiveDecoder,
+    decode_capture,
+    parse_frame,
 )
 from src.obd.kwp2000 import KWP2000  # noqa: E402
 from src.obd import pid_match, usb_capture  # noqa: E402
 
 
-# --- Dekoder ramek KWP2000 (współdzielony przez tryby) ----------------------
-
-# Znane nazwy usług (SID) — żeby log był czytelny
-SID_NAMES = {
-    0x10: "startDiagnosticSession",
-    0x11: "ecuReset",
-    0x14: "clearDiagnosticInformation",
-    0x18: "readDTCByStatus",
-    0x1A: "readEcuIdentification",
-    0x20: "stopDiagnosticSession",
-    0x21: "readDataByLocalIdentifier",
-    0x22: "readDataByCommonIdentifier",
-    0x23: "readMemoryByAddress",
-    0x27: "securityAccess",
-    0x2E: "writeDataByCommonId",
-    0x30: "inputOutputControl",
-    0x31: "startRoutineByLocalId",
-    0x3E: "testerPresent",
-    0x81: "startCommunication",
-    0x82: "stopCommunication",
-}
 # Usługi, które --replay może wysłać: same odczyty i podtrzymanie sesji
 READ_ONLY_SIDS = {0x18, 0x1A, 0x21, 0x22, 0x3E}
 
-# Kody błędu (NRC) w odpowiedzi negatywnej 0x7F
-NRC_NAMES = {
-    0x10: "generalReject",
-    0x11: "serviceNotSupported",
-    0x12: "subFunctionNotSupported",
-    0x21: "busyRepeatRequest",
-    0x22: "conditionsNotCorrect",
-    0x31: "requestOutOfRange",
-    0x33: "securityAccessDenied",
-    0x78: "responsePending",
-}
-
-
-def parse_frame(buf: bytes):
-    """Rozłóż jedną ramkę KWP2000 na (długość_całkowita, opis) albo (0, None).
-
-    Format ISO 14230:
-      [fmt] [target] [source] [len] [dane...] [checksum]
-      fmt: bit 7 = są bajty adresów, bity 5-0 = długość danych;
-      długość 0 w fmt → osobny bajt długości za adresami.
-    """
-    if len(buf) < 4:
-        return 0, None
-    has_address, data_len = header_layout(buf[0])
-    hdr = 3 if has_address else 1
-    if not data_len:
-        data_len = buf[hdr]
-        hdr += 1
-        if not data_len:
-            return 1, None  # same zera to śmieci po impulsie init, nie ramka
-
-    total = hdr + data_len + 1  # +1 checksum
-    if len(buf) < total:
-        return 0, None  # niekompletna — czekaj na resztę
-
-    frame = buf[:total]
-    if (sum(frame[:-1]) & 0xFF) != frame[-1]:
-        return 1, None  # zła suma — przesuń o 1 i spróbuj resync
-
-    data = frame[hdr:hdr + data_len]
-    sid = data[0] if data else None
-
-    if sid == 0x7F and len(data) >= 3:
-        svc = SID_NAMES.get(data[1], f"0x{data[1]:02X}")
-        nrc = NRC_NAMES.get(data[2], f"0x{data[2]:02X}")
-        desc = f"NEG  {svc} -> {nrc}"
-    elif sid is not None and sid >= 0x40 and (sid - 0x40) in SID_NAMES:
-        svc = SID_NAMES[sid - 0x40]
-        desc = f"RESP {svc}  data={data[1:].hex(' ')}"
-    else:
-        svc = SID_NAMES.get(sid, f"0x{sid:02X}" if sid is not None else "?")
-        desc = f"REQ  {svc}  args={data[1:].hex(' ')}"
-
-    who = f"{frame[2]:02X}->{frame[1]:02X}" if has_address else "??->??"
-    line = f"[{who}] {frame.hex(' ')}  |  {desc}"
-    return total, line
-
 
 # --- Tryb PASYWNY -----------------------------------------------------------
-
-class PassiveDecoder:
-    """Składa podsłuchane bajty w ramki i zbiera zestawienie parametrów.
-
-    Nic nie ginie: bajty, które nie są ramką KWP2000 (impuls init, zakłócenia,
-    inny protokół), wychodzą jako wiersz ``SUROWE``.
-    """
-
-    def __init__(self):
-        self._buf = bytearray()
-        self._raw = bytearray()
-        self._request = None  # ostatnie zapytanie: SID + argumenty
-        self.stats = {}       # zapytanie -> [liczba, min bajtów, max bajtów]
-        # Tylko --usb: zapytanie -> [(czas, bajty)], czas ustawia wywołujący.
-        # Podsłuch na żywo trwa godzinami, więc sam niczego nie gromadzi.
-        self.samples = None
-        self.now = 0.0
-
-    def feed(self, chunk):
-        """Dołóż bajty z portu i zwróć gotowe wiersze."""
-        self._buf.extend(chunk)
-        lines = []
-        while len(self._buf) >= 4:
-            consumed, line = parse_frame(bytes(self._buf))
-            if not consumed:
-                break  # niekompletna ramka: dobierz więcej bajtów
-            if line:
-                lines += self._take_raw()
-                self._count(bytes(self._buf[:consumed]))
-                lines.append(line)
-            else:
-                self._raw += self._buf[:consumed]
-            del self._buf[:consumed]
-        return lines
-
-    def idle(self):
-        """Na przewodzie cisza: to, co zostało w buforze, nie jest całą ramką.
-
-        Fałszywa długość w śmieciach nie może zatrzymać prawdziwej ramki za
-        nimi, więc przesuwaj się po bajcie aż do końca bufora."""
-        lines = []
-        while self._buf:
-            self._raw.append(self._buf.pop(0))
-            lines += self.feed(b"")
-        return lines + self._take_raw()
-
-    def _take_raw(self):
-        if not self._raw:
-            return []
-        line = f"SUROWE {self._raw.hex(' ')}"
-        self._raw.clear()
-        return [line]
-
-    def _count(self, frame):
-        has_address, data_len = header_layout(frame[0])
-        start = (3 if has_address else 1) + (0 if data_len else 1)
-        data = frame[start:-1]
-        if data[0] == 0x7F:
-            return
-        if self._request is None or data[0] != self._request[0] + 0x40:
-            self._request = data
-            return
-        # W odpowiedzi 0x61/0x62 najpierw wraca samo ID, dalej jest wartość.
-        skip = {0x21: 2, 0x22: 3}.get(self._request[0], 1)
-        value = data[skip:]
-        if self.samples is not None:
-            self.samples.setdefault(self._request, []).append((self.now, value))
-        old = self.stats.get(self._request)
-        if old is None or len(old[1]) != len(value):
-            self.stats[self._request] = [1, value, value]
-        else:
-            old[0] += 1
-            old[1] = bytes(map(min, old[1], value))
-            old[2] = bytes(map(max, old[2], value))
-
-    def summary(self):
-        """Zestawienie: każde zapytanie z odpowiedzią, bajty min i max."""
-        if not self.stats:
-            return ["ZESTAWIENIE: nie było żadnej pary zapytanie-odpowiedź"]
-        lines = ["ZESTAWIENIE (zapytanie | ile razy | bajty wartości: min / max)"]
-        for request, (count, low, high) in sorted(self.stats.items()):
-            changed = [str(i) for i, (x, y) in enumerate(zip(low, high)) if x != y]
-            lines.append(
-                f"  {request.hex(' '):<12} | {count:>5} | {low.hex(' ')} / {high.hex(' ')}"
-                f" | zmieniały się: {', '.join(changed) or 'żaden'}")
-        return lines
-
 
 def _read_notes(notes):
     """Wątek: każdy wiersz wpisany z klawiatury to opis do logu."""
@@ -284,22 +124,6 @@ def run_passive(args):
 
 # --- Nagranie USB z Windowsa ------------------------------------------------
 
-GAP_S = 0.2     # tyle ciszy = ramka skończona (jak timeout w --passive)
-
-
-def decode_capture(chunks):
-    """Bajty z nagrania -> (dekoder z próbkami, [(czas, wiersz)])."""
-    decoder = PassiveDecoder()
-    decoder.samples = {}
-    lines = []
-    for when, _, data in chunks:
-        if when - decoder.now > GAP_S:
-            lines += [(decoder.now, line) for line in decoder.idle()]
-        decoder.now = when
-        lines += [(when, line) for line in decoder.feed(data)]
-    return decoder, lines + [(decoder.now, line) for line in decoder.idle()]
-
-
 def read_notes(path):
     """Opisy z Windowsa: wiersze ``2026-12-27T14:05:10+01:00 tekst``."""
     notes = []
@@ -324,27 +148,10 @@ def match_report(samples, path):
     lines, yaml = [f"DOPASOWANIE do {len(columns)} kolumn z MES"], []
     for m in sorted(found, key=lambda m: -m.quality):
         sure = m.quality >= pid_match.SURE_R and not m.rival
-        where = f"{m.request.hex(' ')} | pos {m.pos}"
-        if m.bit is None:
-            where += f", bytes {m.size}, scale {m.scale:g}, offset {m.offset:g}" \
-                     + (", signed" if m.signed else "")
-        else:
-            where += f", bit {m.bit} (1 = {m.on_text})"
-        lines.append(f"  {'PEWNE   ' if sure else 'SPRAWDŹ '} {m.column} | {where}"
+        lines.append(f"  {'PEWNE   ' if sure else 'SPRAWDŹ '} {m.column} | {pid_match.describe(m)}"
                      f" | zgodność {m.quality:.3f}"
                      + (f" | pasuje też {m.rival}" if m.rival else ""))
-        topic = pid_match.topic_for(m.column)
-        if topic and m.bit is None and len(m.request) == 2 and m.request[0] == 0x21:
-            yaml.append(f"    {'' if sure else '# '}- {{topic: {topic}, id: 0x{m.request[1]:02X},"
-                        f" pos: {m.pos}, bytes: {m.size}, scale: {m.scale:g},"
-                        f" offset: {m.offset:g}{', signed: true' if m.signed else ''}}}"
-                        f"  # {m.column}")
-        elif m.bit is not None and len(m.request) == 2 and m.request[0] == 0x21 \
-                and re.search("cruise|tempomat", m.column, re.I):
-            # Zawsze jako komentarz: MES ma kilka stanów tempomatu, a BCM
-            # potrzebuje tego, który mówi „teraz trzyma prędkość”.
-            yaml.append(f"    # - {{topic: vehicle.cruise, id: 0x{m.request[1]:02X}, pos: {m.pos},"
-                        f" bit: {m.bit}}}  # {m.column}, 1 = {m.on_text}")
+        yaml += filter(None, [pid_match.yaml_line(m, sure)])
     names = {m.column for m in found}
     missing = [c.name for c in columns if c.name not in names and c.name not in still]
     if missing:

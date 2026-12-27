@@ -117,6 +117,32 @@ def _ftdi_baudrate(value: int, index: int) -> Optional[int]:
     return round(3_000_000 / divisor)
 
 
+def _take(devices: dict[tuple[int, int], Device], when: float, packet: bytes) -> None:
+    """Add one USBPcap packet to the device it belongs to."""
+    if len(packet) < _USBPCAP.size:
+        return
+    size, _, _, _, _, bus, number, endpoint, transfer, length = _USBPCAP.unpack_from(packet)
+    if size < _USBPCAP.size or size > len(packet):
+        return
+    payload = packet[size:size + length]
+    device = devices.setdefault((bus, number), Device())
+    incoming = bool(endpoint & 0x80)
+    if transfer == _CONTROL and len(payload) >= 8:
+        kind, request, value, index = struct.unpack_from("<BBHH", payload)
+        if kind == _FTDI_OUT_REQUEST and request == _FTDI_SET_BAUDRATE:
+            speed = _ftdi_baudrate(value, index)
+            if speed not in device.baudrates[-1:]:
+                device.baudrates.append(speed)
+    elif transfer == _BULK and payload:
+        if incoming:
+            if len(payload) == 2:
+                device.is_ftdi = True
+            payload = b"".join(payload[i + 2:i + FTDI_PACKET]
+                               for i in range(0, len(payload), FTDI_PACKET))
+        if payload:
+            device.chunks.append(Chunk(when, incoming, payload))
+
+
 def read_devices(raw: bytes) -> dict[tuple[int, int], Device]:
     """All USB devices in the capture: (bus, device) → :class:`Device`."""
     if raw[:4] == b"\x0a\x0d\x0d\x0a":
@@ -131,28 +157,8 @@ def read_devices(raw: bytes) -> dict[tuple[int, int], Device]:
     links = set()
     for when, link, packet in packets:
         links.add(link)
-        if link != LINKTYPE_USBPCAP or len(packet) < _USBPCAP.size:
-            continue
-        size, _, _, _, _, bus, number, endpoint, transfer, length = _USBPCAP.unpack_from(packet)
-        if size < _USBPCAP.size or size > len(packet):
-            continue
-        payload = packet[size:size + length]
-        device = devices.setdefault((bus, number), Device())
-        incoming = bool(endpoint & 0x80)
-        if transfer == _CONTROL and len(payload) >= 8:
-            kind, request, value, index = struct.unpack_from("<BBHH", payload)
-            if kind == _FTDI_OUT_REQUEST and request == _FTDI_SET_BAUDRATE:
-                speed = _ftdi_baudrate(value, index)
-                if speed not in device.baudrates[-1:]:
-                    device.baudrates.append(speed)
-        elif transfer == _BULK and payload:
-            if incoming:
-                if len(payload) == 2:
-                    device.is_ftdi = True
-                payload = b"".join(payload[i + 2:i + FTDI_PACKET]
-                                   for i in range(0, len(payload), FTDI_PACKET))
-            if payload:
-                device.chunks.append(Chunk(when, incoming, payload))
+        if link == LINKTYPE_USBPCAP:
+            _take(devices, when, packet)
     if links and LINKTYPE_USBPCAP not in links:
         raise CaptureError("w nagraniu nie ma USB: w Wiresharku wybierz interfejs USBPcap")
     return devices
@@ -165,3 +171,49 @@ def find_cable(devices: dict[tuple[int, int], Device]) -> Device:
         raise CaptureError("w nagraniu nie ma danych z kabla FTDI (czy MES był połączony "
                            "i czy wybrany był właściwy interfejs USBPcap?)")
     return max(cables, key=lambda d: d.heard)
+
+
+class LiveCapture:
+    """USBPcapCMD's output read while it is being written (classic pcap).
+
+    Only the FTDI cable's bytes ever leave this class. Traffic of the other
+    devices on the hub (a keyboard, a pendrive) is dropped at once and is
+    never stored.
+    """
+
+    def __init__(self) -> None:
+        self._buf = bytearray()
+        self._started = False
+        self._devices: dict[tuple[int, int], Device] = {}
+
+    def feed(self, raw: bytes, when: float) -> list[tuple[str, Chunk]]:
+        """Bytes read at ``when`` → [(cable's address, chunk)].
+
+        ``when`` is the computer's clock, the one the overlay stamps clicks
+        and MES values with.
+        """
+        self._buf += raw
+        if not self._started:
+            if len(self._buf) < 24:
+                return []
+            magic, link = struct.unpack_from("<I16xI", self._buf)
+            if magic != 0xA1B2C3D4 or link & 0xFFFF != LINKTYPE_USBPCAP:
+                raise CaptureError("USBPcap oddał dane w nieznanym formacie")
+            del self._buf[:24]
+            self._started = True
+        at = 0
+        while at + 16 <= len(self._buf):
+            size = struct.unpack_from("<I", self._buf, at + 8)[0]
+            if size > MAX_BLOCK:
+                raise CaptureError("uszkodzone dane z USBPcap")
+            if at + 16 + size > len(self._buf):
+                break
+            _take(self._devices, when, bytes(self._buf[at + 16:at + 16 + size]))
+            at += 16 + size
+        del self._buf[:at]
+        heard = []
+        for (bus, number), device in self._devices.items():
+            if device.is_ftdi:
+                heard += [(f"{bus}.{number}", chunk) for chunk in device.chunks]
+            device.chunks.clear()
+        return heard

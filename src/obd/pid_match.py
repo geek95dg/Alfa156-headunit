@@ -34,13 +34,18 @@ MAX_ROWS = 600              # more rows are thinned out evenly
 #: Column name → topic of obd.pids. Only names that leave no doubt; "desired"
 #: or "requested" values are never proposed.
 TOPIC_HINTS = (
-    (r"engine speed|engine rpm|obroty", "obd.rpm"),
+    (r"engine speed|engine rpm|^obroty", "obd.rpm"),
     (r"vehicle speed|prędkość (pojazdu|samochodu)", "obd.speed"),
-    (r"coolant temp|water temp|temp\w* (płynu|cieczy|wody)", "obd.coolant_temp"),
+    (r"coolant temp|water temp|temp\w* (płynu|cieczy|wody|silnika)", "obd.coolant_temp"),
     (r"battery|akumulator", "obd.battery_voltage"),
     (r"(intake|inlet) air temp|temp\w* powietrza", "obd.intake_air_temp"),
+    (r"^ciśnienie doładowania", "obd.turbo_pressure"),
+    (r"^dawka paliwa$", "obd.injector_qty"),
+    (r"^pozycja pedału przyspieszenia", "obd.throttle_position"),
+    (r"^ustawiona prędkość tempomatu", "vehicle.cruise_set_speed"),
+    (r"^licznik przebiegu", "obd.odometer"),
 )
-_NOT_MEASURED = re.compile(r"desired|request|target|required|zadan|wymagan|obliczon", re.I)
+_NOT_MEASURED = re.compile(r"desired|request|target|required|zadan|wymagan|obliczon|oczekiwan|sygnał|signal", re.I)
 
 Samples = dict[bytes, list[tuple[float, bytes]]]
 
@@ -68,7 +73,7 @@ class Match(NamedTuple):
 
 # --- CSV --------------------------------------------------------------------
 
-def _number(text: str) -> Optional[float]:
+def parse_number(text: str) -> Optional[float]:
     text = text.strip().replace("\xa0", "").replace(" ", "")
     if "," in text and "." not in text:
         text = text.replace(",", ".")
@@ -86,7 +91,7 @@ def _clock(text: str) -> Optional[float]:
         hours, minutes, seconds, part = match.groups()
         return int(hours or 0) * 3600 + int(minutes) * 60 + int(seconds) \
             + (float("0." + part) if part else 0.0)
-    return _number(text)
+    return parse_number(text)
 
 
 def _text(raw: bytes) -> str:
@@ -131,7 +136,7 @@ def read_csv(raw: bytes) -> tuple[list[float], list[Column]]:
     for index in range(1, width):
         name = header[index].strip() if index < len(header) else ""
         cells = [r[index].strip() for r in rows]
-        numbers = [_number(c) for c in cells]
+        numbers = [parse_number(c) for c in cells]
         if not any(cells):
             continue
         columns.append(Column(name or f"kolumna {index + 1}",
@@ -157,12 +162,13 @@ def _same_length(samples: list[tuple[float, bytes]]) -> list[tuple[float, bytes]
     return [s for s in samples if len(s[1]) == usual]
 
 
-def _places(samples: Samples) -> tuple[dict[bytes, list[float]], list[_Place]]:
+def _places(samples: Samples,
+            sizes: tuple[int, ...] = (1, 2)) -> tuple[dict[bytes, list[float]], list[_Place]]:
     times, places = {}, []
     for request, answers in samples.items():
         answers = _same_length(answers)
         times[request] = [t for t, _ in answers]
-        for size in (1, 2):
+        for size in sizes:
             for pos in range(len(answers[0][1]) - size + 1):
                 chunks = [v[pos:pos + size] for _, v in answers]
                 if len(set(chunks)) < 2:
@@ -312,6 +318,223 @@ def match(samples: Samples, times: list[float],
         if result is not None and result.quality >= enough:
             found.append(result)
     return found, still
+
+
+# --- One parameter at a time (tools/mes_overlay.py) ---------------------------
+
+LAGS_S = (0.0, 0.3, 0.7, 1.2, 2.0)      # MES shows a value this long after the answer
+MAX_AGE_S = 4.0                         # an older answer is not what MES shows
+MIN_FRESH = 0.9                         # share of new values that need a fresh answer
+SURE_VALUES = 5                         # different values that make a fit certain
+_SCALES = (1.0, 0.5, 0.25, 0.2, 0.125, 0.1, 0.05, 0.04, 0.025, 0.02, 0.01, 0.005, 0.001,
+           100 / 255, 100 / 256, 2.0, 4.0, 5.0, 8.0, 10.0, 16.0, 20.0, 100.0)
+_OFFSETS = (0.0, -40.0, -48.0, -50.0, -100.0, -273.0, -273.1, -273.15)
+_READS = (0x21, 0x22, 0x23)
+
+
+class Found(NamedTuple):
+    """What is known about one parameter after :func:`match_points`."""
+    requests: list[bytes]       # asked all the time while MES showed the values
+    match: Optional[Match]
+    sure: bool
+    note: str                   # why it is not certain, or other places that fit
+
+
+def _digits(text: str) -> float:
+    """Half of the last displayed digit: 12.5 → 0.05."""
+    part = re.search(r"[.,](\d+)\s*$", text)
+    return 0.5 * 10.0 ** -(len(part.group(1)) if part else 0)
+
+
+def _nice_fits(places: list[_Place], held: dict[bytes, list[int]],
+               column: Column) -> list[tuple[_Place, float, float]]:
+    """Places that give exactly what MES showed with a usual scale and offset."""
+    margin = max(map(_digits, column.texts)) * 1.05
+    fits = []
+    for place in places:
+        raw = [place.values[i] for i in held[place.request]]
+        if max(raw) == 0:
+            continue
+        for offset in _OFFSETS:
+            scale = next((s for s in _SCALES
+                          if all(abs(r * s + offset - v) <= margin
+                                 for r, v in zip(raw, column.numbers))), None)
+            if scale is not None:
+                fits.append((place, scale, offset))
+                break
+    # A leading zero byte gives the same number again: keep the shortest
+    return [f for f in fits if not any(
+        g[0].request == f[0].request and g[0].size < f[0].size
+        and g[0].pos + g[0].size == f[0].pos + f[0].size and g[1:] == f[1:] for g in fits)]
+
+
+def _still_places(samples: Samples) -> list[_Place]:
+    """Every place, also of bytes that never changed (an odometer)."""
+    places = []
+    for request, answers in samples.items():
+        for size in (1, 2, 3, 4):
+            for pos in range(len(answers[0][1]) - size + 1):
+                places.append(_Place(request, pos, size, False, [
+                    int.from_bytes(v[pos:pos + size], "big") for _, v in answers]))
+    return places
+
+
+def _without_misreads(column: Column, match_: Match, places: list[_Place],
+                      held: dict[bytes, list[int]]) -> list[int]:
+    """Rows left after dropping the few that are far off the line (a misread
+    digit, a value typed too late). All rows when there is nothing to drop."""
+    place = next(p for p in places
+                 if p[:4] == (match_.request, match_.pos, match_.size, match_.signed))
+    off = [abs(place.values[i] * match_.scale + match_.offset - v)
+           for i, v in zip(held[place.request], column.numbers)]
+    usual = sorted(off)[len(off) // 2]
+    limit = 6 * max(usual, max(map(_digits, column.texts)))
+    keep = [i for i, d in enumerate(off) if d <= limit]
+    return keep if len(keep) >= 0.85 * len(off) else list(range(len(off)))
+
+
+def _pick(column: Column, rows: list[int]) -> Column:
+    return Column(column.name, column.numbers and [column.numbers[i] for i in rows],
+                  [column.texts[i] for i in rows])
+
+
+def _snap(m: Match, column: Column, places: list[_Place],
+          held: dict[bytes, list[int]]) -> Match:
+    """Replace a fitted 0.2493 / -39.7 by 0.25 / -40 when that fits as well."""
+    place = next(p for p in places if p[:4] == (m.request, m.pos, m.size, m.signed))
+    pairs = [(place.values[i], v) for i, v in zip(held[place.request], column.numbers)]
+
+    def error(scale: float, offset: float) -> float:
+        return sum(abs(r * scale + offset - v) for r, v in pairs) / len(pairs)
+
+    allowed = 1.3 * error(m.scale, m.offset) + max(map(_digits, column.texts)) / 2
+    options = [(s, o) for s in _SCALES if abs(s - m.scale) <= 0.03 * abs(m.scale)
+               for o in _OFFSETS if error(s, o) <= allowed]
+    if not options:
+        return m
+    scale, offset = min(options, key=lambda so: error(*so))
+    return m._replace(scale=float(f"{scale:.4g}"), offset=offset)
+
+
+def match_points(samples: Samples, name: str, points: list[tuple[float, str]]) -> Found:
+    """Find one parameter from the values MES showed: ``(time, text)``.
+
+    ``samples`` and ``points`` share one clock. A request counts only when it
+    was being answered whenever a value was read, so selecting one parameter
+    at a time in MES already singles out its request.
+    """
+    points = sorted(points)
+    samples = {k: _same_length(v) for k, v in samples.items() if k[0] in _READS and v}
+    answer_times = {k: [t for t, _ in v] for k, v in samples.items()}
+
+    def fresh(request: bytes, moment: float) -> bool:
+        times = answer_times[request]
+        index = bisect_right(times, moment) - 1
+        return index >= 0 and moment - times[index] <= MAX_AGE_S
+
+    # MES may leave the last value on the screen after it stops reading it, so
+    # only the moments when the text appears or changes point at the request.
+    alive = {k: [fresh(k, t) for t, _ in points] for k in samples}
+    news = [i for i, (_, text) in enumerate(points) if i == 0 or text != points[i - 1][1]]
+    asked = [k for k, ok in alive.items()
+             if news and sum(ok[i] for i in news) >= MIN_FRESH * len(news)]
+    longest = max((sum(alive[k]) for k in asked), default=0)
+    asked = [k for k in asked if sum(alive[k]) >= 0.5 * longest]
+    if not asked:
+        return Found([], None, False, "w tym czasie MES o nic nie pytał")
+    rows = [i for i in range(len(points)) if all(alive[k][i] for k in asked)]
+    if not rows:
+        return Found(asked, None, False, "za mało wartości")
+    points = [points[i] for i in rows]
+    texts = [text for _, text in points]
+    numbers = [parse_number(t) for t in texts]
+    column = Column(name, None if None in numbers else numbers, texts)
+    samples = {k: samples[k] for k in asked}
+
+    def held_at(lag: float, moments: list[float]) -> dict[bytes, list[int]]:
+        return {k: _held(answer_times[k], [t - lag for t in moments]) for k in asked}
+
+    moments = [t for t, _ in points]
+    different = len(set(texts))
+    if column.numbers and different < 3:
+        return _from_few(asked, samples, column, held_at(0.3, moments))
+    _, places = _places(samples, (1, 2, 3, 4))
+    if column.numbers is None and different != 2:
+        return Found(asked, None, False, "jeden stan, przełącz w aucie i odczytaj jeszcze raz"
+                     if different < 2 else "wartość opisowa, kilka stanów")
+    best: Optional[Match] = None
+    for lag in LAGS_S:
+        held = held_at(lag, moments)
+        if column.numbers is None:
+            got = _match_switch(column, places, held)
+        else:
+            got = _match_number(column, places, held)
+            if got is not None:
+                keep = _without_misreads(column, got, places, held)
+                if len(keep) < len(moments):
+                    kept = {k: [v[i] for i in keep] for k, v in held.items()}
+                    got = _match_number(_pick(column, keep), places, kept) or got
+                    got = _snap(got, _pick(column, keep), places, kept)
+                else:
+                    got = _snap(got, column, places, held)
+        if got is not None and (best is None or got.quality > best.quality + 1e-6):
+            best = got
+    if best is None:
+        return Found(asked, None, False, "odpowiedzi się nie zmieniały")
+    if best.quality < (CHECK_R if best.bit is None else BIT_AGREE):
+        return Found(asked, None, False, "żaden bajt nie zmienia się tak jak ta wartość")
+    if best.bit is not None:
+        changes = sum(a != b for a, b in zip(texts, texts[1:]))
+        sure = best.quality >= BIT_AGREE and not best.rival and changes >= 3
+        note = "" if changes >= 3 else "przełącz jeszcze 2-3 razy"
+    else:
+        sure = best.quality >= SURE_R and not best.rival and different >= SURE_VALUES
+        note = "" if different >= SURE_VALUES else f"tylko {different} różne wartości"
+    return Found(asked, best, sure, f"pasuje też {best.rival}" if best.rival else note)
+
+
+def _from_few(asked: list[bytes], samples: Samples, column: Column,
+              held: dict[bytes, list[int]]) -> Found:
+    """One or two different numbers: only a usual scale can say anything."""
+    fits = _nice_fits(_still_places(samples), held, column)
+    if not fits:
+        return Found(asked, None, False, "za mało różnych wartości")
+    fits.sort(key=lambda f: (f[2] != 0, f[1] != 1, f[0].size, f[0].pos))
+    place, scale, offset = fits[0]
+    got = Match(column.name, place.request, place.pos, place.size, False, None,
+                float(f"{scale:.4g}"), offset, 1.0, "")
+    # A long number (an odometer) does not match by accident
+    sure = len(fits) == 1 and max(place.values) >= 10_000
+    others = ", ".join(f"{_where(p)} x{s:g}{o:+g}" for p, s, o in fits[1:4])
+    return Found(asked, got, sure,
+                 f"pasuje też {others}" if others else "" if sure else "za mało różnych wartości")
+
+
+# --- Report -------------------------------------------------------------------
+
+def describe(m: Match) -> str:
+    where = f"{m.request.hex(' ')} | pos {m.pos}"
+    if m.bit is not None:
+        return where + f", bit {m.bit} (1 = {m.on_text})"
+    return where + f", bytes {m.size}, scale {m.scale:g}, offset {m.offset:g}" \
+        + (", signed" if m.signed else "")
+
+
+def yaml_line(m: Match, sure: bool) -> str:
+    """The obd.pids entry, commented out unless certain; "" = BCM has no use for it."""
+    if len(m.request) != 2 or m.request[0] != 0x21:
+        return ""
+    topic = topic_for(m.column)
+    if topic and m.bit is None:
+        return (f"    {'' if sure else '# '}- {{topic: {topic}, id: 0x{m.request[1]:02X},"
+                f" pos: {m.pos}, bytes: {m.size}, scale: {m.scale:g},"
+                f" offset: {m.offset:g}{', signed: true' if m.signed else ''}}}  # {m.column}")
+    if m.bit is not None and re.search("cruise|tempomat", m.column, re.I):
+        # Always a comment: MES has several cruise states and the BCM needs
+        # the one that says "holding the speed now".
+        return (f"    # - {{topic: vehicle.cruise, id: 0x{m.request[1]:02X}, pos: {m.pos},"
+                f" bit: {m.bit}}}  # {m.column}, 1 = {m.on_text}")
+    return ""
 
 
 def topic_for(name: str) -> Optional[str]:
