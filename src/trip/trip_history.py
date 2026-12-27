@@ -69,6 +69,7 @@ from datetime import date, datetime, timedelta
 from datetime import time as dtime
 from typing import Any, Callable, Optional
 
+from src.trip.fuel_log import EcuFuel
 from src.trip.gps_trip_feed import NEW_TRIP_AFTER_S
 
 #: Logger trips closer than this are one journey (see the module docstring).
@@ -214,13 +215,19 @@ def merge_journeys(trips: list, gap_s: float = NEW_JOURNEY_AFTER_S) -> list:
 
 # ── consumption ──────────────────────────────────────────────────────────
 
-def fuel_basis(refuels: Any, stats: Any) -> dict:
+#: A journey's fuel comes from the engine ECU when it saw this share of it.
+ECU_COVER = 0.7
+
+
+def fuel_basis(refuels: Any, stats: Any, ecu_fuel: Optional[list] = None) -> dict:
     """What the journeys' fuel estimate uses, from the refuel log.
 
     ``refuels``: FuelLog.list_refuels rows (``id``, ``ts``, ``full``, any
     order); ``stats``: compute_stats' dict (``intervals`` keyed by the
     closing refuel's id, ``avg_l100_effective``, ``consumption_source``).
-    → ``{"intervals": [(start_ts, end_ts, l100)], "avg", "avg_source"}``.
+    ``ecu_fuel``: FuelLog.ecu_fuel_rows, the litres the engine ECU injected.
+    → ``{"intervals": [(start_ts, end_ts, l100)], "avg", "avg_source", "ecu",
+    "ecu_km_factor", "ecu_fuel_factor"}``.
     """
     stats = stats if isinstance(stats, dict) else {}
     intervals = stats.get("intervals") if isinstance(stats.get("intervals"), dict) else {}
@@ -243,8 +250,11 @@ def fuel_basis(refuels: Any, stats: Any) -> dict:
     avg = _finite(stats.get("avg_l100_effective"))
     if avg is None or not 0 < avg < 100:
         avg = None
-    src = "manual" if stats.get("consumption_source") == "manual" else "avg"
-    return {"intervals": spans, "avg": avg, "avg_source": src if avg is not None else None}
+    src = {"manual": "manual", "ecu": "ecu_avg"}.get(stats.get("consumption_source"), "avg")
+    return {"intervals": spans, "avg": avg, "avg_source": src if avg is not None else None,
+            "ecu": EcuFuel(ecu_fuel or []),
+            "ecu_km_factor": _finite(stats.get("ecu_factor")) or 1.0,
+            "ecu_fuel_factor": _finite(stats.get("ecu_fuel_factor")) or 1.0}
 
 
 def l100_at(basis: Optional[dict], ts: float) -> tuple[Optional[float], Optional[str]]:
@@ -372,6 +382,14 @@ def _r(value: Optional[float], places: int) -> Optional[float]:
 
 
 def _fuel(j: dict, basis: Optional[dict]) -> tuple[Optional[float], Optional[str]]:
+    """(litres, source): what the engine ECU injected, else the refuel log's l/100."""
+    ecu = basis.get("ecu") if basis else None
+    if ecu is not None and j["distance_km"] >= 0.5:
+        # The last kilometre before switching off is stored with the next one
+        km, litres = ecu.between(j["start_ts"], j["end_ts"] + 60.0)
+        km *= basis["ecu_km_factor"]
+        if km >= ECU_COVER * j["distance_km"]:
+            return litres * basis["ecu_fuel_factor"] * j["distance_km"] / km, "ecu"
     l100, src = l100_at(basis, j["start_ts"])
     if l100 is None:
         return None, None
@@ -508,7 +526,7 @@ class TripHistory:
     """The A3 views over the running logger and refuel log.
 
     ``tracker_fn()`` → the GPSTracker or None; ``fuel_fn()`` →
-    ``(refuels, stats)`` or None. The places and frequent routes are cached
+    ``(refuels, stats[, ecu_fuel])`` or None. The places and frequent routes are cached
     for :data:`CACHE_TTL_S` (they read half a year of trips); a day is read
     fresh every time (one day is a handful of rows)."""
 
@@ -532,8 +550,7 @@ class TripHistory:
         got = self._fuel_fn()
         if not got:
             return None
-        refuels, stats = got
-        return fuel_basis(refuels, stats)
+        return fuel_basis(*got)
 
     def _index(self, tracker: Any) -> tuple[Places, list, dict]:
         """(places, journeys of the window, fuel basis) — cached."""

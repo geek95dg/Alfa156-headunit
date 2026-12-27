@@ -83,6 +83,17 @@ class SmallDisplayServer:
     def stop(self):
         self._running = False
 
+    def _gauges(self, bus):
+        """(fuel %, coolant °C) as the bars on A1 show them: the engine ECU or
+        a sensor, else the gauge tap / the refuel log; None = nobody knows."""
+        from src.dashboard.web_viewer import _a1_gauges, _coolant_gauge, _fuel_log_summary
+        stats = bus.get_last("fuel.stats")
+        cfg = self._config
+        bars = _a1_gauges(bus.get_last("obd.fuel_level"), bus.get_last("obd.coolant_temp"), False,
+                          _fuel_log_summary(cfg, stats[0] if stats else None), time.time(),
+                          coolant_gauge_last=bus.get_last(_coolant_gauge.TOPIC_TEMP))
+        return bars["fuel"]["pct"], bars["coolant"]["c"]
+
     def _get_data(self):
         bus = self._event_bus
         if not bus:
@@ -95,7 +106,7 @@ class SmallDisplayServer:
         # Check for notification conditions
         notifications = []
         ext_temp = v("env.temperature")
-        fuel = v("obd.fuel_level", 50)
+        fuel, coolant = self._gauges(bus)
         service_km = v("service.km_remaining", 9999)
         tpms = v("service.tpms_pressures", [0, 0, 0, 0])
 
@@ -103,7 +114,7 @@ class SmallDisplayServer:
             notifications.append({"type": "icing", "icon": "ac_unit",
                                   "text": f"Oblodzenie! {ext_temp:.0f}\u00b0C",
                                   "severity": "danger", "duration": 5000})
-        if fuel < 15:
+        if fuel is not None and fuel < 15:
             notifications.append({"type": "fuel", "icon": "local_gas_station",
                                   "text": f"Rezerwa paliwa: {fuel:.0f}%",
                                   "severity": "warning", "duration": 0})
@@ -165,7 +176,7 @@ class SmallDisplayServer:
                                      else lambda topic: None)
         return {
             "fuel_level": fuel,
-            "coolant_temp": v("obd.coolant_temp", 0),
+            "coolant_temp": coolant,
             "ext_temp": ext_temp,
             "int_temp": v("env.int_temperature"),
             "reverse": reverse_on,

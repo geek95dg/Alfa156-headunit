@@ -1,0 +1,334 @@
+"""Consumption, distance and temperatures taken from the engine ECU (K-Line)."""
+
+import time
+from datetime import date, datetime
+
+import pytest
+
+from src.core.event_bus import EventBus
+from src.dashboard.web_viewer import _fuel_log_summary, _live_metrics, a1_fuel_range
+from src.obd.edc15c7 import EDC15C7Reader, FuelMeter, fuel_rate_lph, load_live_pids
+from src.performance import timer
+from src.trip import fuel_log as fl
+from src.trip import trip_history as th
+from src.trip.gps_trip_feed import NEW_TRIP_AFTER_S, GpsTripFeed
+from src.trip.route_planner import RoutePlanner
+
+T0 = 1_790_000_000.0
+
+
+class Clock:
+    def __init__(self, now=1000.0):
+        self.now = now
+
+    def __call__(self):
+        return self.now
+
+
+# ── fuel flow ────────────────────────────────────────────────────────────
+
+def test_flow_at_idle_and_on_the_road():
+    assert fuel_rate_lph(5.60, 850) == pytest.approx(0.68, abs=0.01)     # as recorded in the car
+    assert fuel_rate_lph(7.0, 2100) / 50 * 100 == pytest.approx(4.2, abs=0.1)
+    assert fuel_rate_lph(0.0, 3000) == 0.0                               # overrun
+
+
+def test_litres_add_up_and_a_gap_adds_nothing():
+    clock = Clock()
+    meter = FuelMeter(clock)
+    assert meter.take("obd.injector_qty", 5.6) == {}        # no engine speed yet
+    for _ in range(3601):
+        meter.take("obd.rpm", 850)
+        out = meter.take("obd.injector_qty", 5.6)
+        clock.now += 1
+    assert out["obd.fuel_used"] == pytest.approx(fuel_rate_lph(5.6, 850), rel=1e-3)
+    clock.now += 600
+    assert meter.take("obd.injector_qty", 5.6) == {}        # the old engine speed is no use
+    meter.take("obd.rpm", 850)
+    assert meter.take("obd.injector_qty", 5.6)["obd.fuel_used"] == out["obd.fuel_used"]
+    assert meter.lost() == {"obd.fuel_rate": None} and meter.lost() == {}
+
+
+class FakeKwp:
+    last_nrc = None
+
+    def __init__(self, answers):
+        self.answers = answers
+
+    def tester_present(self):
+        return True
+
+    def read_local_id(self, local_id):
+        answer = self.answers.pop(0) if self.answers else None
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+@pytest.mark.parametrize("end", [None, OSError("adapter unplugged")])
+def test_reader_publishes_the_flow_and_takes_it_back(end):
+    bus = EventBus()
+    seen = []
+    bus.subscribe("obd.fuel_rate", lambda t, v, ts: seen.append(v))
+    pids = load_live_pids([{"topic": "obd.rpm", "id": 0x30, "bytes": 2},
+                           {"topic": "obd.injector_qty", "id": 0x61, "bytes": 2, "scale": 0.01}])
+    reader = EDC15C7Reader(FakeKwp([b"\x03\x52", b"\x02\x30", end]), bus, live_pids=pids)
+    reader._poll_interval = 0
+    if end is None:
+        reader.poll_until_lost(lambda: True)
+    else:
+        with pytest.raises(OSError):
+            reader.poll_until_lost(lambda: True)
+    assert seen == [0.68, None]
+
+
+# ── the current trip ─────────────────────────────────────────────────────
+
+@pytest.fixture
+def trip():
+    bus, clock = EventBus(), Clock()
+    feed = GpsTripFeed(bus, None, clock=clock)
+    feed.start()
+
+    def drive(seconds, kmh, lph=4.0, gps=None):
+        """One reading of everything a second; ``gps``: position speed instead."""
+        for _ in range(seconds):
+            clock.now += 1
+            drive.lat += kmh / 3600 / 111.19
+            if gps:
+                bus.publish("gps.position", {"lat": drive.lat, "lon": 20.0, "speed": kmh})
+            drive.km += kmh / 3600
+            if gps != "only":
+                drive.litres += lph / 3600
+                bus.publish("obd.speed", kmh)
+                bus.publish("obd.fuel_rate", lph)
+                bus.publish("obd.fuel_used", drive.litres)
+                bus.publish("obd.odometer", int(drive.km * 10) / 10)
+    drive.km, drive.litres, drive.lat = 262_206.3, 0.0, 50.0
+    drive.bus, drive.clock, drive.feed = bus, clock, feed
+    return drive
+
+
+def test_trip_from_the_ecu_without_gps(trip):
+    trip(1800, 60, lph=4.2)
+    snap = trip.feed.snapshot()
+    assert snap["distance"] == pytest.approx(30, abs=0.2)
+    assert snap["avg_speed"] == pytest.approx(60, abs=0.5)
+    assert snap["fuel_used"] == pytest.approx(2.1, abs=0.01)
+    assert snap["avg_consumption"] == pytest.approx(7.0, abs=0.1)
+    assert snap["avg_source"] == "ecu" and snap["instant_consumption"] == 7.0
+    trip(5, 0, lph=0.7)
+    assert trip.bus.get_last("trip.instant_consumption")[0] is None     # standing
+    assert trip.bus.get_last("trip.fuel_rate")[0] == 0.7
+
+
+def test_gps_and_ecu_never_count_the_same_road_twice(trip):
+    trip(600, 60, gps="both")
+    assert trip.feed.distance_km == pytest.approx(10, abs=0.2)
+    trip(600, 60, gps="only")                       # cable out: GPS goes on
+    assert trip.feed.distance_km == pytest.approx(20, abs=0.5)
+    trip(600, 60, gps="both")                       # back: the odometer knows it all
+    assert trip.feed.distance_km == pytest.approx(30, abs=0.2)
+
+
+def test_average_of_the_log_until_the_first_kilometre_and_its_corrections(trip):
+    trip.bus.publish("fuel.stats", {"avg_l100_effective": 6.5, "ecu_factor": 1.05,
+                                    "ecu_fuel_factor": 1.1})
+    trip(30, 60, lph=4.2)
+    snap = trip.feed.snapshot()
+    assert (snap["avg_consumption"], snap["avg_source"]) == (6.5, "log")
+    trip(1770, 60, lph=4.2)
+    snap = trip.feed.snapshot()
+    assert snap["distance"] == pytest.approx(31.5, abs=0.2)
+    assert snap["fuel_used"] == pytest.approx(2.31, abs=0.01)
+    assert snap["avg_consumption"] == pytest.approx(7.0 * 1.1 / 1.05, abs=0.1)
+
+
+def test_new_trip_after_a_long_stop_starts_from_zero(trip):
+    trip(600, 60)
+    trip(int(NEW_TRIP_AFTER_S) + 60, 0, lph=0.7)
+    trip(60, 60, lph=4.2)
+    snap = trip.feed.snapshot()
+    assert snap["distance"] == pytest.approx(1.0, abs=0.15)
+    assert snap["fuel_used"] == pytest.approx(0.07, abs=0.01)
+
+
+def test_lost_link_clears_the_instant_value_at_once(trip):
+    trip(10, 60)
+    assert trip.bus.get_last("trip.instant_consumption")[0] is not None
+    trip.bus.publish("obd.fuel_rate", None)
+    assert trip.bus.get_last("trip.instant_consumption")[0] is None
+
+
+def test_impossible_odometer_jump_is_ignored(trip):
+    trip(60, 60)
+    before = trip.feed.distance_km
+    trip.bus.publish("obd.odometer", 900_000.0)
+    trip.bus.publish("obd.odometer", trip.km)
+    trip.bus.publish("obd.odometer", "x")
+    assert trip.feed.distance_km == before
+
+
+# ── the refuel log ───────────────────────────────────────────────────────
+
+def refuel(id_, ts, litres):
+    return {"id": id_, "ts": ts, "litres": litres, "price_per_l": None, "odometer_km": None,
+            "full": True, "lat": None, "lon": None, "note": None}
+
+
+def road(km, l100, start=T0, first=1000.0):
+    """One kilometre a minute → (odometer points, fuel rows)."""
+    points = [(start + i * 60.0, first + i) for i in range(km + 1)]
+    return points, [(ts, 1.0, l100 / 100) for ts, _ in points[1:]]
+
+
+def test_ecu_consumption_before_two_full_fills():
+    points, fuel = road(200, 6.0)
+    s = fl.compute_stats([refuel(1, T0, 50)], None, ecu_points=points, ecu_fuel=fuel,
+                         manual_l100=9.0, now=points[-1][0])
+    assert (s["status"], s["consumption_source"], s["avg_l100_effective"]) == ("ecu", "ecu", 6.0)
+    assert s["litres_used_est"] == 12.0 and s["est_range_km"] == 850
+    shown = _fuel_log_summary(None, s)
+    assert shown["status"] == "ecu" and shown["ecu_l100"] == 6.0
+    assert a1_fuel_range(30.0, shown)["range_basis"] == "ecu"
+    bus = EventBus()
+    bus.publish("fuel.stats", s)
+    assert RoutePlanner({}, bus)._consumption(None) == (6.0, "ecu")
+
+
+def test_too_little_road_says_nothing():
+    points, fuel = road(15, 6.0)
+    s = fl.compute_stats([refuel(1, T0, 50)], None, ecu_points=points, ecu_fuel=fuel,
+                         manual_l100=9.0, now=points[-1][0])
+    assert s["consumption_source"] == "manual" and s["ecu_l100"] is None
+
+
+def test_refuels_correct_the_ecu_and_real_litres_are_used_since_the_fill():
+    points, fuel = road(400, 6.0)                       # the ECU says 24 l...
+    fill = points[-1][0]
+    later, more = road(100, 9.0, start=fill, first=points[-1][1])   # then a harder road
+    s = fl.compute_stats([refuel(1, T0, 50), refuel(2, fill, 26.4)], None,     # ...26.4 went in
+                         ecu_points=points + later[1:], ecu_fuel=fuel + more, now=later[-1][0])
+    assert s["ecu_fuel_factor"] == 1.1
+    assert s["consumption_source"] == "measured" and s["avg_l100_effective"] == 6.6
+    assert s["litres_used_est"] == 9.9                  # not 100 km x 6.6 l
+
+
+def test_half_seen_interval_corrects_nothing():
+    points, fuel = road(400, 6.0)
+    s = fl.compute_stats([refuel(1, T0, 50), refuel(2, points[-1][0], 30)], None,
+                         ecu_points=points, ecu_fuel=fuel[:200], now=points[-1][0])
+    assert s["ecu_fuel_factor"] == 1.0
+
+
+def test_log_pairs_the_fuel_with_the_road(tmp_path):
+    bus, clock, wall = EventBus(), Clock(), Clock(T0)
+
+    class Cfg:
+        def get(self, key, default=None):
+            return str(tmp_path / "fuel.db") if key == "fuel_log.db_path" else default
+
+    log = fl.FuelLog(bus, Cfg(), wall_clock=wall, clock=clock)
+    litres = 0.0
+
+    def go(steps, seconds=6):
+        nonlocal litres
+        for _ in range(steps):
+            go.km = round(go.km + 0.1, 1)
+            litres += 0.006
+            clock.now += seconds
+            wall.now += seconds
+            log._on_ecu_fuel("", litres)
+            log._on_ecu_odometer("", go.km)
+    go.km = 1000.0
+    try:
+        go(31)
+        go(1, seconds=600)          # cable out: that stretch is thrown away
+        go(10)
+        log._on_ecu_fuel("", 0.0)   # the reader started anew
+        litres = 0.0
+        go(11)
+        log._store_ecu()
+        rows = log.ecu_fuel_rows()
+        assert [round(km, 3) for _, km, _ in rows] == [1.0] * 5
+        assert all(used == pytest.approx(0.06) for _, _, used in rows)
+    finally:
+        log.stop()
+
+
+def test_journey_fuel_from_the_ecu():
+    start = datetime(2026, 12, 27, 12, 0).timestamp()
+    _, fuel = road(30, 5.0, start=start)
+    trips = [{"start_ts": start, "end_ts": start + 1800, "distance_km": 30.0, "open": False,
+              "start": None, "end": None}]
+    stats = {"avg_l100_effective": 8.0, "consumption_source": "measured", "ecu_fuel_factor": 1.1}
+    day = th.day_view(trips, date(2026, 12, 27), th.fuel_basis([], stats, fuel))
+    assert day["trips"][0]["fuel_source"] == "ecu" and day["trips"][0]["l100"] == 5.5
+    day = th.day_view(trips, date(2026, 12, 27), th.fuel_basis([], stats, fuel[:10]))
+    assert day["trips"][0]["fuel_source"] == "avg" and day["trips"][0]["l100"] == 8.0
+
+
+# ── screens ──────────────────────────────────────────────────────────────
+
+def test_live_values_for_the_performance_screen():
+    now = time.time()
+    values = {"obd.intake_air_temp": (21.4, now), "obd.fuel_rate": (None, now),
+              "obd.coolant_temp": (88.2, now), "vehicle.coolant_temp": (70.0, now),
+              "performance.timer_result": (11.2, now), "performance.timer_source": ("obd", now)}
+    live = _live_metrics(values.get, False, now)
+    assert live["intake"] == {"v": 21.4, "src": "obd"} and live["fuel_flow"] is None
+    assert live["coolant"] == {"v": 88.2, "src": "obd"}     # the ECU before the gauge
+    assert live["timer_last"] == {"v": 11.2, "src": "obd"}
+
+
+def test_small_display_shows_no_invented_values():
+    from src.dashboard.small_viewer import SmallDisplayServer
+    bus = EventBus()
+    small = SmallDisplayServer(event_bus=bus)
+    data = small._get_data()
+    assert data["fuel_level"] is None and data["coolant_temp"] is None
+    bus.publish("vehicle.coolant_temp", 71.0)
+    assert small._get_data()["coolant_temp"] == 71
+    bus.publish("obd.coolant_temp", 88.4)
+    assert small._get_data()["coolant_temp"] == 88
+
+
+# ── 0-100 ────────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def run(monkeypatch, tmp_path):
+    monkeypatch.setattr(timer.PerformanceTracker, "HISTORY_FILE", str(tmp_path / "h.json"))
+    clock, bus = Clock(), EventBus()
+    monkeypatch.setattr(timer.time, "time", clock)
+    tracker = timer.PerformanceTracker(bus)
+
+    def feed(topic, speeds, step):
+        for v in speeds:
+            clock.now += step
+            tracker._on_speed(topic, v)
+    feed.result = lambda: [h["time"] for h in tracker._history]
+    feed.bus = bus
+    return feed
+
+
+@pytest.mark.parametrize("topic,step", [("obd.speed", 0.7), ("gps.speed", 1.0)])
+def test_time_is_interpolated_between_readings(run, topic, step):
+    # 10 km/h a second: 3 → 100 takes 9.7 s, whatever the readings hit
+    run(topic, [0, 0] + [step * 10 * i for i in range(1, 16)], step)
+    assert run.result() == [9.7]
+    assert run.bus.get_last("performance.timer_source")[0] == topic.split(".")[0]
+
+
+def test_slowing_down_or_a_gap_is_no_start(run):
+    run("obd.speed", [50, 20, 8, 30, 60, 101], 0.7)
+    assert run.result() == []
+    run("obd.speed", [0, 20], 0.7)
+    run("obd.speed", [110], 60)
+    assert run.result() == []
+
+
+def test_gps_waits_while_the_ecu_answers(run):
+    for v in range(0, 110, 5):
+        run("obd.speed", [v], 0.4)
+        run("gps.speed", [0], 0.1)
+    assert run.result() == [9.7]

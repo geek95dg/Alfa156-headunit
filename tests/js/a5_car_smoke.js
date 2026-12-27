@@ -76,6 +76,20 @@ same([v.level, v.note], ["bad", "przegląd po terminie"]);
 v = C.tileView({}, "dtc");
 same([v.value, v.note], ["—", "naciśnij Odczytaj kody"]);
 
+// ── fault codes window ───────────────────────────────────────────────────
+const EGR = { code: "P0401", name: "EGR: <b>", desc: "EGR flow", help: "Zawór", cause: "brak sygnału", state: "present" };
+let w = C.codesHtml([EGR], {});
+assert.ok(w.includes("P0401") && w.includes("EGR: &lt;b&gt;") && w.includes("jest teraz") && w.includes("brak sygnału. Zawór"), w);
+assert.ok(w.includes('data-dtc="ask"') && !w.includes('data-dtc="clear"'), "clearing asks first");
+w = C.codesHtml([EGR], { confirm: true });
+assert.ok(w.includes('data-dtc="clear"') && w.includes('data-dtc="cancel"'), w);
+assert.ok(C.codesHtml([EGR], { cleared: true }).includes("wróciły od razu"));
+w = C.codesHtml([], { cleared: true });
+assert.ok(w.includes("Brak kodów błędów") && w.includes("Kody wyczyszczone") && !w.includes('data-dtc="ask"'), w);
+w = C.codesHtml(null, { msg: ["dtc_err_link", "Sterownik nie odpowiada."] });
+assert.ok(w.includes("nie odpowiada") && !w.includes("Brak kodów"), "an error is not 'no codes'");
+assert.ok(C.codesHtml([EGR], { busy: true }).includes("disabled"));
+
 // ── tyres ────────────────────────────────────────────────────────────────
 let tv = C.tyreView(live({ tpms: { v: [1.5, 2.3, 1.9, 2.3], src: "tpms" } }));
 same(tv.tyres.map((t) => [t.label, t.value, t.level]),

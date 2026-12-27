@@ -2,11 +2,10 @@
  * A7 Performance Screen — boost gauge, speed, RPM, 0-100 timer, G-force.
  *
  * Values come from data.live (web_viewer._live_metrics) through Live
- * (components/live.js): only real, fresh readings; "—" otherwise. In the car
- * today that means speed from the phone's GPS (OBD speed when the K-Line
- * works), G-force from the phone's accelerometer (calibrated mount only) and
- * the 0-100 km/h time from src/performance/timer.py (GPS speed). RPM, boost
- * and its peak need OBD; the voltage needs the battery monitor.
+ * (components/live.js): only real, fresh readings; "—" otherwise. Speed and
+ * the 0-100 km/h time (src/performance/timer.py) come from the engine ECU
+ * over the K-Line, else from GPS; RPM, boost, temperatures and the fuel flow
+ * only from the ECU; G-force from the phone (calibrated mount only).
  */
 
 App.registerScreen("a7", (() => {
@@ -52,7 +51,7 @@ App.registerScreen("a7", (() => {
                         </div>
                     </div>
                     <div class="${cardBg} border rounded-xl p-4 flex flex-col justify-center items-center">
-                        <span class="text-[9px] font-bold uppercase opacity-40">${t("timer_0_100", "0-100 km/h")}</span>
+                        <span class="text-[9px] font-bold uppercase opacity-40">${t("timer_0_100", "0-100 km/h")} ${tag("timer")}</span>
                         <span id="perf-timer" class="text-3xl font-black">—</span>
                         <span id="perf-best" class="text-[9px] opacity-30">${t("best_time", "Best")}: —</span>
                     </div>
@@ -66,6 +65,12 @@ App.registerScreen("a7", (() => {
                             <span class="text-[9px] font-bold uppercase opacity-40">${t("peak_boost", "PEAK BOOST")}</span>
                             <div class="text-xl font-black" style="color:${accentClr};"><span id="perf-peak">—</span> <span class="text-xs opacity-50">BAR</span></div>
                         </div>
+                        ${[["coolant", t("coolant", "PŁYN"), "°C"], ["intake", t("intake_air", "POW. DOLOT"), "°C"],
+                           ["flow", t("fuel_flow", "SPALANIE"), "l/h"]].map(([id, label, unit]) => `
+                        <div>
+                            <span class="text-[9px] font-bold uppercase opacity-40">${label}</span>
+                            <div class="text-xl font-black"><span id="perf-${id}">—</span> <span class="text-xs opacity-50">${unit}</span></div>
+                        </div>`).join("")}
                         <div>
                             <span class="text-[9px] font-bold uppercase opacity-40">${t("voltage", "VOLTAGE")} ${tag("volt")}</span>
                             <div class="text-xl font-black"><span id="perf-volt">—</span> <span class="text-xs opacity-50">V</span></div>
@@ -91,9 +96,12 @@ App.registerScreen("a7", (() => {
         _text("perf-rpm", Live.fmt(rpm, 0, ""));
         _text("perf-g", Live.fmt(g, 2, ""));
         _text("perf-volt", Live.fmt(volt, 1, ""));
+        _text("perf-coolant", Live.fmt(Live.get(data, "coolant"), 0, ""));
+        _text("perf-intake", Live.fmt(Live.get(data, "intake"), 0, ""));
+        _text("perf-flow", Live.fmt(Live.get(data, "fuel_flow"), 1, ""));
         _text("perf-peak", Live.fmt(Live.get(data, "boost_peak"), 2, ""));
         _text("perf-boost-note", boost ? "" : App.t("live_needs_obd", "doładowanie i obroty: potrzebne OBD"));
-        for (const [id, e] of [["boost", boost], ["speed", speed], ["rpm", rpm], ["g", g], ["volt", volt]]) {
+        for (const [id, e] of [["boost", boost], ["speed", speed], ["rpm", rpm], ["g", g], ["volt", volt], ["timer", timer]]) {
             const s = Live.src(e);
             _text(`perf-${id}-src`, s ? "· " + s : "");
         }

@@ -2110,6 +2110,7 @@ const Settings = {
         let now = "—";
         if (num(fl.avg_l100_effective, 0, 100)) {
             const src = fl.consumption_source === "manual" ? t("fuel_src_manual", "ręczne")
+                : fl.consumption_source === "ecu" ? t("fuel_src_ecu", "sterownik")
                 : (fl.consumption_blend === true ? t("fuel_src_blend", "mierzone + ręczne")
                     : t("fuel_src_measured", "mierzone"));
             now = fmt(fl.avg_l100_effective, 1) + " l/100 km (" + src + ")";

@@ -228,14 +228,14 @@ def test_overlay_needs_nothing_that_windows_lacks():
     ("obd.odometer", "28 02 6f", 262206.3, 0.01), ("obd.rpm", "03 50", 850, 3),
     ("obd.coolant_temp", "0c 92", 48.8, 0.11), ("obd.intake_air_temp", "0b 1b", 11.2, 0.01),
     ("obd.speed", "11 1f", 43.83, 0.01), ("obd.battery_voltage", "02 53", 13.978, 0.01),
-    ("obd.boost", "03 ef", 0.007, 1e-6), ("vehicle.cruise_set_speed", "0e 9f", 37.43, 0.001),
+    ("obd.boost", "03 ef", 0.007, 1e-6), ("obd.injector_qty", "02 30", 5.6, 0.001), ("vehicle.cruise_set_speed", "0e 9f", 37.43, 0.001),
     ("vehicle.cruise", "00 42", True, 0), ("vehicle.cruise", "00 48", False, 0)])
 @pytest.mark.parametrize("file", ["bcm_config.yaml", "bcm_config_test.yaml"])
 def test_shipped_codes_give_what_mes_showed(file, topic, raw, shown, margin):
     config = yaml.safe_load((REPO / "config" / file).read_text(encoding="utf-8"))
     assert config["obd"]["use_real_hardware"] is False      # switched on in local.yaml
     pids = {p.event_topic: p for p in load_live_pids(config["obd"]["pids"])}
-    assert len(pids) == len(config["obd"]["pids"]) == 9
+    assert len(pids) == len(config["obd"]["pids"]) == 10
     assert pids[topic].decode(bytes.fromhex(raw)) == pytest.approx(shown, abs=margin)
 
 
@@ -245,7 +245,7 @@ def test_fast_gauges_are_asked_between_the_slower_values():
     order = reader._order()
     assert set(order) == set(reader._plan)
     turns = [i for i, one in enumerate(order) if one == 0x30]
-    assert {b - a for a, b in zip(turns, turns[1:])} == {4}
+    assert {b - a for a, b in zip(turns, turns[1:])} == {5}
 
 
 def test_long_number_whose_high_byte_stood_still(recorder):
@@ -382,7 +382,7 @@ def test_topics_only_for_measured_values():
     topics = {n: pid_match.topic_for(n) for n in NAMES}
     assert {n: t for n, t in topics.items() if t} == {
         "Napięcie akumulatora": "obd.battery_voltage", KM: "obd.odometer",
-        "Prędkość pojazdu": "obd.speed", RPM: "obd.rpm", "Dawka paliwa": "obd.injector_qty",
+        "Prędkość pojazdu": "obd.speed", RPM: "obd.rpm", "Całkowita ilość paliwa": "obd.injector_qty",
         "Temperatura powietrza": "obd.intake_air_temp", TEMP: "obd.coolant_temp",
         "Ciśnienie doładowania": "obd.turbo_pressure",
         "Pozycja pedału przyspieszenia": "obd.throttle_position",

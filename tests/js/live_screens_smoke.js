@@ -109,5 +109,12 @@ screens.a7.update({ live: { timer_last: { v: 10.9, src: "gps" } } });
 screens.a7.update({ live: { timer_last: { v: 13.0, src: "gps" } } });
 assert.strictEqual(el("perf-best").textContent, "Best: 10.9 s", "best of the session");
 assert.strictEqual(el("perf-speed").textContent, "—", "speed gone → dash again");
+// Engine ECU connected
+screens.a7.update({ live: { coolant: { v: 88.2, src: "obd" }, intake: { v: 21.4, src: "obd" },
+                            fuel_flow: { v: 0.68, src: "obd" }, timer_last: { v: 11.2, src: "obd" } } });
+assert.strictEqual(el("perf-coolant").textContent, "88");
+assert.strictEqual(el("perf-intake").textContent, "21");
+assert.strictEqual(el("perf-flow").textContent, "0.7");
+assert.strictEqual(el("perf-timer-src").textContent, "· OBD");
 
 process.stdout.write("ok\n");

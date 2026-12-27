@@ -730,12 +730,12 @@ _OSD_HOME_MIN_INTERVAL_S = 10.0
 _GAUGE_ERRORS = ("bad_point", "bad_action", "no_reading", "no_ambient", "not_monotonic",
                  "implausible", "low_ratio", "not_cold")
 _FUEL_STATUSES = ("empty", "need_first_full", "need_second_full", "manual", "no_distance",
-                  "intervals_skipped", "ok")
+                  "intervals_skipped", "ecu", "ok")
 _FUEL_SOURCES = ("odometer", "ecu", "gps", "none")
 #: Where "od pełna" comes from (fuel_log.KM_SINCE_SOURCES) and the
 #: consumption the estimate uses — fixed codes the screen maps to labels.
 _FUEL_KM_SOURCES = ("odometer", "odometer+gps", "odometer+ecu", "gps", "ecu", "none")
-_FUEL_CONS_SOURCES = ("measured", "manual")
+_FUEL_CONS_SOURCES = ("measured", "ecu", "manual")
 
 
 def _fuel_num(value: Any, lo: float, hi: float, places: int = 2) -> Optional[float]:
@@ -829,6 +829,7 @@ def _fuel_log_summary(config: Any, stats: Any) -> dict:
         "consumption_source": stats.get("consumption_source")
         if stats.get("consumption_source") in _FUEL_CONS_SOURCES else None,
         "consumption_blend": stats.get("consumption_blend") is True,
+        "ecu_l100": _fuel_num(stats.get("ecu_l100"), 0, 100),
         "manual_l100": _fuel_num(stats.get("manual_l100"), 0, 100),
         "km_since_source": stats.get("km_since_source")
         if stats.get("km_since_source") in _FUEL_KM_SOURCES else "none",
@@ -929,7 +930,7 @@ A1_RANGE_STEP_KM = 10
 #: Średnie spalanie spoza tego zakresu to błąd pomiaru, nie jazda.
 A1_RANGE_L100_MIN, A1_RANGE_L100_MAX = 2.0, 30.0
 #: Źródła spalania dla zasięgu (stałe kody, ekran ich nie tłumaczy).
-A1_RANGE_BASES = ("log", "manual", "trip", "default")
+A1_RANGE_BASES = ("log", "ecu", "manual", "trip", "default")
 
 
 def a1_fuel_default_l100(config: Any) -> float:
@@ -968,6 +969,7 @@ def a1_fuel_range(litres: Any, fuel_log: Any, trip_l100: Any = None,
     - ``log``: the refuel log's measured average (``avg_l100_effective``
       with ``consumption_source`` "measured" — all usable full-to-full
       intervals, i.e. the long-term figure; src/trip/fuel_log.py);
+    - ``ecu``: the same field from the engine ECU's injected fuel;
     - ``manual``: the driver's own l/100 (``fuel_log.manual_l100``, Settings
       / A3 "Spalanie"), also while the log module is off;
     - ``trip``: the trip computer's running average (``trip.avg_consumption``
@@ -988,6 +990,8 @@ def a1_fuel_range(litres: Any, fuel_log: Any, trip_l100: Any = None,
         l100, basis = _a1_l100(fl.get("avg_l100_effective")), "log"
         if l100 is None:
             l100 = _a1_l100(fl.get("avg_l100_overall"))
+    elif fl.get("running") is True and fl.get("consumption_source") == "ecu":
+        l100, basis = _a1_l100(fl.get("avg_l100_effective")), "ecu"
     if l100 is None:
         manual = fl.get("avg_l100_effective") if fl.get("running") is True \
             and fl.get("consumption_source") == "manual" else fl.get("manual_l100")
@@ -1132,6 +1136,8 @@ _LIVE_SPECS: dict[str, tuple[tuple[tuple[str, str], ...], float, float, float]] 
     "coolant": ((("obd.coolant_temp", "obd"), ("vehicle.coolant_temp", "gauge")), 60.0, -40, 150),
     "battery_v": ((("battery.voltage", "batt"), ("arduino.battery_voltage", "batt"),
                    ("obd.battery_voltage", "obd")), 60.0, 5, 20),
+    "intake": ((("obd.intake_air_temp", "obd"),), 60.0, -40, 150),
+    "fuel_flow": ((("obd.fuel_rate", "obd"),), 10.0, 0, 60),
     "oil_pressure": ((("obd.oil_pressure", "obd"),), 60.0, 0, 15),
     "rpm": ((("obd.rpm", "obd"),), 10.0, 0, 9000),
     "boost": ((("obd.boost", "obd"),), 10.0, -1, 4),
@@ -1189,7 +1195,10 @@ def _live_metrics(get_last: Callable[[str], Any], simulation: bool, now: float) 
     # Results, not readings: kept until the next run (no freshness limit).
     last = get_last("performance.timer_result")
     t = num(last[0], 1, 120) if isinstance(last, tuple) and len(last) == 2 else None
-    out["timer_last"] = {"v": round(t, 1), "src": "gps"} if t is not None else None
+    src = get_last("performance.timer_source")
+    src = "obd" if isinstance(src, tuple) and src and src[0] == "obd" else "gps"
+    out["timer_last"] = {"v": round(t, 1), "src": "demo" if simulation and src == "obd" else src} \
+        if t is not None else None
     peak = fresh("performance.boost_peak", 86400.0)
     pb = num(peak, 0, 4)
     out["boost_peak"] = ({"v": round(pb, 2), "src": "demo" if simulation else "obd"}
@@ -3256,6 +3265,9 @@ class WebViewer:
             "avg_speed": _val("trip.avg_speed", 0),
             "avg_consumption": _val("trip.avg_consumption", 0),
             "instant_consumption": _val("trip.instant_consumption", 0),
+            # l/h for standing still, and where the trip's average comes from
+            "trip_fuel_rate": _val("trip.fuel_rate"),
+            "trip_avg_source": _val("trip.avg_source"),
             "estimated_range": _val("trip.estimated_range", 0),
             # Service
             "service_km": _val("service.km_remaining", 4500),
@@ -6873,23 +6885,44 @@ class WebViewer:
                 time.sleep(0.05)
             # Timeout — OBD module disabled or ECU not answering
             stale = bus.get_last("obd.dtc.codes")
+            # "codes" may be an older reading: "error" says so
             return jsonify({"codes": (stale[0] if stale and stale[0] else []),
                             "error": "timeout"})
 
         @app.route("/api/dtc/clear", methods=["POST"])
         def api_dtc_clear():
-            """Clear DTC error codes from ECU (confirmed by re-read)."""
+            """Clear all engine codes, then read them again.
+
+            → ``{ok, codes}``; ``codes`` = what is still there (a fault that
+            is present comes back at once), None when the re-read failed.
+            ``error``: ``moving`` (409: never while driving), ``refused``
+            (the ECU said no, e.g. the engine runs), ``timeout`` (no link).
+            """
             bus = viewer._event_bus
             if not bus:
                 return jsonify({"ok": False, "error": "no bus"})
             requested_at = time.time()      # compared with bus timestamps
+            speed = bus.get_last("obd.speed")
+            if speed and isinstance(speed[0], (int, float)) and speed[0] > 3 \
+                    and requested_at - speed[1] < 10:
+                return jsonify({"ok": False, "error": "moving"}), 409
             bus.publish("obd.dtc.clear_request", True)
-            deadline = time.monotonic() + 3.0
+            deadline = time.monotonic() + 5.0
+            cleared = None
             while time.monotonic() < deadline:
-                result = bus.get_last("obd.dtc.cleared")
-                if result and result[1] >= requested_at:
-                    return jsonify({"ok": bool(result[0])})
+                if cleared is None:
+                    result = bus.get_last("obd.dtc.cleared")
+                    if result and result[1] >= requested_at:
+                        cleared = result
+                        if not result[0]:
+                            return jsonify({"ok": False, "error": "refused"})
+                else:
+                    codes = bus.get_last("obd.dtc.codes")
+                    if codes and codes[1] >= cleared[1]:
+                        return jsonify({"ok": True, "codes": codes[0]})
                 time.sleep(0.05)
+            if cleared is not None:
+                return jsonify({"ok": True, "codes": None})
             return jsonify({"ok": False, "error": "timeout"})
 
         @app.route("/api/i18n/<lang>")
@@ -7391,7 +7424,7 @@ class WebViewer:
         # --- A3 trip history: day view + frequent routes (src/trip/trip_history.py) ---
 
         def _history_fuel():
-            """(refuels, stats) of the refuel log for the fuel estimate, or None."""
+            """(refuels, stats, ECU fuel) of the refuel log for the fuel estimate, or None."""
             fuel = _fuel_log.get_fuel_log(viewer._event_bus)
             if fuel is None:
                 return None
@@ -7401,7 +7434,8 @@ class WebViewer:
             # distance cost is paid at most once per CACHE_TTL_S, because
             # TripHistory._index caches the basis (and calls this outside
             # the tracker lock, which fuel.stats() takes itself).
-            return fuel.list_refuels(_fuel_log.MAX_LIST_LIMIT), fuel.stats()
+            return (fuel.list_refuels(_fuel_log.MAX_LIST_LIMIT), fuel.stats(),
+                    fuel.ecu_fuel_rows())
 
         # Street addresses of the places (trip_history.addresses, opt-in:
         # src/trip/place_names.py sends place centres to ORS once each).

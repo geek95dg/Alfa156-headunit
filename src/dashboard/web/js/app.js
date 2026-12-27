@@ -998,7 +998,9 @@ const App = (() => {
                 const res = await fetch("/api/dtc/read");
                 const result = await res.json();
                 if (el) {
-                    if (result.codes && result.codes.length > 0) {
+                    if (result.error) {
+                        el.textContent = App.t("dtc_error", "Read failed");
+                    } else if (result.codes && result.codes.length > 0) {
                         // Codes and descriptions come from the ECU: text
                         // nodes only, never markup.
                         el.textContent = "";
@@ -1009,7 +1011,7 @@ const App = (() => {
                             code.className = "text-amber-500 font-bold";
                             code.textContent = String((c && c.code) || "");
                             const desc = document.createElement("span");
-                            desc.textContent = String((c && c.desc) || "");
+                            desc.textContent = String((c && (c.name || c.desc)) || "");
                             row.append(code, desc);
                             el.appendChild(row);
                         }
@@ -1026,9 +1028,10 @@ const App = (() => {
         async _clearDTC() {
             if (!confirm(App.t("dtc_confirm", "Clear all error codes from ECU?"))) return;
             try {
-                await fetch("/api/dtc/clear", { method: "POST" });
+                const out = await (await fetch("/api/dtc/clear", { method: "POST" })).json();
                 const el = document.getElementById("dtc-list");
-                if (el) el.textContent = App.t("dtc_cleared", "Codes cleared");
+                if (el) el.textContent = out && out.ok === true ? App.t("dtc_cleared", "Codes cleared")
+                    : App.t("dtc_err_refused", "The ECU refused: engine off, ignition on");
             } catch (e) { /* ignore */ }
         },
 

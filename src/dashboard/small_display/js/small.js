@@ -115,8 +115,8 @@
 
     // --- 1x4 stat cells ---
     const cells = [
-        { icon: "local_gas_station", key: "fuel_level",   labelKey: "fuel",     unit: "%",  format: v => Math.round(v || 0) },
-        { icon: "device_thermostat", key: "coolant_temp", labelKey: "coolant",  unit: "°C", format: v => Math.round(v || 0) },
+        { icon: "local_gas_station", key: "fuel_level",   labelKey: "fuel",     unit: "%",  format: v => v != null ? Math.round(v) : "--" },
+        { icon: "device_thermostat", key: "coolant_temp", labelKey: "coolant",  unit: "°C", format: v => v != null ? Math.round(v) : "--" },
         { icon: "thermostat",        key: "ext_temp",     labelKey: "ext_temp", unit: "°C", format: v => v != null ? Math.round(v) : "--" },
         { icon: "thermostat_auto",   key: "int_temp",     labelKey: "int_temp", unit: "°C", format: v => v != null ? Math.round(v) : "--" },
     ];
