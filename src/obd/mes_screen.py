@@ -209,7 +209,9 @@ def _split(line: list[Piece]) -> tuple[Optional[int], str]:
                                                   autojunk=False).ratio()
             score = same / 2 - (both - same) / 2
             if score > best[0]:
-                best = (score, index, " ".join(p.text for p in line[last:]))
+                # A tooltip repeats the name on top of it: skip what overlaps
+                edge = line[last - 1].right - 0.5 * (line[last - 1].bottom - line[last - 1].top)
+                best = (score, index, " ".join(p.text for p in line[last:] if p.left >= edge))
     return best[1], best[2]
 
 

@@ -326,6 +326,7 @@ LAGS_S = (0.0, 0.3, 0.7, 1.2, 2.0)      # MES shows a value this long after the 
 MAX_AGE_S = 4.0                         # an older answer is not what MES shows
 MIN_FRESH = 0.9                         # share of new values that need a fresh answer
 SURE_VALUES = 5                         # different values that make a fit certain
+EXACT_SHARE = 0.85                      # of the values given exactly by a usual scale
 _SCALES = (1.0, 0.5, 0.25, 0.2, 0.125, 0.1, 0.05, 0.04, 0.025, 0.02, 0.01, 0.005, 0.001,
            100 / 255, 100 / 256, 2.0, 4.0, 5.0, 8.0, 10.0, 16.0, 20.0, 100.0)
 _OFFSETS = (0.0, -40.0, -48.0, -50.0, -100.0, -273.0, -273.1, -273.15)
@@ -398,22 +399,39 @@ def _pick(column: Column, rows: list[int]) -> Column:
                   [column.texts[i] for i in rows])
 
 
-def _snap(m: Match, column: Column, places: list[_Place],
-          held: dict[bytes, list[int]]) -> Match:
-    """Replace a fitted 0.2493 / -39.7 by 0.25 / -40 when that fits as well."""
+def _exact(m: Match, places: list[_Place], answer_times: list[float],
+           column: Column, moments: list[float]) -> Optional[Match]:
+    """The same place with a usual scale and offset (0.25 instead of 0.2411),
+    when some answer from the last moments gives exactly what MES showed.
+
+    Screen and cable are never in step, so a value that changes fast makes the
+    straight-line fit a little wrong; the exact numbers do not lie.
+    """
     place = next(p for p in places if p[:4] == (m.request, m.pos, m.size, m.signed))
-    pairs = [(place.values[i], v) for i, v in zip(held[place.request], column.numbers)]
-
-    def error(scale: float, offset: float) -> float:
-        return sum(abs(r * scale + offset - v) for r, v in pairs) / len(pairs)
-
-    allowed = 1.3 * error(m.scale, m.offset) + max(map(_digits, column.texts)) / 2
-    options = [(s, o) for s in _SCALES if abs(s - m.scale) <= 0.03 * abs(m.scale)
-               for o in _OFFSETS if error(s, o) <= allowed]
-    if not options:
-        return m
-    scale, offset = min(options, key=lambda so: error(*so))
-    return m._replace(scale=float(f"{scale:.4g}"), offset=offset)
+    windows = []
+    for moment in moments:
+        last = bisect_right(answer_times, moment)
+        first = bisect_right(answer_times, moment - LAGS_S[-1] - 0.5)
+        windows.append(place.values[min(first, max(0, last - 1)):last] or place.values[:1])
+    margin = max(map(_digits, column.texts)) * 1.05
+    spread = max(column.numbers) - min(column.numbers)
+    best = (EXACT_SHARE, -math.inf, None)
+    for scale in _SCALES:
+        if abs(scale - m.scale) > 0.15 * abs(m.scale):
+            continue
+        for offset in _OFFSETS:
+            # Both lines have to run close to each other over the values seen
+            middle = sum(column.numbers) / len(column.numbers)
+            raw = (middle - m.offset) / m.scale
+            if abs(raw * scale + offset - middle) > 0.1 * spread + margin:
+                continue
+            off = [min(abs(r * scale + offset - v) for r in window)
+                   for window, v in zip(windows, column.numbers)]
+            share = sum(d <= margin for d in off) / len(off)
+            best = max(best, (share, -sum(off), (scale, offset)), key=lambda x: x[:2])
+    if best[2] is None:
+        return None
+    return m._replace(scale=float(f"{best[2][0]:.4g}"), offset=best[2][1])
 
 
 def match_points(samples: Samples, name: str, points: list[tuple[float, str]]) -> Found:
@@ -474,9 +492,6 @@ def match_points(samples: Samples, name: str, points: list[tuple[float, str]]) -
                 if len(keep) < len(moments):
                     kept = {k: [v[i] for i in keep] for k, v in held.items()}
                     got = _match_number(_pick(column, keep), places, kept) or got
-                    got = _snap(got, _pick(column, keep), places, kept)
-                else:
-                    got = _snap(got, column, places, held)
         if got is not None and (best is None or got.quality > best.quality + 1e-6):
             best = got
     if best is None:
@@ -488,8 +503,13 @@ def match_points(samples: Samples, name: str, points: list[tuple[float, str]]) -
         sure = best.quality >= BIT_AGREE and not best.rival and changes >= 3
         note = "" if changes >= 3 else "przełącz jeszcze 2-3 razy"
     else:
-        sure = best.quality >= SURE_R and not best.rival and different >= SURE_VALUES
-        note = "" if different >= SURE_VALUES else f"tylko {different} różne wartości"
+        exact = _exact(best, places, answer_times[best.request], column, moments)
+        best = exact or best
+        enough = different >= SURE_VALUES
+        sure = enough and not best.rival and (
+            exact is not None or (best.quality >= 0.999 and len(points) >= 40))
+        note = f"tylko {different} różne wartości" if not enough \
+            else "" if sure else "skala jeszcze niepewna, zbieraj dalej"
     return Found(asked, best, sure, f"pasuje też {best.rival}" if best.rival else note)
 
 

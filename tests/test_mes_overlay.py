@@ -121,6 +121,28 @@ def test_misread_digits_do_not_spoil_the_scale(recorder):
     assert (found.match.request, found.match.scale, found.match.offset) == (b"\x21\x0b", 0.25, 0.0)
 
 
+@pytest.mark.parametrize("seed", range(6))
+def test_screen_out_of_step_never_gives_a_certain_wrong_scale(recorder, seed):
+    """Fast changes read with a varying delay: a wrong scale must stay unsure."""
+    rng = random.Random(seed)
+    for step in range(240):
+        t = START + step * 0.25
+        for name in (RPM, TEMP):
+            local_id, answer, _ = ECU[name]
+            ask = frame(0x01, 0xF1, 0x21, local_id)
+            recorder.cable("1.5", Chunk(t, True, ask + frame(0xF1, 0x01, 0x61, local_id,
+                                                             *answer(t))))
+        if step % 4 == 3:
+            for name in (RPM, TEMP):
+                shown = ECU[name][2](ECU[name][1](t - rng.choice([0.25, 0.5, 0.75, 1.0, 1.5])))
+                recorder.value(t + 0.1, name, shown, "obraz")
+        if step % 20 == 19:
+            for name, scale, offset in ((RPM, 0.25, 0.0), (TEMP, 1.0, -40.0)):
+                found = recorder.find(name)
+                assert not found.sure or (found.match.scale, found.match.offset) == (scale, offset)
+    assert recorder.find(RPM).sure and recorder.find(TEMP).sure
+
+
 def test_typed_values_are_enough_but_few_are_not_certain(recorder):
     drive_only = [(START + 40 * i, i) for i in range(3)]
     for at, _ in drive_only:
@@ -278,6 +300,12 @@ def test_table_cells_with_a_checkbox_column():
     pieces = [Piece("False", 10, 0, 30, 30), Piece(RPM, 40, 2, 900, 28),
               Piece("850 obr/min", 910, 1, 1200, 29)]
     assert read_rows(pieces) == [(RPM, "850")]
+
+
+def test_tooltip_over_the_name_does_not_hide_the_value():
+    pieces = [Piece(TEMP, 40, 95, 340, 135), Piece(TEMP, 43, 103, 338, 126),
+              Piece("68 °C", 340, 95, 520, 135)]
+    assert read_rows(pieces) == [(TEMP, "68")]
 
 
 def test_topics_only_for_measured_values():
