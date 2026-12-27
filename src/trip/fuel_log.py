@@ -1,10 +1,9 @@
-"""Dziennik tankowań (``modules.fuel_log``): spalanie, koszt i zasięg bez OBD.
+"""Dziennik tankowań (``modules.fuel_log``): spalanie, koszt i zasięg.
 
 Kierowca po tankowaniu wpisuje na ekranie A3 („Zatankowano”): litry
 (wymagane), cenę za litr (opcjonalnie), stan licznika (opcjonalnie) i czy
-zatankował do pełna (domyślnie tak). Auto testowe nie ma OBD z przepływem
-paliwa, więc to jest JEDYNE prawdziwe źródło spalania — wcześniej ekran
-pokazywał zera, a planer trasy liczył paliwo ze stałych 7 l/100 km.
+zatankował do pełna (domyślnie tak). Litry z dystrybutora to jedyny wzorzec:
+nimi poprawiane jest też paliwo liczone ze sterownika silnika (niżej).
 
 Metoda „od pełna do pełna”
 --------------------------
@@ -83,6 +82,18 @@ liczy wtedy tylko to, co przed pierwszym i po ostatnim jego kilometrze
 (moduł ``obd`` wyłączony albo kabel wyjęty nie zatrzymuje licznika). Dwa wpisy licznika odległe o co najmniej :data:`ECU_CALIB_KM` km
 dają poprawkę ``Σ zegary / Σ sterownik`` (0,9–1,1).
 
+Paliwo z komputera silnika (``obd.fuel_used``, z dawki wtrysku)
+---------------------------------------------------------------
+Na każdy kilometr licznika sterownika przypadają litry, które w tym czasie
+wtrysnął (tabela ``ecu_fuel``). Odcinki z przerwą w odczycie odpadają, więc
+kilometry i litry zawsze dotyczą tej samej drogi. Od :data:`ECU_FUEL_MIN_KM`
+km jest z tego spalanie („ecu”): używane, dopóki nie ma mierzonego z dwóch
+tankowań, przed ręcznym. „Od pełna” liczy litry ze sterownika tam, gdzie je
+zna, a średnie spalanie tylko dla reszty drogi. Dawka to wyliczenie
+sterownika, nie pomiar: przedziały między tankowaniami, w których sterownik
+widział co najmniej :data:`ECU_FUEL_COVER` drogi, dają poprawkę
+``Σ zatankowane / Σ sterownik`` (0,7–1,4).
+
 Publikuje ``fuel.stats`` (po starcie, po każdej zmianie, po końcu trasy
 i co :data:`TICK_S` — przybywa km od tankowania) i ``fuel_log._internals``
 (``{"fuel_log": FuelLog}``) dla tras web_viewer.
@@ -157,6 +168,17 @@ KM_SINCE_SOURCES = ("odometer", "odometer+gps", "odometer+ecu", "gps", "ecu", "n
 #: before their ratio is trusted (1 km steps on both sides).
 ECU_CALIB_KM = 50.0
 ECU_TOPIC = "obd.odometer"
+#: Litres the engine ECU says it injected (src/obd/edc15c7.py FuelMeter).
+ECU_FUEL_TOPIC = "obd.fuel_used"
+#: Road with a known fuel flow before the ECU's l/100 km is used, and how much
+#: of the newest road it is averaged over.
+ECU_FUEL_MIN_KM = 20.0
+ECU_FUEL_WINDOW_KM = 1000.0
+#: Share of a fill-to-fill distance the ECU must have seen to be corrected by it.
+ECU_FUEL_COVER = 0.8
+ECU_FUEL_CALIB_MIN, ECU_FUEL_CALIB_MAX = 0.7, 1.4
+#: Odometer readings further apart: the fuel in between is not known.
+ECU_FUEL_GAP_S = 30.0
 #: Why ``km_since_stale`` is set: ``no_gps`` — GPS 0 km for hours and no
 #: reading (a "Licznik" reading fixes it); ``no_fill_odometer`` — the last
 #: full fill has no odometer and GPS cannot bridge to the first reading (only
@@ -173,6 +195,7 @@ _CTRL_RE = re.compile(r"[\x00-\x1f\x7f]")
 _STATUS_TEXT_PL = {
     "need_second_full": "brak danych do spalania — zatankuj do pełna jeszcze raz",
     "manual": "spalanie ręczne — po 2 tankowaniach do pełna będzie mierzone",
+    "ecu": "spalanie ze sterownika silnika — po 2 tankowaniach do pełna będzie mierzone",
     "no_distance": "brak dystansu — wpisz stan licznika przy tankowaniu albo przyciskiem Licznik",
     "intervals_skipped": "odcinki pominięte (za krótkie lub nierealne spalanie) — "
                          "zatankuj do pełna po dłuższej jeździe",
@@ -454,6 +477,30 @@ class EcuDistance:
         return max(0.0, km + gps(self._times[last], end))
 
 
+class EcuFuel:
+    """Litres injected by the engine ECU per stretch of road, rows
+    ``(ts of the end, km, litres)`` oldest first, both in the ECU's units."""
+
+    def __init__(self, rows: list) -> None:
+        self._times = [r[0] for r in rows]
+        self._km, self._litres = [0.0], [0.0]
+        for _, km, litres in rows:
+            self._km.append(self._km[-1] + km)
+            self._litres.append(self._litres[-1] + litres)
+
+    def between(self, start: float, end: Optional[float] = None) -> tuple[float, float]:
+        """(km, litres) the ECU knows of in ``(start, end]``."""
+        a = bisect.bisect_right(self._times, start)
+        b = len(self._times) if end is None else bisect.bisect_right(self._times, end)
+        b = max(a, b)
+        return self._km[b] - self._km[a], self._litres[b] - self._litres[a]
+
+    def newest(self, km: float) -> tuple[float, float]:
+        """(km, litres) of the newest road, about ``km`` long at most."""
+        a = bisect.bisect_left(self._km, self._km[-1] - km)
+        return self._km[-1] - self._km[a], self._litres[-1] - self._litres[a]
+
+
 def compute_stats(rows: list, gps_distance: Optional[Callable[[float, Optional[float]],
                                                                 Optional[float]]],
                   tank_l: float = DEFAULT_TANK_L,
@@ -462,14 +509,16 @@ def compute_stats(rows: list, gps_distance: Optional[Callable[[float, Optional[f
                   odo_readings: Optional[list] = None,
                   manual_l100: Optional[float] = None,
                   now: Optional[float] = None,
-                  ecu_points: Optional[list] = None) -> dict:
+                  ecu_points: Optional[list] = None,
+                  ecu_fuel: Optional[list] = None) -> dict:
     """Statistics from all refuels (oldest first). See the module docstring.
 
     ``gps_distance(start_ts, end_ts_or_None)`` → km or None (no tracker).
     ``odo_readings``: stand-alone odometer readings ``{"ts", "odometer_km"}``
     (any order); ``manual_l100``: the driver's consumption (used until a
     measured one exists); ``now``: wall clock for the stale check;
-    ``ecu_points``: the engine ECU's odometer, ``(ts, km)`` oldest first.
+    ``ecu_points``: the engine ECU's odometer, ``(ts, km)`` oldest first;
+    ``ecu_fuel``: its fuel, ``(ts, km, litres)`` (:class:`EcuFuel`).
     Returns the ``fuel.stats`` payload without ``updated_at``.
     """
     gps = gps_distance if gps_distance is not None else (lambda a, b: None)
@@ -544,7 +593,28 @@ def compute_stats(rows: list, gps_distance: Optional[Callable[[float, Optional[f
     cost_per_100 = round(sum(u[3] for u in priced) / priced_km * 100.0, 2) \
         if priced_km > 0 else None
 
-    # Effective consumption: measured wins; the manual value fills the gap
+    # What the ECU says it injected, corrected by what was really refuelled
+    burnt = EcuFuel(ecu_fuel or [])
+    poured = injected = 0.0
+    for iv in raw:
+        info = intervals[iv["end_id"]]
+        km_seen, litres_seen = burnt.between(iv["start_ts"], iv["end_ts"])
+        km_seen *= ecu.factor
+        if info["usable"] and litres_seen > 0 and km_seen >= ECU_FUEL_COVER * info["km"]:
+            whole = litres_seen * info["km"] / km_seen
+            if CALIB_RATIO_MIN <= iv["litres"] / whole <= CALIB_RATIO_MAX:
+                poured += iv["litres"]
+                injected += whole
+    fuel_factor = _clamp(poured / injected, ECU_FUEL_CALIB_MIN, ECU_FUEL_CALIB_MAX) \
+        if injected > 0 else 1.0
+    ecu_l100 = None
+    km_seen, litres_seen = burnt.newest(ECU_FUEL_WINDOW_KM)
+    if km_seen >= ECU_FUEL_MIN_KM:
+        value = litres_seen * fuel_factor / (km_seen * ecu.factor) * 100.0
+        if L100_MIN <= value <= L100_MAX:
+            ecu_l100 = round(value, 2)
+
+    # Effective consumption: measured wins, then the ECU's; the manual value fills the gap
     # before the first usable interval and softens a single one.
     manual = _finite(manual_l100)
     if manual is not None and not L100_MIN <= manual <= L100_MAX:
@@ -558,6 +628,8 @@ def compute_stats(rows: list, gps_distance: Optional[Callable[[float, Optional[f
             avg = round((litres_m + manual * MANUAL_BLEND_KM / 100.0)
                         / (km_m + MANUAL_BLEND_KM) * 100.0, 2)
             blend = True
+    elif ecu_l100 is not None:
+        avg, cons_src = ecu_l100, "ecu"
     elif manual is not None:
         avg, cons_src = manual, "manual"
     else:
@@ -629,7 +701,10 @@ def compute_stats(rows: list, gps_distance: Optional[Callable[[float, Optional[f
             km_since = round(km_since, 1)
         added = sum(r["litres"] for r in rows[fulls[-1] + 1:])
         if km_since is not None and avg is not None:
-            used = round(km_since * avg / 100.0, 1)
+            # Litres the ECU counted, the average only for the rest of the road
+            km_seen, litres_seen = burnt.between(rows[fulls[-1]]["ts"])
+            rest = max(0.0, km_since - km_seen * ecu.factor)
+            used = round(litres_seen * fuel_factor + rest * avg / 100.0, 1)
             left = round(_clamp(tank_l - used + added, 0.0, tank_l), 1)
             rng = round(left / avg * 100.0) if avg > 0 else None
             # Distance until the reserve light comes on (0 once in reserve).
@@ -660,7 +735,10 @@ def compute_stats(rows: list, gps_distance: Optional[Callable[[float, Optional[f
             status = "no_distance"
         else:
             status = "intervals_skipped"
-        if fulls and manual is not None:
+        if fulls and cons_src == "ecu":
+            status_hint = status if status in ("no_distance", "intervals_skipped") else None
+            status = "ecu"
+        elif fulls and manual is not None:
             # Every estimate runs on the manual value: say so, and keep the
             # advice why nothing is measured yet as a second line.
             status_hint = status if status in ("no_distance", "intervals_skipped") else None
@@ -704,6 +782,8 @@ def compute_stats(rows: list, gps_distance: Optional[Callable[[float, Optional[f
                           "ts": newest_reading["ts"]} if newest_reading else None),
         "calibration": {"factor": round(factor, 4), "samples": samples},
         "ecu_factor": round(ecu.factor, 4),
+        "ecu_fuel_factor": round(fuel_factor, 4),
+        "ecu_l100": ecu_l100,
         "gps_available": gps_distance is not None,
         "last_refuel": ({"id": last["id"], "ts": last["ts"], "litres": last["litres"],
                          "price_per_l": last.get("price_per_l"),
@@ -768,6 +848,10 @@ class FuelLog:
         self._ecu_lock = threading.Lock()
         self._ecu_last: Optional[float] = None
         self._ecu_new: list = []        # (ts, km) not stored yet
+        self._fuel_used: Optional[float] = None         # newest obd.fuel_used
+        self._fuel_from: Optional[tuple] = None         # km, litres where the stretch began
+        self._fuel_seen: Optional[tuple] = None         # clock, km, litres of the last reading
+        self._fuel_new: list = []       # (ts, km, litres) not stored yet
         self._init_db()
 
     # ── storage ──────────────────────────────────────────────────────────
@@ -815,6 +899,8 @@ class FuelLog:
         # Engine ECU odometer, one row per new kilometre; a new table only, as above
         self._db.execute("CREATE TABLE IF NOT EXISTS ecu_odometer ("
                          "ts REAL PRIMARY KEY, km REAL NOT NULL)")
+        self._db.execute("CREATE TABLE IF NOT EXISTS ecu_fuel ("
+                         "ts REAL PRIMARY KEY, km REAL NOT NULL, litres REAL NOT NULL)")
         if version is None:
             self._db.execute("INSERT INTO schema_version (version) VALUES (?)",
                              (SCHEMA_VERSION,))
@@ -863,12 +949,47 @@ class FuelLog:
         except sqlite3.Error:
             return []
 
+    def ecu_fuel_rows(self) -> list:
+        """The ECU's fuel ``(ts, km, litres)``, oldest first."""
+        with self._lock:
+            return self._ecu_fuel_rows()
+
+    def _ecu_fuel_rows(self) -> list:
+        """The same, for a caller that holds the lock."""
+        if self._db is None:
+            return []
+        try:
+            return self._db.execute("SELECT ts, km, litres FROM ecu_fuel ORDER BY ts").fetchall()
+        except sqlite3.Error:
+            return []
+
+    def _on_ecu_fuel(self, topic, value, ts=None) -> None:
+        litres = _finite(value)
+        with self._ecu_lock:
+            self._fuel_used = litres if litres is not None and litres >= 0 else None
+
+    def _fuel_stretch(self, km: float) -> None:
+        """Pair the injected litres with the road (caller holds _ecu_lock).
+        A gap in the readings starts a new stretch: road without its fuel, or
+        fuel without its road, would bend the consumption."""
+        now, litres, seen = self._clock(), self._fuel_used, self._fuel_seen
+        self._fuel_seen = (now, km, litres) if litres is not None else None
+        if litres is None or seen is None or self._fuel_from is None \
+                or now - seen[0] > ECU_FUEL_GAP_S or km < seen[1] or litres < seen[2]:
+            self._fuel_from = (km, litres) if litres is not None else None
+            return
+        km0, litres0 = self._fuel_from
+        if km - km0 >= 1.0:
+            self._fuel_new.append((float(self._wall()), km - km0, litres - litres0))
+            self._fuel_from = (km, litres)
+
     def _on_ecu_odometer(self, topic, value, ts=None) -> None:
         """Only remember it: SQLite is written by the tick thread."""
         km = _finite(value)
         if km is None or not 0 < km <= ODOMETER_MAX:
             return
         with self._ecu_lock:
+            self._fuel_stretch(km)
             if self._ecu_last is not None and abs(km - self._ecu_last) < 1.0:
                 return
             self._ecu_last = km
@@ -878,7 +999,8 @@ class FuelLog:
     def _store_ecu(self) -> None:
         with self._ecu_lock:
             new, self._ecu_new = self._ecu_new, []
-        if not new:
+            fuel, self._fuel_new = self._fuel_new, []
+        if not new and not fuel:
             return
         with self._lock:
             if self._db is None or self._readonly:
@@ -890,10 +1012,12 @@ class FuelLog:
                     if row is None or (ts > row[0] and abs(km - row[1]) >= 1.0):
                         self._db.execute("INSERT INTO ecu_odometer (ts, km) VALUES (?,?)", (ts, km))
                         row = (ts, km)
+                self._db.executemany("INSERT OR IGNORE INTO ecu_fuel (ts, km, litres)"
+                                     " VALUES (?,?,?)", fuel)
                 self._db.commit()
             except sqlite3.Error as e:
                 self._db.rollback()
-                log.warning("Dziennik tankowań: przebieg ze sterownika niezapisany: %s", e)
+                log.warning("Dziennik tankowań: dane ze sterownika niezapisane: %s", e)
 
     def _next_ts(self, rows: list, odo: list, warnings: list) -> float:
         """Wall clock for a new entry, kept after every stored refuel AND
@@ -1112,11 +1236,12 @@ class FuelLog:
             rows = self._rows()
             odo = self._odo_rows()
             ecu = self._ecu_rows()
+            ecu_fuel = self._ecu_fuel_rows()
         # Outside our lock: the tracker takes its own.
         result = compute_stats(rows, self._gps_distance(), self.tank_l, self.min_interval_km,
                                self.reserve_l, odo_readings=odo,
                                manual_l100=self.manual_l100, now=self._wall(),
-                               ecu_points=ecu)
+                               ecu_points=ecu, ecu_fuel=ecu_fuel)
         result["updated_at"] = self._wall()
         result["read_only"] = self._readonly
         return result
@@ -1168,7 +1293,7 @@ class FuelLog:
             # With 2+ full fills the manual status' "after 2 fills" text is
             # wrong: the hint says why nothing is measured.
             key = stats["status"]
-            if key == "manual" and stats.get("status_hint") in _STATUS_TEXT_PL:
+            if key in ("manual", "ecu") and stats.get("status_hint") in _STATUS_TEXT_PL:
                 key = stats["status_hint"]
             publish_notification(self.bus, "Zapisano tankowanie do pełna",
                                  _STATUS_TEXT_PL[key],
@@ -1192,6 +1317,7 @@ class FuelLog:
 
     def start(self) -> None:
         self.bus.subscribe("tracking.trip_ended", self._on_trip_ended)
+        self.bus.subscribe(ECU_FUEL_TOPIC, self._on_ecu_fuel)
         self.bus.subscribe(ECU_TOPIC, self._on_ecu_odometer)
         self.publish_stats()
         if self._thread is None or not self._thread.is_alive():
@@ -1206,6 +1332,7 @@ class FuelLog:
         self._dirty.set()          # wake the tick thread so it exits now
         try:
             self.bus.unsubscribe("tracking.trip_ended", self._on_trip_ended)
+            self.bus.unsubscribe(ECU_FUEL_TOPIC, self._on_ecu_fuel)
             self.bus.unsubscribe(ECU_TOPIC, self._on_ecu_odometer)
         except Exception:
             pass

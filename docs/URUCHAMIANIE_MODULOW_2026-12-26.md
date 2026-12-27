@@ -664,9 +664,9 @@ kodów także obroty, temperaturę z komputera silnika, prędkość i doładowan
 z Windowsem i MES (§11.5), potem zostaje na stałe w BCM (§11.2–§11.3).
 Kolejność jest dowolna: błędy silnika BCM odczyta też bez kodów.
 
-**Połączenia BCM z prawdziwym sterownikiem jeszcze nie sprawdziliśmy**, tylko na
-symulowanym. Adres (`0x10`) i sposób budzenia (fast init) są z nagrania MES
-w Twoim aucie.
+**Sprawdzone w aucie 27.12:** test i skaner z §11.2 dostają odpowiedzi od
+prawdziwego sterownika. Adres (`0x10`) i sposób budzenia (fast init) są
+z nagrania MES.
 
 ### 11.2 Test łącza
 
@@ -725,7 +725,23 @@ w Twoim aucie.
    ```
 
    Ma być `połączono ze sterownikiem`.
-4. Ekran **Serwis** → odczyt błędów.
+4. Ekran **Serwis** → **Odczytaj kody**. Okno pokazuje każdy kod z opisem po polsku:
+   co jest nie tak, od czego zacząć i czy usterka jest teraz, czy była wcześniej.
+   Kody `P1…` są kodami Fiata i nie mają tu opisu, pokaże go MES.
+
+   **Skasuj błędy** → **Tak, skasuj** czyści wszystkie kody i od razu czyta je
+   ponownie. Rób to przy zgaszonym silniku i włączonym zapłonie. Usterka, która
+   nadal jest (np. zaślepiony EGR), wróci. W czasie jazdy kasowanie jest zablokowane.
+5. Od tej chwili BCM bierze ze sterownika wszystko, co się da:
+
+   | Co | Gdzie | Bez sterownika |
+   |---|---|---|
+   | temperatura silnika | ekran główny, Serwis, Osiągi, mały ekran | ze wskaźnika, jeśli go podłączysz |
+   | dystans i prędkość jazdy | ekran podróży (A3) | GPS |
+   | spalanie: teraz, średnie, zasięg | ekran podróży (A3), §11.5 F | dziennik tankowań |
+   | obroty, doładowanie, prędkość, temp. dolotu, l/h | Osiągi (A7) | tylko prędkość z GPS |
+   | czas 0–100 km/h | Osiągi (A7) | GPS |
+   | tempomat i ustawiona prędkość | ekranik 1,8" | brak |
 
 Kasuj błędy dopiero, gdy je spiszesz.
 
@@ -759,7 +775,10 @@ zmienia w MES. Wystarcza jeden kabel.
 | Tempomat trzyma prędkość | `21 46` | drugi bajt, bit 1 |
 | Ustawiona prędkość tempomatu | `21 5C` | 2 bajty x 0,01 |
 
-Pozostałe znalezione (paliwo, wtrysk, przepływ powietrza, pedał gazu) są
+| Paliwo na wtrysk | `21 61` | 2 bajty x 0,01 mg |
+| Pedał hamulca, sprzęgło, włączona klima | `21 45` | bity: hamulec (pierwszy bajt, bit 0), sprzęgło (drugi, bit 0), klima (drugi, bit 1) |
+
+Pozostałe znalezione (ciśnienia paliwa, wtrysk, przepływ powietrza, pedał gazu) są
 w `src/obd/mes_known.py`. **Ciśnienia oleju** ten sterownik nie podaje w barach,
 MES ma tylko stan kontrolki.
 
@@ -895,7 +914,27 @@ Przyrost ze sterownika zastępuje GPS w spalaniu, w kilometrach od tankowania
 i w szacowanym stanie licznika. Działa też bez sygnału GPS. Gdy kabel jest
 wyjęty, liczy GPS.
 
-#### F. Zapas: nagranie Wiresharkiem
+#### F. Spalanie ze sterownika
+
+Sterownik podaje, ile miligramów paliwa idzie na jeden wtrysk. Razem z obrotami
+daje to litry na godzinę, a z prędkością litry na 100 km. Nic nie włączasz:
+wystarczy działający moduł `obd`.
+
+- **Teraz** (A3): l/100 km w czasie jazdy, l/h na postoju, `—` bez sterownika.
+- **Średnie** tej jazdy (A3): po pierwszym kilometrze ze sterownika, wcześniej
+  z dziennika tankowań.
+- **Dziennik tankowań**: po 20 km ze sterownikiem pokazuje spalanie z podpisem
+  „sterownik”, zanim zbierzesz dwa tankowania do pełna. „Od pełna” i zasięg
+  liczą prawdziwe litry z tej jazdy, a nie średnią.
+- **Historia jazd**: litry każdej jazdy, którą sterownik widział.
+
+Dawka to wyliczenie sterownika, nie przepływomierz, więc może się
+od prawdy trochę różnić. Poprawia ją dystrybutor: po **dwóch tankowaniach do
+pełna** wpisanych na A3 BCM porówna litry i sam ustawi poprawkę. Do tego czasu
+traktuj wynik jako przybliżony. Wpisane wcześniej w `local.yaml` własne `pids:`
+zastępują całą listę. Usuń je, żeby dostać wpis `obd.injector_qty`.
+
+#### G. Zapas: nagranie Wiresharkiem
 
 Gdyby nakładka nie ruszyła na Twoim laptopie:
 

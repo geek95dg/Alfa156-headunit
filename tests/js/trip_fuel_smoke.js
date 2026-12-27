@@ -70,9 +70,11 @@ for (const theme of ["heritage", "modern", "autodelta"]) {
     assert.ok(html.includes('data-fuel-action="delete" data-fuel-id="3"'), theme);
     // No made-up chart and no instant consumption without OBD.
     assert.ok(!html.includes("-30m") && !html.includes("4.2"), `${theme}: fake chart left`);
-    if (theme !== "autodelta") {     // autodelta has no "Now" field
-        assert.ok(/id="trip-instant"[^>]*>—</.test(html), `${theme}: instant not "—"`);
-    }
+    assert.ok(/id="trip-instant"[^>]*>—</.test(html), `${theme}: instant not "—"`);
+    // Engine ECU connected: on the move, and idling
+    assert.ok(/id="trip-instant"[^>]*>5\.4 l\/100 km</.test(
+        draw(theme, { ...FULL, instant_consumption: 5.4, trip_fuel_rate: 3.1 })), theme);
+    assert.ok(/id="trip-instant"[^>]*>0\.7 l\/h</.test(draw(theme, { ...FULL, trip_fuel_rate: 0.68 })), theme);
 }
 
 // No source yet: "—", never 0.

@@ -18,6 +18,7 @@ from typing import Any, Callable, Optional
 
 from src.core.event_bus import EventBus
 from src.core.logger import get_logger
+from src.obd.dtc import describe
 from src.obd.kwp2000 import KWP2000
 
 log = get_logger("obd.edc15c7")
@@ -132,7 +133,57 @@ DEFAULT_ACTIVE_PIDS = [0x01, 0x02, 0x03, 0x04, 0x06]
 # listens to. SWITCH_TOPICS are on/off and read one bit.
 SWITCH_TOPICS = {"vehicle.cruise"}
 # Gauges that must not lag: read between every two of the slower values.
-FAST_TOPICS = {"obd.rpm", "obd.speed", "obd.boost"}
+FAST_TOPICS = {"obd.rpm", "obd.speed", "obd.boost", "obd.injector_qty"}
+
+# Fuel flow from the injected quantity: the ECU gives mg per injection, and
+# each of the 4 cylinders gets one injection every two turns of the crankshaft.
+INJECTIONS_PER_REV = 2
+DIESEL_KG_PER_L = 0.835
+# Two readings further apart than this say nothing about the time between them.
+FUEL_GAP_S = 3.0
+FUEL_RATE_TOPIC = "obd.fuel_rate"       # l/h, None = not known any more
+FUEL_USED_TOPIC = "obd.fuel_used"       # litres since the BCM started
+
+
+def fuel_rate_lph(mg_per_injection: float, rpm: float) -> float:
+    """Fuel flow in l/h from the injected quantity and the engine speed."""
+    grams_per_hour = mg_per_injection / 1000.0 * rpm * INJECTIONS_PER_REV * 60.0
+    return max(0.0, grams_per_hour / 1000.0 / DIESEL_KG_PER_L)
+
+
+class FuelMeter:
+    """Fuel flow and litres burnt, worked out from two ECU readings.
+
+    Feed it every ``obd.rpm`` and ``obd.injector_qty``; ``take`` returns what
+    to publish. The litres are the ECU's own idea of the injected fuel, which
+    drifts with worn injectors: src/trip/fuel_log.py corrects them by what
+    was really poured into the tank.
+    """
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        self._rpm: Optional[tuple[float, float]] = None     # value, time
+        self._rate: Optional[tuple[float, float]] = None
+        self.litres = 0.0
+
+    def take(self, topic: str, value: float) -> dict[str, float]:
+        now = self._clock()
+        if topic == "obd.rpm":
+            self._rpm = (value, now)
+            return {}
+        if topic != "obd.injector_qty" or self._rpm is None \
+                or now - self._rpm[1] > FUEL_GAP_S:
+            return {}
+        rate = fuel_rate_lph(value, self._rpm[0])
+        if self._rate is not None and now - self._rate[1] <= FUEL_GAP_S:
+            self.litres += (rate + self._rate[0]) / 2 * (now - self._rate[1]) / 3600.0
+        self._rate = (rate, now)
+        return {FUEL_RATE_TOPIC: round(rate, 2), FUEL_USED_TOPIC: self.litres}
+
+    def lost(self) -> dict[str, None]:
+        """The link is gone: the flow is unknown, the litres stay."""
+        known, self._rpm, self._rate = self._rate is not None, None, None
+        return {FUEL_RATE_TOPIC: None} if known else {}
 LIVE_TOPICS = {pid.event_topic for pid in PIDS} | SWITCH_TOPICS \
     | {"obd.boost", "obd.odometer", "obd.oil_pressure", "vehicle.cruise_set_speed"}
 
@@ -242,8 +293,6 @@ DTC_DESCRIPTIONS = {
     "P0500": "Vehicle speed sensor",
     "P0560": "System voltage malfunction",
     "P0606": "ECU processor fault",
-    "P1600": "Immobiliser communication fault",
-    "P1610": "Immobiliser code mismatch",
 }
 
 
@@ -281,9 +330,12 @@ class EDC15C7Reader:
         for pid in live_pids:
             self._plan.setdefault(pid.local_id, []).append(pid)
         self._bad_decode: set[str] = set()      # topics already reported
+        # The simulator's table has a fuel flow of its own
+        topics = {pid.event_topic for pid in live_pids}
+        self._fuel = FuelMeter() if FUEL_RATE_TOPIC not in topics else None
         self._running = False
         self._thread: Optional[threading.Thread] = None
-        self._poll_interval = 0.1  # ~100ms between PID reads
+        self._poll_interval = 0.06  # KWP2000 P3min is 55 ms; MES asks as often
 
         # Latest values cache
         self.values: dict[str, float] = {}
@@ -330,6 +382,7 @@ class EDC15C7Reader:
                     "code": code,
                     "status": status,
                     "desc": DTC_DESCRIPTIONS.get(code, ""),
+                    **describe(code, status),
                 })
             self.bus.publish("obd.dtc.codes", codes)
 
@@ -367,6 +420,18 @@ class EDC15C7Reader:
                 continue
             self.values[pid.event_topic] = value
             self.bus.publish(pid.event_topic, value)
+            if self._fuel is not None:
+                for topic, derived in self._fuel.take(pid.event_topic, value).items():
+                    self.bus.publish(topic, derived)
+
+    def _link_lost(self) -> None:
+        """Nobody knows these any more, so do not leave them on the screen."""
+        for topic in SWITCH_TOPICS:
+            if self.values.pop(topic, False):
+                self.bus.publish(topic, False)
+        if self._fuel is not None:
+            for topic, value in self._fuel.lost().items():
+                self.bus.publish(topic, value)
 
     def _order(self) -> list[int]:
         """One round of requests: the fast gauges before each slower value."""
@@ -381,6 +446,12 @@ class EDC15C7Reader:
         A refused identifier (negative response) is not a lost link: only
         silence counts, as after switching the ignition off.
         """
+        try:
+            self._poll(keep_going)
+        finally:                # also when the adapter was pulled out
+            self._link_lost()
+
+    def _poll(self, keep_going: Callable[[], bool]) -> None:
         ids = self._order()
         index = silences = 0
         last_keepalive = time.monotonic()
@@ -409,8 +480,3 @@ class EDC15C7Reader:
                     silences += 1
                 index = (index + 1) % len(ids)
             time.sleep(self._poll_interval)
-
-        # No link: nobody knows the switch any more, so do not leave it lit
-        for topic in SWITCH_TOPICS:
-            if self.values.pop(topic, False):
-                self.bus.publish(topic, False)

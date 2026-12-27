@@ -51,4 +51,9 @@ KNOWN: dict[str, str] = {
     "Powód odłączenia tempomatu": "21 5b | 0 aktywny, 2 hamulec, 3 sprzęgło, 6 prędkość, 9 bieg",
     "Ustawiona prędkość tempomatu": "21 5c | 2 bajty x 0.01",
     "Dawka paliwa dla tempomatu": "21 5d | 2 bajty x 0.01",
+    "Pedał hamulca": "21 45 | bajt 0, bit 0 = wciśnięty",
+    "Czujnik pedału hamulca (2)": "21 45 | bajt 1, bit 6 = wciśnięty",
+    "Czujnik pedału sprzęgła": "21 45 | bajt 1, bit 0 = wciśnięty",
+    "Żądanie uruchomienia klimatyzacji": "21 45 | bajt 1, bit 1",
+    "Kompresor klimatyzacji": "21 58 | 10000 = pracuje, 0 = nie",
 }

@@ -125,6 +125,10 @@ const BASE = {
     // Manual with 2+ unusable full fills: the hint replaces "after 2 fills".
     html = F.panelHtml(Object.assign({}, BASE, { status_hint: "no_distance" }), "heritage");
     assert.ok(html.includes("spalanie ręczne 6.5 l/100 — brak dystansu") && !html.includes("po 2 tankowaniach"), html);
+    // Consumption from the engine ECU, before two full fills.
+    html = F.panelHtml(Object.assign({}, BASE, { status: "ecu", consumption_source: "ecu", ecu_l100: 6.1,
+        avg_l100_effective: 6.1, status_hint: null }), "heritage");
+    assert.ok(html.includes("spalanie 6.1 l/100 z dawki wtrysku") && html.includes("sterownik"), html);
     // Measured + blend label; plain GPS.
     assert.strictEqual(F.sources({ consumption_source: "measured", consumption_blend: true }).cons, "mierzone + ręczne");
     assert.strictEqual(F.sources({ km_since_source: "gps" }).km, "GPS");

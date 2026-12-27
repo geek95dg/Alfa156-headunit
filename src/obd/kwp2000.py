@@ -27,6 +27,7 @@ SID_START_COMMUNICATION = 0x81
 # readDTCByStatus request parameters (ISO 14230-3)
 DTC_STATUS_ALL = 0x02        # "all identified DTCs"
 DTC_GROUP_ALL = 0xFF00       # all DTC groups
+DTC_GROUP_POWERTRAIN = 0x0000   # P codes only
 
 # Positive response = SID + 0x40
 POSITIVE_RESPONSE_OFFSET = 0x40
@@ -293,6 +294,10 @@ class KWP2000:
         """
         result = self._send_request(SID_CLEAR_DIAG_INFO,
                                     group.to_bytes(2, "big"))
+        if result is None and group == DTC_GROUP_ALL and self.last_nrc is not None:
+            # Refused, not silent: some ECUs know only their own group
+            result = self._send_request(SID_CLEAR_DIAG_INFO,
+                                        DTC_GROUP_POWERTRAIN.to_bytes(2, "big"))
         ok = result is not None
         log.info("clearDTC: %s", "OK" if ok else "FAILED")
         return ok

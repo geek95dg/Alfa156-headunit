@@ -329,6 +329,8 @@ obd:
     - {topic: obd.battery_voltage, id: 0x43, bytes: 2, scale: 0.0235}
     # Sterownik podaje ciśnienie bezwzględne w mbar; tu nadciśnienie w bar
     - {topic: obd.boost,           id: 0x3E, bytes: 2, scale: 0.001, offset: -1.0}
+    # Paliwo na jeden wtrysk (mg); z obrotami daje l/h i spalanie
+    - {topic: obd.injector_qty,    id: 0x61, bytes: 2, scale: 0.01}
     # Tempomat trzyma prędkość (nie sam włącznik) i prędkość ustawiona
     - {topic: vehicle.cruise,           id: 0x46, pos: 1, bit: 1}
     - {topic: vehicle.cruise_set_speed, id: 0x5C, bytes: 2, scale: 0.01}

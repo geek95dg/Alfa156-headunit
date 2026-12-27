@@ -40,7 +40,7 @@ TOPIC_HINTS = (
     (r"battery|akumulator", "obd.battery_voltage"),
     (r"(intake|inlet) air temp|temp\w* powietrza", "obd.intake_air_temp"),
     (r"^ciśnienie doładowania", "obd.turbo_pressure"),
-    (r"^dawka paliwa$", "obd.injector_qty"),
+    (r"^całkowita ilość paliwa$", "obd.injector_qty"),
     (r"^pozycja pedału przyspieszenia", "obd.throttle_position"),
     (r"^ustawiona prędkość tempomatu", "vehicle.cruise_set_speed"),
     (r"^licznik przebiegu", "obd.odometer"),

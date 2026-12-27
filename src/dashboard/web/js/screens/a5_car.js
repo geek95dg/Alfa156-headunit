@@ -58,7 +58,7 @@ const A5Car = (() => {
 
     let _carName = "rosso";
     let _onResize = null;
-    let _codes = null;          // last DTC read: null = not read, [] = none
+    let _codes = null;          // last DTC read (_cleanCodes): null = not read, [] = none
 
     // ── helpers ───────────────────────────────────────────────────────────
     function _esc(s) {
@@ -118,7 +118,7 @@ const A5Car = (() => {
         if (id === "dtc") {
             if (_codes === null) return { value: "—", unit: "", note: _t("a5c_dtc_hint", "naciśnij Odczytaj kody"), level: "none" };
             return { value: String(_codes.length), unit: _t("a5c_codes", "kodów"),
-                     note: _codes.length ? _codes.slice(0, 2).join(", ") : _t("dtc_none", "Brak kodów błędów"),
+                     note: _codes.length ? _codes.slice(0, 2).map((c) => c.code).join(", ") : _t("dtc_none", "Brak kodów błędów"),
                      level: _codes.length ? "warn" : "ok" };
         }
         return none;
@@ -214,6 +214,7 @@ const A5Car = (() => {
     }
 
     function unmount() {
+        _closeCodes();
         if (_onResize && typeof window !== "undefined" && window.removeEventListener) {
             window.removeEventListener("resize", _onResize);
         }
@@ -251,20 +252,138 @@ const A5Car = (() => {
         _attr(_byId("a5c-" + id), "data-level", v.level);
     }
 
-    /** /api/dtc/read → the diagnostics tile. Codes are text, never markup. */
+    // ── fault codes: read, explain, clear ─────────────────────────────────
+    const DTC_ERRORS = {
+        moving: ["dtc_err_moving", "Nie w czasie jazdy. Zatrzymaj auto."],
+        refused: ["dtc_err_refused", "Sterownik odmówił. Zgaś silnik, zostaw włączony zapłon i spróbuj jeszcze raz."],
+        link: ["dtc_err_link", "Sterownik nie odpowiada. Włącz zapłon, a w Ustawieniach moduł obd."],
+    };
+    const DTC_STATES = {
+        present: ["dtc_state_present", "jest teraz", "#ef4444"],
+        stored: ["dtc_state_stored", "był wcześniej", "#a1a1aa"],
+        pending: ["dtc_state_pending", "niepotwierdzony", "#f59e0b"],
+    };
+
+    /** What the ECU sent → plain text fields of a known shape. */
+    function _cleanCodes(list) {
+        const str = (v, n) => (typeof v === "string" ? v.slice(0, n) : "");
+        return (Array.isArray(list) ? list : []).slice(0, 30).map((c) => ({
+            code: str(c && c.code, 8) || "?", name: str(c && c.name, 120), desc: str(c && c.desc, 120),
+            help: str(c && c.help, 240), cause: str(c && c.cause, 40), state: str(c && c.state, 10),
+        }));
+    }
+
+    /** The window's markup. `ui`: { busy, confirm, msg: [key, text], cleared }. */
+    function codesHtml(codes, ui) {
+        const en = _lang() === "en";
+        const btn = (act, label, css) => `<button type="button" data-dtc="${act}"${ui.busy ? " disabled" : ""}
+            style="flex:1;min-height:56px;border-radius:12px;font-size:17px;font-weight:800;cursor:pointer;${css}${ui.busy ? "opacity:.5;" : ""}">${_esc(label)}</button>`;
+        const grey = "border:1px solid #52525b;background:#27272a;color:#f4f4f5;";
+        const red = "border:none;background:#dc2626;color:#fff;";
+        const rows = (codes || []).map((c) => {
+            const st = Object.prototype.hasOwnProperty.call(DTC_STATES, c.state) ? DTC_STATES[c.state] : null;
+            const name = en ? (c.desc || c.code) : (c.name || c.desc);
+            return `<div data-dtc-row style="padding:10px 0;border-top:1px solid #3f3f46;">
+                <div style="display:flex;gap:10px;align-items:baseline;">
+                    <b style="font-size:19px;color:#f59e0b;">${_esc(c.code)}</b>
+                    <span style="flex:1;font-size:16px;font-weight:700;">${_esc(name)}</span>
+                    ${st ? `<span style="font-size:13px;font-weight:700;color:${st[2]};white-space:nowrap;">${_esc(_t(st[0], st[1]))}</span>` : ""}
+                </div>
+                ${en ? "" : `<div style="font-size:14px;color:#d4d4d8;line-height:1.35;margin-top:3px;">${_esc([c.cause ? c.cause + "." : "", c.help].join(" ").trim())}</div>`}
+            </div>`;
+        }).join("");
+        let body = rows;
+        if (ui.busy) body = `<div style="padding:18px 0;font-size:16px;">${_esc(_t("dtc_reading", "Odczytywanie..."))}</div>`;
+        else if (codes && !codes.length) body = `<div data-dtc-none style="padding:18px 0;font-size:17px;font-weight:700;color:#22c55e;">${_esc(_t("dtc_none", "Brak kodów błędów"))}</div>`;
+        let note = "";
+        if (!ui.busy && ui.msg) note = _t(ui.msg[0], ui.msg[1]);
+        else if (!ui.busy && ui.cleared) {
+            note = codes && codes.length ? _t("dtc_came_back", "Skasowane, ale te kody wróciły od razu: usterka nadal jest.")
+                : _t("dtc_cleared", "Kody wyczyszczone");
+        }
+        const foot = ui.confirm ? `
+            <div data-dtc-confirm style="font-size:15px;line-height:1.4;margin:10px 0;color:#fcd34d;">${_esc(_t("dtc_confirm_long",
+                "Skasować wszystkie kody ze sterownika silnika? Najpewniej przy zgaszonym silniku i włączonym zapłonie. Usterka, która nadal jest, pokaże się znowu."))}</div>
+            <div style="display:flex;gap:12px;">${btn("cancel", _t("fuel_cancel", "Anuluj"), grey)}${btn("clear", _t("dtc_clear_yes", "Tak, skasuj"), red)}</div>`
+            : `<div style="display:flex;gap:12px;margin-top:12px;">${btn("close", _t("dtc_close", "Zamknij"), grey)}${btn("read", _t("a5c_read", "Odczytaj kody"), grey)}${
+                codes && codes.length ? btn("ask", _t("dtc_clear_all", "Skasuj błędy"), red) : ""}</div>`;
+        return `<div style="max-width:760px;width:100%;max-height:100%;box-sizing:border-box;display:flex;flex-direction:column;background:#18181b;border:1px solid #3f3f46;border-radius:16px;padding:14px 18px;color:#f4f4f5;">
+            <h2 style="font-size:20px;font-weight:800;margin:0 0 8px;">${_esc(_t("dtc_title", "Błędy silnika"))}</h2>
+            <div style="overflow-y:auto;min-height:0;">${body}</div>
+            ${note ? `<div data-dtc-msg style="font-size:15px;font-weight:700;color:#fcd34d;margin-top:8px;">${_esc(note)}</div>` : ""}
+            ${foot}
+        </div>`;
+    }
+
+    let _ui = {};
+
+    function _closeCodes() {
+        const el = _byId("a5c-codes");
+        if (el && el.parentNode) el.parentNode.removeChild(el);
+    }
+
+    function _drawCodes() {
+        let el = _byId("a5c-codes");
+        if (!el) {
+            el = document.createElement("div");
+            el.id = "a5c-codes";
+            el.setAttribute("role", "dialog");
+            el.setAttribute("aria-modal", "true");
+            el.style.cssText = "position:fixed;inset:0;z-index:150;background:rgba(0,0,0,.8);display:flex;"
+                + "align-items:center;justify-content:center;padding:12px;box-sizing:border-box;";
+            el.addEventListener("click", (ev) => {
+                const b = ev.target && ev.target.closest ? ev.target.closest("[data-dtc]") : null;
+                if (!b) return;
+                const act = b.getAttribute("data-dtc");
+                if (act === "close") _closeCodes();
+                else if (act === "read") readCodes();
+                else if (act === "clear") clearCodes();
+                else { _ui = { confirm: act === "ask" }; _drawCodes(); }
+            });
+            document.body.appendChild(el);
+        }
+        el.innerHTML = codesHtml(_codes, _ui);
+    }
+
+    function _codesDone(ui) {
+        _ui = ui;
+        _applyTile("dtc", tileView({}, "dtc"));
+        if (_codes === null) _text("a5c-dtc-note", _t("a5c_dtc_failed", "odczyt nieudany"));
+        if (_byId("a5c-codes")) _drawCodes();       // closed meanwhile: leave it closed
+    }
+
+    /** /api/dtc/read → the tile and the window. An error is never "no codes". */
     async function readCodes() {
         _text("a5c-dtc-note", _t("dtc_reading", "Odczyt…"));
+        _ui = { busy: true };
+        _drawCodes();
         try {
-            const res = await fetch("/api/dtc/read");
-            const out = await res.json();
-            const list = out && Array.isArray(out.codes) ? out.codes : [];
-            _codes = list.map((c) => (c && typeof c.code === "string" ? c.code.slice(0, 8) : "?"));
+            const out = await (await fetch("/api/dtc/read")).json();
+            if (!out || out.error || !Array.isArray(out.codes)) throw new Error("no answer");
+            _codes = _cleanCodes(out.codes);
+            _codesDone({});
         } catch (e) {
             _codes = null;
-            _text("a5c-dtc-note", _t("a5c_dtc_failed", "odczyt nieudany"));
-            return;
+            _codesDone({ msg: DTC_ERRORS.link });
         }
-        _applyTile("dtc", tileView({}, "dtc"));
+    }
+
+    /** /api/dtc/clear → what is left. A failure keeps the list on screen. */
+    async function clearCodes() {
+        _ui = { busy: true };
+        _drawCodes();
+        try {
+            const out = await (await fetch("/api/dtc/clear", { method: "POST" })).json();
+            if (!out || out.ok !== true) {
+                const code = out && (out.error === "moving" || out.error === "refused") ? out.error : "link";
+                _codesDone({ msg: DTC_ERRORS[code] });
+                return;
+            }
+            _codes = Array.isArray(out.codes) ? _cleanCodes(out.codes) : null;
+            _codesDone(_codes === null ? { msg: DTC_ERRORS.link } : { cleared: true });
+        } catch (e) {
+            _codesDone({ msg: DTC_ERRORS.link });
+        }
     }
 
     // ── geometry ──────────────────────────────────────────────────────────
@@ -322,7 +441,7 @@ const A5Car = (() => {
         if (svg && svg.innerHTML !== lines) svg.innerHTML = lines;
     }
 
-    return { render, update, unmount, layout, readCodes, html, carFor, tileView, tyreView, CARS,
+    return { render, update, unmount, layout, readCodes, clearCodes, codesHtml, html, carFor, tileView, tyreView, CARS,
              _reset: () => { _codes = null; } };
 })();
 

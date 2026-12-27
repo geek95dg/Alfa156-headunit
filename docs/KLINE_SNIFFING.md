@@ -247,15 +247,18 @@ Kilka wielkości w jednej odpowiedzi: kilka wpisów z tym samym `id` i różnym
 | `topic` | Jednostka | Gdzie widać |
 |---|---|---|
 | `obd.rpm` | obr/min | Osiągi (A7) |
-| `obd.speed` | km/h | Osiągi (A7), zamiast GPS |
+| `obd.speed` | km/h | Osiągi (A7) i pomiar 0–100, zamiast GPS; jazda na A3 |
 | `obd.coolant_temp` | °C | ekran główny i Serwis, przed odczytem ze wskaźnika |
 | `obd.boost` | **bar** nadciśnienia | Osiągi (A7) |
 | `obd.battery_voltage` | V | Serwis (A5) |
 | `obd.oil_pressure` | bar | Serwis (A5) |
-| `obd.odometer` | km | spalanie i szacowany licznik (A3); liczy się tylko przyrost |
+| `obd.odometer` | km | dystans jazdy, spalanie i szacowany licznik (A3); liczy się tylko przyrost |
 | `vehicle.cruise` | tak/nie: zamiast `bytes`/`scale` podajesz `bit: 0–7`, opcjonalnie `invert: true` | ekranik 1,8" (ESP32) |
 | `vehicle.cruise_set_speed` | km/h | ekranik 1,8" (ESP32) |
-| `obd.fuel_rate`, `obd.injector_qty`, `obd.turbo_pressure`, `obd.intake_air_temp`, `obd.throttle_position` | l/h, mg/skok, mbar, °C, % | tylko dane, bez kafelka |
+| `obd.injector_qty` | mg na wtrysk | z obrotami daje `obd.fuel_rate` (l/h): spalanie na A3 i A7, dziennik tankowań |
+| `obd.intake_air_temp` | °C | Osiągi (A7) |
+| `obd.fuel_rate` | l/h | podaj tylko, gdy sterownik ma gotowy przepływ; inaczej BCM liczy go z `obd.injector_qty` |
+| `obd.turbo_pressure`, `obd.throttle_position` | mbar, % | tylko dane, bez kafelka |
 
 Doładowanie: ECU zwykle podaje ciśnienie bezwzględne w mbar. Na `obd.boost`
 to `scale: 0.001, offset: -1`.

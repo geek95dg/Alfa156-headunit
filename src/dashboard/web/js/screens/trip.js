@@ -1,10 +1,10 @@
 /**
- * A3 Trip Screen — current trip from GPS (trip.* from src/trip/gps_trip_feed.py)
+ * A3 Trip Screen — current trip (trip.* from src/trip/gps_trip_feed.py)
  * and the refuel log (data.fuel_log, src/trip/fuel_log.py): consumption from
  * full to full, cost, range, the last refuels and the big "Zatankowano"
- * button with its entry form. The consumption chart that used to sit here
- * drew made-up numbers (there is no OBD fuel rate in the car) — the refuel
- * panel replaced it. Without OBD there is no instant consumption: "—".
+ * button with its entry form. With the engine ECU connected (K-Line) the
+ * distance and the consumption come from it, also the instant one ("—"
+ * without it; l/h while the car stands).
  */
 
 App.registerScreen("a3", (() => {
@@ -42,7 +42,7 @@ App.registerScreen("a3", (() => {
         _updateEl("trip-time", data.trip_time || "00:00");
         _updateEl("trip-avg-cons", _fmt(data.avg_consumption, 1));
         _updateEl("trip-range", _fmt(data.estimated_range, 0));
-        _updateEl("trip-instant", _fmt(data.instant_consumption, 1));
+        _updateEl("trip-instant", _instant(data));
         _refreshFuelPanel(data);
         _refreshHistory();
         _refreshTravelPlan(data);
@@ -53,6 +53,15 @@ App.registerScreen("a3", (() => {
      *  no refuel log yet, no OBD). Never a made-up 0. */
     function _fmt(v, digits) {
         return (typeof v === "number" && isFinite(v)) ? v.toFixed(digits) : "—";
+    }
+
+    /** Consumption right now, unit included: "5.4 l/100 km" on the move,
+     *  "0.7 l/h" while the engine idles, "—" without the engine ECU. */
+    function _instant(data) {
+        const moving = _fmt(data.instant_consumption, 1);
+        if (moving !== "—") return moving + " l/100 km";
+        const idle = _fmt(data.trip_fuel_rate, 1);
+        return idle === "—" ? idle : idle + " l/h";
     }
 
     function _tr(k, d) {
@@ -103,6 +112,7 @@ App.registerScreen("a3", (() => {
         fl = (fl && typeof fl === "object") ? fl : {};
         let cons = "";
         if (fl.consumption_source === "manual") cons = _tr("fuel_src_manual", "ręczne");
+        else if (fl.consumption_source === "ecu") cons = _tr("fuel_src_ecu", "sterownik");
         else if (fl.consumption_source === "measured") {
             cons = fl.consumption_blend === true ? _tr("fuel_src_blend", "mierzone + ręczne")
                 : _tr("fuel_src_measured", "mierzone");
@@ -123,7 +133,7 @@ App.registerScreen("a3", (() => {
             km = _tr("fuel_as_of", "{src} z {date}").replace("{src}", kmBase)
                 .replace("{date}", _shortDate(fl.km_since_as_of));
         }
-        const range = [kmBase, cons].filter(Boolean).join(" · ");
+        const range = [...new Set([kmBase, cons])].filter(Boolean).join(" · ");
         return { cons, km, range };
     }
 
@@ -168,6 +178,12 @@ App.registerScreen("a3", (() => {
         const noDistance = _tr("fuel_no_distance", "brak dystansu — wpisz stan licznika przy tankowaniu albo przyciskiem „Licznik”");
         const skipped = _tr("fuel_intervals_skipped", "odcinki pominięte (za krótkie lub nierealne spalanie) — zatankuj do pełna po dłuższej jeździe");
         if (fl.status === "empty") status = _tr("fuel_empty", "brak tankowań — po tankowaniu naciśnij „Zatankowano”");
+        else if (fl.status === "ecu") {
+            status = _tr("fuel_status_ecu", "spalanie {l} l/100 z dawki wtrysku — tankowania do pełna je sprawdzą i poprawią")
+                .replace("{l}", _fmt(fl.ecu_l100, 1));
+            if (fl.status_hint === "no_distance") status += " — " + noDistance;
+            else if (fl.status_hint === "intervals_skipped") status += " — " + skipped;
+        }
         else if (fl.status === "manual" && (fl.status_hint === "no_distance" || fl.status_hint === "intervals_skipped")) {
             // 2+ full fills, none measurable: the estimate is manual, and
             // the reason nothing is measured replaces "after 2 fills".
@@ -471,10 +487,12 @@ App.registerScreen("a3", (() => {
     }
 
     function _fuelNote(src) {
+        if (src === "ecu") return _tr("trips_fuel_note_ecu", "paliwo ze sterownika silnika (dawka wtrysku)");
+        if (src === "ecu_avg") return _tr("trips_fuel_note_ecu_avg", "≈ szacunek ze średniego spalania ze sterownika silnika");
         if (src === "interval") return _tr("trips_fuel_note_interval", "≈ szacunek ze spalania między tankowaniami z tego okresu (brak OBD)");
         if (src === "avg") return _tr("trips_fuel_note_avg", "≈ szacunek ze średniego spalania z dziennika tankowań (brak OBD)");
         if (src === "manual") return _tr("trips_fuel_note_manual", "≈ szacunek ze spalania wpisanego ręcznie (brak OBD)");
-        if (src === "mixed") return _tr("trips_fuel_note_mixed", "≈ szacunek ze spalania z dziennika tankowań (brak OBD)");
+        if (src === "mixed") return _tr("trips_fuel_note_mixed", "≈ szacunek: różne źródła spalania");
         return _tr("trips_fuel_note_none", "spalanie: brak danych — wpisuj tankowania („Zatankowano”)");
     }
 
@@ -1224,9 +1242,10 @@ App.registerScreen("a3", (() => {
                 <div style="background:rgba(24,24,27,0.6);border:1px solid #27272a;border-radius:8px;padding:8px;">
                     <div style="font-size:9px;color:#71717a;text-transform:uppercase;">Fuel</div>
                     <div style="font-size:18px;font-weight:800;color:#f59e0b;">${fuel} <span style="font-size:10px;color:#71717a;">l</span></div>
-                    ${plan.fuel_source === "log" || plan.fuel_source === "manual" || plan.fuel_source === "default"
+                    ${plan.fuel_source === "log" || plan.fuel_source === "ecu" || plan.fuel_source === "manual" || plan.fuel_source === "default"
                         ? `<div data-trip-fuel-src="${plan.fuel_source}" style="font-size:9px;color:#a1a1aa;">${_esc(plan.fuel_source === "log"
                             ? _tr("trip_fuel_src_log", "wg tankowań")
+                            : plan.fuel_source === "ecu" ? _tr("trip_fuel_src_ecu", "wg sterownika")
                             : (plan.fuel_source === "manual" ? _tr("trip_fuel_src_manual", "spalanie ręczne")
                                 : _tr("trip_fuel_src_default", "szacunek 7 l/100 km")))}</div>` : ""}
                 </div>
@@ -1592,7 +1611,7 @@ App.registerScreen("a3", (() => {
         const avgSpd = _fmt(data.avg_speed || 0, 0);
         const time = data.trip_time || "0h 0m";
         const avgCons = _fmt(data.avg_consumption, 1);
-        const instantCons = _fmt(data.instant_consumption, 1);
+        const instantCons = _instant(data);
         const range = _fmt(data.estimated_range, 0);
         const profile = _drivingProfile(parseFloat(avgCons));
 
@@ -1640,9 +1659,8 @@ App.registerScreen("a3", (() => {
                             ${_tabsHtml("heritage")}
                         </div>
                         <div class="flex items-center gap-2">
-                            <span class="text-[9px] text-zinc-600">Now:</span>
+                            <span class="text-[9px] text-zinc-600">${t("instant_now", "Teraz")}:</span>
                             <span id="trip-instant" class="text-sm font-bold text-amber-500">${instantCons}</span>
-                            <span class="text-[9px] text-zinc-600">L/100km</span>
                         </div>
                     </div>
                     <div class="flex-1 bg-zinc-900/50 rounded-xl border border-zinc-800 p-3" style="display:flex;flex-direction:column;min-height:0;">
@@ -1663,7 +1681,7 @@ App.registerScreen("a3", (() => {
         const avgSpd = _fmt(data.avg_speed || 0, 0);
         const time = data.trip_time || "01:45";
         const avgCons = _fmt(data.avg_consumption, 1);
-        const instantCons = _fmt(data.instant_consumption, 1);
+        const instantCons = _instant(data);
         const range = _fmt(data.estimated_range, 0);
         const profile = _drivingProfile(parseFloat(avgCons));
 
@@ -1704,7 +1722,7 @@ App.registerScreen("a3", (() => {
                             <span class="tp-toggle-anchor"></span>
                             ${_tabsHtml("modern")}
                         </div>
-                        <span class="text-[9px] text-slate-500">Now: <span id="trip-instant" class="font-bold text-slate-700">${instantCons}</span></span>
+                        <span class="text-[9px] text-slate-500">${t("instant_now", "Teraz")}: <span id="trip-instant" class="font-bold text-slate-700">${instantCons}</span></span>
                     </div>
                     <div class="flex-1" style="display:flex;flex-direction:column;min-height:0;">
                         ${_fuelPanelSlot(data, "modern")}
@@ -1725,7 +1743,7 @@ App.registerScreen("a3", (() => {
         const time = data.trip_time || "01:54";
         const range = _fmt(data.estimated_range, 0);
         const avgCons = _fmt(data.avg_consumption, 1);
-        const instantCons = _fmt(data.instant_consumption, 1);
+        const instantCons = _instant(data);
         const profile = _drivingProfile(parseFloat(avgCons));
 
         return `<div class="screen-container bg-black text-white">
@@ -1765,6 +1783,7 @@ App.registerScreen("a3", (() => {
                         <div class="bg-zinc-900/50 rounded-xl border border-zinc-800 p-3 flex-1 flex flex-col justify-center">
                             <span class="text-[9px] text-zinc-500 font-bold uppercase tracking-widest">${t("avg_consumption")}</span>
                             <span class="text-2xl font-bold text-white"><span id="trip-avg-cons">${avgCons}</span> <span class="text-xs text-[#FF5F00]">L/100</span></span>
+                            <span class="text-[10px] text-zinc-500">${t("instant_now", "Teraz")}: <span id="trip-instant" class="font-bold text-zinc-300">${instantCons}</span></span>
                         </div>
                         <div class="bg-zinc-950 rounded-xl border border-[#FF5F00]/30 p-3 flex-1 flex items-center justify-between">
                             <div>
