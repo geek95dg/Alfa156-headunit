@@ -400,12 +400,15 @@ def _pick(column: Column, rows: list[int]) -> Column:
 
 
 def _exact(m: Match, places: list[_Place], answer_times: list[float],
-           column: Column, moments: list[float]) -> Optional[Match]:
+           column: Column, moments: list[float], between: bool = False) -> Optional[Match]:
     """The same place with a usual scale and offset (0.25 instead of 0.2411),
     when some answer from the last moments gives exactly what MES showed.
 
     Screen and cable are never in step, so a value that changes fast makes the
     straight-line fit a little wrong; the exact numbers do not lie.
+
+    ``between``: for a fit that is already very good, a value lying between
+    two neighbouring answers counts too, and the line may move only a little.
     """
     place = next(p for p in places if p[:4] == (m.request, m.pos, m.size, m.signed))
     windows = []
@@ -415,18 +418,22 @@ def _exact(m: Match, places: list[_Place], answer_times: list[float],
         windows.append(place.values[min(first, max(0, last - 1)):last] or place.values[:1])
     margin = max(map(_digits, column.texts)) * 1.05
     spread = max(column.numbers) - min(column.numbers)
+    turn, move = (0.02, 0.01) if between else (0.15, 0.1)
     best = (EXACT_SHARE, -math.inf, None)
     for scale in _SCALES:
-        if abs(scale - m.scale) > 0.15 * abs(m.scale):
+        if abs(scale - m.scale) > turn * abs(m.scale):
             continue
         for offset in _OFFSETS:
             # Both lines have to run close to each other over the values seen
             middle = sum(column.numbers) / len(column.numbers)
             raw = (middle - m.offset) / m.scale
-            if abs(raw * scale + offset - middle) > 0.1 * spread + margin:
+            if abs(raw * scale + offset - middle) > move * spread + margin:
                 continue
-            off = [min(abs(r * scale + offset - v) for r in window)
-                   for window, v in zip(windows, column.numbers)]
+            off = []
+            for window, v in zip(windows, column.numbers):
+                shown = [r * scale + offset for r in window]
+                inside = between and min(shown) <= v <= max(shown)
+                off.append(0.0 if inside else min(abs(x - v) for x in shown))
             share = sum(d <= margin for d in off) / len(off)
             best = max(best, (share, -sum(off), (scale, offset)), key=lambda x: x[:2])
     if best[2] is None:
@@ -503,11 +510,13 @@ def match_points(samples: Samples, name: str, points: list[tuple[float, str]]) -
         sure = best.quality >= BIT_AGREE and not best.rival and changes >= 3
         note = "" if changes >= 3 else "przełącz jeszcze 2-3 razy"
     else:
+        good = best.quality >= 0.999 and len(points) >= 40
         exact = _exact(best, places, answer_times[best.request], column, moments)
+        if exact is None and good:
+            exact = _exact(best, places, answer_times[best.request], column, moments, between=True)
         best = exact or best
         enough = different >= SURE_VALUES
-        sure = enough and not best.rival and (
-            exact is not None or (best.quality >= 0.999 and len(points) >= 40))
+        sure = enough and not best.rival and (exact is not None or good)
         note = f"tylko {different} różne wartości" if not enough \
             else "" if sure else "skala jeszcze niepewna, zbieraj dalej"
     return Found(asked, best, sure, f"pasuje też {best.rival}" if best.rival else note)

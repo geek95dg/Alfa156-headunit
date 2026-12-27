@@ -445,8 +445,8 @@ class App:
         root = self.root = tk.Tk()
         root.title(TITLE)
         root.attributes("-topmost", True)
-        root.minsize(400, 560)
-        root.geometry("440x700")
+        root.minsize(480, 560)
+        root.geometry("490x720")
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.report_callback_exception = lambda *e: self.say(f"Błąd: {e[1]}", self.RED)
         box = ttk.Frame(root, padding=10)
@@ -458,7 +458,7 @@ class App:
             line.pack(fill="x")
             ttk.Label(line, text=title, width=7, font=("Segoe UI", 10, "bold")).pack(side="left")
             self.status[key] = tk.Label(line, anchor="w", justify="left", font=("Segoe UI", 10),
-                                        wraplength=330)
+                                        wraplength=390)
             self.status[key].pack(side="left", fill="x", expand=True)
 
         self.filter = tk.StringVar()
@@ -471,7 +471,7 @@ class App:
         middle = ttk.Frame(box)
         middle.pack(fill="both", expand=True)
         self.list = ttk.Treeview(middle, columns=("value", "result"), selectmode="browse")
-        for column, text, width in (("#0", "Parametr", 215), ("value", "Wartość", 70),
+        for column, text, width in (("#0", "Parametr", 270), ("value", "Wartość", 70),
                                     ("result", "Wynik", 95)):
             self.list.heading(column, text=text)
             self.list.column(column, width=width, stretch=column == "#0")
@@ -485,14 +485,14 @@ class App:
         self.name = tk.Label(box, anchor="w", font=("Segoe UI", 11, "bold"),
                              text="Wybierz parametr, ten sam co w MES")
         self.name.pack(fill="x", pady=(8, 0))
-        self.detail = tk.Label(box, anchor="nw", justify="left", height=5, wraplength=410,
+        self.detail = tk.Label(box, anchor="nw", justify="left", height=5, wraplength=460,
                                font=("Consolas", 9))
         self.detail.pack(fill="x")
 
         line = ttk.Frame(box)
         line.pack(fill="x", pady=4)
         ttk.Label(line, text="MES pokazuje").pack(side="left")
-        self.entry = ttk.Entry(line, width=12)
+        self.entry = ttk.Entry(line, width=10)
         self.entry.pack(side="left", padx=6)
         self.entry.bind("<Key>", self.typing)
         self.entry.bind("<Return>", self.save)
@@ -505,7 +505,7 @@ class App:
         line.pack(fill="x", pady=(4, 0))
         ttk.Button(line, text="Raport", command=self.report).pack(side="left")
         ttk.Button(line, text="Folder z zapisem", command=self.open_folder).pack(side="left", padx=6)
-        self.message = tk.Label(box, anchor="w", justify="left", wraplength=410,
+        self.message = tk.Label(box, anchor="w", justify="left", wraplength=460,
                                 font=("Segoe UI", 9), fg=self.GREY)
         self.message.pack(fill="x", pady=(4, 0))
         self.fill()

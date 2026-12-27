@@ -10,7 +10,8 @@ auta ani `config/local.yaml`, więc jeśli coś już podłączyłeś, pomiń te 
 i przejdź do „Sprawdzenie”.
 
 **Uzupełnienie 26.12 wieczorem:** doszła temperatura na zewnątrz, §9A.
-**Uzupełnienie 27.12:** kody K-Line z laptopa z Windowsem jednym kablem, §11.5.
+**Uzupełnienie 27.12:** nakładka na MES, która sama zbiera kody K-Line na
+laptopie z Windowsem, i przebieg ze sterownika silnika, §11.5.
 
 ## Spis treści
 
@@ -66,7 +67,7 @@ i przejdź do „Sprawdzenie”.
 | Temperatura na zewnątrz | Nano z czujnikiem, przewód do zderzaka | DS18B20 i Nano: do sprawdzenia | §9A |
 | Moduł GPS z kamerki | połączyć trzy żyły z Twoim CP2102 | są | §10 |
 | K-Line: błędy silnika | wpiąć kabel VIAKEN, test łącza | są | §11 |
-| K-Line: obroty, temperatura | nagrać MES na laptopie z Windowsem | są, ten sam kabel | §11.5 |
+| K-Line: obroty, temperatura, przebieg, tempomat | uruchomić nakładkę obok MES na laptopie | są, ten sam kabel | §11.5 |
 | Wzmacniacz TDA7850 | zasilanie, głośniki, przełączenie trybu | do sprawdzenia | §12 |
 | Ekran 10,1" | podłączyć, raz puścić skrypt | jest | §13 |
 | Modem LTE | modem i karta SIM | **do kupienia** | §14 |
@@ -733,89 +734,106 @@ MES i moduł `obd` nie mogą rozmawiać naraz. Przed użyciem MES wyłącz modu�
 
 ### 11.5 Kody parametrów z laptopa z Windowsem
 
-Kodów obrotów, temperatury i reszty dla Twojego sterownika nie ma w repo. Zna je
-MES, więc nagrywamy jego rozmowę z autem. Kabel jest w laptopie, a Wireshark
-zapisuje wszystko, co przez niego przechodzi. Osobno MES zapisuje swoje wartości
-do CSV. Program porównuje oba pliki i **sam znajduje, który bajt jest którym
-parametrem**.
+Kodów obrotów, temperatury i reszty dla Twojego sterownika nie ma w repo, ale
+zna je MES. **Nakładka K-Line** to małe okienko, które stoi obok MES i samo
+zapisuje trzy rzeczy: rozmowę MES ze sterownikiem (z kabla VIAKEN), wartości
+z ekranu MES i Twoje kliknięcia. Z tego na bieżąco liczy, które zapytanie i który
+bajt to który parametr. Tylko słucha: nic nie wysyła do auta i niczego nie
+zmienia w MES. Wystarcza jeden kabel.
 
-**Czego się spodziewać:**
+**Czego się spodziewać** (z Twojej listy parametrów w MES):
 
-| Parametr | Z komputera silnika? |
+| Parametr | W BCM |
 |---|---|
-| Temperatura płynu, obroty, prędkość, napięcie, doładowanie, dawka | tak, o ile MES je pokazuje |
-| Tempomat | najpewniej tak: na forach MES widzi w EDC15C7 przyciski tempomatu, hamulec i sprzęgło. Stan „włączony” pokazuje dziś tylko ekranik 1,8" (§18) |
-| Przebieg | **raczej nie**, najpewniej trzymają go zegary (niepotwierdzone). W BCM wpisujesz licznik przy tankowaniu, a kilometry między wpisami liczy GPS |
+| Temperatura silnika, obroty, prędkość, napięcie | gotowy wpis z raportu |
+| Ciśnienie doładowania, dawka, pedał, temperatura powietrza | gotowy wpis z raportu |
+| Tempomat, ustawiona prędkość | wpis z raportu; pokazuje je dziś tylko ekranik 1,8" (§18) |
+| Licznik przebiegu | gotowy wpis; BCM bierze **tylko przyrost**, patrz E |
+| Klasy wtryskiwaczy i korekty wtrysku | nakładka je zapisze, jeśli MES coś pokaże; BCM ich nie używa |
+| Zakładka Testy | polecenia trafiają do raportu do wglądu, BCM ich nie wysyła |
 
-#### A. Przygotowanie (raz, w domu)
+#### A. Przygotowanie (raz, w domu, z internetem)
 
-1. Zainstaluj **Wireshark** ze strony wireshark.org. W instalatorze **zaznacz
-   „Install USBPcap”**. Uruchom laptopa ponownie.
-2. Sprawdź, że MES łączy się z autem kablem VIAKEN tak jak zwykle.
-3. Wepnij kabel i otwórz Wireshark. Na liście są `USBPcap1`, `USBPcap2`…
-   Kliknij zębatkę przy każdym i znajdź ten, który ma na liście
-   **USB Serial Converter** albo **USB Serial Port (COM…)**.
-4. W tym samym oknie odznacz „Capture from all devices connected” i **zaznacz
-   tylko kabel**. Inaczej do pliku trafią też inne urządzenia, np. klawisze
-   z klawiatury USB.
+1. Zainstaluj **USBPcap**: ze strony desowin.org/usbpcap albo razem
+   z Wiresharkiem („Install USBPcap” w instalatorze). **Uruchom laptopa
+   ponownie.**
+2. Zainstaluj **Python** 3.11 lub nowszy z python.org (zwykła instalacja,
+   ustawienia domyślne).
+3. Rozpakuj `nakladka-mes.zip` (dostałeś go w wątku) np. do `C:\nakladka-mes`.
+   To samo jest w repo, w folderze `tools`.
+4. Uruchom dwuklikiem `tools\nakladka_mes.bat`. Windows zapyta o uprawnienia
+   administratora (potrzebuje ich USBPcap): **Tak**. Pierwsze uruchomienie
+   pobiera dodatki, około minuty. Ma się otworzyć okienko „Nakładka K-Line”.
+5. Sprawdź, że MES łączy się z autem kablem VIAKEN tak jak zwykle.
 
-#### B. Nagranie (przy aucie)
+#### B. Zbieranie (przy aucie)
 
-Najlepiej na **zimnym silniku**, żeby temperatura miała się jak zmieniać.
+Zacznij na **zimnym silniku**, żeby temperatura miała się jak zmieniać.
 
-1. Zapłon ON, kabel w OBD i w laptopie. MES jeszcze **nie połączony**.
-2. Wireshark: uruchom nagrywanie na wybranym `USBPcap`.
-3. MES: połącz się z komputerem silnika i otwórz parametry (zwykle **F5**).
-   Zaznacz obroty, temperaturę płynu, prędkość, napięcie, doładowanie, dawkę,
-   pedał gazu i tempomat. Lepiej 8–10 naraz niż wszystkie, resztę nagraj
-   osobno.
-4. MES: włącz zapis (zwykle **F10**).
-5. Uruchom silnik i przez **10–15 minut**:
-   - na postoju kilka razy dodaj gazu, powoli i szybko;
-   - naciśnij kilka razy hamulec i sprzęgło;
-   - przejedź się, a na równej drodze kilka razy włącz i wyłącz tempomat.
-     **Laptopa obsługuje pasażer** albo zostaw go nagrywającego.
-6. MES: zatrzymaj zapis (**F10**) i zapisz CSV.
-7. Wireshark: zatrzymaj i zapisz jako `nagranie.pcapng`.
+1. Zapłon ON, kabel w OBD i w laptopie. Uruchom `nakladka_mes.bat`, **potem**
+   połącz MES ze sterownikiem i otwórz **Parametry (F4)**. Okienko postaw obok
+   MES. Okno MES nie może być zminimalizowane.
+2. U góry okienka mają być dwa zielone wiersze:
 
-Parametr, który ani razu się nie zmienił, nie da się dopasować.
+   | Wiersz | Dobrze | Źle |
+   |---|---|---|
+   | Kabel | `słyszę MES` | `czekam…`: MES niepołączony. `brak USBPcap`: krok A1 |
+   | Ekran | `czytam 1 wartości z okna` albo `z obrazu` | `nie widzę parametrów`: patrz C |
 
-**Opisy (opcja, gdy MES nie zapisuje CSV).** Przed krokiem 3 otwórz PowerShell
-i wklej:
+3. W MES zaznacz **jeden** parametr. Kliknięcie w MES zaznacza go też
+   w okienku. Poczekaj, aż w kolumnie **Wynik** pojawi się `✓ pewne`
+   (komputer wyda dźwięk). Odznacz i weź następny.
+4. Parametr musi się w tym czasie zmieniać:
 
-```powershell
-while ($true) { $t = Read-Host 'opis'; "$(Get-Date -Format o) $t" | Add-Content "$HOME\opisy.txt" -Encoding UTF8 }
-```
+   | Parametr | Co robić |
+   |---|---|
+   | Obroty, dawka, doładowanie, pedał | silnik pracuje, kilka razy powoli dodaj gazu na postoju |
+   | Temperatura silnika | zostaw zaznaczoną, aż przejdzie kilkanaście stopni |
+   | Hamulec, sprzęgło, przyciski tempomatu | naciśnij i puść 3–4 razy, po około 3 sekundy |
+   | Napięcie | włącz i wyłącz światła, ogrzewanie szyby |
+   | Prędkość, ustawiona prędkość tempomatu | jazda; **laptopa obsługuje pasażer** |
+   | Licznik przebiegu | nic, wystarczy stała wartość |
 
-Wpisuj, co pokazuje MES, np. `obroty 850`, i Enter. Każdy wiersz dostaje godzinę.
-Koniec: Ctrl+C.
+5. Zamknij okienko. Raport zapisuje się sam.
 
-#### C. Odczytanie kodów
-
-**Najprościej:** wyślij mi `nagranie.pcapng` i CSV w wątku, a oddam gotowy blok.
-
-**Samodzielnie:** skopiuj pliki na M910q, np. do `/tmp`, i uruchom:
-
-```bash
-cd /opt/bcm && .venv/bin/python tools/kline_sniffer.py --usb /tmp/nagranie.pcapng --csv /tmp/mes.csv --log /tmp/kline.txt
-```
-
-Opisy z PowerShella dodajesz przez `--notes /tmp/opisy.txt`. Bez CSV program
-wypisze same zapytania i zakresy bajtów.
+Zaczynaj od: temperatura silnika, licznik przebiegu, obroty, tempomat, ustawiona
+prędkość tempomatu, prędkość, napięcie, ciśnienie doładowania.
 
 | Wynik | Co to znaczy |
 |---|---|
-| `PEWNE` | bajt, skala i przesunięcie znalezione |
-| `SPRAWDŹ` | pasuje słabiej albo pasują dwa miejsca; porównaj z MES |
-| `NIE ZNALEZIONO` | nagraj jeszcze raz z większymi zmianami |
-| `NIE ZMIENIAŁY SIĘ` | j.w., rusz tym parametrem |
-| `nie ma danych z kabla FTDI` | wybrany był inny `USBPcap` |
-| `CSV: …` | nie poznaję układu pliku z MES; wyślij mi oba pliki |
-| ramki są, zestawienia brak | MES używa innego protokołu; wyślij mi nagranie |
+| `✓ pewne` | zapytanie, bajt i skala znalezione |
+| `sprawdź` | coś pasuje, ale za mało zmian; pod listą jest powód |
+| `jest pytanie` | wiadomo, o co MES pyta, nie wiadomo jeszcze, który to bajt |
+| `szukam` | za mało danych albo zaznaczonych jest kilka parametrów naraz |
+
+#### C. Gdy nakładka nie czyta wartości z MES
+
+Najpierw próbuje czytać tekst prosto z okna, potem rozpoznaje go z obrazu.
+Jeśli wiersz **Ekran** dalej jest czerwony:
+
+- powiększ okno MES i sprawdź, że lista parametrów jest widoczna;
+- wpisuj sam: wybierz w okienku ten sam parametr co w MES, wpisz wartość, którą
+  widzisz, Enter. Pięć różnych wartości wystarcza; dla przycisków wpisuj to, co
+  pokazuje MES (np. `ZAŁ`, `WYŁ`), na zmianę co najmniej 4 razy. Wpisuj, gdy
+  wartość stoi w miejscu;
+- pomyłka? **Skasuj** usuwa wartości wybranego parametru.
+
+Kabel jest nagrywany niezależnie od tego.
 
 #### D. Wpisanie do BCM
 
-Wypisany blok `pids:` wklej do `config/local.yaml`, do istniejącego `obd:`:
+Przycisk **Folder z zapisem** otwiera `nakladka-mes` w Twoim katalogu:
+
+| Plik | Co w nim jest |
+|---|---|
+| `mes-….txt` | raport z gotowym blokiem `pids:` |
+| `mes-….jsonl` | całe nagranie |
+| `mes-…-ekran.txt` | co nakładka widziała w oknie MES |
+
+**Coś nie wyszło?** Wyślij mi te trzy pliki w wątku. Raport da się też policzyć
+ponownie na BCM: `cd /opt/bcm && .venv/bin/python tools/mes_overlay.py --raport /tmp/mes-….jsonl`.
+
+Blok `pids:` z raportu wklej do `config/local.yaml`, do istniejącego `obd:`:
 
 ```yaml
 obd:
@@ -823,19 +841,51 @@ obd:
   pids:
     - {topic: obd.rpm,          id: 0x0B, pos: 0, bytes: 2, scale: 0.25}
     - {topic: obd.coolant_temp, id: 0x08, pos: 0, bytes: 1, offset: -40}
+    - {topic: obd.odometer,     id: 0x52, pos: 1, bytes: 3}
     - {topic: vehicle.cruise,   id: 0x21, pos: 3, bit: 4}
 ```
 
-Numery w przykładzie są zmyślone. Potem przełóż kabel do M910q, §11.2 i §11.3.
-Porównaj temperaturę i obroty z zegarami. Pełna lista nazw i jednostek:
-[`KLINE_SNIFFING.md`](KLINE_SNIFFING.md) §5.1.
+Numery w przykładzie są zmyślone. Wiersze z `#` na początku sprawdź i odkomentuj
+sam. MES ma kilka pozycji tempomatu: do `vehicle.cruise` wybierz tę, która mówi,
+że tempomat **teraz trzyma prędkość**, nie sam przycisk.
 
-**Co jest sprawdzone:** odczyt nagrania zgadza się z Wiresharkiem, a dopasowanie
-działa na symulowanym sterowniku. Prawdziwego nagrania i pliku CSV z MES jeszcze
-nie widziałem.
+Potem przełóż kabel do M910q, §11.2 i §11.3. Porównaj temperaturę i obroty
+z zegarami. Pełna lista nazw i jednostek: [`KLINE_SNIFFING.md`](KLINE_SNIFFING.md) §5.1.
 
-Podsłuch na żywo drugim kablem też zostaje:
-[`KLINE_SNIFFING.md`](KLINE_SNIFFING.md) §3.
+#### E. Przebieg ze sterownika
+
+Licznik w sterowniku pokazuje trochę inną liczbę niż zegary, ale rośnie
+poprawnie. Dlatego BCM nie wyświetla tej liczby, tylko dodaje jej **przyrost** do
+stanu, który wpisałeś:
+
+1. Wpis `obd.odometer` w `pids:`, moduł `fuel_log` włączony (jest domyślnie).
+2. Ekran podróży (A3) → **Licznik** → wpisz stan z zegarów.
+3. Po co najmniej 50 km wpisz stan jeszcze raz. BCM policzy z tego poprawkę
+   (np. przez rozmiar kół) i odtąd ją stosuje.
+
+Przyrost ze sterownika zastępuje GPS w spalaniu, w kilometrach od tankowania
+i w szacowanym stanie licznika. Działa też bez sygnału GPS. Gdy kabel jest
+wyjęty, liczy GPS.
+
+#### F. Zapas: nagranie Wiresharkiem
+
+Gdyby nakładka nie ruszyła na Twoim laptopie:
+
+1. Wireshark, na liście `USBPcap1`, `USBPcap2`… Kliknij zębatkę i znajdź ten,
+   który ma **USB Serial Converter** albo **USB Serial Port (COM…)**. Odznacz
+   „Capture from all devices connected” i zaznacz tylko kabel.
+2. Włącz nagrywanie, połącz MES, zaznacz parametry, w MES włącz zapis do CSV
+   (zwykle **F10**), 10–15 minut zmieniaj obroty i resztę.
+3. Zapisz `nagranie.pcapng` i CSV. Wyślij mi oba albo policz na BCM:
+
+```bash
+cd /opt/bcm && .venv/bin/python tools/kline_sniffer.py --usb /tmp/nagranie.pcapng --csv /tmp/mes.csv --log /tmp/kline.txt
+```
+
+**Co jest sprawdzone:** nakładka działa na prawdziwym Windowsie z udawanym MES
+i udawanym kablem: oba sposoby czytania ekranu, kliknięcia, wynik i instalacja
+z pliku .bat. Z Twoim MES, kablem i sterownikiem jeszcze nie. Najmniej pewne jest,
+czy MES oddaje wartości prosto z okna; po to jest czytanie z obrazu i wpisywanie.
 
 ### 11.6 Własny moduł zamiast kabla (opcja)
 

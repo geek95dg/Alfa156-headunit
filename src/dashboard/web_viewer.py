@@ -731,10 +731,10 @@ _GAUGE_ERRORS = ("bad_point", "bad_action", "no_reading", "no_ambient", "not_mon
                  "implausible", "low_ratio", "not_cold")
 _FUEL_STATUSES = ("empty", "need_first_full", "need_second_full", "manual", "no_distance",
                   "intervals_skipped", "ok")
-_FUEL_SOURCES = ("odometer", "gps", "none")
+_FUEL_SOURCES = ("odometer", "ecu", "gps", "none")
 #: Where "od pełna" comes from (fuel_log.KM_SINCE_SOURCES) and the
 #: consumption the estimate uses — fixed codes the screen maps to labels.
-_FUEL_KM_SOURCES = ("odometer", "odometer+gps", "gps", "none")
+_FUEL_KM_SOURCES = ("odometer", "odometer+gps", "odometer+ecu", "gps", "ecu", "none")
 _FUEL_CONS_SOURCES = ("measured", "manual")
 
 
@@ -2869,7 +2869,7 @@ def _render_refuels_html(refuels: Optional[list]) -> str:
             l100_txt = num(l100, "{:.1f}", " l/100 km") + " (pominięte)"
         else:
             l100_txt = num(l100, "{:.1f}", " l/100 km")
-        src = {"odometer": " (licznik)", "gps": " (GPS)"}.get(iv.get("source"), "") if km else ""
+        src = {"odometer": " (licznik)", "ecu": " (sterownik)", "gps": " (GPS)"}.get(iv.get("source"), "") if km else ""
         cells = (_local_time(r.get("ts"), "%Y-%m-%d %H:%M") or "—",
                  num(r.get("litres"), "{:.2f}", " l"),
                  num(r.get("price_per_l"), "{:.2f}", " zł"),
