@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """K-Line / KWP2000 — test łącza, podsłuch i skaner PID.
 
-Cztery tryby:
+Pięć trybów:
 
   --probe     TEST ŁĄCZA, od tego zacznij: sprawdza po kolei port, prawdziwą
               prędkość adaptera, echo na przewodzie K i budzi sterownik
@@ -15,6 +15,11 @@ Cztery tryby:
               (co właśnie pokazuje MES) wpisujesz w tym samym oknie, a na
               końcu dostajesz zestawienie wszystkich parametrów.
 
+  --usb       NAGRANIE z Windowsa: to samo co --passive, ale z pliku, który
+              zrobił Wireshark (USBPcap) na laptopie z MES. Wystarcza jeden
+              kabel. Z --csv (nagranie parametrów z MES) samo znajduje,
+              który bajt jest którym parametrem, i liczy skalę.
+
   --scan      SKANER: odpytuje ECU readDataByLocalIdentifier (0x21) dla
               zakresu ID i pokazuje, które zwracają dane. NIE uruchamiaj
               równocześnie z MES ani z modułem obd w BCM — dwóch masterów
@@ -26,6 +31,7 @@ Cztery tryby:
 Przykłady (z katalogu głównego repo):
     python tools/kline_sniffer.py --probe --port /dev/ttyUSB0
     python tools/kline_sniffer.py --passive --port /dev/ttyUSB1 --log cap.txt
+    python tools/kline_sniffer.py --usb nagranie.pcapng --csv mes.csv --notes opisy.txt
     python tools/kline_sniffer.py --scan --port /dev/ttyUSB0 --from 0x01 --to 0x40
     python tools/kline_sniffer.py --replay 21 0B --port /dev/ttyUSB0
 
@@ -33,8 +39,10 @@ Zależności: pyserial (jest w .venv BCM).
 """
 
 import argparse
+import datetime
 import os
 import queue
+import re
 import sys
 import threading
 import time
@@ -49,6 +57,7 @@ from src.obd.kline import (  # noqa: E402
     header_layout,
 )
 from src.obd.kwp2000 import KWP2000  # noqa: E402
+from src.obd import pid_match, usb_capture  # noqa: E402
 
 
 # --- Dekoder ramek KWP2000 (współdzielony przez tryby) ----------------------
@@ -147,6 +156,10 @@ class PassiveDecoder:
         self._raw = bytearray()
         self._request = None  # ostatnie zapytanie: SID + argumenty
         self.stats = {}       # zapytanie -> [liczba, min bajtów, max bajtów]
+        # Tylko --usb: zapytanie -> [(czas, bajty)], czas ustawia wywołujący.
+        # Podsłuch na żywo trwa godzinami, więc sam niczego nie gromadzi.
+        self.samples = None
+        self.now = 0.0
 
     def feed(self, chunk):
         """Dołóż bajty z portu i zwróć gotowe wiersze."""
@@ -195,6 +208,8 @@ class PassiveDecoder:
         # W odpowiedzi 0x61/0x62 najpierw wraca samo ID, dalej jest wartość.
         skip = {0x21: 2, 0x22: 3}.get(self._request[0], 1)
         value = data[skip:]
+        if self.samples is not None:
+            self.samples.setdefault(self._request, []).append((self.now, value))
         old = self.stats.get(self._request)
         if old is None or len(old[1]) != len(value):
             self.stats[self._request] = [1, value, value]
@@ -264,6 +279,115 @@ def run_passive(args):
         ser.close()
         if logf:
             logf.close()
+    return 0
+
+
+# --- Nagranie USB z Windowsa ------------------------------------------------
+
+GAP_S = 0.2     # tyle ciszy = ramka skończona (jak timeout w --passive)
+
+
+def decode_capture(chunks):
+    """Bajty z nagrania -> (dekoder z próbkami, [(czas, wiersz)])."""
+    decoder = PassiveDecoder()
+    decoder.samples = {}
+    lines = []
+    for when, _, data in chunks:
+        if when - decoder.now > GAP_S:
+            lines += [(decoder.now, line) for line in decoder.idle()]
+        decoder.now = when
+        lines += [(when, line) for line in decoder.feed(data)]
+    return decoder, lines + [(decoder.now, line) for line in decoder.idle()]
+
+
+def read_notes(path):
+    """Opisy z Windowsa: wiersze ``2026-12-27T14:05:10+01:00 tekst``."""
+    notes = []
+    with open(path, encoding="utf-8-sig", errors="replace") as handle:
+        for number, line in enumerate(handle, 1):
+            stamp, _, text = line.strip().partition(" ")
+            if not stamp:
+                continue
+            try:
+                notes.append((datetime.datetime.fromisoformat(stamp).timestamp(),
+                              f"# OPIS: {text.strip()}"))
+            except ValueError:
+                print(f"! {path}, wiersz {number}: brak daty i godziny, pomijam")
+    return notes
+
+
+def match_report(samples, path):
+    """Porównaj nagranie z CSV z MES -> (wiersze raportu, wiersze YAML)."""
+    with open(path, "rb") as handle:
+        times, columns = pid_match.read_csv(handle.read())
+    found, still = pid_match.match(samples, times, columns)
+    lines, yaml = [f"DOPASOWANIE do {len(columns)} kolumn z MES"], []
+    for m in sorted(found, key=lambda m: -m.quality):
+        sure = m.quality >= pid_match.SURE_R and not m.rival
+        where = f"{m.request.hex(' ')} | pos {m.pos}"
+        if m.bit is None:
+            where += f", bytes {m.size}, scale {m.scale:g}, offset {m.offset:g}" \
+                     + (", signed" if m.signed else "")
+        else:
+            where += f", bit {m.bit} (1 = {m.on_text})"
+        lines.append(f"  {'PEWNE   ' if sure else 'SPRAWDŹ '} {m.column} | {where}"
+                     f" | zgodność {m.quality:.3f}"
+                     + (f" | pasuje też {m.rival}" if m.rival else ""))
+        topic = pid_match.topic_for(m.column)
+        if topic and m.bit is None and len(m.request) == 2 and m.request[0] == 0x21:
+            yaml.append(f"    {'' if sure else '# '}- {{topic: {topic}, id: 0x{m.request[1]:02X},"
+                        f" pos: {m.pos}, bytes: {m.size}, scale: {m.scale:g},"
+                        f" offset: {m.offset:g}{', signed: true' if m.signed else ''}}}"
+                        f"  # {m.column}")
+        elif m.bit is not None and len(m.request) == 2 and m.request[0] == 0x21 \
+                and re.search("cruise|tempomat", m.column, re.I):
+            # Zawsze jako komentarz: MES ma kilka stanów tempomatu, a BCM
+            # potrzebuje tego, który mówi „teraz trzyma prędkość”.
+            yaml.append(f"    # - {{topic: vehicle.cruise, id: 0x{m.request[1]:02X}, pos: {m.pos},"
+                        f" bit: {m.bit}}}  # {m.column}, 1 = {m.on_text}")
+    names = {m.column for m in found}
+    missing = [c.name for c in columns if c.name not in names and c.name not in still]
+    if missing:
+        lines.append(f"  NIE ZNALEZIONO: {', '.join(missing)}")
+    if still:
+        lines.append(f"  NIE ZMIENIAŁY SIĘ (nagraj jeszcze raz, ruszając nimi): {', '.join(still)}")
+    return lines, yaml
+
+
+def run_usb(args):
+    try:
+        with open(args.usb, "rb") as handle:
+            cable = usb_capture.find_cable(usb_capture.read_devices(handle.read()))
+        heard = [c for c in cable.chunks if c.incoming]
+        decoder, lines = decode_capture(heard)
+        if not decoder.stats:
+            # Kabel bez echa: zapytania MES są tylko po stronie wysyłania
+            with_sent = decode_capture(cable.chunks)
+            if with_sent[0].stats:
+                decoder, lines = with_sent
+        notes = read_notes(args.notes) if args.notes else []
+        report, yaml = match_report(decoder.samples, args.csv) if args.csv else ([], [])
+    except (OSError, ValueError) as exc:
+        print(f"! {exc}")
+        return 1
+
+    out = [f"# Nagranie: {len(heard)} paczek z kabla, prędkości ustawiane przez MES: "
+           f"{', '.join(map(str, cable.baudrates)) or 'nie widać (kabel otwarty przed nagraniem)'}"]
+    for when, line in sorted(lines + notes, key=lambda x: x[0]):
+        stamp = datetime.datetime.fromtimestamp(when)
+        out.append(f"{stamp:%H:%M:%S}.{stamp.microsecond // 1000:03d}  {line}")
+    end = decoder.summary() + report
+    if yaml:
+        end += ["", "Do config/local.yaml, do istniejącego bloku obd: (sprawdź z MES na ekranie):",
+                "  pids:", *(y[2:] for y in yaml)]
+    if args.log:
+        with open(args.log, "w", encoding="utf-8") as handle:
+            handle.write("\n".join(out + end) + "\n")
+        print(out[0])
+        print(f"# Wszystkie ramki: {args.log}")
+    else:
+        print("\n".join(out))
+    print("\n".join(end))
     return 0
 
 
@@ -450,10 +574,13 @@ def main():
     mode = ap.add_mutually_exclusive_group(required=True)
     mode.add_argument("--probe", action="store_true", help="Test łącza, od tego zacznij")
     mode.add_argument("--passive", action="store_true", help="Tryb podsłuchu")
+    mode.add_argument("--usb", metavar="PLIK", help="Nagranie USB z Wiresharka (Windows)")
     mode.add_argument("--scan", action="store_true", help="Aktywny skan PID")
     mode.add_argument("--replay", nargs="+", metavar="HEX",
                       type=lambda x: bytes([int(x, 16)])[0],
                       help="Jedno zapytanie do odczytu: SID i argumenty (np. 21 0B)")
+    ap.add_argument("--csv", default=None, help="--usb: nagranie parametrów z MES (CSV)")
+    ap.add_argument("--notes", default=None, help="--usb: plik z opisami i godziną")
     ap.add_argument("--from", dest="range_from", type=lambda x: int(x, 0),
                     default=0x01, help="--scan: pierwsze ID")
     ap.add_argument("--to", dest="range_to", type=lambda x: int(x, 0),
@@ -464,6 +591,8 @@ def main():
         return run_probe(args)
     if args.passive:
         return run_passive(args)
+    if args.usb:
+        return run_usb(args)
     if args.ecu is None:
         args.ecu = 0x01
     return run_scan(args) if args.scan else run_replay(args)

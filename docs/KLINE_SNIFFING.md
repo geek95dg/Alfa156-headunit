@@ -99,6 +99,13 @@ poprawne kody dla EDC15C7, Ty je tylko podglądasz „na żywo".
 
 ---
 
+> **Masz jeden kabel i MES na Windowsie?** Nie potrzebujesz drugiego: Wireshark
+> z USBPcap nagrywa ruch kabla na laptopie, a `tools/kline_sniffer.py --usb`
+> czyta to nagranie i z pliku CSV z MES sam dopasowuje bajty do parametrów.
+> Krok po kroku: [`URUCHAMIANIE_MODULOW_2026-12-26.md`](URUCHAMIANIE_MODULOW_2026-12-26.md) §11.5.
+
+---
+
 ## 3. Metoda A — podsłuch magistrali (krok po kroku)
 
 ### 3.1 Sprzęt
@@ -243,6 +250,8 @@ Kilka wielkości w jednej odpowiedzi: kilka wpisów z tym samym `id` i różnym
 | `obd.boost` | **bar** nadciśnienia | Osiągi (A7) |
 | `obd.battery_voltage` | V | Serwis (A5) |
 | `obd.oil_pressure` | bar | Serwis (A5) |
+| `vehicle.cruise` | tak/nie: zamiast `bytes`/`scale` podajesz `bit: 0–7`, opcjonalnie `invert: true` | ekranik 1,8" (ESP32) |
+| `vehicle.cruise_set_speed` | km/h | ekranik 1,8" (ESP32) |
 | `obd.fuel_rate`, `obd.injector_qty`, `obd.turbo_pressure`, `obd.intake_air_temp`, `obd.throttle_position` | l/h, mg/skok, mbar, °C, % | tylko dane, bez kafelka |
 
 Doładowanie: ECU zwykle podaje ciśnienie bezwzględne w mbar. Na `obd.boost`

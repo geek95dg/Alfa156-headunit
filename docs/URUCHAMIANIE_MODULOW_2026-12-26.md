@@ -10,6 +10,7 @@ auta ani `config/local.yaml`, więc jeśli coś już podłączyłeś, pomiń te 
 i przejdź do „Sprawdzenie”.
 
 **Uzupełnienie 26.12 wieczorem:** doszła temperatura na zewnątrz, §9A.
+**Uzupełnienie 27.12:** kody K-Line z laptopa z Windowsem jednym kablem, §11.5.
 
 ## Spis treści
 
@@ -65,7 +66,7 @@ i przejdź do „Sprawdzenie”.
 | Temperatura na zewnątrz | Nano z czujnikiem, przewód do zderzaka | DS18B20 i Nano: do sprawdzenia | §9A |
 | Moduł GPS z kamerki | połączyć trzy żyły z Twoim CP2102 | są | §10 |
 | K-Line: błędy silnika | wpiąć kabel VIAKEN, test łącza | są | §11 |
-| K-Line: obroty, temperatura | znaleźć kody w aucie | drugi kabel z FTDI, **do kupienia** | §11.5 |
+| K-Line: obroty, temperatura | nagrać MES na laptopie z Windowsem | są, ten sam kabel | §11.5 |
 | Wzmacniacz TDA7850 | zasilanie, głośniki, przełączenie trybu | do sprawdzenia | §12 |
 | Ekran 10,1" | podłączyć, raz puścić skrypt | jest | §13 |
 | Modem LTE | modem i karta SIM | **do kupienia** | §14 |
@@ -658,11 +659,9 @@ kodów także obroty, temperaturę z komputera silnika, prędkość i doładowan
 
 > **Nie podłączaj CP2102 do gniazda OBD.** Na pinie 7 jest 12 V.
 
-Drugi adapter jest potrzebny dopiero do szukania kodów obrotów i temperatury
-(§11.5), bo wtedy jeden kabel zajmuje MES. Kup taki sam albo „KKL 409.1” ze
-słowami „FTDI” lub „FT232RL” w opisie (ok. 40–90 zł). Najtańsze mają CH340.
-Potem jeden kabel może zostać w aucie na stałe, a drugi przy laptopie. Własny
-moduł do zabudowy: §11.6.
+**Jeden kabel wystarczy do wszystkiego.** Najpierw zbierasz nim kody na laptopie
+z Windowsem i MES (§11.5), potem zostaje na stałe w BCM (§11.2–§11.3).
+Kolejność jest dowolna: błędy silnika BCM odczyta też bez kodów.
 
 **Kod poprawiony 26.12.** Poprzednia wersja nie mogła połączyć się z prawdziwym
 sterownikiem: brała własne echo za odpowiedź silnika. **Nowa nie była jeszcze
@@ -732,56 +731,111 @@ Kasuj błędy dopiero, gdy je spiszesz.
 MES i moduł `obd` nie mogą rozmawiać naraz. Przed użyciem MES wyłącz moduł
 `obd` i zrestartuj BCM albo wypnij jego kabel z OBD.
 
-### 11.5 Obroty, temperatura, doładowanie
+### 11.5 Kody parametrów z laptopa z Windowsem
 
-Kodów tych wartości dla Twojego sterownika nie ma w repo. Dopóki ich nie
-wpiszesz, BCM ich nie pokazuje. Znajdziesz je tak:
+Kodów obrotów, temperatury i reszty dla Twojego sterownika nie ma w repo. Zna je
+MES, więc nagrywamy jego rozmowę z autem. Kabel jest w laptopie, a Wireshark
+zapisuje wszystko, co przez niego przechodzi. Osobno MES zapisuje swoje wartości
+do CSV. Program porównuje oba pliki i **sam znajduje, który bajt jest którym
+parametrem**.
 
-1. Potrzebujesz MES na laptopie z jednym kablem i **drugiego** kabla K-Line
-   (FTDI) w M910q. Oba wpinasz równolegle rozgałęźnikiem OBD.
-   CP2102 tu nie pomoże: słuchałby ze złą prędkością.
-2. Moduł `obd` w BCM wyłączony. Podsłuch na M910q:
+**Czego się spodziewać:**
 
-   ```bash
-   cd /opt/bcm && sudo .venv/bin/python tools/kline_sniffer.py --passive --port /dev/ttyUSB_kline --log /tmp/kline.txt
-   ```
+| Parametr | Z komputera silnika? |
+|---|---|
+| Temperatura płynu, obroty, prędkość, napięcie, doładowanie, dawka | tak, o ile MES je pokazuje |
+| Tempomat | najpewniej tak: na forach MES widzi w EDC15C7 przyciski tempomatu, hamulec i sprzęgło. Stan „włączony” pokazuje dziś tylko ekranik 1,8" (§18) |
+| Przebieg | **raczej nie**, najpewniej trzymają go zegary (niepotwierdzone). W BCM wpisujesz licznik przy tankowaniu, a kilometry między wpisami liczy GPS |
 
-3. W MES włącz podgląd **jednego** parametru na 10–15 s. W oknie podsłuchu wpisz,
-   co pokazuje MES, np. `obroty 850`, i naciśnij Enter. Opis trafia do logu obok
-   ramek. Zmień stan silnika (dodaj gazu), wpisz drugą wartość. Potem następny
-   parametr.
-4. **Ctrl+C** kończy i wypisuje zestawienie: każde zapytanie, bajty najmniejsze
-   i największe oraz które się zmieniały. `21 0b` oznacza `id: 0x0B`.
-   - `scale` = różnica wartości z MES ÷ różnica surowych;
-   - `offset` = wartość − surowa × `scale`;
-   - kilka parametrów z jednym zapytaniem to normalne: różni je `pos`.
+#### A. Przygotowanie (raz, w domu)
 
-   Nie chcesz liczyć? Wyślij mi `/tmp/kline.txt` z opisami, a wypełnię tabelę.
+1. Zainstaluj **Wireshark** ze strony wireshark.org. W instalatorze **zaznacz
+   „Install USBPcap”**. Uruchom laptopa ponownie.
+2. Sprawdź, że MES łączy się z autem kablem VIAKEN tak jak zwykle.
+3. Wepnij kabel i otwórz Wireshark. Na liście są `USBPcap1`, `USBPcap2`…
+   Kliknij zębatkę przy każdym i znajdź ten, który ma na liście
+   **USB Serial Converter** albo **USB Serial Port (COM…)**.
+4. W tym samym oknie odznacz „Capture from all devices connected” i **zaznacz
+   tylko kabel**. Inaczej do pliku trafią też inne urządzenia, np. klawisze
+   z klawiatury USB.
 
-   Sniffer łapie tylko to, o co MES **zapyta**, więc przejdź przez wszystkie
-   parametry na jego liście. Wiersze `SUROWE` przy starcie są normalne. Same
-   `SUROWE` i zero zestawienia = MES mówi do sterownika innym protokołem; wtedy
-   też wyślij mi log.
-5. Wpisz do `config/local.yaml`, do istniejącego bloku `obd:`:
+#### B. Nagranie (przy aucie)
 
-   ```yaml
-   obd:
-     use_real_hardware: true
-     pids:
-       - {topic: obd.rpm,          id: 0x0B, pos: 0, bytes: 2, scale: 0.25}
-       - {topic: obd.coolant_temp, id: 0x08, pos: 0, bytes: 1, offset: -40}
-   ```
+Najlepiej na **zimnym silniku**, żeby temperatura miała się jak zmieniać.
 
-   Numery `id` w przykładzie są zmyślone. `pos` = numer bajtu z zestawienia, liczony od 0.
+1. Zapłon ON, kabel w OBD i w laptopie. MES jeszcze **nie połączony**.
+2. Wireshark: uruchom nagrywanie na wybranym `USBPcap`.
+3. MES: połącz się z komputerem silnika i otwórz parametry (zwykle **F5**).
+   Zaznacz obroty, temperaturę płynu, prędkość, napięcie, doładowanie, dawkę,
+   pedał gazu i tempomat. Lepiej 8–10 naraz niż wszystkie, resztę nagraj
+   osobno.
+4. MES: włącz zapis (zwykle **F10**).
+5. Uruchom silnik i przez **10–15 minut**:
+   - na postoju kilka razy dodaj gazu, powoli i szybko;
+   - naciśnij kilka razy hamulec i sprzęgło;
+   - przejedź się, a na równej drodze kilka razy włącz i wyłącz tempomat.
+     **Laptopa obsługuje pasażer** albo zostaw go nagrywającego.
+6. MES: zatrzymaj zapis (**F10**) i zapisz CSV.
+7. Wireshark: zatrzymaj i zapisz jako `nagranie.pcapng`.
 
-Bez MES zostaje skan, który tylko czyta, ale nie mówi, co jest czym:
+Parametr, który ani razu się nie zmienił, nie da się dopasować.
 
-```bash
-cd /opt/bcm && sudo .venv/bin/python tools/kline_sniffer.py --scan --port /dev/ttyUSB_kline --from 0x01 --to 0x40
+**Opisy (opcja, gdy MES nie zapisuje CSV).** Przed krokiem 3 otwórz PowerShell
+i wklej:
+
+```powershell
+while ($true) { $t = Read-Host 'opis'; "$(Get-Date -Format o) $t" | Add-Content "$HOME\opisy.txt" -Encoding UTF8 }
 ```
 
-Adres inny niż 1 albo fast init z testu: dopisz `--ecu 0x10` lub `--fast`.
-Pełna lista nazw i jednostek: [`KLINE_SNIFFING.md`](KLINE_SNIFFING.md) §5.1.
+Wpisuj, co pokazuje MES, np. `obroty 850`, i Enter. Każdy wiersz dostaje godzinę.
+Koniec: Ctrl+C.
+
+#### C. Odczytanie kodów
+
+**Najprościej:** wyślij mi `nagranie.pcapng` i CSV w wątku, a oddam gotowy blok.
+
+**Samodzielnie:** skopiuj pliki na M910q, np. do `/tmp`, i uruchom:
+
+```bash
+cd /opt/bcm && .venv/bin/python tools/kline_sniffer.py --usb /tmp/nagranie.pcapng --csv /tmp/mes.csv --log /tmp/kline.txt
+```
+
+Opisy z PowerShella dodajesz przez `--notes /tmp/opisy.txt`. Bez CSV program
+wypisze same zapytania i zakresy bajtów.
+
+| Wynik | Co to znaczy |
+|---|---|
+| `PEWNE` | bajt, skala i przesunięcie znalezione |
+| `SPRAWDŹ` | pasuje słabiej albo pasują dwa miejsca; porównaj z MES |
+| `NIE ZNALEZIONO` | nagraj jeszcze raz z większymi zmianami |
+| `NIE ZMIENIAŁY SIĘ` | j.w., rusz tym parametrem |
+| `nie ma danych z kabla FTDI` | wybrany był inny `USBPcap` |
+| `CSV: …` | nie poznaję układu pliku z MES; wyślij mi oba pliki |
+| ramki są, zestawienia brak | MES używa innego protokołu; wyślij mi nagranie |
+
+#### D. Wpisanie do BCM
+
+Wypisany blok `pids:` wklej do `config/local.yaml`, do istniejącego `obd:`:
+
+```yaml
+obd:
+  use_real_hardware: true
+  pids:
+    - {topic: obd.rpm,          id: 0x0B, pos: 0, bytes: 2, scale: 0.25}
+    - {topic: obd.coolant_temp, id: 0x08, pos: 0, bytes: 1, offset: -40}
+    - {topic: vehicle.cruise,   id: 0x21, pos: 3, bit: 4}
+```
+
+Numery w przykładzie są zmyślone. Potem przełóż kabel do M910q, §11.2 i §11.3.
+Porównaj temperaturę i obroty z zegarami. Pełna lista nazw i jednostek:
+[`KLINE_SNIFFING.md`](KLINE_SNIFFING.md) §5.1.
+
+**Co jest sprawdzone:** odczyt nagrania zgadza się z Wiresharkiem, a dopasowanie
+działa na symulowanym sterowniku. Prawdziwego nagrania i pliku CSV z MES jeszcze
+nie widziałem.
+
+Podsłuch na żywo drugim kablem też zostaje:
+[`KLINE_SNIFFING.md`](KLINE_SNIFFING.md) §3.
 
 ### 11.6 Własny moduł zamiast kabla (opcja)
 
