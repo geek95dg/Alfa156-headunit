@@ -658,6 +658,11 @@ Co czytać w wyniku:
 
 ### 6.3 Wpis `audio.mic_phone`
 
+Domyślnie (`config/bcm_config.yaml`) jest `alsa_input.usb-`: wejście karty
+USB, w którym siedzi mikrofon JVC. Poniższy wpis jest potrzebny tylko przy
+innym mikrofonie. Uwaga: `mic_phone: ''` w `config/local.yaml` oznacza „brak
+mikrofonu” i asystent dostaje ciszę.
+
 Nazwa węzła mikrofonu (`node.name`) z grafu PipeWire użytkownika kiosku
 (`abner` — domyślny użytkownik z `setup-x86.sh`; jeśli inny, podmień):
 

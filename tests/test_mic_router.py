@@ -9,6 +9,7 @@ thread is started (``tick()`` is driven directly), and sleeps are no-ops.
 import json
 import logging
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -947,3 +948,17 @@ def test_enum_item_exact_then_prefix_and_unknown_value():
     assert router._enum_item("2", "PCM Capture Source", "mic") == "Mic-In/Mic Array"
     assert router._enum_item("2", "PCM Capture Source", "What U Hear") is None
     assert router._enum_item("2", "Input Source", "Mic") is None
+
+
+def test_shipped_config_records_from_the_sound_card_not_silence():
+    """The car's mic sits in the SB Omni's jack. With an empty mic_phone the
+    router (alive since PR #185) gave the assistant bcm_null_mic: silence."""
+    import yaml
+    path = Path(__file__).resolve().parent.parent / "config" / "bcm_config.yaml"
+    audio = yaml.safe_load(path.read_text(encoding="utf-8"))["audio"]
+    assert audio["mic_router"] is True
+    pw = _sb_pw()
+    router, _ = make_router(pw, controller=FakeController(SB_SINK), mic_phone=audio["mic_phone"])
+    assert router.tick() is True
+    assert router.state["state"] == "ok"
+    assert router.state["source"].startswith("alsa_input.usb-")

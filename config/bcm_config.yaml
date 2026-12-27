@@ -773,7 +773,9 @@ audio:
   # "alsa_input.usb-" pasuje też do wejścia karty USB). '' = brak mikrofonu:
   # domyślnym źródłem jest cisza (bcm_null_mic), a nie monitor wyjścia
   # (asystent słyszałby muzykę z auta) ani pływające wejście (szum).
-  mic_phone: ''
+  # W aucie: mikrofon JVC w gnieździe karty Sound Blaster (USB), więc bierzemy
+  # wejście USB; osobny mikrofon USB, jeśli jest, wygrywa z wejściem karty.
+  mic_phone: alsa_input.usb-
   # Redukcja echa (webrtc w osobnym procesie, jak EQ): false | auto | true.
   # auto = tylko gdy jest libspa-aec-webrtc.so. Każdy błąd => surowy mikrofon.
   mic_echo_cancel: false
