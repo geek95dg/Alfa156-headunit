@@ -808,10 +808,14 @@ prędkość tempomatu, prędkość, napięcie, ciśnienie doładowania.
 
 #### C. Gdy nakładka nie czyta wartości z MES
 
-Najpierw próbuje czytać tekst prosto z okna, potem rozpoznaje go z obrazu.
-Jeśli wiersz **Ekran** dalej jest czerwony:
+Sama sprawdza wszystkie okna MES i trzy sposoby: tekst z okna, obraz okna, obraz
+z ekranu. Jeśli wiersz **Ekran** dalej jest czerwony:
 
-- powiększ okno MES i sprawdź, że lista parametrów jest widoczna;
+- **Wskaż listę**: kliknij ten przycisk, ekran się przyciemni. Przeciągnij myszką
+  od lewego górnego do prawego dolnego rogu tabeli, razem z kolumną wartości.
+  Potem nie zasłaniaj tego miejsca i nie przesuwaj okna MES. Esc anuluje,
+  **Szukaj sam** wraca do szukania;
+- powiększ okno MES tak, żeby było widać nazwy i wartości;
 - wpisuj sam: wybierz w okienku ten sam parametr co w MES, wpisz wartość, którą
   widzisz, Enter. Pięć różnych wartości wystarcza; dla przycisków wpisuj to, co
   pokazuje MES (np. `ZAŁ`, `WYŁ`), na zmianę co najmniej 4 razy. Wpisuj, gdy
@@ -828,9 +832,9 @@ Przycisk **Folder z zapisem** otwiera `nakladka-mes` w Twoim katalogu:
 |---|---|
 | `mes-….txt` | raport z gotowym blokiem `pids:` |
 | `mes-….jsonl` | całe nagranie |
-| `mes-…-ekran.txt` | co nakładka widziała w oknie MES |
+| `mes-…-ekran.txt` i `.png` | co nakładka widziała na ekranie |
 
-**Coś nie wyszło?** Wyślij mi te trzy pliki w wątku. Raport da się też policzyć
+**Coś nie wyszło?** Wyślij mi te pliki w wątku. Raport da się też policzyć
 ponownie na BCM: `cd /opt/bcm && .venv/bin/python tools/mes_overlay.py --raport /tmp/mes-….jsonl`.
 
 Blok `pids:` z raportu wklej do `config/local.yaml`, do istniejącego `obd:`:

@@ -91,7 +91,7 @@ def main(mode):
     if mode != "grid" and len(sys.argv) > 2:
         from PIL import Image
         Image.open(png).load()
-        png.replace("seen-" + sys.argv[2])
+        Path("seen-" + sys.argv[2]).write_bytes(png.read_bytes())
     text = (folder / "mes.jsonl").read_text("utf-8")
     source = {"grid": "okno", "paint": "obraz", "area": "obszar"}[mode]
     assert f'"skad": "{source}"' in text, "wartości z innego źródła"
