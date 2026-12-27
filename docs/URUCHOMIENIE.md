@@ -289,7 +289,6 @@ Domyślnie x86 używa **symulatora ECU** (`obd.use_real_hardware: false`)
 ```yaml
 obd:
   use_real_hardware: true
-  fast_init: false
 serial:
   kline:
     port_x86: /dev/ttyUSB_kline    # kabel KKL + config/udev/99-bcm-kline.rules
