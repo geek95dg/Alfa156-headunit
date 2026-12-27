@@ -664,9 +664,9 @@ kodów także obroty, temperaturę z komputera silnika, prędkość i doładowan
 z Windowsem i MES (§11.5), potem zostaje na stałe w BCM (§11.2–§11.3).
 Kolejność jest dowolna: błędy silnika BCM odczyta też bez kodów.
 
-**Połączenia BCM z prawdziwym sterownikiem jeszcze nie sprawdziliśmy**, tylko na
-symulowanym. Adres (`0x10`) i sposób budzenia (fast init) są z nagrania MES
-w Twoim aucie.
+**Sprawdzone w aucie 27.12:** test i skaner z §11.2 dostają odpowiedzi od
+prawdziwego sterownika. Adres (`0x10`) i sposób budzenia (fast init) są
+z nagrania MES.
 
 ### 11.2 Test łącza
 
