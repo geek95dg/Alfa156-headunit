@@ -128,14 +128,19 @@ DEFAULT_ACTIVE_PIDS = [0x01, 0x02, 0x03, 0x04, 0x06]
 
 # Topics that obd.pids may feed: everything the simulator provides plus what
 # the dashboard reads only from a real ECU (both in bar).
-LIVE_TOPICS = {pid.event_topic for pid in PIDS} | {"obd.boost", "obd.oil_pressure"}
+# Cruise control: the topics the instrument display (src/dashboard/esp32_link.py)
+# listens to. SWITCH_TOPICS are on/off and read one bit.
+SWITCH_TOPICS = {"vehicle.cruise"}
+LIVE_TOPICS = {pid.event_topic for pid in PIDS} | SWITCH_TOPICS \
+    | {"obd.boost", "obd.odometer", "obd.oil_pressure", "vehicle.cruise_set_speed"}
 
 
 def _live_pid(entry: Any) -> PID:
     """Build a PID from one obd.pids entry; ValueError says what is wrong."""
     if not isinstance(entry, dict):
         raise ValueError("wpis nie jest mapą {topic: ..., id: ...}")
-    unknown = set(entry) - {"topic", "id", "pos", "bytes", "scale", "offset", "signed"}
+    unknown = set(entry) - {"topic", "id", "pos", "bytes", "scale", "offset", "signed", "bit",
+                            "invert"}
     if unknown:
         raise ValueError(f"nieznane pola: {sorted(map(str, unknown))}")
     topic = entry.get("topic")
@@ -157,6 +162,17 @@ def _live_pid(entry: Any) -> PID:
 
     local_id = integer("id", None, 0x00, 0xFF)
     pos = integer("pos", 0, 0, 252)
+    if (topic in SWITCH_TOPICS) != ("bit" in entry):
+        raise ValueError(f"pole bit: wymagane dla {sorted(SWITCH_TOPICS)}, nigdzie indziej")
+    if topic in SWITCH_TOPICS:
+        bit, invert = integer("bit", None, 0, 7), entry.get("invert") is True
+
+        def switch(data: bytes) -> bool:
+            if len(data) <= pos:
+                raise ValueError(f"odpowiedź ma {len(data)} B, potrzeba {pos + 1}")
+            return bool(data[pos] >> bit & 1) != invert
+
+        return PID(local_id, topic, topic, switch, "")
     size = integer("bytes", 1, 1, 4)
     scale, offset = number("scale", 1.0), number("offset", 0.0)
     signed = entry.get("signed") is True
@@ -176,6 +192,8 @@ def load_live_pids(entries: Any) -> list[PID]:
     Each entry: ``{topic: obd.rpm, id: 0x0B, pos: 0, bytes: 2, scale: 0.25,
     offset: 0, signed: false}``; value = raw * scale + offset, where raw is
     ``bytes`` bytes (big-endian) from position ``pos`` of the answer.
+    An on/off topic takes ``bit: 0..7`` (and ``invert: true``) instead:
+    ``{topic: vehicle.cruise, id: 0x21, pos: 3, bit: 4}``.
     """
     if entries is None:
         return []
@@ -382,3 +400,8 @@ class EDC15C7Reader:
                     silences += 1
                 index = (index + 1) % len(ids)
             time.sleep(self._poll_interval)
+
+        # No link: nobody knows the switch any more, so do not leave it lit
+        for topic in SWITCH_TOPICS:
+            if self.values.pop(topic, False):
+                self.bus.publish(topic, False)

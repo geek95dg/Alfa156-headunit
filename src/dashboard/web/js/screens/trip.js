@@ -111,11 +111,14 @@ App.registerScreen("a3", (() => {
         if (fl.km_since_stale === true) km = _tr("fuel_src_unknown", "?");
         else if (fl.km_since_source === "odometer") km = _tr("fuel_src_odometer", "licznik");
         else if (fl.km_since_source === "odometer+gps") km = _tr("fuel_src_odo_gps", "licznik+GPS");
+        else if (fl.km_since_source === "odometer+ecu") km = _tr("fuel_src_odo_ecu", "licznik+sterownik");
+        else if (fl.km_since_source === "ecu") km = _tr("fuel_src_ecu", "sterownik");
         else if (fl.km_since_source === "gps") km = _tr("fuel_src_gps", "GPS");
         // "licznik z 08.12 14:02" (i18n fuel_as_of) for odometer sources;
         // the range tile shows the bare source label.
         const kmBase = km;
-        if ((fl.km_since_source === "odometer" || fl.km_since_source === "odometer+gps")
+        if ((fl.km_since_source === "odometer" || fl.km_since_source === "odometer+gps"
+                || fl.km_since_source === "odometer+ecu")
                 && fl.km_since_stale !== true && typeof fl.km_since_as_of === "number") {
             km = _tr("fuel_as_of", "{src} z {date}").replace("{src}", kmBase)
                 .replace("{date}", _shortDate(fl.km_since_as_of));
@@ -196,7 +199,8 @@ App.registerScreen("a3", (() => {
             let ivText = "";
             if (iv && typeof iv.l100 === "number") {
                 const src = iv.source === "odometer" ? _tr("fuel_src_odometer", "licznik")
-                    : (iv.source === "gps" ? _tr("fuel_src_gps", "GPS") : "");
+                    : (iv.source === "ecu" ? _tr("fuel_src_ecu", "sterownik")
+                        : (iv.source === "gps" ? _tr("fuel_src_gps", "GPS") : ""));
                 ivText = `${_fmt(iv.l100, 1)} l/100 · ${_fmt(iv.km, 0)} km${src ? " (" + src + ")" : ""}`
                     + (typeof iv.cost === "number" ? ` · ${_fmt(iv.cost, 2)} zł` : "")
                     + (iv.usable ? "" : ` · ${_tr("fuel_skipped", "pominięte")}`);

@@ -1,0 +1,48 @@
+# The MES overlay (tools/mes_overlay.py) is the only part that runs on Windows.
+name: Windows overlay
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/windows-overlay.yml"
+      - "src/obd/frames.py"
+      - "src/obd/mes_*.py"
+      - "src/obd/pid_match.py"
+      - "src/obd/usb_capture.py"
+      - "tests/windows/**"
+      - "tools/mes_overlay*"
+      - "tools/nakladka_mes.bat"
+
+permissions:
+  contents: read
+
+jobs:
+  windows-overlay:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -q -r tools/mes_overlay_requirements.txt pillow
+      - name: Values straight from the window
+        run: python tests/windows/run_overlay.py grid grid.png
+      - name: Values recognised from the picture
+        if: always()
+        run: python tests/windows/run_overlay.py paint paint.png
+      - name: The .bat installs and opens the window
+        if: always()
+        shell: pwsh
+        run: |
+          $p = Start-Process cmd -ArgumentList '/c', 'tools\nakladka_mes.bat' -PassThru
+          $end = (Get-Date).AddMinutes(5)
+          while (-not (Get-Process python* | Where-Object MainWindowTitle -like 'Nak*K-Line') -and (Get-Date) -lt $end) { Start-Sleep 2 }
+          $ok = Get-Process python* | Where-Object MainWindowTitle -like 'Nak*K-Line'
+          taskkill /T /F /PID $p.Id
+          if (-not $ok) { Write-Output '::error::nakladka_mes.bat nie otworzyl okienka'; exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: overlay
+          path: "*.png"

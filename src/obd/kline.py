@@ -16,6 +16,7 @@ import time
 from typing import Optional
 
 from src.core.logger import get_logger
+from src.obd.frames import header_layout
 
 log = get_logger("obd.kline")
 
@@ -63,14 +64,6 @@ def check_baudrate(ser, wanted: int) -> Optional[int]:
             "CP2102/CP2103 cannot do K-Line speed, use an FT232 (KKL cable) "
             "or a CP2102N")
     return actual
-
-
-def header_layout(fmt: int) -> tuple[bool, int]:
-    """Split a KWP2000 format byte into (has address bytes, data length).
-
-    Data length 0 means that a separate length byte ends the header.
-    """
-    return bool(fmt & 0x80), fmt & 0x3F
 
 
 def _wait_until(deadline: float) -> None:

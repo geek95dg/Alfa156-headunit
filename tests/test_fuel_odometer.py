@@ -392,6 +392,80 @@ class TestManualConsumption:
         assert s["km_since_full"] == 100.0 and s["fuel_left_est_l"] == 60.0
 
 
+def _ecu(kms, start=T0, every=60.0):
+    return [(start + i * every, float(km)) for i, km in enumerate(kms)]
+
+
+class TestEcuOdometer:
+    """The engine ECU's odometer: other numbers than the dash, same growth."""
+
+    def test_growth_since_the_dash_reading_without_gps(self):
+        rows = [_row(1, T0, 50, odo=234_000)]
+        s = fl.compute_stats(rows, _gps_dead, ecu_points=_ecu(range(228_500, 228_581)),
+                             manual_l100=7.0, now=T0 + DAY)
+        assert s["km_since_full"] == 80.0 and s["km_since_source"] == "ecu"
+        assert s["odometer_now_est"] == 234_080     # never the ECU's own number
+
+    def test_dash_readings_correct_the_ecu(self):
+        # 5 % more on the dash than in the ECU
+        rows = [_row(1, T0, 50, odo=100_000)]
+        points = _ecu(range(90_000, 90_201))
+        odo = [_reading(1, points[100][0], 100_105)]
+        s = fl.compute_stats(rows, _gps_dead, ecu_points=points, odo_readings=odo, now=T0 + DAY)
+        assert s["ecu_factor"] == 1.05
+        assert s["odometer_now_est"] == 100_210
+        assert s["km_since_full"] == 210.0 and s["km_since_source"] == "odometer+ecu"
+
+    def test_interval_between_fills(self):
+        rows = [_row(1, T0, 50), _row(2, T0 + 400 * 60, 28)]
+        s = fl.compute_stats(rows, _gps_dead, ecu_points=_ecu(range(1000, 1401)),
+                             now=T0 + 400 * 60)
+        assert s["recent"][0]["interval"]["source"] == "ecu"
+        assert s["avg_l100_last"] == 7.0
+
+    def test_cable_taken_out_gps_goes_on(self):
+        points = _ecu(range(1000, 1061))            # 1 km a minute for an hour
+        s = fl.compute_stats([_row(1, T0, 50)], _gps_speed(60, T0 + 3 * H), ecu_points=points,
+                             now=T0 + 3 * H)
+        assert s["km_since_full"] == 180.0
+
+    def test_fill_after_the_cable_was_taken_out_uses_gps_only(self):
+        points = _ecu(range(1000, 1061))
+        now = T0 + 5 * H
+        s = fl.compute_stats([_row(1, T0 + 3 * H, 50)], _gps_speed(60, now), ecu_points=points,
+                             now=now)
+        assert s["km_since_full"] == 120.0 and s["km_since_source"] == "gps"
+        s = fl.compute_stats([_row(1, T0 + 3 * H, 50)], _gps_dead, ecu_points=points,
+                             now=T0 + 4 * DAY)
+        assert s["km_since_stale"] is True          # neither knows: "?", not a full tank
+
+    def test_km_driven_with_the_cable_out_come_back_with_it(self):
+        points = _ecu(range(1000, 1061)) + [(T0 + 9 * H, 1300.0)]
+        s = fl.compute_stats([_row(1, T0, 50)], _gps_dead, ecu_points=points, now=T0 + 9 * H)
+        assert s["km_since_full"] == 300.0
+
+    def test_replaced_ecu_with_a_lower_number(self):
+        points = _ecu([200_000, 200_010, 50_000, 50_020])
+        s = fl.compute_stats([_row(1, T0, 50)], _gps_dead, ecu_points=points, now=T0 + H)
+        assert s["km_since_full"] == 30.0
+
+    def test_stored_once_per_kilometre_and_survives_a_restart(self, env):
+        assert env.log.add({"litres": 50, "odometer_km": 10_000})["ok"]
+        env.log.start()
+        for km in (5000.0, 5000.0, 5000.4, 5001.0, 5002.0, float("nan"), -1, True, "x", 9e9):
+            env.wall.advance(30)
+            env.bus.publish("obd.odometer", km)
+        deadline = time.time() + 5
+        while time.time() < deadline and env.log.stats()["km_since_full"] != 2.0:
+            time.sleep(0.02)
+        env.log.stop()
+        again = fl.FuelLog(env.bus, env.cfg, wall_clock=env.wall)
+        try:
+            assert [km for _, km in again._ecu_rows()] == [5000.0, 5001.0, 5002.0]
+        finally:
+            again.stop()
+
+
 # ── the module ───────────────────────────────────────────────────────────
 
 @pytest.fixture

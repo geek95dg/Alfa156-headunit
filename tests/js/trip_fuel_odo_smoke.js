@@ -128,6 +128,7 @@ const BASE = {
     // Measured + blend label; plain GPS.
     assert.strictEqual(F.sources({ consumption_source: "measured", consumption_blend: true }).cons, "mierzone + ręczne");
     assert.strictEqual(F.sources({ km_since_source: "gps" }).km, "GPS");
+    assert.strictEqual(F.sources({ km_since_source: "ecu" }).km, "sterownik");
     assert.strictEqual(F.sources({ km_since_source: "<img>" }).km, "");
     // Read-only DB: no odometer entry.
     assert.ok(/data-fuel-action="odometer" disabled/.test(F.panelHtml(Object.assign({}, BASE, { read_only: true }), "modern")));
