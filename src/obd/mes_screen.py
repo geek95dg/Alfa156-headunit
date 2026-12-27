@@ -167,6 +167,7 @@ def clean_value(text: str, unit: str = "") -> str:
             text = text[:-len(known)].strip()
             break
     if unit:                # a number is expected: take only a clean one
+        text = re.sub(r"^([-+]?0)(\d{2,})(?=\D|$)", r"\1,\2", text)      # "0386": a lost comma
         # "1 234", a gap before the comma and a misread unit ("85 oC") are fine
         number = re.fullmatch(r"([-+]?\d(?: ?\d)*(?: ?[.,] ?\d+)?)(?:(?: |°)\D*)?", text)
         return number.group(1).replace(" ", "") if number else ""
@@ -190,10 +191,10 @@ def _lines(pieces: Iterable[Piece]) -> list[list[Piece]]:
     return [sorted(line, key=lambda p: p.left) for line in lines]
 
 
-def _split(line: list[Piece]) -> tuple[Optional[int], str]:
-    """Name (index) and the text to its right. Recognised text comes in
+def _split(line: list[Piece]) -> tuple[Optional[int], float, list[Piece]]:
+    """Name (index), its left edge and what stands to its right. Recognised text comes in
     words, so the name is the start of the line that fits a name best."""
-    best: tuple[float, Optional[int], str] = (0.0, None, "")
+    best: tuple[float, Optional[int], float, list[Piece]] = (0.0, None, 0.0, [])
     for first in range(min(3, len(line))):
         if first and not _CHECKBOX.fullmatch(line[first - 1].text.strip()):
             break                       # only a checkbox may stand before the name
@@ -211,13 +212,42 @@ def _split(line: list[Piece]) -> tuple[Optional[int], str]:
             if score > best[0]:
                 # A tooltip repeats the name on top of it: skip what overlaps
                 edge = line[last - 1].right - 0.5 * (line[last - 1].bottom - line[last - 1].top)
-                best = (score, index, " ".join(p.text for p in line[last:] if p.left >= edge))
-    return best[1], best[2]
+                best = (score, index, line[first].left, [p for p in line[last:] if p.left >= edge])
+    return best[1:]
+
+
+def _column(edges: list[float], width: float) -> float:
+    """Where most of the texts begin; the leftmost place when undecided."""
+    return min(edges, key=lambda e: (-sum(abs(e - other) <= width for other in edges), e),
+               default=0.0)
+
+
+def _cell(pieces: list[Piece]) -> list[Piece]:
+    """The words up to the first wide gap: one cell of the table."""
+    cell = pieces[:1]
+    for piece in pieces[1:]:
+        if piece.left - cell[-1].right > 2.5 * (piece.bottom - piece.top):
+            break
+        cell.append(piece)
+    return cell
 
 
 def read_rows(pieces: Iterable[Piece]) -> list[Row]:
-    """The visible rows of the parameter table, from top to bottom."""
-    found = [(index, rest) for index, rest in map(_split, _lines(pieces)) if index is not None]
+    """The visible rows of the parameter table, from top to bottom.
+
+    Only two columns count: where most names begin and where most values do.
+    The help text beside the table and other windows on the screen stay out.
+    """
+    lines = [(index, left, _cell(rest)) for index, left, rest in map(_split, _lines(pieces))
+             if index is not None]
+    heights = sorted(p.bottom - p.top for _, _, cell in lines for p in cell)
+    height = heights[len(heights) // 2] if heights else 20.0
+    names = _column([left for _, left, _ in lines], 3 * height)
+    lines = [line for line in lines if abs(line[1] - names) <= 3 * height]
+    values = _column([cell[0].left for _, _, cell in lines if cell], 6 * height)
+    found = [(index, " ".join(p.text for p in cell)
+              if cell and abs(cell[0].left - values) <= 6 * height else "")
+             for index, _, cell in lines]
     rows = []
     for at, (index, rest) in enumerate(found):
         if index == _CRUISE:

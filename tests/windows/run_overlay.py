@@ -53,9 +53,12 @@ def main(mode):
     program.write_text(f'@"{sys.executable}" "{HERE / "fake_usbpcap.py"}" %*\n')
     mes = subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
                             str(HERE / "fake_mes.ps1"), "-Mode", mode])
+    (HERE / "slept.tmp").unlink(missing_ok=True)
+    mes_overlay.Cable.RESTART_S = 5
     recorder = mes_session.Recorder(folder / "mes.jsonl")
     app = mes_overlay.App(recorder, mes_overlay.Cable(recorder, str(program)), folder)
     app.root.geometry("+700+0")
+    assert app.hidden, "nakładka widziałaby samą siebie"
     mes_overlay.KNOWN.clear()           # the stand-in reuses names already found
     app.fill()
     app.root.update()

@@ -61,6 +61,7 @@ from src.obd.frames import (  # noqa: E402
     decode_capture,
     parse_frame,
 )
+from src.obd.edc15c7 import load_live_pids  # noqa: E402
 from src.obd.kwp2000 import KWP2000  # noqa: E402
 from src.obd import pid_match, usb_capture  # noqa: E402
 
@@ -259,6 +260,16 @@ def connect(args):
 PROBE_ADDRESSES = (0x01, 0x10, 0x11, 0x12, 0x33)
 
 
+def configured_pids():
+    """obd.pids z konfiguracji BCM (razem z local.yaml)."""
+    from src.core.config import BCMConfig
+    try:
+        return load_live_pids(BCMConfig().get("obd.pids"))
+    except Exception as exc:        # test łącza ma działać także bez konfiguracji
+        print(f"  (nie czytam konfiguracji: {exc})")
+        return []
+
+
 def run_probe(args):
     print(f"# TEST ŁĄCZA K-Line na {args.port}. Zapłon ON, silnik zgaszony,")
     print("# MES zamknięty, moduł obd w BCM wyłączony.\n")
@@ -281,7 +292,9 @@ def run_probe(args):
     addresses = [args.ecu] if args.ecu is not None else PROBE_ADDRESSES
     kwp = None
     fast = False
-    for address, fast in [(a, f) for f in (False, True) for a in addresses]:
+    # Tak budzi go MES w tym aucie; reszta na wypadek innego sterownika
+    tries = [(a, f) for f in (False, True) for a in addresses]
+    for address, fast in sorted(tries, key=lambda t: t != (0x10, True)):
         kwp, note = wake_ecu(kl, address, fast)
         print(f"  {'fast init ' if fast else '5-baud init'} 0x{address:02X}: {note}")
         if kwp:
@@ -303,6 +316,14 @@ def run_probe(args):
         print(f"# Identyfikacja: {ident.hex(' ')}  |{text}|")
     print("# Kody błędów: " + ("brak odpowiedzi" if codes is None else
                               ", ".join(f"0x{c:04X}" for c, _ in codes) or "brak"))
+    print("# Wartości z obd.pids (porównaj z zegarami):")
+    for pid in configured_pids():
+        raw = kwp.read_local_id(pid.local_id)
+        try:
+            shown = "brak odpowiedzi" if raw is None else f"{pid.decode(raw):g}  ({raw.hex(' ')})"
+        except ValueError as exc:
+            shown = str(exc)
+        print(f"  {pid.event_topic:26} {shown}")
     kwp.stop_session()
     kl.close()
     print("\n# Łącze działa. Wpisz do config/local.yaml:")

@@ -4,6 +4,7 @@ import math
 import struct
 import sys
 import time
+from pathlib import Path
 
 
 def packet(payload, endpoint, transfer=3):
@@ -26,7 +27,11 @@ if "--extcap-interfaces" in sys.argv:
 assert sys.argv[1:] == ["-d", r"\\.\USBPcap1", "-A", "-o", "-"], sys.argv
 out = sys.stdout.buffer
 out.write(struct.pack("<IHHiIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 249))
-while True:
+# The first run goes deaf, as USBPcap does after the laptop slept
+slept = Path(sys.argv[0]).with_name("slept.tmp")
+end = time.time() + (1e9 if slept.exists() else 3)
+slept.touch()
+while time.time() < end:
     for local_id in (0x0B, 0x08):
         t = time.time()
         rpm = round((850 + 1500 * (1 + math.sin(t / 3)) / 2) * 4)
@@ -37,3 +42,4 @@ while True:
                   + packet(b"\x01\x60" + ask + frame(0xF1, 0x01, 0x61, local_id, *data), 0x81))
         out.flush()
         time.sleep(0.12)
+time.sleep(60)

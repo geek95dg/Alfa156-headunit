@@ -443,6 +443,28 @@ def _exact(m: Match, places: list[_Place], answer_times: list[float],
     return m._replace(scale=float(f"{best[2][0]:.4g}"), offset=best[2][1])
 
 
+def _wider(m: Match, places: list[_Place], answer_times: list[float],
+           column: Column, moments: list[float], good: bool) -> Optional[Match]:
+    """The whole number when only its low byte moved during the recording.
+
+    0D 1E .. 0D 8E fits as one byte with an odd offset, and is wrong as soon as
+    the high byte moves. The longer number counts when it is exact.
+    """
+    for start in range(m.pos):
+        size = m.pos + m.size - start
+        place = next((p for p in places if p[:4] == (m.request, start, size, False)), None)
+        if place is None:
+            continue
+        raw = [place.values[i] for i in _held(answer_times, moments)]
+        offset = sum(column.numbers) / len(raw) - m.scale * sum(raw) / len(raw)
+        wide = m._replace(pos=start, size=size, signed=False, offset=offset)
+        for between in (False, True)[:1 + good]:
+            exact = _exact(wide, places, answer_times, column, moments, between)
+            if exact is not None:
+                return exact
+    return None
+
+
 def match_points(samples: Samples, name: str, points: list[tuple[float, str]]) -> Found:
     """Find one parameter from the values MES showed: ``(time, text)``.
 
@@ -516,6 +538,8 @@ def match_points(samples: Samples, name: str, points: list[tuple[float, str]]) -
         exact = _exact(best, places, answer_times[best.request], column, moments)
         if exact is None and good:
             exact = _exact(best, places, answer_times[best.request], column, moments, between=True)
+        if exact is None:
+            exact = _wider(best, places, answer_times[best.request], column, moments, good)
         best = exact or best
         enough = different >= SURE_VALUES
         sure = enough and not best.rival and (exact is not None or good)

@@ -325,11 +325,13 @@ obd:
     - {topic: obd.coolant_temp,    id: 0x42, bytes: 2, scale: 0.1, offset: -273.1}
     - {topic: obd.intake_air_temp, id: 0x41, bytes: 2, scale: 0.1, offset: -273.1}
     - {topic: obd.odometer,        id: 0x03, bytes: 3, scale: 0.1}
-    # Skala z jednego odczytu, porównaj z zegarami / miernikiem:
     - {topic: obd.speed,           id: 0x44, bytes: 2, scale: 0.01}
-    - {topic: obd.battery_voltage, id: 0x43, bytes: 2, scale: 0.0236}
-    # Główny włącznik tempomatu (nie „teraz trzyma prędkość”, tego jeszcze nie znamy):
-    # - {topic: vehicle.cruise,    id: 0x45, pos: 1, bit: 5}
+    - {topic: obd.battery_voltage, id: 0x43, bytes: 2, scale: 0.0235}
+    # Sterownik podaje ciśnienie bezwzględne w mbar; tu nadciśnienie w bar
+    - {topic: obd.boost,           id: 0x3E, bytes: 2, scale: 0.001, offset: -1.0}
+    # Tempomat trzyma prędkość (nie sam włącznik) i prędkość ustawiona
+    - {topic: vehicle.cruise,           id: 0x46, pos: 1, bit: 1}
+    - {topic: vehicle.cruise_set_speed, id: 0x5C, bytes: 2, scale: 0.01}
 hardware:
   gps:
     enabled: true

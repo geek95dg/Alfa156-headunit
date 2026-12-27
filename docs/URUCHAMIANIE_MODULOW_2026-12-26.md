@@ -664,10 +664,9 @@ kodów także obroty, temperaturę z komputera silnika, prędkość i doładowan
 z Windowsem i MES (§11.5), potem zostaje na stałe w BCM (§11.2–§11.3).
 Kolejność jest dowolna: błędy silnika BCM odczyta też bez kodów.
 
-**Kod poprawiony 26.12.** Poprzednia wersja nie mogła połączyć się z prawdziwym
-sterownikiem: brała własne echo za odpowiedź silnika. **Nowa nie była jeszcze
-sprawdzona na aucie**, tylko na symulowanym sterowniku. Nie mam też
-potwierdzonego adresu EDC15C7 w 156, więc test próbuje kilku.
+**Połączenia BCM z prawdziwym sterownikiem jeszcze nie sprawdziliśmy**, tylko na
+symulowanym. Adres (`0x10`) i sposób budzenia (fast init) są z nagrania MES
+w Twoim aucie.
 
 ### 11.2 Test łącza
 
@@ -695,6 +694,9 @@ potwierdzonego adresu EDC15C7 w 156, więc test próbuje kilku.
 | `[2/3] Echo … BRAK` | kabel bez 12 V albo zła masa: piny 16, 4, 5 |
 | echo OK, wszędzie „cisza” | zapłon, pin 7, albo inny adres: podsłuch z §11.5 |
 | „odpowiedział”, a na końcu blok `obd:` | działa, idź dalej |
+
+   Na końcu test wypisuje też wartości z `obd.pids`: obroty, temperaturę,
+   przebieg i resztę. Porównaj je z zegarami.
 
 4. Zgaś i zapal silnik normalnie, żeby upewnić się, że podłączony adapter
    w niczym nie przeszkadza. Coś nie tak? Wypnij go i nie włączaj modułu.
@@ -751,11 +753,15 @@ zmienia w MES. Wystarcza jeden kabel.
 | Temperatura powietrza | `21 41` | 2 bajty x 0,1 − 273,1 |
 | Licznik przebiegu | `21 03` | 3 bajty x 0,1 |
 | Przyciski tempomatu | `21 45` | drugi bajt: bit 5 włącznik, 2 „+”, 3 „−”, 4 RES |
-| Prędkość | `21 44` | 2 bajty x 0,01; skala z jednego odczytu, porównaj |
-| Napięcie | `21 43` | 2 bajty x 0,0236; skala z jednego odczytu, porównaj |
+| Prędkość | `21 44` | 2 bajty x 0,01 |
+| Napięcie | `21 43` | 2 bajty x 0,0235 |
+| Doładowanie | `21 3E` | 2 bajty, mbar bezwzględne; BCM pokazuje nadciśnienie w bar |
+| Tempomat trzyma prędkość | `21 46` | drugi bajt, bit 1 |
+| Ustawiona prędkość tempomatu | `21 5C` | 2 bajty x 0,01 |
 
-**Najbardziej brakuje:** stanu „tempomat trzyma prędkość” i ustawionej prędkości
-(oba tylko w jeździe z włączonym tempomatem), ciśnienia doładowania i oleju.
+Pozostałe znalezione (paliwo, wtrysk, przepływ powietrza, pedał gazu) są
+w `src/obd/mes_known.py`. **Ciśnienia oleju** ten sterownik nie podaje w barach,
+MES ma tylko stan kontrolki.
 
 **Czego się spodziewać** (z Twojej listy parametrów w MES):
 

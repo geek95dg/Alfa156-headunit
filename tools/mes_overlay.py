@@ -55,6 +55,8 @@ class Cable:
     """Czyta wszystkie koncentratory USB naraz, więc nie trzeba wybierać,
     w którym gnieździe jest kabel. Zostają z tego tylko dane kabla FTDI."""
 
+    RESTART_S = 20              # tyle ciszy = uruchom podsłuch od nowa
+
     def __init__(self, recorder, program):
         self.recorder = recorder
         self.program = program
@@ -62,6 +64,8 @@ class Cable:
         self.last = 0.0
         self.error = ""
         self._processes = []
+        self._running = False
+        self._started_at = 0.0
 
     @staticmethod
     def find_program():
@@ -75,6 +79,23 @@ class Cable:
         if not self.program:
             self.error = "brak USBPcap (zainstaluj i uruchom komputer ponownie)"
             return
+        self._running = True
+        self._listen()
+        threading.Thread(target=self._watch, daemon=True).start()
+
+    def _watch(self):
+        """Po uśpieniu laptopa albo przepięciu kabla USBPcap milczy, choć MES
+        już czyta: podsłuch uruchomiony od nowa słyszy znowu."""
+        while self._running:
+            time.sleep(1)
+            if self._running and time.time() - max(self.last, self._started_at) > self.RESTART_S:
+                old, self._processes = self._processes, []
+                for process in old:
+                    process.terminate()
+                self._listen()
+
+    def _listen(self):
+        self._started_at = time.time()
         try:
             listed = subprocess.run([self.program, "--extcap-interfaces"], capture_output=True,
                                     timeout=20, creationflags=NO_WINDOW, check=False).stdout
@@ -126,6 +147,7 @@ class Cable:
         return False, "czekam: wepnij kabel i połącz MES ze sterownikiem"
 
     def stop(self):
+        self._running = False
         for process in self._processes:
             process.terminate()
 
@@ -159,6 +181,8 @@ def _api():
              [handle, ctypes.POINTER(ctypes.c_uint32)]),
             (user.WindowFromPoint, handle, [_Point]),
             (user.IsWindow, number, [handle]),
+            (user.GetAncestor, handle, [handle, ctypes.c_uint]),
+            (user.SetWindowDisplayAffinity, number, [handle, ctypes.c_uint32]),
             (user.IsWindowVisible, number, [handle]),
             (user.IsIconic, number, [handle]),
             (user.GetWindowTextW, number, [handle, ctypes.c_wchar_p, number]),
@@ -260,6 +284,11 @@ class Desktop:
 
         self.user.EnumWindows(look, None)
         return [(handle, about) for _, _, handle, about in sorted(found)]
+
+    def hide_from_pictures(self, handle):
+        """Okno zostaje na ekranie, ale nie ma go na obrazach ekranu: nakładka
+        leżąca na MES nie czyta wtedy samej siebie. Wymaga Windows 10 2004."""
+        return bool(self.user.SetWindowDisplayAffinity(self.user.GetAncestor(handle, 2), 0x11))
 
     def clicked(self):
         """(x, y, proces okna pod kursorem) po kliknięciu, inaczej None."""
@@ -631,6 +660,8 @@ class App:
                                 font=("Segoe UI", 9), fg=self.GREY)
         self.message.pack(fill="x", pady=(4, 0))
         self.fill()
+        root.update_idletasks()
+        self.hidden = Desktop().hide_from_pictures(root.winfo_id())
 
     # Lista
     def selected(self):
