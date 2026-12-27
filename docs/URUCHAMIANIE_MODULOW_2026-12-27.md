@@ -1,17 +1,17 @@
-# Uruchamianie modułów krok po kroku (stan na 26 grudnia 2026)
+# Uruchamianie modułów krok po kroku (stan na 27 grudnia 2026)
 
 Co w projekcie już działa, co czeka na Twoją elektronikę albo montaż, a co na
 kod ode mnie. Pod tabelą jest osobna instrukcja do każdego modułu: części,
 przewody, wgranie, ustawienia, sprawdzenie i co zrobić, gdy nie działa.
 
-**Skąd ten stan:** z kodu na gałęzi `main` z 26.12.2026, z konfiguracji auta
+**Skąd ten stan:** z kodu na gałęzi `main` z 27.12.2026, z konfiguracji auta
 (`config/bcm_config.yaml`) i z listy `TODO_2026-12-09.md`. Nie widzę Twojego
 auta ani `config/local.yaml`, więc jeśli coś już podłączyłeś, pomiń te kroki
 i przejdź do „Sprawdzenie”.
 
-**Uzupełnienie 26.12 wieczorem:** doszła temperatura na zewnątrz, §9A.
-**Uzupełnienie 27.12:** nakładka na MES, która sama zbiera kody K-Line na
-laptopie z Windowsem, i przebieg ze sterownika silnika, §11.5.
+**Nowe 27.12:** K-Line działa w aucie. BCM czyta silnik na żywo i odczytuje
+błędy (§11). Po aktualizacji dochodzą spalanie i dystans ze sterownika oraz
+kasowanie błędów: co jeszcze sprawdzić, jest w §11.3.
 
 ## Spis treści
 
@@ -53,7 +53,8 @@ laptopie z Windowsem, i przebieg ze sterownika silnika, §11.5.
 | Pogoda, ostrzeżenia, korki, trasy, głos | `weather`, `weather_alerts`, `traffic_alerts`, `route_planner`, `voice_announce` (potrzebują kluczy, §15) |
 | Pozycja, trasy, komputer podróży, tankowania, ostatni postój | `location`, `tracking`, `trip_gps`, `fuel_log`, `last_park` |
 | Telefon w aucie: internet, GPS, czujniki, agent | `car_phone`, `car_phone_hotspot`, `phone_sensors`, `car_phone_agent` |
-| Stoper 0–100 z GPS | `performance` |
+| Stoper 0–100, z prędkości ze sterownika, a bez niego z GPS | `performance` |
+| **Silnik na żywo przez K-Line** (sprawdzone w aucie 27.12): temperatura, napięcie, odczyt błędów | `obd`, włączony u Ciebie w Ustawieniach, §11 |
 
 ### Kod gotowy, czeka na Ciebie
 
@@ -63,11 +64,11 @@ laptopie z Windowsem, i przebieg ze sterownika silnika, §11.5.
 | Przycisk w manetce: następny ekran | znaleźć przewód, podłączyć | są | §6 |
 | Panel z pokrętłem | podłączyć kostkę, skalibrować | są | §7 |
 | Jasność przyciskami OSD | zmierzyć, przylutować do płytki ekranu, policzyć kroki | są | §8 |
-| Paliwo i temperatura | dzielniki, trzy przewody za wskaźnikami, kalibracja | są | §9 |
+| Poziom paliwa ze wskaźnika | dzielniki, trzy przewody za wskaźnikami, kalibracja | są | §9 |
 | Temperatura na zewnątrz | Nano z czujnikiem, przewód do zderzaka | DS18B20 i Nano: do sprawdzenia | §9A |
 | Moduł GPS z kamerki | połączyć trzy żyły z Twoim CP2102 | są | §10 |
-| K-Line: błędy silnika | wpiąć kabel VIAKEN, test łącza | są | §11 |
-| K-Line: obroty, temperatura, przebieg, tempomat | uruchomić nakładkę obok MES na laptopie | są, ten sam kabel | §11.5 |
+| K-Line: spalanie, dystans, kasowanie błędów | zaktualizować BCM (§3.1), sprawdzić w aucie | są | §11.3 |
+| K-Line: tempomat na ekraniku | ekranik 1,8" | **do kupienia** | §18 |
 | Wzmacniacz TDA7850 | zasilanie, głośniki, przełączenie trybu | do sprawdzenia | §12 |
 | Ekran 10,1" | podłączyć, raz puścić skrypt | jest | §13 |
 | Modem LTE | modem i karta SIM | **do kupienia** | §14 |
@@ -90,12 +91,14 @@ Bufor zasilania, otwieranie po BLE z bagażnikiem, grzanie i wentylacja foteli (
 
 ## 2. Kolejność, którą polecam
 
-1. **§11.1–§11.3**: K-Line kablem VIAKEN. Bez lutowania.
+1. **§3.1 i §11.3**: aktualizacja BCM i sprawdzenie nowych danych z K-Line.
+   Samo połączenie już działa.
 2. **§4 i §5**: firmware i czujnik światła. Cztery przewody, efekt od razu.
 3. **§6**: manetka.
 4. **§7 i §8**: panel i jasność OSD, najlepiej razem z ekranem 10,1" (§13),
    gdy obudowa i tak jest otwarta.
-5. **§9**: wskaźniki. Najwięcej lutowania, a kalibracja trwa kilka dni.
+5. **§9**: wskaźnik paliwa. Najwięcej lutowania, a kalibracja trwa kilka dni.
+   Temperaturę silnika masz już z K-Line.
 6. **§9A**: temperatura na zewnątrz.
 7. **§10**: GPS na CP2102.
 8. Reszta, gdy będą części.
@@ -427,6 +430,11 @@ Te cztery klucze są w `display.auto_brightness` (`config/local.yaml`, §3.2).
 
 **Co da:** poziom paliwa, zasięg i temperatura płynu na ekranie. Wskaźniki na
 konsoli zostają i działają dalej, bo tylko podglądamy napięcie.
+
+**Temperaturę masz już ze sterownika** (§11) i to ona ma pierwszeństwo na
+ekranach. Z tego punktu potrzebujesz więc głównie paliwa. Temperatura ze
+wskaźnika jest zapasem na czas, gdy kabel K-Line jest wypięty.
+
 **Części:** 3 × 100 kΩ, 3 × 33 kΩ, 3 × Zener 5V1, 3 × 100 nF.
 
 1. **Znajdź przewody** w kostce za wskaźnikami, zapłon ON:
@@ -648,8 +656,11 @@ Jeśli jest tam wiersz z `10c4`, usuń go. Więcej: [`GPS_MODUL.md`](GPS_MODUL.m
 
 ## 11. K-Line: komputer silnika
 
-**Co da:** najpierw odczyt i kasowanie błędów na ekranie Serwis. Po znalezieniu
-kodów także obroty, temperaturę z komputera silnika, prędkość i doładowanie.
+**Stan: działa w aucie od 27.12.** Potwierdzone na Twoim sterowniku: temperatura
+silnika, napięcie i odczyt błędów. Obroty, prędkość, doładowanie, przebieg
+i tempomat używają kodów z Twoich nagrań MES. Spalanie i kasowanie błędów czekają
+na sprawdzenie w aucie (§11.3). §11.2 i §11.5 przydadzą się przy ponownej
+instalacji i do szukania kolejnych parametrów.
 
 ### 11.1 Co masz i co z tym zrobić
 
@@ -660,13 +671,16 @@ kodów także obroty, temperaturę z komputera silnika, prędkość i doładowan
 
 > **Nie podłączaj CP2102 do gniazda OBD.** Na pinie 7 jest 12 V.
 
-**Jeden kabel wystarczy do wszystkiego.** Najpierw zbierasz nim kody na laptopie
-z Windowsem i MES (§11.5), potem zostaje na stałe w BCM (§11.2–§11.3).
-Kolejność jest dowolna: błędy silnika BCM odczyta też bez kodów.
+**Jeden kabel wystarczy do wszystkiego:** na stałe siedzi w BCM, a do MES
+przekładasz go na chwilę do laptopa (§11.4).
 
-**Sprawdzone w aucie 27.12:** test i skaner z §11.2 dostają odpowiedzi od
-prawdziwego sterownika. Adres (`0x10`) i sposób budzenia (fast init) są
-z nagrania MES.
+**Przedłużka USB** może być. Cały kabel, razem z przewodem interfejsu, ma mieć
+poniżej 5 m, najlepiej weź ekranowaną 1–2 m. Przedłużaj stronę USB, nie stronę
+OBD. BCM często pisze w logu „sterownik zamilkł” przy włączonym zapłonie? Wypnij
+przedłużkę i porównaj.
+
+Adres sterownika (`0x10`) i sposób budzenia (fast init) są z nagrania MES
+i potwierdzone w aucie.
 
 ### 11.2 Test łącza
 
@@ -745,6 +759,14 @@ z nagrania MES.
 
 Kasuj błędy dopiero, gdy je spiszesz.
 
+**Do sprawdzenia w aucie po aktualizacji z 27.12:**
+
+- [ ] obroty i prędkość na Osiągach zgadzają się z zegarami;
+- [ ] A3 na postoju, silnik ciepły: „Teraz” ok. 0,7 l/h;
+- [ ] A3 w czasie jazdy: „Teraz” w l/100 km, dystans rośnie, także bez GPS;
+- [ ] Serwis: „Skasuj błędy” przy zgaszonym silniku i włączonym zapłonie;
+- [ ] A3 → **Licznik**: wpisany stan z zegarów, drugi raz po co najmniej 50 km.
+
 ### 11.4 Kiedy MES, a kiedy BCM
 
 MES i moduł `obd` nie mogą rozmawiać naraz. Przed użyciem MES wyłącz moduł
@@ -752,8 +774,8 @@ MES i moduł `obd` nie mogą rozmawiać naraz. Przed użyciem MES wyłącz modu�
 
 ### 11.5 Kody parametrów z laptopa z Windowsem
 
-Kodów obrotów, temperatury i reszty dla Twojego sterownika nie ma w repo, ale
-zna je MES. **Nakładka K-Line** to małe okienko, które stoi obok MES i samo
+Najważniejsze kody są już w BCM (tabela niżej), więc ten punkt jest potrzebny
+tylko do kolejnych parametrów. **Nakładka K-Line** to małe okienko, które stoi obok MES i samo
 zapisuje trzy rzeczy: rozmowę MES ze sterownikiem (z kabla VIAKEN), wartości
 z ekranu MES i Twoje kliknięcia. Z tego na bieżąco liczy, które zapytanie i który
 bajt to który parametr. Tylko słucha: nic nie wysyła do auta i niczego nie
@@ -774,7 +796,6 @@ zmienia w MES. Wystarcza jeden kabel.
 | Doładowanie | `21 3E` | 2 bajty, mbar bezwzględne; BCM pokazuje nadciśnienie w bar |
 | Tempomat trzyma prędkość | `21 46` | drugi bajt, bit 1 |
 | Ustawiona prędkość tempomatu | `21 5C` | 2 bajty x 0,01 |
-
 | Paliwo na wtrysk | `21 61` | 2 bajty x 0,01 mg |
 | Pedał hamulca, sprzęgło, włączona klima | `21 45` | bity: hamulec (pierwszy bajt, bit 0), sprzęgło (drugi, bit 0), klima (drugi, bit 1) |
 
@@ -786,10 +807,10 @@ MES ma tylko stan kontrolki.
 
 | Parametr | W BCM |
 |---|---|
-| Temperatura silnika, obroty, prędkość, napięcie | gotowy wpis z raportu |
-| Ciśnienie doładowania, dawka, pedał, temperatura powietrza | gotowy wpis z raportu |
-| Tempomat, ustawiona prędkość | wpis z raportu; pokazuje je dziś tylko ekranik 1,8" (§18) |
-| Licznik przebiegu | gotowy wpis; BCM bierze **tylko przyrost**, patrz E |
+| Temperatura silnika i powietrza, obroty, prędkość, napięcie, doładowanie, dawka paliwa | już w BCM |
+| Pedał gazu | kod znany, BCM go nie czyta |
+| Tempomat, ustawiona prędkość | już w BCM; pokazuje je dziś tylko ekranik 1,8" (§18) |
+| Licznik przebiegu | już w BCM; bierze **tylko przyrost**, patrz E |
 | Klasy wtryskiwaczy i korekty wtrysku | nakładka je zapisze, jeśli MES coś pokaże; BCM ich nie używa |
 | Zakładka Testy | polecenia trafiają do raportu do wglądu, BCM ich nie wysyła |
 

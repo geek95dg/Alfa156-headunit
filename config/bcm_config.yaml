@@ -182,7 +182,7 @@ modules:
                            # w local.yaml auta
   performance: true        # stoper 0–100 km/h z prędkości GPS (doładowanie
                            # tylko z OBD) — było true w local.yaml auta
-  obd: false               # brak adaptera K-Line (FT232 + L9637D)
+  obd: false               # włącz w Ustawieniach, gdy kabel K-Line jest w OBD
   parking: false           # brak HC-SR04
   environment: false       # temperatura z DS18B20 na Nano #2 (niepodłączony)
   camera: false            # brak grabera i kamer

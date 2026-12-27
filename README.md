@@ -22,9 +22,9 @@ BCM v8.5 — custom head unit for Alfa Romeo 156 1.9 JTD 8V, built on a
 
 ## Auto testowe — instrukcja dla właściciela (PL)
 
-- **[`docs/URUCHAMIANIE_MODULOW_2026-12-26.md`](docs/URUCHAMIANIE_MODULOW_2026-12-26.md)** —
+- **[`docs/URUCHAMIANIE_MODULOW_2026-12-27.md`](docs/URUCHAMIANIE_MODULOW_2026-12-27.md)** —
   **zacznij tutaj**: co już działa, co czeka na elektronikę lub montaż,
-  i instrukcja krok po kroku do każdego modułu (stan na 26.12.2026).
+  i instrukcja krok po kroku do każdego modułu (stan na 27.12.2026).
 - **[`docs/WDROZENIE_TESTOWE_TELEFON.md`](docs/WDROZENIE_TESTOWE_TELEFON.md)** —
   krok po kroku: co się zmieniło w #126–#129, „już wdrożyłem — co teraz”
   (migracja ustawień, sekrety, `bcm-harden.sh`, `apply-fixes.sh`, autoapp),
