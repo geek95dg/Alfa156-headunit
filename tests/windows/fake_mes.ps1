@@ -1,7 +1,8 @@
 # A stand-in for MES: a window with two parameters that follow the clock the
 # same way as fake_usbpcap.py. "grid" is a .NET table that Windows UI
-# Automation can read; "paint" only draws the text, so it has to be recognised.
-param([ValidateSet('grid', 'paint')][string]$Mode)
+# Automation can read; "paint" only draws the text, so it has to be recognised;
+# "area" also has small letters and a title that does not say MES.
+param([ValidateSet('grid', 'paint', 'area')][string]$Mode)
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing @'
 public class SmoothPanel : System.Windows.Forms.Panel {
@@ -9,11 +10,12 @@ public class SmoothPanel : System.Windows.Forms.Panel {
 }
 '@
 $form = New-Object System.Windows.Forms.Form
-$form.Text = 'Multiecuscan (test)'
+$form.Text = if ($Mode -eq 'area') { 'Inny program' } else { 'Multiecuscan (test)' }
 $form.StartPosition = 'Manual'
 $form.Location = New-Object System.Drawing.Point 0, 0
 $form.Size = New-Object System.Drawing.Size 560, 300
-$font = New-Object System.Drawing.Font 'Arial', 15, ([System.Drawing.FontStyle]::Bold)
+$size = if ($Mode -eq 'area') { 9 } else { 15 }
+$font = New-Object System.Drawing.Font 'Arial', $size, ([System.Drawing.FontStyle]::Bold)
 $script:rows = @(@('Obroty silnika', ''), @('Temperatura silnika', ''), @('Dawka paliwa', 'mg/w'))
 
 function Update-Rows {
@@ -48,6 +50,15 @@ if ($Mode -eq 'grid') {
 }
 $view.Dock = 'Fill'
 $form.Controls.Add($view)
+# A second, bigger window with MES in its title and no parameters
+if ($Mode -ne 'area') {
+    $other = New-Object System.Windows.Forms.Form
+    $other.Text = 'Multiecuscan - pomoc'
+    $other.StartPosition = 'Manual'
+    $other.Location = New-Object System.Drawing.Point 0, 310
+    $other.Size = New-Object System.Drawing.Size 660, 400
+    $other.Show()
+}
 $timer = New-Object System.Windows.Forms.Timer
 $timer.Interval = 250
 $timer.Add_Tick({

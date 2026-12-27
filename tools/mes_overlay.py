@@ -4,7 +4,8 @@
 Okienko zostaje na wierzchu obok Multiecuscana i zapisuje naraz:
   * rozmowę MES ze sterownikiem (kabel VIAKEN, przez USBPcap),
   * wartości, które MES pokazuje na ekranie: prosto z okna, a gdy MES ich nie
-    udostępnia, rozpoznając tekst z obrazu okna; w ostateczności wpisujesz je,
+    udostępnia, rozpoznając tekst z obrazu; przycisk „Wskaż listę” pokazuje
+    jej miejsce na ekranie, a w ostateczności wartości można wpisać,
   * kliknięcia w oknie MES.
 Z tego od razu liczy, które zapytanie i bajt to który parametr. Tylko słucha:
 niczego nie wysyła do sterownika i niczego nie zmienia w MES.
@@ -24,10 +25,12 @@ import ctypes
 import os
 import queue
 import re
+import struct
 import subprocess
 import sys
 import threading
 import time
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -38,7 +41,9 @@ from src.obd.mes_screen import NAMES, UNITS, Piece, find_name, read_rows  # noqa
 from src.obd.usb_capture import CaptureError, LiveCapture  # noqa: E402
 
 MES_WINDOW = re.compile(r"multi\s*ecu\s*scan", re.I)
-MES_PROGRAM = re.compile(r"multiecuscan|\\mes[^\\]*\.exe$", re.I)
+MES_PROGRAM = re.compile(r"multiecuscan[^\\]*\.exe$|\\mes\.exe$", re.I)
+# Okna, które mogą mieć „Multiecuscan” w tytule, a nim nie są
+NOT_MES = re.compile(r"\\(explorer|chrome|msedge|firefox|opera|brave|claude|wireshark)\.exe$", re.I)
 TITLE = "Nakładka K-Line"        # nie może pasować do MES_WINDOW
 NO_WINDOW = 0x08000000
 
@@ -145,6 +150,8 @@ def _api():
     for function, result, arguments in (
             (user.GetWindowDC, handle, [handle]),
             (user.ReleaseDC, number, [handle, handle]),
+            (user.GetDC, handle, [handle]),
+            (user.GetSystemMetrics, number, [number]),
             (user.PrintWindow, number, [handle, handle, ctypes.c_uint]),
             (user.GetWindowRect, number, [handle, ctypes.POINTER(_Rect)]),
             (user.GetWindowThreadProcessId, ctypes.c_uint32,
@@ -158,6 +165,9 @@ def _api():
             (gdi.CreateCompatibleDC, handle, [handle]),
             (gdi.CreateCompatibleBitmap, handle, [handle, number, number]),
             (gdi.SelectObject, handle, [handle, handle]),
+            (gdi.SetStretchBltMode, number, [handle, number]),
+            (gdi.StretchBlt, number, [handle, number, number, number, number,
+                                      handle, number, number, number, number, ctypes.c_uint32]),
             (gdi.DeleteObject, number, [handle]),
             (gdi.DeleteDC, number, [handle]),
             (gdi.GetDIBits, number, [handle, handle, ctypes.c_uint, ctypes.c_uint,
@@ -174,14 +184,37 @@ class _Point(ctypes.Structure):
     _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
 
 
-class MesWindow:
-    """Znajduje okno MES, robi jego obraz i mówi, czy kliknięcie było w nim."""
+class Picture:
+    """Obraz ekranu: piksele BGRA i to, gdzie na ekranie leży."""
+
+    def __init__(self, raw, width, height, left, top, scale):
+        self.raw, self.width, self.height = raw, width, height
+        self.left, self.top, self.scale = left, top, scale
+
+    def png(self):
+        rgb = bytearray(self.width * self.height * 3)
+        for channel in range(3):
+            rgb[channel::3] = self.raw[2 - channel::4]
+        line = self.width * 3
+        rows = b"".join(b"\0" + rgb[i:i + line] for i in range(0, len(rgb), line))
+
+        def part(kind, data):
+            return struct.pack(">I", len(data)) + kind + data \
+                + struct.pack(">I", zlib.crc32(kind + data))
+        size = struct.pack(">IIBBBBB", self.width, self.height, 8, 2, 0, 0, 0)
+        return b"\x89PNG\r\n\x1a\n" + part(b"IHDR", size) \
+            + part(b"IDAT", zlib.compress(rows, 6)) + part(b"IEND", b"")
+
+
+class Desktop:
+    """Okna na ekranie, ich obrazy i kliknięcia."""
+
+    ZOOM_TO = 2400              # mniejszy obraz jest powiększany 2x: drobny tekst
 
     def __init__(self):
         self.user, self.gdi, self.kernel = _api()
-        self.handle = None
 
-    def _process(self, handle):
+    def process(self, handle):
         number = ctypes.c_uint32()
         self.user.GetWindowThreadProcessId(handle, ctypes.byref(number))
         return number.value
@@ -199,70 +232,97 @@ class MesWindow:
     def _area(self, handle):
         rect = _Rect()
         self.user.GetWindowRect(handle, ctypes.byref(rect))
-        return rect
+        return rect.left, rect.top, rect.right, rect.bottom
 
-    def find(self):
-        """Uchwyt największego okna MES albo None."""
-        if self.handle and self.user.IsWindow(self.handle) \
-                and self.user.IsWindowVisible(self.handle):
-            return self.handle
+    def mes_windows(self):
+        """[(uchwyt, opis)]: wszystkie okna, które mogą być MES, najpewniejsze
+        i największe najpierw. MES miewa ich kilka (menu, główne, pomoc)."""
         found = []
 
         @ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
         def look(handle, _):
-            process = self._process(handle)
-            if process != os.getpid() and self.user.IsWindowVisible(handle):
-                title = ctypes.create_unicode_buffer(300)
-                self.user.GetWindowTextW(handle, title, 300)
-                program = self._program(process)
-                # Folder "Multiecuscan" otwarty w Eksploratorze to nie MES
-                if MES_PROGRAM.search(program) or (MES_WINDOW.search(title.value)
-                                                   and not re.search(r"\\(explorer|chrome|msedge|"
-                                                                     r"firefox)\.exe$", program, re.I)):
-                    rect = self._area(handle)
-                    found.append(((rect.right - rect.left) * (rect.bottom - rect.top), handle))
+            process = self.process(handle)
+            if process == os.getpid() or not self.user.IsWindowVisible(handle) \
+                    or self.user.IsIconic(handle):
+                return 1
+            title = ctypes.create_unicode_buffer(300)
+            self.user.GetWindowTextW(handle, title, 300)
+            program = self._program(process)
+            sure = bool(MES_PROGRAM.search(program))
+            if sure or (MES_WINDOW.search(title.value) and not NOT_MES.search(program)):
+                left, top, right, bottom = self._area(handle)
+                if right - left > 150 and bottom - top > 100:
+                    name = program.rsplit("\\", 1)[-1]
+                    found.append((not sure, -(right - left) * (bottom - top), handle,
+                                  f"„{title.value}” ({name}) {right - left}x{bottom - top}"))
             return 1
 
         self.user.EnumWindows(look, None)
-        self.handle = max(found)[1] if found else None
-        return self.handle
-
-    def minimised(self):
-        return bool(self.handle and self.user.IsIconic(self.handle))
+        return [(handle, about) for _, _, handle, about in sorted(found)]
 
     def clicked(self):
-        """(x, y), gdy przed chwilą kliknięto w oknie MES, inaczej None."""
-        if not self.user.GetAsyncKeyState(0x01) & 1 or not self.handle:
+        """(x, y, proces okna pod kursorem) po kliknięciu, inaczej None."""
+        if not self.user.GetAsyncKeyState(0x01) & 1:
             return None
         point = _Point()
         self.user.GetCursorPos(ctypes.byref(point))
         under = self.user.WindowFromPoint(point)
-        if not under or self._process(under) != self._process(self.handle):
-            return None
-        return point.x, point.y
+        return (point.x, point.y, self.process(under)) if under else None
 
-    def picture(self):
-        """(piksele BGRA, szerokość, wysokość, lewy, górny). Okno może być
-        zasłonięte, byle nie zminimalizowane."""
-        rect = self._area(self.handle)
-        width, height = rect.right - rect.left, rect.bottom - rect.top
+    def all_screens(self):
+        """(lewy, górny, szerokość, wysokość) wszystkich monitorów razem."""
+        return tuple(self.user.GetSystemMetrics(n) for n in (76, 77, 78, 79))
+
+    def window_picture(self, handle):
+        """Okno narysowane na nowo, więc może być zasłonięte."""
+        def draw(memory, window, width, height):
+            self.user.PrintWindow(handle, memory, 2)            # PW_RENDERFULLCONTENT
+        return self._picture(handle, self._area(handle), draw)
+
+    def screen_picture(self, area):
+        """To, co naprawdę widać na ekranie w (lewy, górny, prawy, dolny)."""
+        def draw(memory, screen, width, height):
+            self.gdi.StretchBlt(memory, 0, 0, width, height,
+                                screen, area[0], area[1], width, height, 0x00CC0020)
+        return self._picture(None, area, draw)
+
+    def visible_picture(self, handle):
+        return self.screen_picture(self._area(handle))
+
+    def _picture(self, handle, area, draw):
+        width, height = area[2] - area[0], area[3] - area[1]
         if width <= 0 or height <= 0:
             return None
-        window = self.user.GetWindowDC(self.handle)
-        memory = self.gdi.CreateCompatibleDC(window)
-        bitmap = self.gdi.CreateCompatibleBitmap(window, width, height)
-        old = self.gdi.SelectObject(memory, bitmap)
+        scale = 2 if max(width, height) <= self.ZOOM_TO else 1
+        source = self.user.GetWindowDC(handle) if handle else self.user.GetDC(None)
+        made = []
+
+        def canvas(wide, high):
+            memory = self.gdi.CreateCompatibleDC(source)
+            bitmap = self.gdi.CreateCompatibleBitmap(source, wide, high)
+            made.append((memory, bitmap, self.gdi.SelectObject(memory, bitmap)))
+            return memory, bitmap
+
         try:
-            self.user.PrintWindow(self.handle, memory, 2)       # PW_RENDERFULLCONTENT
-            self.gdi.SelectObject(memory, old)
+            memory, bitmap = canvas(width, height)
+            draw(memory, source, width, height)
+            if scale > 1:
+                small, (memory, bitmap) = memory, canvas(width * scale, height * scale)
+                self.gdi.SetStretchBltMode(memory, 4)           # HALFTONE: gładkie litery
+                self.gdi.StretchBlt(memory, 0, 0, width * scale, height * scale,
+                                    small, 0, 0, width, height, 0x00CC0020)
+                width, height = width * scale, height * scale
+            self.gdi.SelectObject(memory, made[-1][2])
             header = _Bitmap(ctypes.sizeof(_Bitmap), width, -height, 1, 32, 0, 0, 0, 0, 0, 0)
             pixels = ctypes.create_string_buffer(width * height * 4)
             got = self.gdi.GetDIBits(memory, bitmap, 0, height, pixels, ctypes.byref(header), 0)
         finally:
-            self.gdi.DeleteObject(bitmap)
-            self.gdi.DeleteDC(memory)
-            self.user.ReleaseDC(self.handle, window)
-        return (pixels.raw, width, height, rect.left, rect.top) if got else None
+            for memory, bitmap, old in made:
+                self.gdi.SelectObject(memory, old)
+                self.gdi.DeleteObject(bitmap)
+                self.gdi.DeleteDC(memory)
+            self.user.ReleaseDC(handle, source)
+        return Picture(pixels.raw, width, height, area[0], area[1], scale) if got else None
 
 
 class Automation:
@@ -314,39 +374,56 @@ class Recognition:
         from winrt.windows.graphics.imaging import BitmapPixelFormat, SoftwareBitmap
         from winrt.windows.media.ocr import OcrEngine
         self.engine = OcrEngine.try_create_from_user_profile_languages()
+        if self.engine is None:         # język Windows bez rozpoznawania: weź dowolny
+            for language in OcrEngine.available_recognizer_languages:
+                self.engine = self.engine or OcrEngine.try_create_from_language(language)
         if self.engine is None:
             raise RuntimeError("brak języka rozpoznawania w Windows")
+        self.language = self.engine.recognizer_language.language_tag
         self._make = lambda raw, width, height: SoftwareBitmap.create_copy_from_buffer(
             raw, BitmapPixelFormat.BGRA8, width, height)
 
     def pieces(self, picture):
         import asyncio
-        raw, width, height, left, top = picture
-
         async def recognise():
-            return await self.engine.recognize_async(self._make(raw, width, height))
+            return await self.engine.recognize_async(
+                self._make(picture.raw, picture.width, picture.height))
+
+        def place(x, y):
+            return picture.left + x / picture.scale, picture.top + y / picture.scale
 
         out = []
         for line in asyncio.run(recognise()).lines:
             for word in line.words:
                 box = word.bounding_rect
-                out.append(Piece(word.text, left + box.x, top + box.y,
-                                 left + box.x + box.width, top + box.y + box.height))
+                out.append(Piece(word.text, *place(box.x, box.y),
+                                 *place(box.x + box.width, box.y + box.height)))
         return out
 
 
 class Screen:
-    """Wątek: co sekundę czyta tabelę z MES i pilnuje kliknięć."""
+    """Wątek: co sekundę czyta tabelę z MES i pilnuje kliknięć.
+
+    Sposoby odczytu: tekst wprost z okna, obraz okna, obraz z ekranu. Które
+    okno i który sposób działa, wychodzi z prób: wygrywa ten, który widzi
+    najwięcej wartości. Wskazany przez człowieka obszar ma pierwszeństwo.
+    """
 
     EVERY_S = 0.7
-    TRIES = 3                   # tyle razy pusto z okna = przejdź na obraz
+    TRIES = 4                   # tyle razy bez wartości = szukaj od nowa
+    HOW = {"okno": "z okna", "obraz": "z obrazu okna", "ekran": "z ekranu",
+           "obszar": "ze wskazanego miejsca"}
 
     def __init__(self, recorder, on_click):
         self.recorder = recorder
         self.on_click = on_click
         self.state = (False, "szukam okna MES")
-        self.rows = []
+        self.area = None            # wskazana lista: (lewy, górny, prawy, dolny)
         self.pieces = []
+        self.rows = []
+        self.picture = None         # ostatni obraz, do raportu
+        self.log = []               # co dały ostatnie próby, do raportu
+        self.process = None         # proces okna, z którego czytamy
         self.running = True
 
     def start(self):
@@ -361,67 +438,106 @@ class Screen:
         except Exception as exc:    # bez ekranu nagrywanie kabla ma działać dalej
             self.state = (False, f"nie czytam ekranu ({exc}); wpisuj wartości")
 
+    def _look(self, how, handle):
+        """Jeden odczyt → (teksty, wiersze tabeli)."""
+        if how == "okno":
+            pieces = self.automation.pieces(handle)
+        else:
+            picture = self.desktop.screen_picture(self.area) if how == "obszar" \
+                else self.desktop.window_picture(handle) if how == "obraz" \
+                else self.desktop.visible_picture(handle)
+            if picture is None:
+                return [], []
+            self.picture = picture
+            pieces = self.recognition.pieces(picture)
+        return pieces, read_rows(pieces)
+
+    def _try_all(self, windows):
+        """Najlepszy (sposób, uchwyt) albo None, gdy nigdzie nie widać listy."""
+        best, log = (0, 0, None), []
+        ways = ["okno"] + (["obraz", "ekran"] if self.recognition else [])
+        for handle, about in windows[:4]:
+            for how in ways:
+                try:
+                    pieces, rows = self._look(how, handle)
+                except Exception as exc:    # okno zamknięte w trakcie albo odmowa Windows
+                    log.append(f"{about}, {how}: błąd {exc}")
+                    continue
+                values = sum(bool(r.value) for r in rows)
+                log.append(f"{about}, {how}: tekstów {len(pieces)}, parametrów {len(rows)},"
+                           f" wartości {values}")
+                self.pieces = pieces or self.pieces
+                if (values, len(rows)) > best[:2]:
+                    best = (values, len(rows), (how, handle))
+        self.log = log
+        return best[2]
+
     def _read(self):
-        window, automation = MesWindow(), Automation()
+        self.desktop, self.automation = Desktop(), Automation()
         try:
-            recognition, missing = Recognition(), ""
+            self.recognition, missing = Recognition(), ""
+            self.language = self.recognition.language
         except Exception as exc:
-            recognition, missing = None, str(exc)
-        empty = 0
+            self.recognition, missing = None, str(exc)
+        chosen, empty = None, 0
         while self.running:
             time.sleep(self.EVERY_S)
-            handle = window.find()
-            if not handle:
-                self.state, self.rows = (False, "szukam okna MES"), []
-                continue
+            if self.area:
+                if not self.recognition:
+                    self.state = (False, f"Windows nie rozpoznaje tekstu: {missing}")
+                    continue
+                chosen, empty = ("obszar", None), 0
+            elif chosen is None or chosen[0] == "obszar" or empty >= self.TRIES:
+                windows = self.desktop.mes_windows()
+                chosen, empty = self._try_all(windows), 0
+                if chosen is None:
+                    self.rows, self.process = [], None
+                    self.state = (False, "nie widzę listy w MES: kliknij „Wskaż listę”" if windows
+                                  else "nie widzę okna MES: otwórz je albo kliknij „Wskaż listę”")
+                    if missing:
+                        self.state = (False, f"{self.state[1]} (rozpoznawanie: {missing})")
+                    continue
+                self.process = self.desktop.process(chosen[1])
             try:
-                source, pieces = "okno", automation.pieces(handle)
-                rows = read_rows(pieces)
-                empty = 0 if any(r.value for r in rows) else empty + 1
-                if empty >= self.TRIES and recognition and not window.minimised():
-                    picture = window.picture()
-                    seen = recognition.pieces(picture) if picture else []
-                    if read_rows(seen):
-                        source, pieces, rows = "obraz", seen, read_rows(seen)
-            except Exception as exc:    # okno zamknięte w trakcie czytania
-                self.state = (False, f"nie mogę odczytać okna MES: {exc}")
+                pieces, rows = self._look(*chosen)
+            except Exception as exc:        # okno zamknięte w trakcie czytania
+                self.state = (False, f"nie mogę odczytać MES: {exc}")
+                empty = self.TRIES
                 continue
             now = time.time()
             self.pieces, self.rows = pieces, [r for r in rows if r.value]
             for row in self.rows:
-                self.recorder.value(now, row.name, row.value, source)
+                self.recorder.value(now, row.name, row.value, chosen[0])
+            empty = 0 if self.rows else empty + 1
             if self.rows:
-                how = "z okna" if source == "okno" else "z obrazu"
-                self.state = (True, f"czytam {len(self.rows)} wartości {how}")
-            elif window.minimised():
-                self.state = (False, "okno MES jest zminimalizowane")
+                self.state = (True, f"czytam {len(self.rows)} wartości {self.HOW[chosen[0]]}")
             elif rows:
-                self.state = (False, "widzę listę, zaznacz parametr w MES")
-            else:
-                self.state = (False, "nie widzę parametrów: otwórz je w MES albo wpisuj wartości"
-                              + (f" (rozpoznawanie: {missing})" if missing else ""))
+                self.state = (False, f"widzę {len(rows)} parametrów bez wartości: zaznacz jeden w MES")
+            elif self.area:
+                self.state = (False, "we wskazanym miejscu nie widzę listy: odsłoń ją"
+                                     " albo wskaż jeszcze raz")
 
     def _clicks(self):
-        window, automation = MesWindow(), Automation()
-        checked = 0.0
+        desktop, automation = Desktop(), Automation()
         while self.running:
             time.sleep(0.03)
-            if time.time() - checked > 1:
-                window.find()
-                checked = time.time()
-            where = window.clicked()
-            if not where:
+            click = desktop.clicked()
+            if not click:
+                continue
+            x, y, process = click
+            area = self.area
+            inside = bool(area) and area[0] <= x <= area[2] and area[1] <= y <= area[3]
+            if process == os.getpid() or not (inside or process == self.process):
                 continue
             now = time.time()
             try:
-                text = automation.text_at(*where)
+                text = automation.text_at(x, y)
             except Exception:
                 text = ""
             if find_name(text) is None:     # MES bez UI Automation: tekst z ostatniego odczytu
-                line = [p for p in self.pieces if p.top <= where[1] <= p.bottom]
-                rows = read_rows(line)
+                rows = read_rows([p for p in self.pieces if p.top <= y <= p.bottom])
                 text = rows[0].name if rows else text
-            self.recorder.note(now, "klik", tekst=text[:200], x=where[0], y=where[1])
+            self.recorder.note(now, "klik", tekst=text[:200], x=x, y=y)
             index = find_name(text)
             if index is not None:
                 self.on_click(NAMES[index])
@@ -503,6 +619,8 @@ class App:
 
         line = ttk.Frame(box)
         line.pack(fill="x", pady=(4, 0))
+        self.point = ttk.Button(line, text="Wskaż listę", command=self.point_at_list)
+        self.point.pack(side="left", padx=(0, 6))
         ttk.Button(line, text="Raport", command=self.report).pack(side="left")
         ttk.Button(line, text="Folder z zapisem", command=self.open_folder).pack(side="left", padx=6)
         self.message = tk.Label(box, anchor="w", justify="left", wraplength=460,
@@ -565,6 +683,54 @@ class App:
         if found and found.note:
             lines.append(found.note)
         self.detail.config(text="\n".join(lines))
+
+    # Wskazywanie listy na ekranie
+    def point_at_list(self):
+        if self.screen.area:
+            self.screen.area = None
+            self.point.config(text="Wskaż listę")
+            self.say("Znowu sam szukam okna MES")
+            return
+        left, top, width, height = Desktop().all_screens()
+        cover = self.tk.Toplevel(self.root)
+        cover.overrideredirect(True)
+        cover.geometry(f"{width}x{height}{left:+d}{top:+d}")
+        cover.attributes("-alpha", 0.35, "-topmost", True)
+        canvas = self.tk.Canvas(cover, bg="black", cursor="cross", highlightthickness=0)
+        canvas.pack(fill="both", expand=True)
+        frame = canvas.create_rectangle(0, 0, 0, 0, outline="yellow", width=4, fill="white")
+        start = []
+
+        def finish(event=None):
+            cover.destroy()
+            self.root.deiconify()
+            if event and start:
+                x, y = start
+                self.use_area((min(x, event.x_root), min(y, event.y_root),
+                               max(x, event.x_root), max(y, event.y_root)))
+
+        def press(event):
+            start[:] = [event.x_root, event.y_root]
+
+        def drag(event):
+            x, y = start[0] - cover.winfo_rootx(), start[1] - cover.winfo_rooty()
+            canvas.coords(frame, x, y, event.x, event.y)
+
+        canvas.bind("<ButtonPress-1>", press)
+        canvas.bind("<B1-Motion>", drag)
+        canvas.bind("<ButtonRelease-1>", finish)
+        cover.bind("<Escape>", lambda _event: finish())
+        self.root.withdraw()            # okienko nie zasłania listy przy zaznaczaniu
+        cover.deiconify()
+        cover.focus_force()
+
+    def use_area(self, area):
+        if area[2] - area[0] < 100 or area[3] - area[1] < 20:
+            self.say("Zaznacz całą listę: przeciągnij myszką od rogu do rogu", self.RED)
+            return
+        self.screen.area = area
+        self.point.config(text="Szukaj sam")
+        self.say("Czytam wskazane miejsce. Nie zasłaniaj go i nie przesuwaj okna MES")
 
     # Wpisywanie z ręki
     def typing(self, _event):
@@ -635,7 +801,12 @@ class App:
         # Co nakładka widzi w oknie MES: potrzebne, gdy nie czyta wartości
         seen = "\n".join(f"{p.left:.0f},{p.top:.0f},{p.right:.0f},{p.bottom:.0f}\t{p.text}"
                          for p in self.screen.pieces)
-        path.with_name(path.stem + "-ekran.txt").write_text(seen, encoding="utf-8-sig")
+        about = [f"Stan: {self.screen.state[1]}", f"Wskazany obszar: {self.screen.area}",
+                 f"Język rozpoznawania: {getattr(self.screen, 'language', '?')}", *self.screen.log]
+        path.with_name(path.stem + "-ekran.txt").write_text(
+            "\n".join(about) + "\n\n" + seen, encoding="utf-8-sig")
+        if self.screen.picture:
+            path.with_name(path.stem + "-ekran.png").write_bytes(self.screen.picture.png())
         return path
 
     def report(self):
