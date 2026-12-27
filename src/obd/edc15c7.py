@@ -131,6 +131,8 @@ DEFAULT_ACTIVE_PIDS = [0x01, 0x02, 0x03, 0x04, 0x06]
 # Cruise control: the topics the instrument display (src/dashboard/esp32_link.py)
 # listens to. SWITCH_TOPICS are on/off and read one bit.
 SWITCH_TOPICS = {"vehicle.cruise"}
+# Gauges that must not lag: read between every two of the slower values.
+FAST_TOPICS = {"obd.rpm", "obd.speed", "obd.boost"}
 LIVE_TOPICS = {pid.event_topic for pid in PIDS} | SWITCH_TOPICS \
     | {"obd.boost", "obd.odometer", "obd.oil_pressure", "vehicle.cruise_set_speed"}
 
@@ -366,13 +368,20 @@ class EDC15C7Reader:
             self.values[pid.event_topic] = value
             self.bus.publish(pid.event_topic, value)
 
+    def _order(self) -> list[int]:
+        """One round of requests: the fast gauges before each slower value."""
+        fast = [i for i, pids in self._plan.items()
+                if FAST_TOPICS & {p.event_topic for p in pids}]
+        slow = [i for i in self._plan if i not in fast]
+        return [i for one in slow for i in (*fast, one)] or fast
+
     def poll_until_lost(self, keep_going: Callable[[], bool]) -> None:
         """Poll until ``keep_going()`` is False or the ECU stops answering.
 
         A refused identifier (negative response) is not a lost link: only
         silence counts, as after switching the ignition off.
         """
-        ids = list(self._plan)
+        ids = self._order()
         index = silences = 0
         last_keepalive = time.monotonic()
 

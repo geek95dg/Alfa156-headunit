@@ -31,6 +31,9 @@ jobs:
       - name: Values recognised from the picture
         if: always()
         run: python tests/windows/run_overlay.py paint paint.png
+      - name: Values from a place pointed at with the mouse
+        if: always()
+        run: python tests/windows/run_overlay.py area area.png
       - name: The .bat installs and opens the window
         if: always()
         shell: pwsh

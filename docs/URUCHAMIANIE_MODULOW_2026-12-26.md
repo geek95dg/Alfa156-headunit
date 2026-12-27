@@ -664,10 +664,9 @@ kodów także obroty, temperaturę z komputera silnika, prędkość i doładowan
 z Windowsem i MES (§11.5), potem zostaje na stałe w BCM (§11.2–§11.3).
 Kolejność jest dowolna: błędy silnika BCM odczyta też bez kodów.
 
-**Kod poprawiony 26.12.** Poprzednia wersja nie mogła połączyć się z prawdziwym
-sterownikiem: brała własne echo za odpowiedź silnika. **Nowa nie była jeszcze
-sprawdzona na aucie**, tylko na symulowanym sterowniku. Nie mam też
-potwierdzonego adresu EDC15C7 w 156, więc test próbuje kilku.
+**Połączenia BCM z prawdziwym sterownikiem jeszcze nie sprawdziliśmy**, tylko na
+symulowanym. Adres (`0x10`) i sposób budzenia (fast init) są z nagrania MES
+w Twoim aucie.
 
 ### 11.2 Test łącza
 
@@ -696,22 +695,25 @@ potwierdzonego adresu EDC15C7 w 156, więc test próbuje kilku.
 | echo OK, wszędzie „cisza” | zapłon, pin 7, albo inny adres: podsłuch z §11.5 |
 | „odpowiedział”, a na końcu blok `obd:` | działa, idź dalej |
 
+   Na końcu test wypisuje też wartości z `obd.pids`: obroty, temperaturę,
+   przebieg i resztę. Porównaj je z zegarami.
+
 4. Zgaś i zapal silnik normalnie, żeby upewnić się, że podłączony adapter
    w niczym nie przeszkadza. Coś nie tak? Wypnij go i nie włączaj modułu.
 
 ### 11.3 Włączenie: błędy silnika
 
-1. Zatrzymaj BCM i dopisz do `config/local.yaml` (§3.2) blok z końca testu, np.:
+1. Zatrzymaj BCM i dopisz do `config/local.yaml` (§3.2):
 
    ```yaml
    obd:
      use_real_hardware: true
-     fast_init: false
-   serial:
-     kline:
-       port_x86: /dev/ttyUSB_kline
-       ecu_address: 1
    ```
+
+   Adres sterownika (16), szybkie budzenie i pierwsze kody parametrów są już
+   w `config/bcm_config.yaml`, z Twojego nagrania MES z 27.12. Jeśli masz
+   w `local.yaml` starsze `fast_init`, `ecu_address` albo `pids` w `obd:`
+   lub `serial: kline:`, **usuń je**, bo mają pierwszeństwo.
 
    > `use_real_hardware: true` jest konieczne. Bez niego moduł pokazuje
    > zmyślone wartości z symulatora.
@@ -740,6 +742,26 @@ zapisuje trzy rzeczy: rozmowę MES ze sterownikiem (z kabla VIAKEN), wartości
 z ekranu MES i Twoje kliknięcia. Z tego na bieżąco liczy, które zapytanie i który
 bajt to który parametr. Tylko słucha: nic nie wysyła do auta i niczego nie
 zmienia w MES. Wystarcza jeden kabel.
+
+**Co już mamy** (nagranie z 27.12.2026, wpisane do BCM; nakładka pokazuje je jako
+`✓ mam`, a z zaznaczonym **Tylko brakujące** ukrywa):
+
+| Parametr | Zapytanie | Wartość |
+|---|---|---|
+| Obroty silnika | `21 30` | 2 bajty |
+| Temperatura silnika | `21 42` | 2 bajty x 0,1 − 273,1 |
+| Temperatura powietrza | `21 41` | 2 bajty x 0,1 − 273,1 |
+| Licznik przebiegu | `21 03` | 3 bajty x 0,1 |
+| Przyciski tempomatu | `21 45` | drugi bajt: bit 5 włącznik, 2 „+”, 3 „−”, 4 RES |
+| Prędkość | `21 44` | 2 bajty x 0,01 |
+| Napięcie | `21 43` | 2 bajty x 0,0235 |
+| Doładowanie | `21 3E` | 2 bajty, mbar bezwzględne; BCM pokazuje nadciśnienie w bar |
+| Tempomat trzyma prędkość | `21 46` | drugi bajt, bit 1 |
+| Ustawiona prędkość tempomatu | `21 5C` | 2 bajty x 0,01 |
+
+Pozostałe znalezione (paliwo, wtrysk, przepływ powietrza, pedał gazu) są
+w `src/obd/mes_known.py`. **Ciśnienia oleju** ten sterownik nie podaje w barach,
+MES ma tylko stan kontrolki.
 
 **Czego się spodziewać** (z Twojej listy parametrów w MES):
 
@@ -808,10 +830,14 @@ prędkość tempomatu, prędkość, napięcie, ciśnienie doładowania.
 
 #### C. Gdy nakładka nie czyta wartości z MES
 
-Najpierw próbuje czytać tekst prosto z okna, potem rozpoznaje go z obrazu.
-Jeśli wiersz **Ekran** dalej jest czerwony:
+Sama sprawdza wszystkie okna MES i trzy sposoby: tekst z okna, obraz okna, obraz
+z ekranu. Jeśli wiersz **Ekran** dalej jest czerwony:
 
-- powiększ okno MES i sprawdź, że lista parametrów jest widoczna;
+- **Wskaż listę**: kliknij ten przycisk, ekran się przyciemni. Przeciągnij myszką
+  od lewego górnego do prawego dolnego rogu tabeli, razem z kolumną wartości.
+  Potem nie zasłaniaj tego miejsca i nie przesuwaj okna MES. Esc anuluje,
+  **Szukaj sam** wraca do szukania;
+- powiększ okno MES tak, żeby było widać nazwy i wartości;
 - wpisuj sam: wybierz w okienku ten sam parametr co w MES, wpisz wartość, którą
   widzisz, Enter. Pięć różnych wartości wystarcza; dla przycisków wpisuj to, co
   pokazuje MES (np. `ZAŁ`, `WYŁ`), na zmianę co najmniej 4 razy. Wpisuj, gdy
@@ -828,9 +854,9 @@ Przycisk **Folder z zapisem** otwiera `nakladka-mes` w Twoim katalogu:
 |---|---|
 | `mes-….txt` | raport z gotowym blokiem `pids:` |
 | `mes-….jsonl` | całe nagranie |
-| `mes-…-ekran.txt` | co nakładka widziała w oknie MES |
+| `mes-…-ekran.txt` i `.png` | co nakładka widziała na ekranie |
 
-**Coś nie wyszło?** Wyślij mi te trzy pliki w wątku. Raport da się też policzyć
+**Coś nie wyszło?** Wyślij mi te pliki w wątku. Raport da się też policzyć
 ponownie na BCM: `cd /opt/bcm && .venv/bin/python tools/mes_overlay.py --raport /tmp/mes-….jsonl`.
 
 Blok `pids:` z raportu wklej do `config/local.yaml`, do istniejącego `obd:`:
@@ -845,7 +871,9 @@ obd:
     - {topic: vehicle.cruise,   id: 0x21, pos: 3, bit: 4}
 ```
 
-Numery w przykładzie są zmyślone. Wiersze z `#` na początku sprawdź i odkomentuj
+Numery w przykładzie są zmyślone. Twoja lista `pids:` w `local.yaml` zastępuje
+całą listę z `bcm_config.yaml`, więc przepisz też stamtąd to, co chcesz zachować
+(albo wyślij mi raport, a dopiszę nowe kody na stałe). Wiersze z `#` na początku sprawdź i odkomentuj
 sam. MES ma kilka pozycji tempomatu: do `vehicle.cruise` wybierz tę, która mówi,
 że tempomat **teraz trzyma prędkość**, nie sam przycisk.
 

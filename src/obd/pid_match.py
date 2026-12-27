@@ -329,7 +329,7 @@ SURE_VALUES = 5                         # different values that make a fit certa
 EXACT_SHARE = 0.85                      # of the values given exactly by a usual scale
 _SCALES = (1.0, 0.5, 0.25, 0.2, 0.125, 0.1, 0.05, 0.04, 0.025, 0.02, 0.01, 0.005, 0.001,
            100 / 255, 100 / 256, 2.0, 4.0, 5.0, 8.0, 10.0, 16.0, 20.0, 100.0)
-_OFFSETS = (0.0, -40.0, -48.0, -50.0, -100.0, -273.0, -273.1, -273.15)
+_OFFSETS = (0.0, -40.0, -48.0, -50.0, -100.0, -273.1, -273.0, -273.15)
 _READS = (0x21, 0x22, 0x23)
 
 
@@ -375,6 +375,8 @@ def _still_places(samples: Samples) -> list[_Place]:
     for request, answers in samples.items():
         for size in (1, 2, 3, 4):
             for pos in range(len(answers[0][1]) - size + 1):
+                if pos and len({v[pos - 1] for _, v in answers}) > 1:
+                    continue        # the low end of a longer number, not a number
                 places.append(_Place(request, pos, size, False, [
                     int.from_bytes(v[pos:pos + size], "big") for _, v in answers]))
     return places
@@ -439,6 +441,28 @@ def _exact(m: Match, places: list[_Place], answer_times: list[float],
     if best[2] is None:
         return None
     return m._replace(scale=float(f"{best[2][0]:.4g}"), offset=best[2][1])
+
+
+def _wider(m: Match, places: list[_Place], answer_times: list[float],
+           column: Column, moments: list[float], good: bool) -> Optional[Match]:
+    """The whole number when only its low byte moved during the recording.
+
+    0D 1E .. 0D 8E fits as one byte with an odd offset, and is wrong as soon as
+    the high byte moves. The longer number counts when it is exact.
+    """
+    for start in range(m.pos):
+        size = m.pos + m.size - start
+        place = next((p for p in places if p[:4] == (m.request, start, size, False)), None)
+        if place is None:
+            continue
+        raw = [place.values[i] for i in _held(answer_times, moments)]
+        offset = sum(column.numbers) / len(raw) - m.scale * sum(raw) / len(raw)
+        wide = m._replace(pos=start, size=size, signed=False, offset=offset)
+        for between in (False, True)[:1 + good]:
+            exact = _exact(wide, places, answer_times, column, moments, between)
+            if exact is not None:
+                return exact
+    return None
 
 
 def match_points(samples: Samples, name: str, points: list[tuple[float, str]]) -> Found:
@@ -514,6 +538,8 @@ def match_points(samples: Samples, name: str, points: list[tuple[float, str]]) -
         exact = _exact(best, places, answer_times[best.request], column, moments)
         if exact is None and good:
             exact = _exact(best, places, answer_times[best.request], column, moments, between=True)
+        if exact is None:
+            exact = _wider(best, places, answer_times[best.request], column, moments, good)
         best = exact or best
         enough = different >= SURE_VALUES
         sure = enough and not best.rival and (exact is not None or good)

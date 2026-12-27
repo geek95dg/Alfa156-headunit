@@ -16,8 +16,10 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from src.core.event_bus import EventBus
 from src.obd import mes_session, pid_match
-from src.obd.edc15c7 import load_live_pids
+from src.obd.edc15c7 import EDC15C7Reader, load_live_pids
+from src.obd.mes_known import KNOWN
 from src.obd.mes_screen import NAMES, PARAMETERS, Piece, clean_value, find_name, read_rows
 from src.obd.usb_capture import CaptureError, Chunk, LiveCapture
 from tests.test_kline_usb_capture import baud_request, frame, ftdi_in, pcap, usb
@@ -220,6 +222,61 @@ def test_overlay_needs_nothing_that_windows_lacks():
     subprocess.run([sys.executable, "-c", code], cwd=REPO, check=True)
 
 
+# --- What the owner's car answered (recording of 2026-12-27) -------------------
+
+@pytest.mark.parametrize("topic, raw, shown, margin", [
+    ("obd.odometer", "28 02 6f", 262206.3, 0.01), ("obd.rpm", "03 50", 850, 3),
+    ("obd.coolant_temp", "0c 92", 48.8, 0.11), ("obd.intake_air_temp", "0b 1b", 11.2, 0.01),
+    ("obd.speed", "11 1f", 43.83, 0.01), ("obd.battery_voltage", "02 53", 13.978, 0.01),
+    ("obd.boost", "03 ef", 0.007, 1e-6), ("vehicle.cruise_set_speed", "0e 9f", 37.43, 0.001),
+    ("vehicle.cruise", "00 42", True, 0), ("vehicle.cruise", "00 48", False, 0)])
+@pytest.mark.parametrize("file", ["bcm_config.yaml", "bcm_config_test.yaml"])
+def test_shipped_codes_give_what_mes_showed(file, topic, raw, shown, margin):
+    config = yaml.safe_load((REPO / "config" / file).read_text(encoding="utf-8"))
+    assert config["obd"]["use_real_hardware"] is False      # switched on in local.yaml
+    pids = {p.event_topic: p for p in load_live_pids(config["obd"]["pids"])}
+    assert len(pids) == len(config["obd"]["pids"]) == 9
+    assert pids[topic].decode(bytes.fromhex(raw)) == pytest.approx(shown, abs=margin)
+
+
+def test_fast_gauges_are_asked_between_the_slower_values():
+    config = yaml.safe_load((REPO / "config" / "bcm_config.yaml").read_text(encoding="utf-8"))
+    reader = EDC15C7Reader(None, EventBus(), live_pids=load_live_pids(config["obd"]["pids"]))
+    order = reader._order()
+    assert set(order) == set(reader._plan)
+    turns = [i for i, one in enumerate(order) if one == 0x30]
+    assert {b - a for a, b in zip(turns, turns[1:])} == {4}
+
+
+def test_long_number_whose_high_byte_stood_still(recorder):
+    """Coolant 0D 1E..0D 8E must not become one byte with an odd offset."""
+    for i in range(60):
+        raw = 0x0D1E + (i * 7) % 113
+        recorder.cable("1.5", Chunk(START + i, True, frame(0x01, 0xF1, 0x21, 0x42) + frame(
+            0xF1, 0x01, 0x61, 0x42, raw >> 8, raw & 0xFF)))
+        recorder.value(START + i + 0.4, TEMP, f"{raw * 0.1 - 273.1:.1f}", "ekran")
+    found = recorder.find(TEMP)
+    assert found.sure
+    assert (found.match.pos, found.match.size, found.match.scale, found.match.offset) \
+        == (0, 2, 0.1, -273.1)
+
+
+def test_known_parameters_are_names_from_the_mes_list():
+    assert set(KNOWN) <= set(NAMES)
+
+
+def test_low_byte_of_a_changing_number_is_not_offered(recorder):
+    """Speed 5 typed once matched the low byte of 02 40 as x0.05."""
+    for i, raw in enumerate(["00 00", "01 9c", "02 40", "02 40", "02 40"]):
+        ask = frame(0x01, 0xF1, 0x21, 0x44)
+        recorder.cable("1.5", Chunk(START + i, True, ask + frame(
+            0xF1, 0x01, 0x61, 0x44, *bytes.fromhex(raw))))
+    recorder.value(START + 4.5, "Prędkość pojazdu", "3,2", "reka")
+    found = recorder.find("Prędkość pojazdu")
+    assert found.requests == [b"\x21\x44"]
+    assert found.match is None or found.match.pos == 0
+
+
 # --- Live USB capture ---------------------------------------------------------
 
 def test_live_capture_in_any_pieces_keeps_only_the_cable():
@@ -270,7 +327,7 @@ def test_other_texts_are_not_parameters(text):
 
 @pytest.mark.parametrize("text, unit, value", [
     ("12.5 V", "V", "12.5"), ("V", "V", ""), ("234 567 km", "km", "234567"),
-    ("85 oC", "°C", "85"), ("-7°C", "°C", "-7"), ("8B °C", "°C", ""), ("ZAŁ", "", "ZAŁ"),
+    ("85 oC", "°C", "85"), ("-7°C", "°C", "-7"), ("8B °C", "°C", ""), ("0386 V", "V", "0,386"), ("ZAŁ", "", "ZAŁ"),
     ("850 obr/min", "obr/min", "850"), ("---", "V", "")])
 def test_value_without_its_unit(text, unit, value):
     assert clean_value(text, unit) == value
@@ -294,6 +351,19 @@ def test_table_rows_word_by_word_and_both_cruise_rows():
 def test_misread_long_name_is_not_taken_for_a_shorter_one(line, row):
     name, value = line.split(" | ")
     assert read_rows([Piece("□", 10, 0, 30, 20)] + words(name, value, 0)) == [row]
+
+
+def test_help_text_and_the_overlay_itself_are_not_values():
+    """From the owner's screen: MES help to the right, the overlay over it."""
+    def line(top, *cells):
+        return [Piece(text, left, top, left + 9 * len(text), top + 18) for left, text in cells]
+    pieces = (line(72, (50, "Napięcie akumulatora"), (1181, "13,695 V"), (1815, "UWAGA: 12 V"))
+              + line(100, (50, "Obroty silnika"), (1180, "852 obr/min"))
+              + line(156, (50, "Otwarcie zaworu EGR"), (1186, "%"), (1955, "Pedał hamulca"))
+              + line(184, (50, "Pedał hamulca"), (1955, "Kontrolka awarii"), (2204, "Auto sort."))
+              + line(212, (1955, "Woda w paliwie"), (2204, "Kod uniwer")))
+    assert read_rows(pieces) == [("Napięcie akumulatora", "13,695"), ("Obroty silnika", "852"),
+                                 ("Otwarcie zaworu EGR", ""), ("Pedał hamulca", "")]
 
 
 def test_table_cells_with_a_checkbox_column():

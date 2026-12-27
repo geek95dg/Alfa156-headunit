@@ -973,7 +973,6 @@ Domyślnie x86 pracuje na **symulatorze ECU** — wygodne przy testach na stole.
 ```yaml
 obd:
   use_real_hardware: true
-  fast_init: false
 serial:
   kline:
     port_x86: /dev/ttyUSB_kline    # reguła config/udev/99-bcm-kline.rules
