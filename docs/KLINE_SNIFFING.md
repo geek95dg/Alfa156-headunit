@@ -103,7 +103,7 @@ poprawne kody dla EDC15C7, Ty je tylko podglądasz „na żywo".
 > `tools/nakladka_mes.bat` stoi obok MES, słucha kabla, czyta wartości z ekranu
 > i sama dopasowuje bajty do parametrów. Zapasowo to samo robi nagranie
 > z Wiresharka i `tools/kline_sniffer.py --usb`.
-> Krok po kroku: [`URUCHAMIANIE_MODULOW_2026-12-26.md`](URUCHAMIANIE_MODULOW_2026-12-26.md) §11.5.
+> Krok po kroku: [`URUCHAMIANIE_MODULOW_2026-12-27.md`](URUCHAMIANIE_MODULOW_2026-12-27.md) §11.5.
 
 ---
 

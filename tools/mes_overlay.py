@@ -16,7 +16,7 @@ o uprawnienia administratora; potrzebuje ich USBPcap).
     python tools/mes_overlay.py                       okienko
     python tools/mes_overlay.py --raport zapis.jsonl  sam raport, też na BCM
 
-Opis krok po kroku: docs/URUCHAMIANIE_MODULOW_2026-12-26.md §11.5.
+Opis krok po kroku: docs/URUCHAMIANIE_MODULOW_2026-12-27.md §11.5.
 Zależności na Windowsie: tools/mes_overlay_requirements.txt.
 """
 
