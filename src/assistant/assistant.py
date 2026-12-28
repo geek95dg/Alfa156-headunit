@@ -25,7 +25,7 @@ import time
 from typing import Any, Callable, Optional
 
 from src.assistant.actions import Actions
-from src.assistant.chat import Chat
+from src.assistant.chat import Chat, is_question
 from src.assistant.gemini import Gemini
 from src.assistant.listener import DEFAULT_LIBRARY, DEFAULT_MODEL, Listener
 from src.assistant.understand import decide
@@ -205,7 +205,7 @@ class VoiceAssistant:
         if command is not None:
             log.info("Voice command: %s %s", *command)
             answer = "" if command[0] == "nothing" else self.actions.run(*command)
-        elif event.get("sure") is not True:
+        elif event.get("sure") is not True and not is_question(text):
             # "Hej, Ala, chodź": somebody talked, and not to the car.
             log.info("Voice assistant: probably not meant for it")
             answer = ""

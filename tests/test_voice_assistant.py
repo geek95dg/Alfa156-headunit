@@ -554,6 +554,9 @@ def test_talk_that_only_sounded_like_the_wake_words_is_dropped(env):
     env.chat.ask = None
     env.m.handle({"t": "final", "words": [], "text": "chodź tutaj", "sure": False, "wav": "x"})
     assert env.said == [] and env.state()["state"] == "idle" and env.m.listener.sent == ["U"]
+    env.chat.ask = lambda text: "Lizbona."          # a clear question counts in noise too
+    env.m.handle({"t": "final", "words": [], "text": "jaka jest stolica portugalii", "sure": False})
+    assert env.state()["text"] == "Lizbona."
 
 
 # ── web search and Bielik ─────────────────────────────────────────────────

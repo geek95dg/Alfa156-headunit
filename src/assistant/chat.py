@@ -92,6 +92,15 @@ def _http(url: str, headers: dict, body: Optional[bytes], timeout: float) -> tup
         return 0, b""
 
 
+def is_question(text: Any) -> bool:
+    """Does it open like something said to an assistant? Asked when "Alfa"
+    itself was heard badly (noise), to tell it from talk in the car."""
+    text = text.lower() if isinstance(text, str) else ""
+    return text.startswith(_SMALL_TALK) or bool(re.match(
+        r"(a )?(co|czy|jak|jaka|jaki|jakie|ile|kto|kiedy|gdzie|dlaczego|czemu|po co|"
+        r"któr\w+|w który\w+|opowiedz|powiedz|wyjaśnij|znajdź|sprawdź|wyszukaj)\b", text))
+
+
 def is_polish(text: str) -> bool:
     """The voice is Polish; an English answer read by it is no answer."""
     words = set(re.findall(r"\w+", text.lower()))
