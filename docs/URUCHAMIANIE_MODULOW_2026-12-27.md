@@ -1168,7 +1168,8 @@ nie” = linia zakomentowana.
 ## 15A. Asystent „Hej Alfa”
 
 Mówisz „Hej Alfa” i od razu polecenie, albo robisz przerwę i czekasz na dymek
-„Słucham…”. Odpowiedź słychać i widać w dymku. Na czas słuchania muzyka cichnie.
+„Słucham…”. Odpowiedź słychać i widać w dymku. Czerwony przycisk
+na dymku przerywa słuchanie, szukanie albo czytanie odpowiedzi. Na czas słuchania muzyka cichnie.
 
 **Działa bez internetu:**
 
@@ -1176,7 +1177,7 @@ Mówisz „Hej Alfa” i od razu polecenie, albo robisz przerwę i czekasz na dy
 |---|---|
 | Fotele | „włącz grzanie foteli”, „grzanie pasażera na trzy”, „chłodzenie oparcia”, „wyłącz fotele”, „zimno mi” |
 | Muzyka | „ścisz”, „głośniej”, „wycisz”, „następny utwór”, „pauza” |
-| Ekrany | „pokaż nawigację”, „pokaż pogodę”, „pokaż serwis” |
+| Ekrany | „włącz” / „pokaż” / „otwórz” / „przejdź do”: ekran główny, nawigacja, planowanie tras, pogoda, serwis (dane auta), telefon, osiągi, nagrania, ustawienia |
 | Auto | „jaki masz przebieg”, „ile spaliłem”, „kiedy tankowałem”, „jakie doładowanie”, „jaka temperatura silnika”, „jaki mam zasięg”, „jakie jest spalanie”, „czy są błędy”, „kiedy serwis”, „która godzina” |
 
 **Potrzebuje internetu:** pogoda („czy jutro będzie padać”, „pogoda w Krakowie”),

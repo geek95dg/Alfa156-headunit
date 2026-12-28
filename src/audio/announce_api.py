@@ -39,6 +39,9 @@ from typing import Any, Optional
 from src.core.notifications import clean_text
 
 TOPIC = "voice.announce"
+#: Value = a category: stop speaking it now and drop what is queued of it
+#: (the driver pressed "stop" under a wrong answer). Others are not touched.
+CANCEL_TOPIC = "voice.announce_cancel"
 #: "assistant" = an answer the driver has just asked for (src/assistant):
 #: no Settings switch, no chime, no dedupe, no rate limit.
 CATEGORIES = ("weather", "traffic", "system", "assistant", "test")

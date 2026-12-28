@@ -110,6 +110,16 @@ def test_words_the_model_lacks_are_spelled_and_read_back():
     ("czy na dworze jest zimno", ("weather", {"day": "now", "topic": "weather"})),
     ("ile jeszcze zostało do celu", ("route_status", {})),
     ("starczy mi paliwa czy nie", ("car_info", {"topic": "range"})),
+    ("włącz ekran główny", ("show_screen", {"screen": "home"})),
+    ("łącz serwis", ("show_screen", {"screen": "service"})),
+    ("przejdź do ekranu z danymi auta", ("show_screen", {"screen": "service"})),
+    ("włącz planowanie tras", ("show_screen", {"screen": "trip"})),
+    ("włącz pogodę", ("show_screen", {"screen": "weather"})),
+    ("wróć do nawigacji", ("show_screen", {"screen": "android_auto"})),
+    ("pokaż pogodę na jutro", ("weather", {"day": "tomorrow", "topic": "weather"})),
+    ("włącz nawigację do gdańska", ("plan_route", {"destination": "Gdańsk"})),
+    ("włącz muzykę", ("music", {"action": "play"})),
+    ("wyłącz ekran główny", None),
     ("jaki masz przebieg", ("car_info", {"topic": "odometer"})),
     ("ile kilometrów masz na liczniku", ("car_info", {"topic": "odometer"})),
     ("jaki był przebieg bitwy pod grunwaldem", None),
@@ -710,6 +720,32 @@ def test_switched_off_live_and_missing_engine(env):
     env.m.handle({"t": "check"})
     notes = env.bus.get_last("system.notifications")[0]
     assert len(notes) == 1 and "install-vosk.sh" in notes[0]["desc"]
+
+
+def test_stop_while_the_answer_is_read(env):
+    cancelled = []
+    env.bus.subscribe(announce_api.CANCEL_TOPIC, lambda t, v, ts: cancelled.append(v))
+    env.m.handle({"t": "final", "words": words("włącz grzanie foteli"), "text": "", "sure": True})
+    env.m.handle({"t": "voice", "on": True})
+    env.m._on_stop(va.STOP_TOPIC, True)
+    env.m.handle(env.m._events.get_nowait())
+    env.m.handle({"t": "voice", "on": False})
+    assert cancelled == ["assistant"] and env.state()["state"] == "idle"
+    assert env.m.listener.sent[-1] == "U" and env.m._deadline is None
+
+
+def test_stop_while_the_answer_is_looked_up(env):
+    def ask(text, facts):
+        env.m._on_stop(va.STOP_TOPIC, True)
+        assert env.state()["state"] == "idle" and not env.low()      # at once, not after the search
+        return "Długa zła odpowiedź?"
+    env.chat.ask = ask
+    env.m.handle({"t": "final", "words": [], "text": "kto to był", "sure": True})
+    env.m.handle(env.m._events.get_nowait())
+    assert env.said == [] and env.state()["state"] == "idle"
+    env.chat.ask = lambda text, facts: "Mieszko."
+    env.m.handle({"t": "final", "words": [], "text": "kto to był", "sure": True})
+    assert env.said[-1]["text"] == "Mieszko."       # only that one was stopped
 
 
 def test_split_speech():

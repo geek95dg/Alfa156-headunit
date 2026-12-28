@@ -6877,6 +6877,14 @@ class WebViewer:
                 return jsonify(None)
             return jsonify(viewer._trip_computer.get_plan_dict())
 
+        @app.route("/api/assistant/stop", methods=["POST"])
+        def api_assistant_stop():
+            """The stop button of the "Hej Alfa" bubble: silence, no answer."""
+            if viewer._event_bus is None:
+                return jsonify({"ok": False, "error": "not_running"}), 503
+            viewer._event_bus.publish(_assistant.STOP_TOPIC, True)
+            return jsonify({"ok": True})
+
         # --- Debug endpoints ---
 
         @app.route("/api/debug/weather")

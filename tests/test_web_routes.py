@@ -1401,3 +1401,9 @@ class TestMediaCover:
         assert env.viewer._get_dashboard_data()["media_cover"] is None
         env.bus.publish("music.state", {"active": False})
         assert env.viewer._get_dashboard_data()["media_cover"] == 7
+
+
+def test_assistant_stop_button(env):
+    from src.assistant.assistant import STOP_TOPIC
+    assert env.client.post("/api/assistant/stop").get_json() == {"ok": True}
+    assert env.bus.get_last(STOP_TOPIC)[0] is True

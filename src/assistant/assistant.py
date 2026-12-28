@@ -29,7 +29,7 @@ from src.assistant.chat import Chat, is_question
 from src.assistant.gemini import Gemini
 from src.assistant.listener import DEFAULT_LIBRARY, DEFAULT_MODEL, Listener
 from src.assistant.understand import about_car, decide
-from src.audio.announce_api import MAX_TEXT, request_announcement
+from src.audio.announce_api import CANCEL_TOPIC, MAX_TEXT, request_announcement
 from src.core.logger import get_logger
 from src.core.notifications import clean_text, publish_notification
 
@@ -37,6 +37,8 @@ log = get_logger("assistant")
 
 TOPIC = "voice.assistant"
 LISTENING_TOPIC = "audio.voice_listening"
+#: Pressed on the bubble (web_viewer POST /api/assistant/stop).
+STOP_TOPIC = "voice.assistant_stop"
 STATES = ("idle", "listening", "thinking", "answer")
 NOT_UNDERSTOOD = "Nie zrozumiałem."
 _CALL_IDLE = ("", "idle", "ended", "disconnected", "none")
@@ -85,6 +87,7 @@ class VoiceAssistant:
         self._problem_told = False
         self._speaking = False          # BCM's voice, any announcement
         # An answer being read: pieces left, and when to stop waiting for it.
+        self._stopped = False           # "stop" pressed while an answer was made
         self._pieces = 0
         self._deadline: Optional[float] = None
         self._ask_back = False
@@ -92,7 +95,7 @@ class VoiceAssistant:
         self._state = "idle"
         self._subs = [("bt.call_state", self._on_call_state), ("audio.phone_call", self._on_phone_call),
                       ("audio.voice_announcement", self._on_voice),
-                      ("power.shutting_down", self._on_shutdown)]
+                      (STOP_TOPIC, self._on_stop), ("power.shutting_down", self._on_shutdown)]
 
     # ── lifecycle ─────────────────────────────────────────────────────────
 
@@ -127,6 +130,15 @@ class VoiceAssistant:
         self._call_bus = bool(value)
         self._events.put({"t": "check"})
 
+    def _on_stop(self, topic: str, value: Any, ts: float = 0) -> None:
+        """The stop button on the bubble. The voice goes silent at once; an
+        answer still being looked up is thrown away when it comes."""
+        self._stopped = True
+        self._bus.publish(CANCEL_TOPIC, "assistant")
+        if self._state == "thinking":
+            self._show("idle")          # the state's thread is waiting for the answer
+        self._events.put({"t": "stop_answer"})
+
     def _on_voice(self, topic: str, value: Any, ts: float = 0) -> None:
         self._events.put({"t": "voice", "on": bool(value)})
 
@@ -150,6 +162,10 @@ class VoiceAssistant:
             self._check()
         elif kind == "voice":
             self._voice(event["on"])
+        elif kind == "stop_answer":
+            if self._state != "idle":
+                self._pieces = 0
+                self._finish()
         elif not self._allowed():
             return                      # what was said before the call began
         elif kind in ("wake", "listening"):
@@ -199,6 +215,7 @@ class VoiceAssistant:
             self._show("idle")
 
     def _sentence(self, event: dict) -> None:
+        self._stopped = False
         self._show("thinking")
         wav, text = event.get("wav"), event.get("text")
         command = decide(event.get("words"), text)
@@ -214,7 +231,9 @@ class VoiceAssistant:
             answer = self.gemini.ask(wav, city[0] if city and isinstance(city[0], str) else "")
         else:
             answer = self.chat.ask(text, self.actions.facts() if about_car(text) else "") or NOT_UNDERSTOOD
-        if self._allowed():
+        if self._stopped:
+            self._finish()
+        elif self._allowed():
             self._answer(answer)
 
     # ── the answer ────────────────────────────────────────────────────────

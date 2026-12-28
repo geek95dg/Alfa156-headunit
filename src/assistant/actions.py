@@ -38,6 +38,7 @@ SCREENS = {
     "home": ("a1", "ekran główny"), "android_auto": ("a2", "Android Auto"),
     "trip": ("a3", "trasę"), "weather": ("a4", "pogodę"), "service": ("a5", "serwis"),
     "recordings": ("a6", "nagrania"), "performance": ("a7", "osiągi"), "phone": ("a8", "telefon"),
+    "settings": ("settings", "ustawienia"),
 }
 ORS_SEARCH = "https://api.heigit.org/pelias/v1/search"
 FRESH_S = 60.0                  # engine readings older than this are not "now"

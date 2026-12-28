@@ -372,6 +372,31 @@ class TestStep:
         finally:
             a.mod.stop()
 
+    # Without start(): its thread would take turns with the step() calls here.
+    def test_cancel_drops_one_category_spoken_or_waiting(self):
+        player = FakePlayer(result="interrupted",
+                            on_play=lambda: a.mod._on_cancel("", "assistant", 0))
+        a = _announcer(player=player)
+        for text in ("Raz.", "Dwa."):
+            a.mod.offer(announce_api.make_request("assistant", text, priority="high",
+                                                  now=a.mod._wall()))
+        a.mod.offer(_req())
+        a.mod.step()
+        assert player.stopped == 1 and a.events[-1] is False
+        assert [i.req["category"] for i in a.mod.queue._items] == [_req()["category"]]
+        a.mod._on_cancel("", "assistant", 0)        # nothing of it left
+        assert player.stopped == 1
+
+    def test_cancel_while_synthesising(self):
+        class Slow(FakeSynth):
+            def synthesize(self, text):
+                a.mod._on_cancel("", "assistant", 0)
+                return super().synthesize(text)
+        a = _announcer(synth=Slow())
+        a.mod.offer(announce_api.make_request("assistant", "Raz.", now=a.mod._wall()))
+        a.mod.step()
+        assert a.mod.player.played == [] and a.events == []
+
     def test_call_starting_in_chime_is_never_played_over(self):
         class ChimeCall(FakeSynth):
             def chime(self):

@@ -153,6 +153,29 @@ def about_car(text: Any) -> bool:
         and not any(w.startswith(_NOT_OURS) for w in words)
 
 
+_OPEN = ("włącz", "łącz", "uruchom", "pokaż", "otwórz", "odpal", "przejdź", "przełącz", "wróć",
+         "wyświetl", "daj")
+_SCREENS = {"home": ("główn", "pulpit"), "android_auto": ("android", "auto", "nawigac", "map"),
+            "trip": ("tras", "podróż", "planowani", "planer", "spalani"),
+            "weather": ("pogod", "prognoz"), "service": ("serwis", "dane", "danymi", "diagnosty", "aut"),
+            "recordings": ("nagra", "rejestrator", "wideorejestrator"),
+            "performance": ("osiąg", "przyspiesze"), "phone": ("telefon",), "settings": ("ustawie",)}
+_SCREEN_FILLERS = frozenset("ekran ekranu ekranie na do z mi widok stronę moduł teraz proszę".split())
+
+
+def screen_order(words: list[str]) -> str:
+    """"włącz planowanie tras", "przejdź do ekranu z danymi auta" → the
+    screen, '' = something else. EVERY word must belong to it: "pokaż pogodę
+    na jutro" is a question and "włącz nawigację do Gdańska" a route."""
+    rest = [w for w in words if w not in _SCREEN_FILLERS]
+    if rest and rest[0].startswith(_OPEN):
+        rest = rest[1:]
+    elif not any(w.startswith("ekran") for w in words):
+        return ""
+    return next((name for name, stems in _SCREENS.items()
+                 if rest and all(w.startswith(stems) for w in rest)), "")
+
+
 def understand(text: Any) -> Optional[tuple[str, dict]]:
     """What was heard → ``(tool, args)`` for actions.py, or None."""
     words = text.lower().split() if isinstance(text, str) else []
@@ -163,6 +186,10 @@ def understand(text: Any) -> Optional[tuple[str, dict]]:
     if not words or len(words) > 20:
         return None
     question = has("czy", "jak", "ile", "kiedy", "któr", "co", "dlaczego", "czemu", "gdzie")
+
+    screen = screen_order(words)
+    if screen:
+        return "show_screen", {"screen": screen}
 
     # ── the route ──
     if has("tras", "nawigac") and has("anuluj", "usuń", "zakończ", "skasuj", "przerwij"):

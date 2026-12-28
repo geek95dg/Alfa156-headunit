@@ -56,7 +56,9 @@ _MUSIC = {
 }
 _SCREENS = {
     "home": ("ekran główny",), "android_auto": ("nawigację", "mapę"), "weather": ("pogodę",),
-    "trip": ("trasę", "spalanie"), "phone": ("telefon",), "service": ("serwis",),
+    "trip": ("trasę", "spalanie", "planowanie trasy", "planowanie tras"), "phone": ("telefon",),
+    "service": ("serwis", "dane auta"), "recordings": ("nagrania",), "performance": ("osiągi",),
+    "settings": ("ustawienia",),
 }
 _WEATHER = {
     ("weather", "now"): ("pogoda", "jaka pogoda", "jaka jest pogoda",
@@ -124,7 +126,8 @@ def build_commands() -> dict[str, Command]:
     for action, phrases in _MUSIC.items():
         out.update((p, ("music", {"action": action})) for p in phrases)
     for name, words in _SCREENS.items():
-        out.update((f"pokaż {w}", ("show_screen", {"screen": name})) for w in words)
+        out.update((f"{verb} {w}", ("show_screen", {"screen": name}))
+                   for verb in ("pokaż", "włącz", "otwórz") for w in words)
     out["ekran główny"] = ("show_screen", {"screen": "home"})
     for (topic, day), phrases in _WEATHER.items():
         out.update((p, ("weather", {"day": day, "topic": topic})) for p in phrases)
