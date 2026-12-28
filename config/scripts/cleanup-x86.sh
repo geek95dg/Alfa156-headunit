@@ -85,6 +85,12 @@ rm -f /etc/modules-load.d/bcm-i2c.conf
 # Polish voice in /opt/bcm/piper, plus BCM's cache of spoken phrases. The
 # espeak-ng package stays (a plain Debian package, like adb).
 rm -rf /opt/bcm/piper /opt/bcm/data/voice_cache
+# install-vosk.sh (modules.voice_assistant)
+rm -rf /opt/bcm/vosk
+# install-bielik.sh
+systemctl disable --now bcm-bielik.service 2>/dev/null || true
+rm -f /etc/systemd/system/bcm-bielik.service
+rm -rf /opt/bcm/bielik
 rm -f /opt/bcm/data/voice_duck_state.json
 
 # 8. Revert bcm-harden.sh

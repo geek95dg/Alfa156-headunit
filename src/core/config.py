@@ -71,6 +71,10 @@ SECRET_ENV_MAP: dict[str, str] = {
     "traccar.device_id": "BCM_TRACCAR_DEVICE_ID",
     # Azure Neural voice for the spoken announcements (src/audio/tts.py).
     "voice_announce.azure.key": "BCM_AZURE_TTS_KEY",
+    # Free conversation with the voice assistant (src/assistant/gemini.py).
+    "voice_assistant.gemini.key": "BCM_GEMINI_API_KEY",
+    # Web search of the voice assistant (src/assistant/chat.py).
+    "voice_assistant.web_search.key": "BCM_TAVILY_API_KEY",
 }
 
 #: Secrets whose absence silently disables a feature — main.py logs ONE

@@ -109,6 +109,8 @@ modules:
   traffic_alerts: true     # utrudnienia TomTom w trakcie jazdy; wymaga
                            # location i klucza BCM_TOMTOM_API_KEY; blok
                            # traffic_alerts niżej
+  voice_assistant: false   # „Hej Alfa”: włącz w Ustawieniach po
+                           # setup-voice-assistant.sh; blok niżej
   voice_announce: true     # komunikaty głosowe (Piper / espeak-ng), muzyka
                            # ściszana na czas komunikatu; wymaga audio;
                            # instalacja: apply-fixes.sh; blok niżej
@@ -1067,6 +1069,29 @@ traffic_alerts:
                            # (wypadek i zamknięta droga — zawsze)
   voice: true              # prośba o komunikat głosowy (mówi go moduł głosowy)
   state_path: data/traffic_budget.json   # licznik zapytań (przetrwa restart)
+voice_assistant:
+  # „Hej Alfa” — src/assistant/assistant.py (włącza modules.voice_assistant).
+  # Komendy rozpoznaje na miejscu, bez internetu. Na inne pytania szuka
+  # odpowiedzi w sieci (Tavily, zapasowo Wikipedia; za darmo) — wychodzi
+  # samo zapisane pytanie, nigdy nagranie. Układa ją i gawędzi Bielik na tym
+  # komputerze (install-bielik.sh, opcjonalny).
+  enabled: true
+  follow_up: true          # po odpowiedzi z pytaniem słucha bez „Hej Alfa”
+  driver_seat: left        # „grzanie fotela” = ten fotel
+  heat_level: 2            # „włącz grzanie” bez poziomu (1–3)
+  vent_level: 2
+  volume_step: 10          # „ścisz” / „głośniej”: o tyle % (1–30)
+  web_search:
+    enabled: true          # klucz: BCM_TAVILY_API_KEY w /etc/bcm/bcm.env;
+                           # bez klucza działa, ale z małym limitem
+  bielik:
+    enabled: true          # nie przeszkadza, gdy Bielik nie jest zainstalowany
+    port: 8093             # bcm-bielik.service, tylko 127.0.0.1
+  # Zamiast wyszukiwarki i Bielika: tylko gdy w bcm.env jest
+  # BCM_GEMINI_API_KEY. Wtedy nagranie pytania idzie do Google.
+  gemini:
+    model: gemini-3.5-flash-lite
+    max_per_day: 200       # bezpiecznik kosztów: zapytań na dobę
 voice_announce:
   # Komunikaty głosowe — src/audio/voice_announce.py (moduł włącza
   # modules.voice_announce). Czyta prośby voice.announce (ostrzeżenia

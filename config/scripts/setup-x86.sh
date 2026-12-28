@@ -1073,6 +1073,8 @@ else
     warn "  Fix: sudo apt-get install espeak-ng, then re-run this script (or apply-fixes.sh)."
 fi
 bash "$BCM_DIR/config/scripts/install-piper.sh" || warn "install-piper.sh failed — BCM speaks with espeak-ng"
+# Voice assistant "Hej Alfa" (modules.voice_assistant): offline recognition.
+bash "$BCM_DIR/config/scripts/install-vosk.sh" || warn "install-vosk.sh failed — \"Hej Alfa\" will not work"
 
 # Audio peak limiter (audio.limiter: auto, docs/WDROZENIE_M910Q.md § 14.4):
 # the LADSPA fast_lookahead_limiter_1913 from swh-plugins at the end of the

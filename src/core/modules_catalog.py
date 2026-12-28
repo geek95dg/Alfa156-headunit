@@ -335,6 +335,14 @@ MODULES: dict[str, dict] = {
                      "default": False, "requires": ("audio",),
                      "hardware": "Piper z polskim głosem albo espeak-ng (apply-fixes.sh), "
                                  "pw-play (PipeWire) w sesji użytkownika"},
+    # "Hej Alfa": offline Polish commands (libvosk in a child process), web
+    # search and a local language model — src/assistant/assistant.py.
+    # voice_announce is not required: without it the answers are only shown.
+    "voice_assistant": {"part": 12, "description": "Asystent głosowy „Hej Alfa”: fotele, muzyka, pogoda, trasa, pytania",
+                     "entry": ("src.assistant.assistant", "start_voice_assistant"),
+                     "default": False, "requires": ("audio",),
+                     "hardware": "mikrofon; install-vosk.sh (rozpoznawanie mowy bez internetu); "
+                                 "pytania: internet, rozmowa: install-bielik.sh"},
     "small_display": {"part": 2,  "description": "4.3\" stats display server (port 5003)",
                      "default": True},
 

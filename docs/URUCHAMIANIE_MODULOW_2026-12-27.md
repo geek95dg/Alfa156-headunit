@@ -31,6 +31,7 @@ kasowanie błędów: co jeszcze sprawdzić, jest w §11.3.
 - [13. Ekran 10,1"](#13-ekran-101)
 - [14. Modem LTE](#14-modem-lte)
 - [15. Internet i klucze usług](#15-internet-i-klucze-usług)
+- [15A. Asystent „Hej Alfa”](#15a-asystent-hej-alfa)
 - [16. Traccar: pozycja auta na serwerze](#16-traccar-pozycja-auta-na-serwerze)
 - [17. Stłuczka, SMS, 112, alarm na postoju](#17-stłuczka-sms-112-alarm-na-postoju)
 - [18. Ekranik 1,8" w zegarach (ESP32)](#18-ekranik-18-w-zegarach-esp32)
@@ -67,6 +68,7 @@ kasowanie błędów: co jeszcze sprawdzić, jest w §11.3.
 | Poziom paliwa ze wskaźnika | dzielniki, trzy przewody za wskaźnikami, kalibracja | są | §9 |
 | Temperatura na zewnątrz | Nano z czujnikiem, przewód do zderzaka | DS18B20 i Nano: do sprawdzenia | §9A |
 | Moduł GPS z kamerki | połączyć trzy żyły z Twoim CP2102 | są | §10 |
+| Asystent głosowy „Hej Alfa” | włączyć moduł, sprawdzić mikrofon w aucie; Bielik osobno | są | §15A |
 | K-Line: spalanie, dystans, kasowanie błędów | zaktualizować BCM (§3.1), sprawdzić w aucie | są | §11.3 |
 | K-Line: tempomat na ekraniku | ekranik 1,8" | **do kupienia** | §18 |
 | Wzmacniacz TDA7850 | zasilanie, głośniki, przełączenie trybu | do sprawdzenia | §12 |
@@ -1151,6 +1153,7 @@ Ustawienia → **Internet i usługi** → **Test**.
 | `BCM_OWM_API_KEY` | pogoda, ostrzeżenia, wyszukiwanie celu |
 | `BCM_ORS_API_KEY` | trasy |
 | `BCM_TOMTOM_API_KEY` | korki i utrudnienia |
+| `BCM_TAVILY_API_KEY` | szukanie w sieci przez „Hej Alfa” (§15A), nieobowiązkowy |
 
 ```bash
 sudo nano /etc/bcm/bcm.env
@@ -1159,6 +1162,83 @@ sudo nano /etc/bcm/bcm.env
 Linia `NAZWA=wartość`, bez komentarza za wartością. Potem restart BCM. „błąd 401”
 = zły albo świeżo założony klucz (OpenWeatherMap potrafi ruszyć po 2 h). „klucz:
 nie” = linia zakomentowana.
+
+---
+
+## 15A. Asystent „Hej Alfa”
+
+Mówisz „Hej Alfa” i od razu polecenie, albo robisz przerwę i czekasz na dymek
+„Słucham…”. Odpowiedź słychać i widać w dymku. Na czas słuchania muzyka cichnie.
+
+**Działa bez internetu:**
+
+| Co | Przykłady |
+|---|---|
+| Fotele | „włącz grzanie foteli”, „grzanie pasażera na trzy”, „chłodzenie oparcia”, „wyłącz fotele”, „zimno mi” |
+| Muzyka | „ścisz”, „głośniej”, „wycisz”, „następny utwór”, „pauza” |
+| Ekrany | „pokaż nawigację”, „pokaż pogodę”, „pokaż serwis” |
+| Auto | „jaka temperatura silnika”, „jaki mam zasięg”, „jakie jest spalanie”, „czy są błędy”, „kiedy serwis”, „która godzina” |
+
+**Potrzebuje internetu:** pogoda („czy jutro będzie padać”, „pogoda w Krakowie”),
+trasy („prowadź do Gdańska”, „ile zostało do celu”, „anuluj trasę”) i pytania
+ogólne („jak wysoki jest Giewont”). Trasa pojawia się w planerze BCM. Nawigacji
+w Android Auto BCM uruchomić nie może.
+
+**Celowo nie potrafi:** zamków, bagażnika, alarmu, 112, kasowania błędów.
+
+### Włączenie
+
+1. W domu, na Wi-Fi, zaktualizuj BCM (§3.1).
+2. Jedno polecenie robi resztę: pyta o klucz Tavily (niżej, można pominąć),
+   pobiera rozpoznawanie mowy i Bielika, włącza moduł i restartuje BCM.
+
+   ```bash
+   sudo bash /opt/bcm/config/scripts/setup-voice-assistant.sh
+   ```
+
+   Potrwa około 15 minut. Bez Bielika: dopisz na końcu `--without-bielik`.
+3. Powiedz „Hej Alfa, która godzina”, najpierw przy wyłączonej muzyce.
+
+Wyłączenie: Ustawienia → Moduły → `voice_assistant`. Powtórne uruchomienie
+skryptu niczego nie psuje, a przerwane pobieranie idzie dalej.
+
+### Klucz do szukania w sieci (zalecany, darmowy)
+
+BCM pyta wyszukiwarkę Tavily, a gdy ta odmówi, polską Wikipedię. Bez klucza
+Tavily ma mały limit na adres IP, wspólny dla wielu osób w sieci komórkowej.
+
+1. Załóż konto na <https://app.tavily.com>. Darmowy plan to 1000 szukań
+   miesięcznie i nie wymaga karty, więc nic nie naliczy.
+2. Skopiuj klucz `tvly-…` i wklej, gdy skrypt o niego zapyta.
+
+Z auta wychodzi samo zapisane pytanie, nigdy nagranie.
+
+### Bielik (nieobowiązkowy)
+
+Polski model językowy 1.5B na Twoim komputerze: gawędzi, opowiada dowcipy
+i streszcza znalezione strony, gdy wyszukiwarka nie poda gotowej odpowiedzi.
+
+Instaluje go skrypt z „Włączenia”, a osobno:
+`sudo bash /opt/bcm/config/scripts/install-bielik.sh`
+
+- Pobiera 1,7 GB i buduje program (kilkanaście minut).
+- Zajmuje ok. 2 GB RAM, u Ciebie 28.12 przy Android Auto wolne było 5,8 GB.
+- Dostaje tylko czas procesora, którego nie chce nikt inny, ale dzieli pamięć
+  z Android Auto. Jeśli po instalacji muzyka się zacina:
+  `sudo systemctl disable --now bcm-bielik`
+- Fakty z samej pamięci myli, dlatego BCM najpierw szuka w sieci. Bez internetu
+  traktuj jego odpowiedzi jak pogawędkę.
+
+### Gdy nie działa
+
+| Objaw | Co zrobić |
+|---|---|
+| Brak reakcji na „Hej Alfa” | `journalctl -u bcm-headunit \| grep assistant`. Ma być „Speech recognition ready” |
+| „Speech recognition ready” jest, reakcji brak | sprawdź mikrofon asystentem Google w Android Auto; jeśli też nie słyszy, problem jest w mikrofonie |
+| Reaguje tylko przy cichej muzyce | normalne przy głośnej: mikrofon słyszy też głośniki. Mów bliżej albo najpierw ścisz pokrętłem |
+| Odzywa się sam | napisz mi, co wtedy było słychać |
+| „Wyszukiwarka teraz nie odpowiada” | limit bez klucza, dopisz klucz Tavily |
+| Muzyka zacina się po włączeniu | wyłącz `voice_assistant` i sprawdź, czy przeszło: mikrofon i głośniki są na jednej karcie USB |
 
 ---
 

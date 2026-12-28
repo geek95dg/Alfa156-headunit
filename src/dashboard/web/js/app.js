@@ -881,6 +881,10 @@ const App = (() => {
         if (typeof Notifications !== "undefined" && Notifications.syncToasts) {
             Notifications.syncToasts(data.notifications);
         }
+        // "Hej Alfa" (modules.voice_assistant): listening / the answer.
+        if (typeof AssistantBubble !== "undefined" && AssistantBubble) {
+            AssistantBubble.sync(data.assistant);
+        }
     }
 
     function _syncReverseOverlay(data) {
@@ -1366,6 +1370,11 @@ const App = (() => {
             // SWC HOME → main screen A1
             DataStore.subscribe("home", (val) => {
                 if (val && _currentScreen !== "a1") navigateTo("a1");
+            });
+
+            // "Hej Alfa, pokaż pogodę": the screen id for one frame, then null.
+            DataStore.subscribe("show_screen", (val) => {
+                if (typeof val === "string" && val !== _currentScreen) navigateTo(val);
             });
 
             // Stalk button (Pro Micro F14) → next screen, the same as the

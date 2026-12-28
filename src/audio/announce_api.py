@@ -39,7 +39,9 @@ from typing import Any, Optional
 from src.core.notifications import clean_text
 
 TOPIC = "voice.announce"
-CATEGORIES = ("weather", "traffic", "system", "test")
+#: "assistant" = an answer the driver has just asked for (src/assistant):
+#: no Settings switch, no chime, no dedupe, no rate limit.
+CATEGORIES = ("weather", "traffic", "system", "assistant", "test")
 PRIORITIES = ("low", "normal", "high")
 MAX_TEXT = 240
 MAX_KEY = 64

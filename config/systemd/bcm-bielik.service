@@ -1,0 +1,36 @@
+[Unit]
+Description=BCM — Bielik, lokalny model językowy asystenta „Hej Alfa”
+# Instaluje config/scripts/install-bielik.sh; pyta go src/assistant/chat.py.
+# Zajmuje ok. 2 GB RAM. Wyłączenie: sudo systemctl disable --now bcm-bielik
+ConditionPathExists=/opt/bcm/bielik/model.gguf
+After=bcm-headunit.service
+
+[Service]
+ExecStart=/opt/bcm/bielik/llama-server --model /opt/bcm/bielik/model.gguf \
+    --host 127.0.0.1 --port 8093 --ctx-size 2048 --threads 2 --threads-batch 2 \
+    --parallel 1 --load-mode none --no-ui --offline
+# Only the processor time nobody else wants: Android Auto and the music
+# always go first.
+CPUSchedulingPolicy=idle
+IOSchedulingClass=idle
+MemoryMax=3G
+MemorySwapMax=0
+OOMScoreAdjust=900
+Restart=on-failure
+RestartSec=30
+# It parses text from the web and needs nothing but its own port.
+DynamicUser=yes
+IPAddressDeny=any
+IPAddressAllow=localhost
+RestrictAddressFamilies=AF_INET AF_UNIX
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target
