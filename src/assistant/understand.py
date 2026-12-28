@@ -255,7 +255,24 @@ def understand(text: Any) -> Optional[tuple[str, dict]]:
         return ("plan_route", {"destination": place}) \
             if place and not place.startswith(("dom", "prac")) else None
 
-    # ── music: before the seats, "głośniej, jest za cicho" ──
+    # ── seats ──
+    seat = "passenger" if has("pasaż", "żon", "mąż", "mężo", "dziewczyn", "córc", "synow") or "mama" in words \
+        else "both" if has("nam", "fotele", "foteli", "fotelach", "oba", "obu", "obydwa", "wszystki") \
+        else "driver"
+    level = next((_LEVELS[w] for w in words if w in _LEVELS), None)
+    heat = has("grzani", "grzej", "podgrz", "ogrzew", "nagrzej", "brzani", "wrzeni")
+    vent = has("chłodzen", "wentyl", "przewiew", "schłódź") or (has("klimatyz") and has("fotel"))
+    zone = "vent_back" if has("oparci", "plec") else "vent_cushion" if has("siedzisk") else "vent"
+    if (has("fotel") and (question or "stan" in words)) \
+            or (question and (heat or vent) and has("włączon", "ustawion")):
+        return "car_info", {"topic": "seats"}
+    step = 1 if has("zwiększ", "mocniej", "silniej", "podkręć", "podkręci", "podnieś", "więcej") else \
+        -1 if has("zmniejsz", "słabiej", "obniż", "przykręć", "mniej") else 0
+    # Before the music: "podkręć grzanie".
+    if step and (heat or vent) and level is None and not question and "nie" not in words:
+        return "seats", {"seat": seat, "function": "heat" if heat else zone, "step": step}
+
+    # ── music: before "zimno mi", "głośniej, jest za cicho" ──
     if has("głośniej", "podkręć", "podkręci", "podgłoś", "zgłoś") or ("nie" in words and has("słysz")) \
             or ("za" in words and has("cicho")):
         return "music", {"action": "louder"}
@@ -272,15 +289,8 @@ def understand(text: Any) -> Optional[tuple[str, dict]]:
         if has("puść", "włącz", "graj", "zagraj", "wznów"):
             return "music", {"action": "play"}
 
-    # ── seats ──
     if question or "nie" in words:
         return None
-    seat = "passenger" if has("pasaż", "żon", "mąż", "mężo", "dziewczyn", "córc", "synow") or "mama" in words \
-        else "both" if has("nam", "fotele", "foteli", "oba", "obu", "obydwa", "wszystki") else "driver"
-    level = next((_LEVELS[w] for w in words if w in _LEVELS), None)
-    heat = has("grzani", "podgrz", "ogrzew", "nagrzej", "brzani")
-    vent = has("chłodzen", "wentyl", "przewiew", "schłódź")
-    zone = "vent_back" if has("oparci", "plec") else "vent_cushion" if has("siedzisk") else "vent"
     if has("wyłącz", "zgaś", "skończ") and (heat or vent or has("fotel")):
         return "seats", {"seat": seat, "level": 0,
                          "function": "heat" if heat else zone if vent else "all"}

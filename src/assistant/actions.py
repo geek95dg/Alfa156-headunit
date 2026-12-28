@@ -48,7 +48,7 @@ SEAT_NAMES = {"driver": "fotela kierowcy", "passenger": "fotela pasażera", "bot
 SEAT_FUNCTIONS = ("heat", "vent", "vent_back", "vent_cushion", "all")
 MUSIC_ACTIONS = ("quieter", "louder", "mute", "unmute", "next", "previous", "pause", "play")
 CAR_TOPICS = ("engine_temp", "consumption", "range", "voltage", "faults", "service", "time",
-              "odometer", "refuel", "trip", "boost")
+              "odometer", "refuel", "trip", "boost", "seats")
 CAR = "To Alfa Romeo 156 z silnikiem diesla 1.9 JTD."
 DRIVE_TOPICS = ("fuel", "distance", "last")
 #: "Do Chorzowa": a journey that ended this close to the centre of the town.
@@ -196,10 +196,17 @@ class Actions:
 
     # ── seats ─────────────────────────────────────────────────────────────
 
+    def _seat_sides(self) -> tuple[str, str]:
+        """(driver's, passenger's) seat for seat_climate.py."""
+        right = self._config.get("voice_assistant.driver_seat", "left") == "right"
+        return ("right", "left") if right else ("left", "right")
+
     def seats(self, args: dict) -> str:
         who, function, level = args.get("seat"), args.get("function"), args.get("level")
         if who not in SEAT_NAMES or function not in SEAT_FUNCTIONS:
             return "Nie wiem, który fotel i co włączyć."
+        step = args.get("step")
+        step = 0 if level is not None or function == "all" or step not in (1, -1) else int(step)
         if level is None:
             level = 0 if function == "all" else self._cfg_int(
                 "heat_level" if function == "heat" else "vent_level", 2, 1, 3)
@@ -211,24 +218,30 @@ class Actions:
         module = _seats.get_seat_climate()
         if module is None:
             return "Moduł foteli jest wyłączony."
-        driver = self._config.get("voice_assistant.driver_seat", "left")
-        driver = driver if driver in _seats.SEATS else "left"
-        passenger = "right" if driver == "left" else "left"
+        driver, passenger = self._seat_sides()
         targets = {"driver": [driver], "passenger": [passenger],
                    "both": [driver, passenger]}[who]
         kinds = {"heat": ("heat",), "vent": _seats.ZONES, "vent_back": ("back",),
                  "vent_cushion": ("cushion",), "all": _seats.KINDS}[function]
+        before = module.state()
+        test = " To tylko symulacja." if before["status"] == "simulation" else ""
+        what = {"heat": "Grzanie", "vent": "Chłodzenie", "vent_back": "Chłodzenie oparcia",
+                "vent_cushion": "Chłodzenie siedziska", "all": ""}[function]
+        if step:                            # "zwiększ grzanie": from what it is now
+            now = [before[seat][kind] for seat in targets for kind in kinds]
+            level = max(now) + step
+            if not 0 <= level <= 3:
+                return f"{what} {SEAT_NAMES[who]}: " \
+                       f"{'to już najwyższy poziom' if step > 0 else 'już wyłączone'}."
         for seat in targets:
             result = module.set_levels(seat, dict.fromkeys(kinds, level))
             if not result["ok"]:
                 return "Sterownik foteli nie odpowiada." if result["error"] == "offline" \
                     else "Nie udało się ustawić fotela."
         if function == "all":
-            return f"Wyłączam grzanie i chłodzenie {SEAT_NAMES[who]}."
-        what = {"heat": "Grzanie", "vent": "Chłodzenie", "vent_back": "Chłodzenie oparcia",
-                "vent_cushion": "Chłodzenie siedziska"}[function]
+            return f"Wyłączam grzanie i chłodzenie {SEAT_NAMES[who]}.{test}"
         state = f"poziom {LEVEL_NAMES[level]}" if level else "wyłączone"
-        return f"{what} {SEAT_NAMES[who]}, {state}."
+        return f"{what} {SEAT_NAMES[who]}, {state}.{test}"
 
     # ── music and screens ─────────────────────────────────────────────────
 
@@ -590,6 +603,21 @@ class Actions:
         value = _finite(self._last("obd.boost", FRESH_S))
         return f"Doładowanie {number(max(0.0, value))} bara." if value is not None \
             else "Nie mam teraz odczytu doładowania."
+
+    def _car_seats(self) -> str:
+        module = _seats.get_seat_climate()
+        state = module.state() if module is not None else {"status": ""}
+        if state["status"] not in ("ok", "simulation"):
+            return "Nie mam połączenia ze sterownikiem foteli."
+        parts = []
+        for name, side in zip(("kierowcy", "pasażera"), self._seat_sides()):
+            seat = state[side]
+            on = [f"{what} {LEVEL_NAMES[seat[kind]]}" for kind, what in (
+                ("heat", "grzanie"), ("back", "chłodzenie oparcia"),
+                ("cushion", "chłodzenie siedziska")) if seat[kind]]
+            parts.append(f"Fotel {name}: {', '.join(on) or 'wyłączony'}"
+                         + (", sterownik zgłasza usterkę" if seat["fault"] else ""))
+        return ". ".join(parts) + (". To symulacja." if state["status"] == "simulation" else ".")
 
     def facts(self) -> str:
         """Everything known about the car, one sentence a line: what Bielik

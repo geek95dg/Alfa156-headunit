@@ -110,6 +110,14 @@ def test_words_the_model_lacks_are_spelled_and_read_back():
     ("czy na dworze jest zimno", ("weather", {"day": "now", "topic": "weather"})),
     ("ile jeszcze zostało do celu", ("route_status", {})),
     ("starczy mi paliwa czy nie", ("car_info", {"topic": "range"})),
+    ("podkręć grzanie", ("seats", {"seat": "driver", "function": "heat", "step": 1})),
+    ("zmniejsz wentylację oparcia pasażera",
+     ("seats", {"seat": "passenger", "function": "vent_back", "step": -1})),
+    ("zwiększ grzanie na trzy", ("seats", {"seat": "driver", "function": "heat", "level": 3})),
+    ("podkręcić grzanie", ("seats", {"seat": "driver", "function": "heat", "step": 1})),
+    ("podkręć muzykę", ("music", {"action": "louder"})),
+    ("czy grzanie jest włączone", ("car_info", {"topic": "seats"})),
+    ("jak ustawione są fotele", ("car_info", {"topic": "seats"})),
     ("włącz ekran główny", ("show_screen", {"screen": "home"})),
     ("łącz serwis", ("show_screen", {"screen": "service"})),
     ("przejdź do ekranu z danymi auta", ("show_screen", {"screen": "service"})),
@@ -746,6 +754,24 @@ def test_stop_while_the_answer_is_looked_up(env):
     env.chat.ask = lambda text, facts: "Mieszko."
     env.m.handle({"t": "final", "words": [], "text": "kto to był", "sure": True})
     assert env.said[-1]["text"] == "Mieszko."       # only that one was stopped
+
+
+def test_seats_stronger_weaker_and_status(seats):
+    a = act.Actions(Cfg(), EventBus())
+    ask = lambda **args: a.run("seats", {"seat": "driver", "function": "heat", **args})
+    assert ask(step=-1) == "Grzanie fotela kierowcy: już wyłączone."
+    assert ask(step=1) == "Grzanie fotela kierowcy, poziom jeden."
+    ask(level=3)
+    assert ask(step=1) == "Grzanie fotela kierowcy: to już najwyższy poziom."
+    assert ask(step=-1) == "Grzanie fotela kierowcy, poziom dwa."
+    a.run("seats", {"seat": "passenger", "function": "vent_back", "level": 1})
+    status = "Fotel kierowcy: grzanie dwa. Fotel pasażera: chłodzenie oparcia jeden."
+    assert a.run("car_info", {"topic": "seats"}) == status
+    seats._status = "simulation"
+    assert "symulacja" in ask(level=1) and "symulacja" in a.run("car_info", {"topic": "seats"})
+    seats._status = "offline"
+    assert "Nie mam połączenia" in a.run("car_info", {"topic": "seats"})
+    assert ask(level=2) == "Sterownik foteli nie odpowiada."
 
 
 def test_split_speech():

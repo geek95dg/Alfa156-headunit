@@ -111,6 +111,12 @@ def _seat_phrases() -> Iterable[tuple[str, Command]]:
             yield _join(verb, noun, target), ("seats", {"seat": seat, "function": "heat", "level": 0})
         for verb, noun in product(_OFF, vent):
             yield _join(verb, noun, target), ("seats", {"seat": seat, "function": "vent", "level": 0})
+    for (target, seat), (verb, step) in product(
+            _SEATS.items(), (("zwiększ", 1), ("podkręcić", 1), ("zmniejsz", -1))):
+        for noun, function in product((*heat, *vent), ("heat", "vent")):
+            if (noun in heat) == (function == "heat"):
+                yield _join(verb, noun, target), \
+                    ("seats", {"seat": seat, "function": function, "step": step})
     for (word, zone), noun, (suffix, level) in product(_ZONES.items(), vent, _LEVELS.items()):
         for verb in _ON:
             yield _join(verb, noun, word, suffix), \

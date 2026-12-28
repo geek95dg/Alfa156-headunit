@@ -1175,7 +1175,7 @@ na dymku przerywa słuchanie, szukanie albo czytanie odpowiedzi. Na czas słucha
 
 | Co | Przykłady |
 |---|---|
-| Fotele | „włącz grzanie foteli”, „grzanie pasażera na trzy”, „chłodzenie oparcia”, „wyłącz fotele”, „zimno mi” |
+| Fotele | „włącz grzanie foteli”, „grzanie pasażera na trzy”, „chłodzenie oparcia”, „wyłącz fotele”, „zimno mi”, „zwiększ grzanie”, „zmniejsz wentylację”, „jak ustawione są fotele”. Bez sterownika do wypróbowania w symulacji: `FOTELE.md` |
 | Muzyka | „ścisz”, „głośniej”, „wycisz”, „następny utwór”, „pauza” |
 | Ekrany | „włącz” / „pokaż” / „otwórz” / „przejdź do”: ekran główny, nawigacja, planowanie tras, pogoda, serwis (dane auta), telefon, osiągi, nagrania, ustawienia |
 | Auto | „jaki masz przebieg”, „ile spaliłem”, „kiedy tankowałem”, „jakie doładowanie”, „jaka temperatura silnika”, „jaki mam zasięg”, „jakie jest spalanie”, „czy są błędy”, „kiedy serwis”, „która godzina” |
