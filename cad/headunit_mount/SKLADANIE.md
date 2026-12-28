@@ -47,7 +47,8 @@ jest w ramie 03A/03B, zostaw.
 
 ### Kieszeń 01A–01E
 
-W tych częściach **nie ma żadnych podpór**. Najważniejsze jest **pióro**: cienka (1,3 mm) ścianka
+W **01A** wyłam podpory: dwie kratki przy krawędzi z przerwami, po obu stronach słupka na środku.
+Gniazda „T” są puste, nic w nich nie wyłamuj. W 01B–01E **nie ma żadnych podpór**. Najważniejsze jest **pióro**: cienka (1,3 mm) ścianka
 wysoka na 4 mm, dookoła górnej krawędzi. Wygląda jak resztka po druku, a to ono łączy części.
 
 ![01A](out/skladanie/usun_01A.png)

@@ -1199,3 +1199,35 @@ def test_dimensioned_drawings_match_geometry(parts, p):
     for nr, kv in want.items():
         for key, val in kv.items():
             assert drawn[nr][key] == pytest.approx(val, abs=0.05), (nr, key)
+
+
+def test_front_insert_gcode_supports(p):
+    """01A: podpory stoją pod oknami i oboma rowkami czoła, a gniazda szyn zostają puste."""
+    root = Path(P.__file__).parent / "out/gcode_petg/01A_wkladka_czolo.gcode"
+    word = re.compile(r"([XYZE])(-?[\d.]+)")
+    x = y = z = e = 0.0
+    kind, pts = "", []
+    for line in root.read_text(encoding="utf-8").splitlines():
+        if line.startswith(";TYPE:"):
+            kind = line[6:]
+        elif line.startswith("G92"):
+            e = 0.0
+        elif line.startswith("G1 "):
+            w = {k: float(n) for k, n in word.findall(line.split(";")[0])}
+            nx, ny, z, ne = w.get("X", x), w.get("Y", y), w.get("Z", z), w.get("E", e)
+            if ne > e and (nx, ny) != (x, y) and kind.startswith("Support"):
+                # gcode.sh: część obrócona o 45 st. wokół (99, 100)
+                for gx, gy in ((x, y), (nx, ny)):
+                    dx, dy = gx - 99.0, gy - 100.0
+                    pts.append(((dx + dy) * math.sqrt(0.5), (dy - dx) * math.sqrt(0.5), z))
+            x, y, e = nx, ny, ne
+    slot = min(abs(px) for px, _y in P.rail_poly(p, p.rail_x, grow=p.fit))
+    body = [q for q in pts if q[2] > 0.5]               # bez poszerzonej pierwszej warstwy
+    assert body and max(abs(q[0]) for q in body) < slot
+    groove = p.bracket_hole_spacing / 2
+    for s in (-1, 1):
+        under = [q for q in body if 5.0 < q[2] < 6.0 and s * q[0] > groove - 7]
+        assert max(s * q[0] for q in under) > groove + 5     # cała szerokość rowka
+        assert max(q[1] for q in under) > 4                  # i cała głębokość
+        beam = [s * q[0] for q in body if q[2] > 12.0 and s * q[0] > 0]
+        assert min(beam) < 6 and max(beam) > 32              # belka od słupka do bloku

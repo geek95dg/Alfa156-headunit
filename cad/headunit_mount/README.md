@@ -385,7 +385,7 @@ lekko spłaszczona, ale nie „rozmazana” (za blisko = dysza zbiera materiał 
 | **03A + 03B** | `03A_rama_lewa` (103 × 178) + `03B_rama_prawa` (169 × 178) | **tyłem w dół, lico do góry** (ślady stołu na niewidocznym tyle) | **10 mm** | każda połówka osobno; **podpory od stołu** (półka szyby, tył półki pod panelem, rant okna), 4 obrysy / 20 % |
 | **03C** | `03C_listwa_gorna` (261 × 12.5, gr. 2.5) | płasko, po przekątnej | 5 mm | górna półka ramy dzielonej (nad pokrywą), ~40 min |
 | **05A–05C** | `05A_pokrywa_lewa` (85 × 169), `05B_pokrywa_srodek` (109 × 169), `05C_pokrywa_prawa` (79 × 169) | stroną wewnętrzną w dół (szyny i żebra do góry) | 4 mm | szyny mają fazy 45° — bez podpór; drukuj po jednej (05A albo 05C możesz razem z drobnicą) |
-| **01A–01E** | `01A_wkladka_czolo` … `01E_wkladka_tyl` (192 × 55–66, wys. 21–32) | stroną bliżej czoła w dół (pióro do góry) | 5 mm | uszy dolne (01B) skos 45°, sufit wpustu faza 45°, okna łapaczy i kanały obrotu to mostki ≤ 25 mm — bez podpór |
+| **01A–01E** | `01A_wkladka_czolo` … `01E_wkladka_tyl` (192 × 55–66, wys. 21–32) | stroną bliżej czoła w dół (pióro do góry) | 5 mm | uszy dolne (01B) skos 45°, sufit wpustu faza 45°, okna łapaczy i kanały obrotu to mostki ≤ 25 mm — bez podpór; wyjątek: 01A ma podpory pod przerwami czoła (`slicer/podpory_01a.py`) |
 | 02L, 02P | łapacze ×2 | płasko, przodem ramienia w dół | 3 mm | **100 % wypełnienia** (ramię pracuje na zginanie) |
 | 04 | tulejki ×4 | pionowo | — | albo kupne dystanse nylonowe 12 mm |
 | 06 | `06_nosnik_paska` | **stojąco**, spodem na stole, **po przekątnej** (45°) | 5 mm | 251 × 11.4 mm, wys. 24 — wysoka i wąska: brim obowiązkowo, prędkość 30–40 mm/s |
