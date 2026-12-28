@@ -77,6 +77,36 @@ for (const theme of ["heritage", "modern", "autodelta"]) {
     assert.ok(/id="trip-instant"[^>]*>0\.7 l\/h</.test(draw(theme, { ...FULL, trip_fuel_rate: 0.68 })), theme);
 }
 
+// The ECU's tiles: right now, the last 100 km, since the last refuel.
+const tile = (h, name) => h.split(`data-fuel-ecu="${name}"`)[1].split("data-fuel-ecu=")[0];
+const withEcu = (ecu, live) => draw("heritage", { ...FULL, ...live, fuel_log: { ...FULL.fuel_log, ...ecu } });
+let ecu = withEcu({ ecu_recent: { km: 100.4, litres: 5.92, l100: 5.9 },
+                    ecu_since_refuel: { km: 312.2, litres: 19.04, l100: 6.1 } },
+                  { instant_consumption: 5.4 });
+assert.ok(/id="fuel-now">5\.4</.test(ecu) && /id="fuel-now-unit"[^>]*>l\/100 km</.test(ecu), ecu);
+assert.ok(tile(ecu, "recent").includes(">5.9<") && tile(ecu, "recent").includes("100 km · 5.9 l"), ecu);
+assert.ok(tile(ecu, "refuel").includes(">6.1<") && tile(ecu, "refuel").includes("312 km · 19.0 l"), ecu);
+// Not enough road yet: "—" and how far it is, never 100 of 100.
+ecu = withEcu({ ecu_recent: { km: 99.9, litres: 5.9, l100: null },
+                ecu_since_refuel: { km: 3, litres: 0.3, l100: null } }, { trip_fuel_rate: 0.68 });
+assert.ok(/id="fuel-now">0\.7</.test(ecu) && /id="fuel-now-unit"[^>]*>l\/h</.test(ecu), ecu);
+assert.ok(tile(ecu, "recent").includes(">—<") && tile(ecu, "recent").includes("zebrano 99 ze 100 km"), ecu);
+assert.ok(tile(ecu, "refuel").includes(">—<") && tile(ecu, "refuel").includes("po 5 km jazdy"), ecu);
+// Driving style: the last half minute, else the trip's average.
+const style = (d) => draw("heritage", { ...FULL, ...d }).split("data-style-label")[1].split("<")[0];
+assert.ok(style({ avg_consumption: 6 }).endsWith(">normal"), style({ avg_consumption: 6 }));
+assert.ok(style({ avg_consumption: 6, trip_style_l100: 12.1 }).endsWith(">sport"));
+assert.ok(style({ avg_consumption: null }).endsWith(">—"));
+// The A/C: a difference, or how much road there is so far.
+ecu = withEcu({ climate: { km_on: 120, km_off: 300, with: 6.9, without: 6.42, diff: 0.48 } }, {});
+assert.ok(tile(ecu, "ac").includes(">+0.5<") && tile(ecu, "ac").includes("z klimą 6.9 · bez 6.4"), ecu);
+ecu = withEcu({ climate: { km_on: 0, km_off: 12.4, with: null, without: null, diff: null } }, {});
+assert.ok(tile(ecu, "ac").includes(">—<") && tile(ecu, "ac").includes("z klimą 0 km · bez 12 km"), ecu);
+// No ECU at all, nothing refuelled.
+ecu = withEcu({}, {});
+assert.ok(tile(ecu, "now").includes("brak danych") && tile(ecu, "recent").includes("brak danych"), ecu);
+assert.ok(tile(ecu, "refuel").includes("wpisz „Zatankowano”"), ecu);
+
 // No source yet: "—", never 0.
 let html = draw("autodelta", { avg_consumption: null, estimated_range: null,
                                fuel_log: { enabled: true, running: true, status: "need_second_full",

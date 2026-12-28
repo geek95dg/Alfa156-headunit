@@ -8,9 +8,11 @@
  * clipped to the wheel and pushed through a red colour matrix.
  *
  * Data: data.live through Live (components/live.js) — coolant, battery_v,
- * oil_level / oil_pressure, service_km, tpms {v: [FL, FR, RL, RR]}. A tile
+ * oil_level / oil_pressure, tpms {v: [FL, FR, RL, RR]}. A tile
  * without a trustworthy reading shows "—" / "brak danych"; never a
- * placeholder. Fault codes are read on demand (/api/dtc/read, the same
+ * placeholder. "Do serwisu" shows what is due first in data.service_plan and
+ * opens the form (screens/service_form.js); data.engine_alerts (readings out
+ * of the ordinary) take the alert chip before a soft tyre. Fault codes are read on demand (/api/dtc/read, the same
  * endpoint as before); the result is written with textContent only.
  *
  * Geometry: every render has the same pose and size (1376x768), so the
@@ -108,12 +110,15 @@ const A5Car = (() => {
         if (id === "battery") return pick("battery_v", 1, "V") || none;
         if (id === "oil") return pick("oil_level", 0, "%") || pick("oil_pressure", 1, "bar") || none;
         if (id === "service") {
-            const e = L.get(data, "service_km");
-            if (!e) return { value: "—", unit: "", note: _t("a5c_service_hint", "wpisz przebieg w Ustawieniach"), level: "none" };
-            const km = Math.round(e.v);
-            return { value: km.toLocaleString("pl-PL").replace(/ /g, " "), unit: "km",
-                     note: km < 0 ? _t("a5c_service_over", "przegląd po terminie") : _t("a5c_service_note", "do przeglądu"),
-                     level: km < 0 ? "bad" : km < 1000 ? "warn" : "ok" };
+            const plan = data && data.service_plan;
+            const e = plan && Array.isArray(plan.items) ? plan.items[0] : null;
+            if (!e) return { value: "—", unit: "", note: _t("a5c_service_hint", "dotknij i wpisz ostatni serwis"), level: "none" };
+            const byKm = e.by === "km" && Number.isFinite(e.km_left);
+            const left = byKm ? Math.round(e.km_left) : e.days_left;
+            const name = typeof ServiceForm !== "undefined" ? ServiceForm.itemName(e.id) : "";
+            return { value: left.toLocaleString("pl-PL").replace(/\u00a0/g, " "), unit: byKm ? "km" : _t("svc_days", "dni"),
+                     note: name + (e.level === "over" ? " · " + _t("a5c_service_over", "po terminie") : ""),
+                     level: e.level === "over" ? "bad" : e.level === "soon" ? "warn" : "ok" };
         }
         if (id === "dtc") {
             if (_codes === null) return { value: "—", unit: "", note: _t("a5c_dtc_hint", "naciśnij Odczytaj kody"), level: "none" };
@@ -137,6 +142,16 @@ const A5Car = (() => {
         const bad = tyres.filter((x) => x.level === "bad" || x.level === "warn")
             .sort((a, b) => a.p - b.p)[0] || null;
         return { tyres, worst: bad };
+    }
+
+    /** The most serious engine warning for the chip, or null. */
+    function engineAlert(data) {
+        const list = (data && Array.isArray(data.engine_alerts) ? data.engine_alerts : [])
+            .filter((a) => a && typeof a.title === "string" && a.title);
+        if (!list.length) return null;
+        const a = list.find((x) => x.severity === "danger") || list[list.length - 1];
+        return { title: a.title, level: a.severity === "danger" ? "bad" : "warn",
+                 note: list.length > 1 ? "+" + (list.length - 1) : "" };
     }
 
     // ── markup ────────────────────────────────────────────────────────────
@@ -172,7 +187,8 @@ const A5Car = (() => {
             { id: "service", icon: "build", label: () => _t("a5c_service", "Do serwisu") },
         ],
     };
-    const _tile = (s) => `<section id="a5c-${s.id}" class="a5c-tile" data-to="${s.id}" data-level="none">
+    const _tile = (s) => `<section id="a5c-${s.id}" class="a5c-tile"${s.id === "service"
+        ? ' role="button" style="cursor:pointer" onclick="ServiceForm.open()"' : ""} data-to="${s.id}" data-level="none">
         <div class="a5c-h"><span class="material-symbols-outlined">${s.icon}</span>${_esc(s.label())}</div>
         <div class="a5c-v"><span id="a5c-${s.id}-val">—</span><small id="a5c-${s.id}-unit"></small></div>
         <div id="a5c-${s.id}-note" class="a5c-s"></div>
@@ -187,7 +203,7 @@ const A5Car = (() => {
             <div class="a5c-col a5c-r">${TILES.r.map(_tile).join("")}</div>
             ${TYRES.map((ty) => `<div id="a5c-tyre-${ty.k}" class="a5c-tyre" data-level="none"><b id="a5c-tyre-${ty.k}-val">—</b><span id="a5c-tyre-${ty.k}-lbl">bar · ${ty.pl}</span></div>`).join("")}
             <div class="a5c-foot">
-                <div id="a5c-alert" class="a5c-alert" hidden><span class="material-symbols-outlined">tire_repair</span><b id="a5c-alert-val"></b><span id="a5c-alert-note"></span></div>
+                <div id="a5c-alert" class="a5c-alert" hidden><span id="a5c-alert-icon" class="material-symbols-outlined">tire_repair</span><b id="a5c-alert-val"></b><span id="a5c-alert-note"></span></div>
                 <button type="button" id="a5c-read" class="a5c-act" onclick="A5Car.readCodes()"><span class="material-symbols-outlined">search</span>${_esc(_t("a5c_read", "Odczytaj kody"))}</button>
             </div>
         </div>`;
@@ -215,6 +231,7 @@ const A5Car = (() => {
 
     function unmount() {
         _closeCodes();
+        if (typeof ServiceForm !== "undefined") ServiceForm.close();
         if (_onResize && typeof window !== "undefined" && window.removeEventListener) {
             window.removeEventListener("resize", _onResize);
         }
@@ -232,8 +249,16 @@ const A5Car = (() => {
         }
         const alert = _byId("a5c-alert");
         if (alert) {
-            if (tv.worst) {
+            const engine = engineAlert(data);
+            if (engine) {
                 alert.hidden = false;
+                _attr(alert, "data-level", engine.level);
+                _text("a5c-alert-icon", "warning");
+                _text("a5c-alert-val", engine.title);
+                _text("a5c-alert-note", engine.note);
+            } else if (tv.worst) {
+                alert.hidden = false;
+                _text("a5c-alert-icon", "tire_repair");
                 _attr(alert, "data-level", tv.worst.level);
                 _text("a5c-alert-val", tv.worst.label + " " + tv.worst.value + " bar");
                 _text("a5c-alert-note", _t("a5c_tyre_low", "za niskie ciśnienie"));
@@ -441,7 +466,7 @@ const A5Car = (() => {
         if (svg && svg.innerHTML !== lines) svg.innerHTML = lines;
     }
 
-    return { render, update, unmount, layout, readCodes, clearCodes, codesHtml, html, carFor, tileView, tyreView, CARS,
+    return { render, update, unmount, layout, readCodes, clearCodes, codesHtml, html, carFor, tileView, tyreView, engineAlert, CARS,
              _reset: () => { _codes = null; } };
 })();
 

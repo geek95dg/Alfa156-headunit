@@ -4,7 +4,9 @@
  * full to full, cost, range, the last refuels and the big "Zatankowano"
  * button with its entry form. With the engine ECU connected (K-Line) the
  * distance and the consumption come from it, also the instant one ("—"
- * without it; l/h while the car stands).
+ * without it; l/h while the car stands). The refuel tab opens with four
+ * large tiles from the ECU: right now, the last 100 km, since the last refuel,
+ * and what the air conditioning costs at the same speeds.
  */
 
 App.registerScreen("a3", (() => {
@@ -43,6 +45,8 @@ App.registerScreen("a3", (() => {
         _updateEl("trip-avg-cons", _fmt(data.avg_consumption, 1));
         _updateEl("trip-range", _fmt(data.estimated_range, 0));
         _updateEl("trip-instant", _instant(data));
+        _updateInstantTile(data);
+        _updateStyle(data);
         _refreshFuelPanel(data);
         _refreshHistory();
         _refreshTravelPlan(data);
@@ -58,10 +62,29 @@ App.registerScreen("a3", (() => {
     /** Consumption right now, unit included: "5.4 l/100 km" on the move,
      *  "0.7 l/h" while the engine idles, "—" without the engine ECU. */
     function _instant(data) {
+        const now = _instantParts(data);
+        return now.unit ? now.value + " " + now.unit : now.value;
+    }
+
+    function _instantParts(data) {
         const moving = _fmt(data.instant_consumption, 1);
-        if (moving !== "—") return moving + " l/100 km";
+        if (moving !== "—") return { value: moving, unit: "l/100 km" };
         const idle = _fmt(data.trip_fuel_rate, 1);
-        return idle === "—" ? idle : idle + " l/h";
+        return { value: idle, unit: idle === "—" ? "" : "l/h" };
+    }
+
+    /** The "right now" tile changes every second: only its texts are touched,
+     *  a redraw of the whole panel would swallow taps on its buttons. */
+    function _updateInstantTile(data) {
+        const now = _instantParts(data);
+        _updateEl("fuel-now", now.value);
+        _updateEl("fuel-now-unit", now.unit);
+        _updateEl("fuel-now-note", _instantNote(now));
+    }
+
+    function _instantNote(now) {
+        return now.unit ? _tr("fuel_src_ecu", "sterownik")
+            : _tr("fuel_ecu_none", "brak danych ze sterownika");
     }
 
     function _tr(k, d) {
@@ -137,9 +160,55 @@ App.registerScreen("a3", (() => {
         return { cons, km, range };
     }
 
+    /** With and without the A/C: the difference, or how much road of each
+     *  kind there is so far. */
+    function _climate(cl, none) {
+        if (!cl || !(cl.km_on + cl.km_off > 0)) return { ready: false, note: none };
+        const ready = ["with", "without", "diff"].every((k) => typeof cl[k] === "number");
+        const text = ready ? _tr("fuel_ac_result", "z klimą {on} · bez {off}")
+            : _tr("fuel_ac_progress", "z klimą {on} km · bez {off} km");
+        return { ready, diff: cl.diff,
+                 note: text.replace("{on}", ready ? _fmt(cl.with, 1) : _fmt(cl.km_on, 0))
+                     .replace("{off}", ready ? _fmt(cl.without, 1) : _fmt(cl.km_off, 0)) };
+    }
+
+    /** Consumption measured by the engine ECU: right now, over the last
+     *  100 km (only once that much is recorded; until then how far it is),
+     *  since the last refuel, and the cost of the A/C. */
+    function _ecuTilesHtml(fl, c, now) {
+        const tile = (name, label, value, unit, note, id) => `
+            <div data-fuel-ecu="${name}" style="flex:1;min-width:0;background:${c.tile};border:1px solid ${c.accent};border-radius:8px;padding:5px 8px;">
+                <div style="font-size:10px;color:${c.dim};text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${_esc(label)}</div>
+                <div style="font-size:24px;line-height:1.15;font-weight:800;color:${c.text};white-space:nowrap;"><span${id ? ` id="${id}"` : ""}>${_esc(value)}</span> <span${id ? ` id="${id}-unit"` : ""} style="font-size:10px;color:${c.dim};">${_esc(unit)}</span></div>
+                <div${id ? ` id="${id}-note"` : ""} style="font-size:10px;color:${c.dim};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${_esc(note)}</div>
+            </div>`;
+        const none = _tr("fuel_ecu_none", "brak danych ze sterownika");
+        const measured = (s) => `${_fmt(s.km, 0)} km · ${_fmt(s.litres, 1)} l`;
+        const known = (s) => !!s && typeof s.l100 === "number";
+        const recent = fl.ecu_recent;
+        const recentNote = !recent || !(recent.km > 0) ? none
+            : (known(recent) || recent.km >= 100 ? measured(recent)
+                : _tr("fuel_ecu_progress", "zebrano {km} ze 100 km")
+                    .replace("{km}", String(Math.floor(recent.km))));
+        const refuel = fl.ecu_since_refuel;
+        const refuelNote = !refuel ? _tr("fuel_ecu_no_refuel", "wpisz „Zatankowano”")
+            : (known(refuel) || refuel.km >= 5 ? measured(refuel)
+                : _tr("fuel_ecu_wait", "po 5 km jazdy"));
+        const ac = _climate(fl.climate, none);
+        return `<div data-fuel-ecu-row style="display:flex;gap:6px;">${[
+            tile("now", _tr("fuel_ecu_now", "chwilowe"), now.value, now.unit, _instantNote(now), "fuel-now"),
+            tile("recent", _tr("fuel_ecu_recent", "ostatnie 100 km"),
+                 _fmt(recent && recent.l100, 1), "l/100 km", recentNote),
+            tile("refuel", _tr("fuel_ecu_refuel", "od tankowania"),
+                 _fmt(refuel && refuel.l100, 1), "l/100 km", refuelNote),
+            tile("ac", _tr("fuel_ecu_ac", "klimatyzacja"),
+                 ac.ready ? (ac.diff >= 0 ? "+" : "−") + _fmt(Math.abs(ac.diff), 1) : "—", "l/100 km", ac.note),
+        ].join("")}</div>`;
+    }
+
     /** Inner HTML of the panel. Every value is a number from
      *  _fuel_log_summary formatted here, or a fixed string; still escaped. */
-    function _fuelPanelHtml(fl, theme) {
+    function _fuelPanelHtml(fl, theme, data) {
         const c = _pal(theme);
         fl = (fl && typeof fl === "object") ? fl : {};
         if (!fl.enabled) {
@@ -242,6 +311,7 @@ App.registerScreen("a3", (() => {
                    ${_esc(_tr("fuel_delete_last", "Usuń ostatnie"))}</button>`
             : "";
         return `
+            ${_ecuTilesHtml(fl, c, _instantParts(data || {}))}
             <div style="display:flex;gap:6px;">${tiles}</div>
             ${status ? `<div data-fuel-status="${_esc(fl.status)}" style="font-size:11px;color:${c.warn};">${_esc(status)}</div>` : ""}
             ${stale ? `<div data-fuel-stale="${fl.km_since_stale_reason === "no_fill_odometer" ? "no_fill_odometer" : "no_gps"}" style="font-size:11px;font-weight:700;color:${c.warn};">${_esc(staleText)}</div>` : ""}
@@ -273,7 +343,7 @@ App.registerScreen("a3", (() => {
     function _fuelPanelSlot(data, theme) {
         const hist = _tab !== "fuel";
         return `<div data-fuel-panel style="flex:1;min-height:0;overflow-y:auto;display:${hist ? "none" : "flex"};flex-direction:column;gap:6px;">
-                    ${_fuelPanelHtml(data.fuel_log, theme)}</div>
+                    ${_fuelPanelHtml(data.fuel_log, theme, data)}</div>
                 <div data-trips-panel data-trips-view="${_esc(_tab)}" style="flex:1;min-height:0;min-width:0;contain:inline-size;overflow-y:auto;display:${hist ? "flex" : "none"};flex-direction:column;gap:6px;">
                     ${hist ? _historyHtml(theme) : ""}</div>`;
     }
@@ -285,7 +355,7 @@ App.registerScreen("a3", (() => {
         const key = JSON.stringify([data.fuel_log || null, _fuelMsg, _theme()]);
         if (key === _fuelKey) return;
         _fuelKey = key;
-        panel.innerHTML = _fuelPanelHtml(data.fuel_log, _theme());
+        panel.innerHTML = _fuelPanelHtml(data.fuel_log, _theme(), data);
     }
 
     function _bindFuelPanel(panel) {
@@ -1594,6 +1664,33 @@ App.registerScreen("a3", (() => {
         _renderTravelPlanOverlay(DataStore.getAll());
     }
 
+    /** What the driving style is judged by: the ECU's consumption of the last
+     *  half minute, without it the trip's average (NaN = neither). */
+    function _styleL100(data) {
+        const now = data.trip_style_l100;
+        return typeof now === "number" && isFinite(now) ? now : parseFloat(_fmt(data.avg_consumption, 1));
+    }
+
+    /** The label follows the driving, so it changes without a new render. */
+    function _updateStyle(data) {
+        const p = _drivingProfile(_styleL100(data));
+        const swap = (el, from, to) => {
+            if (!el || el.classList.contains(to)) return;
+            el.classList.remove(...from);
+            el.classList.add(to);
+        };
+        const label = document.querySelector("[data-style-label]");
+        if (!label) return;
+        const colors = ["text-green-400", "text-blue-400", "text-amber-400", "text-red-400"];
+        label.textContent = p.label;
+        swap(label, colors, p.color);
+        const icon = document.querySelector("[data-style-icon]");
+        if (icon) icon.textContent = p.icon;
+        swap(icon, colors, p.color);
+        swap(document.querySelector("[data-style-box]"),
+             ["bg-green-900/30", "bg-blue-900/30", "bg-amber-900/30", "bg-red-900/30"], p.bg);
+    }
+
     /** Driving profile based on consumption */
     function _drivingProfile(avgCons) {
         const t = App.t.bind(App);
@@ -1613,7 +1710,7 @@ App.registerScreen("a3", (() => {
         const avgCons = _fmt(data.avg_consumption, 1);
         const instantCons = _instant(data);
         const range = _fmt(data.estimated_range, 0);
-        const profile = _drivingProfile(parseFloat(avgCons));
+        const profile = _drivingProfile(_styleL100(data));
 
         return `<div class="screen-container bg-[#1a0f0a] text-zinc-100">
             ${AppBar.render("heritage", data)}
@@ -1643,11 +1740,11 @@ App.registerScreen("a3", (() => {
                         <p class="text-[9px] text-zinc-500 uppercase tracking-wider">${t("avg_consumption")}</p>
                         <p class="text-2xl font-bold text-amber-500 amber-glow"><span id="trip-avg-cons">${avgCons}</span> <span class="text-xs text-zinc-500">L/100km</span></p>
                     </div>
-                    <div class="p-2 rounded-lg ${profile.bg} border border-zinc-800 flex items-center gap-2">
-                        <span class="material-symbols-outlined ${profile.color}" style="font-size:20px;">${profile.icon}</span>
+                    <div data-style-box class="p-2 rounded-lg ${profile.bg} border border-zinc-800 flex items-center gap-2">
+                        <span data-style-icon class="material-symbols-outlined ${profile.color}" style="font-size:20px;">${profile.icon}</span>
                         <div>
                             <p class="text-[8px] text-zinc-500 uppercase">${t("driving_style")}</p>
-                            <p class="text-sm font-bold ${profile.color}">${profile.label}</p>
+                            <p data-style-label class="text-sm font-bold ${profile.color}">${profile.label}</p>
                         </div>
                     </div>
                 </div>
@@ -1683,7 +1780,7 @@ App.registerScreen("a3", (() => {
         const avgCons = _fmt(data.avg_consumption, 1);
         const instantCons = _instant(data);
         const range = _fmt(data.estimated_range, 0);
-        const profile = _drivingProfile(parseFloat(avgCons));
+        const profile = _drivingProfile(_styleL100(data));
 
         return `<div class="screen-container text-slate-900" style="background:#f8fafc;">
             ${AppBar.render("modern", data)}
@@ -1708,10 +1805,10 @@ App.registerScreen("a3", (() => {
                         <span class="material-symbols-outlined text-2xl opacity-30">local_gas_station</span>
                     </div>
                     <div class="bg-white rounded-lg p-2 shadow-sm border border-slate-200 flex items-center gap-2">
-                        <span class="material-symbols-outlined ${profile.color}" style="font-size:18px;">${profile.icon}</span>
+                        <span data-style-icon class="material-symbols-outlined ${profile.color}" style="font-size:18px;">${profile.icon}</span>
                         <div>
                             <span class="text-[8px] font-bold text-slate-400 uppercase">${t("driving_style")}</span>
-                            <p class="text-xs font-bold ${profile.color}">${profile.label}</p>
+                            <p data-style-label class="text-xs font-bold ${profile.color}">${profile.label}</p>
                         </div>
                     </div>
                 </div>
@@ -1744,7 +1841,7 @@ App.registerScreen("a3", (() => {
         const range = _fmt(data.estimated_range, 0);
         const avgCons = _fmt(data.avg_consumption, 1);
         const instantCons = _instant(data);
-        const profile = _drivingProfile(parseFloat(avgCons));
+        const profile = _drivingProfile(_styleL100(data));
 
         return `<div class="screen-container bg-black text-white">
             ${AppBar.render("autodelta", data)}
@@ -1755,9 +1852,9 @@ App.registerScreen("a3", (() => {
                         <h1 class="text-[#FF5F00] font-bold text-lg tracking-tight leading-none uppercase">${t("trip_analytics")}</h1>
                     </div>
                     <div class="flex items-center gap-3">
-                        <div class="px-2 py-1 rounded ${profile.bg} flex items-center gap-1">
-                            <span class="material-symbols-outlined ${profile.color}" style="font-size:14px;">${profile.icon}</span>
-                            <span class="text-[10px] font-bold ${profile.color}">${profile.label}</span>
+                        <div data-style-box class="px-2 py-1 rounded ${profile.bg} flex items-center gap-1">
+                            <span data-style-icon class="material-symbols-outlined ${profile.color}" style="font-size:14px;">${profile.icon}</span>
+                            <span data-style-label class="text-[10px] font-bold ${profile.color}">${profile.label}</span>
                         </div>
                         <span class="text-xl font-bold"><span id="trip-dist">${dist}</span> <span class="text-xs text-zinc-500">KM</span></span>
                     </div>

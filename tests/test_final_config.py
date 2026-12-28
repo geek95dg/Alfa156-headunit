@@ -55,6 +55,8 @@ ON = {
     "blinker_monitor", "performance", "last_park",
     # Pro Micro gauge tap (firmware v8.7): fuel points + coolant calibration.
     "fuel_sender", "coolant_gauge",
+    # Service reminder; engine warnings (silent until the obd module is on).
+    "service_plan", "engine_watch",
 }
 
 

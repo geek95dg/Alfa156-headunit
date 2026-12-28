@@ -131,9 +131,9 @@ DEFAULT_ACTIVE_PIDS = [0x01, 0x02, 0x03, 0x04, 0x06]
 # the dashboard reads only from a real ECU (both in bar).
 # Cruise control: the topics the instrument display (src/dashboard/esp32_link.py)
 # listens to. SWITCH_TOPICS are on/off and read one bit.
-SWITCH_TOPICS = {"vehicle.cruise"}
+SWITCH_TOPICS = {"vehicle.cruise", "vehicle.ac"}
 # Gauges that must not lag: read between every two of the slower values.
-FAST_TOPICS = {"obd.rpm", "obd.speed", "obd.boost", "obd.injector_qty"}
+FAST_TOPICS = {"obd.rpm", "obd.speed", "obd.boost", "obd.boost_wanted", "obd.injector_qty"}
 
 # Fuel flow from the injected quantity: the ECU gives mg per injection, and
 # each of the 4 cylinders gets one injection every two turns of the crankshaft.
@@ -185,7 +185,9 @@ class FuelMeter:
         known, self._rpm, self._rate = self._rate is not None, None, None
         return {FUEL_RATE_TOPIC: None} if known else {}
 LIVE_TOPICS = {pid.event_topic for pid in PIDS} | SWITCH_TOPICS \
-    | {"obd.boost", "obd.odometer", "obd.oil_pressure", "vehicle.cruise_set_speed"}
+    | {"obd.boost", "obd.odometer", "obd.oil_pressure", "vehicle.cruise_set_speed"} \
+    | {"obd.boost_wanted", "obd.rail_pressure", "obd.rail_wanted", "obd.air_mass",
+       "obd.air_wanted"}        # for src/obd/engine_watch.py
 
 
 def _live_pid(entry: Any) -> PID:

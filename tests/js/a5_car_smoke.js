@@ -3,7 +3,8 @@
 //  - carFor(): one paint per theme / skin, rosso for anything unknown;
 //  - tileView(): coolant / battery / oil / service from data.live through
 //    Live ("—" + "brak danych" without a reading, never a placeholder),
-//    "wpisz przebieg" without the service counter, overdue → "bad";
+//    the service tile from data.service_plan, overdue → "bad";
+//  - ServiceForm (screens/service_form.js): field values, texts, markup;
 //  - tyreView(): FL/FR/RL/RR → LP/PP/LT/PT, < 2,0 bar warn, < 1,6 bad, the
 //    worst tyre for the alert chip, nothing without TPMS;
 //  - render + update on stub elements: wheel data-level (the red wheel),
@@ -41,10 +42,10 @@ const sandbox = {
     document: { getElementById: (id) => (/^a5c-/.test(id) ? el(id) : null), documentElement: null },
 };
 vm.createContext(sandbox);
-for (const f of ["components/live.js", "screens/a5_car.js", "screens/service.js"]) {
+for (const f of ["components/live.js", "screens/service_form.js", "screens/a5_car.js", "screens/service.js"]) {
     vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, { filename: f });
 }
-vm.runInContext("this.Live = Live; this.A5Car = A5Car;", sandbox);
+vm.runInContext("this.Live = Live; this.A5Car = A5Car; this.ServiceForm = ServiceForm;", sandbox);
 const C = sandbox.A5Car;
 
 // ── paints ───────────────────────────────────────────────────────────────
@@ -70,9 +71,34 @@ for (const id of ["engine", "battery", "oil"]) {
     assert.strictEqual(C.tileView(live({ coolant: { v: "88" }, battery_v: { v: null } }), id).value, "—", id);
 }
 v = C.tileView({}, "service");
-same([v.value, v.note], ["—", "wpisz przebieg w Ustawieniach"]);
-v = C.tileView(live({ service_km: { v: -300, src: "service" } }), "service");
-same([v.level, v.note], ["bad", "przegląd po terminie"]);
+same([v.value, v.note], ["—", "dotknij i wpisz ostatni serwis"]);
+const due = (o) => ({ service_plan: { items: [{ id: "oil", level: "ok", by: "km", km_left: 8200, days_left: 200, ...o }] } });
+v = C.tileView(due({}), "service");
+same([v.value, v.unit, v.note, v.level], ["8200", "km", "Olej i filtry", "ok"]);
+v = C.tileView(due({ by: "days", days_left: 12, level: "soon" }), "service");
+same([v.value, v.unit, v.level], ["12", "dni", "warn"], "time runs out first");
+v = C.tileView(due({ km_left: -300, level: "over" }), "service");
+same([v.value, v.level, v.note], ["-300", "bad", "Olej i filtry · po terminie"]);
+
+// ── the form ─────────────────────────────────────────────────────────────
+const F = sandbox.ServiceForm;
+const NOW = 1.8e12;
+const PLAN = { odometer: 262206, items: [{ id: "oil", level: "ok", km_left: 8200, days_left: 200,
+    last_km: 255406, last_ts: NOW / 1000 - 91 * 86400, every_km: 15000, every_months: 12 }] };
+same(F.values(PLAN, "oil", NOW), { last_km: "255406", months_ago: "3", every_km: "15000", every_months: "12" });
+same(F.values(PLAN, "belt", NOW), { last_km: "", months_ago: "", every_km: "120000", every_months: "60" });
+assert.strictEqual(F.leftText(PLAN.items[0]), "8 200 km · 200 dni");
+assert.strictEqual(F.leftText({ level: "over", km_left: -1300, days_left: 5 }), "po terminie o 1 300 km");
+let f = F.html(PLAN, "oil", NOW);
+assert.ok(f.includes("262 206 km") && f.includes('data-svc="now"') && f.includes('value="255406"'), f);
+f = F.html({}, "belt", NOW);
+assert.ok(f.includes("Nie znam stanu licznika") && !f.includes('data-svc="now"') && f.includes("jeszcze nie wpisane"), f);
+
+// ── engine warnings on the chip ──────────────────────────────────────────
+assert.strictEqual(C.engineAlert({}), null);
+same(C.engineAlert({ engine_alerts: [{ severity: "danger", title: "Silnik się przegrzewa" },
+                                     { severity: "warning", title: "Słabe ładowanie" }] }),
+     { title: "Silnik się przegrzewa", level: "bad", note: "+1" });
 v = C.tileView({}, "dtc");
 same([v.value, v.note], ["—", "naciśnij Odczytaj kody"]);
 
@@ -118,7 +144,7 @@ assert.strictEqual(el("a5c-alert-val").textContent, "LT 1,5 bar");
 assert.strictEqual(el("a5c-engine-val").textContent, "90");
 // Only fixed handlers in the markup.
 const handlers = host.innerHTML.match(/\son[a-z]+="[^"]*"/g) || [];
-same(handlers, [' onclick="A5Car.readCodes()"']);
+same(handlers, [' onclick="ServiceForm.open()"', ' onclick="A5Car.readCodes()"']);
 
 // ── service.js dispatch ──────────────────────────────────────────────────
 const A5 = screens.a5;

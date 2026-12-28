@@ -89,10 +89,17 @@ wtrysnął (tabela ``ecu_fuel``). Odcinki z przerwą w odczycie odpadają, więc
 kilometry i litry zawsze dotyczą tej samej drogi. Od :data:`ECU_FUEL_MIN_KM`
 km jest z tego spalanie („ecu”): używane, dopóki nie ma mierzonego z dwóch
 tankowań, przed ręcznym. „Od pełna” liczy litry ze sterownika tam, gdzie je
-zna, a średnie spalanie tylko dla reszty drogi. Dawka to wyliczenie
+zna, a średnie spalanie tylko dla reszty drogi. A3 pokazuje też osobno
+spalanie z ostatnich :data:`ECU_RECENT_KM` km (dopiero gdy tyle się uzbiera)
+i od ostatniego tankowania, także częściowego. Dawka to wyliczenie
 sterownika, nie pomiar: przedziały między tankowaniami, w których sterownik
 widział co najmniej :data:`ECU_FUEL_COVER` drogi, dają poprawkę
 ``Σ zatankowane / Σ sterownik`` (0,7–1,4).
+
+Klimatyzacja (``vehicle.ac``): kilometry ciepłego silnika przejechane w
+całości z klimą albo w całości bez niej idą do tabeli ``ecu_climate``.
+Porównywane są tylko przy tej samej prędkości (:func:`compare_climate`), bo
+inaczej klima włączana głównie na trasie wyglądałaby na oszczędną.
 
 Publikuje ``fuel.stats`` (po starcie, po każdej zmianie, po końcu trasy
 i co :data:`TICK_S` — przybywa km od tankowania) i ``fuel_log._internals``
@@ -174,9 +181,25 @@ ECU_FUEL_TOPIC = "obd.fuel_used"
 #: of the newest road it is averaged over.
 ECU_FUEL_MIN_KM = 20.0
 ECU_FUEL_WINDOW_KM = 1000.0
+#: The driver's "last 100 km" figure: shown only once that much is recorded.
+ECU_RECENT_KM = 100.0
+#: Road since the last refuel before its consumption is shown: the first
+#: kilometres of a cold engine say nothing about the tank.
+ECU_REFUEL_MIN_KM = 5.0
 #: Share of a fill-to-fill distance the ECU must have seen to be corrected by it.
 ECU_FUEL_COVER = 0.8
 ECU_FUEL_CALIB_MIN, ECU_FUEL_CALIB_MAX = 0.7, 1.4
+#: The air conditioning asks for its compressor on and off: it counts as off
+#: only after this long without a request.
+AC_OFF_AFTER_S = 90.0
+AC_FRESH_S = 60.0
+#: Below this the engine is warming up and burns more for that reason.
+WARM_ENGINE_C = 70.0
+#: Consumption with and without A/C is compared inside these speed bands
+#: (km/h), over at least so much road of each kind.
+AC_BANDS_KMH = (30.0, 50.0, 70.0, 90.0, 110.0)
+AC_BAND_MIN_KM, AC_MIN_KM = 3.0, 20.0
+AC_ROWS = 6000
 #: Odometer readings further apart: the fuel in between is not known.
 ECU_FUEL_GAP_S = 30.0
 #: Why ``km_since_stale`` is set: ``no_gps`` — GPS 0 km for hours and no
@@ -500,6 +523,50 @@ class EcuFuel:
         a = bisect.bisect_left(self._km, self._km[-1] - km)
         return self._km[-1] - self._km[a], self._litres[-1] - self._litres[a]
 
+    def last(self, km: float) -> tuple[float, float]:
+        """(km, litres) of the newest road, at least ``km`` long when there is
+        that much, else all of it."""
+        # The margin: a sum of float kilometres may end a hair short
+        a = max(0, bisect.bisect_right(self._km, self._km[-1] - km + 1e-6) - 1)
+        return self._km[-1] - self._km[a], self._litres[-1] - self._litres[a]
+
+
+def compare_climate(rows: list, km_factor: float = 1.0, fuel_factor: float = 1.0) -> dict:
+    """Consumption with and without the air conditioning at the same speeds.
+
+    ``rows``: ``(km, litres, seconds, ac)``. Every speed band counts with the
+    shorter of its two distances on both sides, so the mix of town and
+    motorway is the same. ``km_on``/``km_off``: road of each kind so far;
+    ``with``/``without``/``diff`` (l/100 km) are None until
+    :data:`AC_MIN_KM` km can be matched.
+    """
+    bands: dict = {}
+    total = [0.0, 0.0]
+    for km, litres, seconds, ac in rows:
+        if km <= 0 or seconds <= 0:
+            continue
+        side = 1 if ac else 0
+        band = bisect.bisect_right(AC_BANDS_KMH, km / seconds * 3600.0)
+        sums = bands.setdefault(band, [[0.0, 0.0], [0.0, 0.0]])[side]
+        sums[0] += km
+        sums[1] += litres
+        total[side] += km
+    matched, burnt = 0.0, [0.0, 0.0]
+    for off, on in bands.values():
+        km = min(off[0], on[0])
+        if km >= AC_BAND_MIN_KM:
+            matched += km
+            burnt[0] += km * off[1] / off[0]
+            burnt[1] += km * on[1] / on[0]
+    out = {"km_on": round(total[1] * km_factor, 1), "km_off": round(total[0] * km_factor, 1),
+           "matched_km": round(matched * km_factor, 1),
+           "with": None, "without": None, "diff": None}
+    if matched * km_factor >= AC_MIN_KM:
+        without, with_ac = (b * fuel_factor / (matched * km_factor) * 100.0 for b in burnt)
+        out.update({"with": round(with_ac, 2), "without": round(without, 2),
+                    "diff": round(with_ac - without, 2)})
+    return out
+
 
 def compute_stats(rows: list, gps_distance: Optional[Callable[[float, Optional[float]],
                                                                 Optional[float]]],
@@ -510,7 +577,8 @@ def compute_stats(rows: list, gps_distance: Optional[Callable[[float, Optional[f
                   manual_l100: Optional[float] = None,
                   now: Optional[float] = None,
                   ecu_points: Optional[list] = None,
-                  ecu_fuel: Optional[list] = None) -> dict:
+                  ecu_fuel: Optional[list] = None,
+                  climate: Optional[list] = None) -> dict:
     """Statistics from all refuels (oldest first). See the module docstring.
 
     ``gps_distance(start_ts, end_ts_or_None)`` → km or None (no tracker).
@@ -518,7 +586,8 @@ def compute_stats(rows: list, gps_distance: Optional[Callable[[float, Optional[f
     (any order); ``manual_l100``: the driver's consumption (used until a
     measured one exists); ``now``: wall clock for the stale check;
     ``ecu_points``: the engine ECU's odometer, ``(ts, km)`` oldest first;
-    ``ecu_fuel``: its fuel, ``(ts, km, litres)`` (:class:`EcuFuel`).
+    ``ecu_fuel``: its fuel, ``(ts, km, litres)`` (:class:`EcuFuel`);
+    ``climate``: road with and without A/C (:func:`compare_climate`).
     Returns the ``fuel.stats`` payload without ``updated_at``.
     """
     gps = gps_distance if gps_distance is not None else (lambda a, b: None)
@@ -613,6 +682,20 @@ def compute_stats(rows: list, gps_distance: Optional[Callable[[float, Optional[f
         value = litres_seen * fuel_factor / (km_seen * ecu.factor) * 100.0
         if L100_MIN <= value <= L100_MAX:
             ecu_l100 = round(value, 2)
+
+    def ecu_stretch(km_seen: float, litres_seen: float, min_km: float) -> dict:
+        """Corrected km, litres and l/100 km (None below ``min_km``)."""
+        km = km_seen * ecu.factor
+        litres = litres_seen * fuel_factor
+        value = litres / km * 100.0 if km >= min_km - 1e-6 else None
+        return {"km": round(km, 1), "litres": round(litres, 2),
+                "l100": round(value, 2) if value is not None
+                and L100_MIN <= value <= L100_MAX else None}
+
+    ecu_recent = ecu_stretch(*burnt.last(ECU_RECENT_KM / ecu.factor), ECU_RECENT_KM)
+    # Since the last refuel, partial ones too; None = nothing refuelled yet
+    ecu_refuel = ecu_stretch(*burnt.between(rows[-1]["ts"]), ECU_REFUEL_MIN_KM) \
+        if rows else None
 
     # Effective consumption: measured wins, then the ECU's; the manual value fills the gap
     # before the first usable interval and softens a single one.
@@ -784,6 +867,9 @@ def compute_stats(rows: list, gps_distance: Optional[Callable[[float, Optional[f
         "ecu_factor": round(ecu.factor, 4),
         "ecu_fuel_factor": round(fuel_factor, 4),
         "ecu_l100": ecu_l100,
+        "ecu_recent": ecu_recent,
+        "ecu_since_refuel": ecu_refuel,
+        "climate": compare_climate(climate or [], ecu.factor, fuel_factor),
         "gps_available": gps_distance is not None,
         "last_refuel": ({"id": last["id"], "ts": last["ts"], "litres": last["litres"],
                          "price_per_l": last.get("price_per_l"),
@@ -849,9 +935,14 @@ class FuelLog:
         self._ecu_last: Optional[float] = None
         self._ecu_new: list = []        # (ts, km) not stored yet
         self._fuel_used: Optional[float] = None         # newest obd.fuel_used
-        self._fuel_from: Optional[tuple] = None         # km, litres where the stretch began
+        self._fuel_from: Optional[tuple] = None         # km, litres, clock where the stretch began
         self._fuel_seen: Optional[tuple] = None         # clock, km, litres of the last reading
         self._fuel_new: list = []       # (ts, km, litres) not stored yet
+        self._ac_read: Optional[float] = None           # clock of the last vehicle.ac
+        self._ac_on: Optional[float] = None             # ... that was on
+        self._coolant: Optional[tuple] = None           # °C, clock
+        self._ac_stretch: set = set()                   # True / False / None since _fuel_from
+        self._ac_new: list = []         # (ts, km, litres, seconds, ac) not stored yet
         self._init_db()
 
     # ── storage ──────────────────────────────────────────────────────────
@@ -901,6 +992,9 @@ class FuelLog:
                          "ts REAL PRIMARY KEY, km REAL NOT NULL)")
         self._db.execute("CREATE TABLE IF NOT EXISTS ecu_fuel ("
                          "ts REAL PRIMARY KEY, km REAL NOT NULL, litres REAL NOT NULL)")
+        self._db.execute("CREATE TABLE IF NOT EXISTS ecu_climate ("
+                         "ts REAL PRIMARY KEY, km REAL NOT NULL, litres REAL NOT NULL, "
+                         "seconds REAL NOT NULL, ac INTEGER NOT NULL)")
         if version is None:
             self._db.execute("INSERT INTO schema_version (version) VALUES (?)",
                              (SCHEMA_VERSION,))
@@ -963,6 +1057,34 @@ class FuelLog:
         except sqlite3.Error:
             return []
 
+    def _climate_rows(self) -> list:
+        """The newest road with and without A/C (caller holds the lock)."""
+        if self._db is None:
+            return []
+        try:
+            return self._db.execute("SELECT km, litres, seconds, ac FROM ecu_climate"
+                                    " ORDER BY ts DESC LIMIT ?", (AC_ROWS,)).fetchall()
+        except sqlite3.Error:
+            return []
+
+    def _on_ac(self, topic, value, ts=None) -> None:
+        with self._ecu_lock:
+            self._ac_read = self._clock()
+            if value is True:
+                self._ac_on = self._ac_read
+
+    def _on_coolant(self, topic, value, ts=None) -> None:
+        temp = _finite(value)
+        with self._ecu_lock:
+            self._coolant = (temp, self._clock()) if temp is not None else None
+
+    def _climate_now(self, now: float) -> Optional[bool]:
+        """A/C on or off; None = not known or the engine is still cold."""
+        if self._ac_read is None or now - self._ac_read > AC_FRESH_S or self._coolant is None \
+                or now - self._coolant[1] > AC_FRESH_S or self._coolant[0] < WARM_ENGINE_C:
+            return None
+        return self._ac_on is not None and now - self._ac_on <= AC_OFF_AFTER_S
+
     def _on_ecu_fuel(self, topic, value, ts=None) -> None:
         litres = _finite(value)
         with self._ecu_lock:
@@ -976,12 +1098,19 @@ class FuelLog:
         self._fuel_seen = (now, km, litres) if litres is not None else None
         if litres is None or seen is None or self._fuel_from is None \
                 or now - seen[0] > ECU_FUEL_GAP_S or km < seen[1] or litres < seen[2]:
-            self._fuel_from = (km, litres) if litres is not None else None
+            self._fuel_from = (km, litres, now) if litres is not None else None
+            self._ac_stretch = {self._climate_now(now)}
             return
-        km0, litres0 = self._fuel_from
+        km0, litres0, began = self._fuel_from
+        self._ac_stretch.add(self._climate_now(now))
         if km - km0 >= 1.0:
-            self._fuel_new.append((float(self._wall()), km - km0, litres - litres0))
-            self._fuel_from = (km, litres)
+            wall = float(self._wall())
+            self._fuel_new.append((wall, km - km0, litres - litres0))
+            if self._ac_stretch in ({True}, {False}):       # the whole stretch alike
+                self._ac_new.append((wall, km - km0, litres - litres0, now - began,
+                                     int(True in self._ac_stretch)))
+            self._fuel_from = (km, litres, now)
+            self._ac_stretch = {self._climate_now(now)}
 
     def _on_ecu_odometer(self, topic, value, ts=None) -> None:
         """Only remember it: SQLite is written by the tick thread."""
@@ -1000,6 +1129,7 @@ class FuelLog:
         with self._ecu_lock:
             new, self._ecu_new = self._ecu_new, []
             fuel, self._fuel_new = self._fuel_new, []
+            climate, self._ac_new = self._ac_new, []
         if not new and not fuel:
             return
         with self._lock:
@@ -1014,6 +1144,8 @@ class FuelLog:
                         row = (ts, km)
                 self._db.executemany("INSERT OR IGNORE INTO ecu_fuel (ts, km, litres)"
                                      " VALUES (?,?,?)", fuel)
+                self._db.executemany("INSERT OR IGNORE INTO ecu_climate"
+                                     " (ts, km, litres, seconds, ac) VALUES (?,?,?,?,?)", climate)
                 self._db.commit()
             except sqlite3.Error as e:
                 self._db.rollback()
@@ -1237,11 +1369,12 @@ class FuelLog:
             odo = self._odo_rows()
             ecu = self._ecu_rows()
             ecu_fuel = self._ecu_fuel_rows()
+            climate = self._climate_rows()
         # Outside our lock: the tracker takes its own.
         result = compute_stats(rows, self._gps_distance(), self.tank_l, self.min_interval_km,
                                self.reserve_l, odo_readings=odo,
                                manual_l100=self.manual_l100, now=self._wall(),
-                               ecu_points=ecu, ecu_fuel=ecu_fuel)
+                               ecu_points=ecu, ecu_fuel=ecu_fuel, climate=climate)
         result["updated_at"] = self._wall()
         result["read_only"] = self._readonly
         return result
@@ -1319,6 +1452,8 @@ class FuelLog:
         self.bus.subscribe("tracking.trip_ended", self._on_trip_ended)
         self.bus.subscribe(ECU_FUEL_TOPIC, self._on_ecu_fuel)
         self.bus.subscribe(ECU_TOPIC, self._on_ecu_odometer)
+        self.bus.subscribe("vehicle.ac", self._on_ac)
+        self.bus.subscribe("obd.coolant_temp", self._on_coolant)
         self.publish_stats()
         if self._thread is None or not self._thread.is_alive():
             self._stop_evt.clear()
@@ -1334,6 +1469,8 @@ class FuelLog:
             self.bus.unsubscribe("tracking.trip_ended", self._on_trip_ended)
             self.bus.unsubscribe(ECU_FUEL_TOPIC, self._on_ecu_fuel)
             self.bus.unsubscribe(ECU_TOPIC, self._on_ecu_odometer)
+            self.bus.unsubscribe("vehicle.ac", self._on_ac)
+            self.bus.unsubscribe("obd.coolant_temp", self._on_coolant)
         except Exception:
             pass
         if self._thread is not None:

@@ -57,6 +57,10 @@ MODULES: dict[str, dict] = {
                     "entry": ("src.dashboard.esp32_link", "start_esp32_link"), "default": False},
     "obd":         {"part": 3,  "description": "OBD-II / K-Line Communication",
                     "entry": ("src.obd.simulator", "start_obd"), "default": False},
+    "engine_watch": {"part": 3, "description": "Ostrzeżenia o parametrach silnika: temperatura, ładowanie, doładowanie, paliwo, nowe błędy",
+                    # No "requires": on by default and simply silent until obd runs.
+                    "entry": ("src.obd.engine_watch", "start_engine_watch"), "default": False,
+                    "hardware": "kabel K-Line w gnieździe OBD (moduł obd)"},
     "parking":     {"part": 4,  "description": "Parking Sensors System",
                     "entry": ("src.parking.simulator", "start_parking"), "default": False},
     "environment": {"part": 5,  "description": "Temperatura zewnętrzna z czujnika DS18B20",
@@ -87,6 +91,11 @@ MODULES: dict[str, dict] = {
                     "requires": ("tracking",),
                     "hardware": "nic — litry (i opcjonalnie cena, licznik) wpisujesz na "
                                 "ekranie trasy (A3) po tankowaniu"},
+    "service_plan": {"part": 12, "description": "Przypomnienie o serwisie: olej i rozrząd, według przebiegu i czasu",
+                    "entry": ("src.vehicle.service_plan", "start_service_plan"), "default": False,
+                    "requires": ("fuel_log",),
+                    "hardware": "nic — terminy wpisujesz na ekranie Serwis (A5), stan licznika "
+                                "na ekranie trasy (A3)"},
     "network":    {"part": 13, "description": "LTE/Cellular Connectivity",
                     "entry": ("src.network.lte", "start_network"), "default": False},
     # Off in code (default False; config/bcm_config.yaml decides); this

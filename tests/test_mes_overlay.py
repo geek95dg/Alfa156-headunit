@@ -229,13 +229,15 @@ def test_overlay_needs_nothing_that_windows_lacks():
     ("obd.coolant_temp", "0c 92", 48.8, 0.11), ("obd.intake_air_temp", "0b 1b", 11.2, 0.01),
     ("obd.speed", "11 1f", 43.83, 0.01), ("obd.battery_voltage", "02 53", 13.978, 0.01),
     ("obd.boost", "03 ef", 0.007, 1e-6), ("obd.injector_qty", "02 30", 5.6, 0.001), ("vehicle.cruise_set_speed", "0e 9f", 37.43, 0.001),
-    ("vehicle.cruise", "00 42", True, 0), ("vehicle.cruise", "00 48", False, 0)])
+    ("vehicle.cruise", "00 42", True, 0), ("vehicle.cruise", "00 48", False, 0),
+    ("vehicle.ac", "00 02", True, 0), ("vehicle.ac", "00 20", False, 0),
+    ("obd.boost_wanted", "03 ef", 0.007, 1e-6), ("obd.rail_pressure", "0b b8", 300, 1e-6)])
 @pytest.mark.parametrize("file", ["bcm_config.yaml", "bcm_config_test.yaml"])
 def test_shipped_codes_give_what_mes_showed(file, topic, raw, shown, margin):
     config = yaml.safe_load((REPO / "config" / file).read_text(encoding="utf-8"))
     assert config["obd"]["use_real_hardware"] is False      # switched on in local.yaml
     pids = {p.event_topic: p for p in load_live_pids(config["obd"]["pids"])}
-    assert len(pids) == len(config["obd"]["pids"]) == 10
+    assert len(pids) == len(config["obd"]["pids"]) == 16
     assert pids[topic].decode(bytes.fromhex(raw)) == pytest.approx(shown, abs=margin)
 
 
@@ -245,7 +247,7 @@ def test_fast_gauges_are_asked_between_the_slower_values():
     order = reader._order()
     assert set(order) == set(reader._plan)
     turns = [i for i, one in enumerate(order) if one == 0x30]
-    assert {b - a for a, b in zip(turns, turns[1:])} == {5}
+    assert {b - a for a, b in zip(turns, turns[1:])} == {6}
 
 
 def test_long_number_whose_high_byte_stood_still(recorder):

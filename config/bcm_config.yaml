@@ -183,6 +183,10 @@ modules:
   performance: true        # stoper 0–100 km/h z prędkości GPS (doładowanie
                            # tylko z OBD) — było true w local.yaml auta
   obd: false               # włącz w Ustawieniach, gdy kabel K-Line jest w OBD
+  engine_watch: true       # ostrzeżenia o parametrach silnika (popup i głos);
+                           # bez obd milczy; blok engine_watch niżej
+  service_plan: true       # przypomnienie o serwisie (ekran Serwis); przebieg
+                           # z dziennika tankowań, wymaga fuel_log
   parking: false           # brak HC-SR04
   environment: false       # temperatura z DS18B20 na Nano #2 (niepodłączony)
   camera: false            # brak grabera i kamer
@@ -432,6 +436,14 @@ obd:
     # Tempomat trzyma prędkość (nie sam włącznik) i prędkość ustawiona
     - {topic: vehicle.cruise,           id: 0x46, pos: 1, bit: 1}
     - {topic: vehicle.cruise_set_speed, id: 0x5C, bytes: 2, scale: 0.01}
+    # Klimatyzacja żąda sprężarki: porównanie spalania z klimą i bez (A3)
+    - {topic: vehicle.ac,               id: 0x45, pos: 1, bit: 1}
+    # Zadane i zmierzone, dla ostrzeżeń (modules.engine_watch)
+    - {topic: obd.boost_wanted,    id: 0x3D, bytes: 2, scale: 0.001, offset: -1.0}
+    - {topic: obd.rail_wanted,     id: 0x37, bytes: 2, scale: 0.1}
+    - {topic: obd.rail_pressure,   id: 0x38, bytes: 2, scale: 0.1}
+    - {topic: obd.air_wanted,      id: 0x3A, bytes: 2, scale: 0.1}
+    - {topic: obd.air_mass,        id: 0x3B, bytes: 2, scale: 0.1}
 hardware:
   gps:
     enabled: true
@@ -1551,6 +1563,16 @@ trip_history:
   # odpowiedź zostaje w pliku poniżej. false = współrzędne nie wychodzą z auta.
   addresses: true
   addresses_path: data/place_names.json
+engine_watch:
+  # Ostrzeżenia, gdy silnik odbiega od normy (popup i głos): temperatura,
+  # ładowanie, doładowanie, ciśnienie paliwa, powietrze, nowe kody błędów.
+  # Progi temperatury: a1_gauges.coolant. O tych kodach nie ostrzega
+  # (EGR); ekran Serwis dalej je pokazuje.
+  ignore_codes: [P0400, P0401, P0402, P0403, P0404]
+  state_path: data/engine_watch.json
+service_plan:
+  # Ostatni serwis i terminy, wpisywane na ekranie Serwis („Do serwisu”)
+  path: data/service_plan.json
 fuel_log:
   # Osobna baza (nie gps_tracks.db): skasowanie tras nie zabiera historii
   # tankowań. Pojemność baku do zasięgu: fuel_sender.tank_capacity_litres.

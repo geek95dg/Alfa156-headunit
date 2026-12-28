@@ -94,6 +94,7 @@ FINAL_RUNS = sorted([
     "voice_announce", "location", "tracking", "trip_gps", "fuel_log", "car_phone",
     "car_phone_hotspot", "phone_sensors", "car_phone_agent", "traccar", "auto_brightness",
     "blinker_monitor", "performance", "last_park", "fuel_sender", "coolant_gauge",
+    "service_plan", "engine_watch",
 ])
 
 

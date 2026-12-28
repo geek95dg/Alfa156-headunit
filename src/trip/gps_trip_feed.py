@@ -62,6 +62,10 @@ ODO_SLACK_KM = 0.3
 MIN_AVG_KM = 1.0
 #: Slower than this, l/100 km means nothing (idling): no instant value.
 MIN_INSTANT_KMH = 5.0
+#: The driving style follows the consumption of about the last half minute on
+#: the move: the instant value itself jumps between 0 and 20 with the pedal.
+STYLE_WINDOW_S = 30.0
+STYLE_MIN_KM = 0.1
 
 
 def _finite(value: Any) -> Optional[float]:
@@ -118,6 +122,8 @@ class GpsTripFeed:
         self._fuel_new = 0.0            # part of it since the last odometer step
         self._avg_l = self._avg_km = 0.0    # road with a known flow
         self._km_factor = self._fuel_factor = 1.0
+        self._style_l = self._style_km = 0.0        # fading sums, see _follow_style
+        self._style_at: Optional[float] = None
 
     def start(self) -> None:
         self.bus.subscribe("gps.position", self._on_position)
@@ -216,8 +222,25 @@ class GpsTripFeed:
     def _on_fuel_rate(self, topic, value, ts=None) -> None:
         rate = _finite(value)
         with self._lock:
-            self._rate = (rate, self._clock()) if rate is not None and rate >= 0 else None
+            now = self._clock()
+            self._rate = (rate, now) if rate is not None and rate >= 0 else None
+            self._follow_style(now)
         self._publish(force=rate is None)       # gone: the screen must not keep it
+
+    def _follow_style(self, now: float) -> None:
+        """Add the newest flow to the fading sums; standing still changes nothing."""
+        before, self._style_at = self._style_at, now
+        if self._rate is None:
+            self._style_l = self._style_km = 0.0
+            self._style_at = None
+            return
+        speed = self._ecu(self._speed, now)
+        if before is None or speed is None or speed < MIN_INSTANT_KMH or now - before > 5.0:
+            return
+        dt = now - before
+        keep = math.exp(-dt / STYLE_WINDOW_S)
+        self._style_l = self._style_l * keep + self._rate[0] * dt / 3600.0
+        self._style_km = self._style_km * keep + speed * dt / 3600.0
 
     def _ecu(self, reading: Optional[tuple[float, float]], now: float) -> Optional[float]:
         """The value of a reading that is still fresh, else None."""
@@ -309,6 +332,9 @@ class GpsTripFeed:
                     if self._used is not None else None,
                     "instant_consumption": round(min(instant, 99.9), 1)
                     if instant is not None else None,
+                    "style_l100": round(min(self._style_l * self._fuel_factor
+                                            / self._style_km * 100.0, 99.9), 1)
+                    if self._style_km >= STYLE_MIN_KM else None,
                     "fuel_rate": round(rate, 1) if rate is not None else None}
 
     def _publish(self, force: bool = False) -> None:

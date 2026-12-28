@@ -160,6 +160,20 @@ def test_lost_link_clears_the_instant_value_at_once(trip):
     assert trip.bus.get_last("trip.instant_consumption")[0] is None
 
 
+def test_driving_style_follows_the_last_half_minute(trip):
+    trip(300, 90, lph=4.5)
+    assert trip.feed.snapshot()["style_l100"] == 5.0
+    trip(3, 90, lph=25.0)                           # one push on the pedal
+    assert trip.feed.snapshot()["style_l100"] < 8
+    trip(90, 90, lph=13.5)                          # a hurry
+    assert trip.feed.snapshot()["style_l100"] > 13
+    assert trip.feed.snapshot()["avg_consumption"] < 9
+    trip(60, 0, lph=0.7)                            # red light: nothing new
+    assert trip.feed.snapshot()["style_l100"] > 13
+    trip.bus.publish("obd.fuel_rate", None)
+    assert trip.feed.snapshot()["style_l100"] is None
+
+
 def test_impossible_odometer_jump_is_ignored(trip):
     trip(60, 60)
     before = trip.feed.distance_km
@@ -332,3 +346,101 @@ def test_gps_waits_while_the_ecu_answers(run):
         run("obd.speed", [v], 0.4)
         run("gps.speed", [0], 0.1)
     assert run.result() == [9.7]
+
+
+def test_last_100_km_and_since_the_last_refuel():
+    points, fuel = road(150, 6.0)
+    more_points, more = road(60, 8.0, start=points[-1][0], first=points[-1][1])
+    points, fuel = points + more_points[1:], fuel + more
+    partial = {**refuel(2, points[150][0], 20), "full": False}      # a partial one counts
+    s = fl.compute_stats([refuel(1, T0, 50), partial], None, ecu_points=points,
+                         ecu_fuel=fuel, now=points[-1][0])
+    assert s["ecu_recent"] == {"km": 100.0, "litres": 7.2, "l100": 7.2}     # 40 x 6 + 60 x 8
+    assert s["ecu_since_refuel"] == {"km": 60.0, "litres": 4.8, "l100": 8.0}
+    shown = _fuel_log_summary(None, s)
+    assert shown["ecu_recent"]["l100"] == 7.2 and shown["ecu_since_refuel"]["km"] == 60.0
+
+
+def test_last_100_km_waits_for_the_whole_distance():
+    points, fuel = road(99, 6.0)
+    s = fl.compute_stats([], None, ecu_points=points, ecu_fuel=fuel, now=points[-1][0])
+    assert s["ecu_recent"] == {"km": 99.0, "litres": 5.94, "l100": None}
+    assert s["ecu_since_refuel"] is None                            # nothing refuelled
+    s = fl.compute_stats([refuel(1, points[-5][0], 40)], None, ecu_points=points,
+                         ecu_fuel=fuel, now=points[-1][0])
+    assert s["ecu_since_refuel"] == {"km": 4.0, "litres": 0.24, "l100": None}
+    # Real kilometre steps are not round: their sum must still reach 100 km
+    s = fl.compute_stats([], None, ecu_fuel=[(T0 + i, 1.1, 0.066) for i in range(200)], now=T0)
+    assert s["ecu_recent"]["l100"] == 6.0 and 100 <= s["ecu_recent"]["km"] < 101.2
+
+
+def test_last_100_km_are_dash_kilometres_and_refuelled_litres():
+    points, fuel = road(400, 6.0)
+    fills = [{**refuel(1, T0, 50), "odometer_km": 5000.0},
+             {**refuel(2, points[-1][0], 26.4), "odometer_km": 5420.0}]     # dash: 5 % more
+    s = fl.compute_stats(fills, None, ecu_points=points, ecu_fuel=fuel, now=points[-1][0])
+    assert (s["ecu_factor"], s["ecu_fuel_factor"]) == (1.05, 1.1)
+    assert 100 <= s["ecu_recent"]["km"] < 101.1
+    assert s["ecu_recent"]["l100"] == pytest.approx(6.0 * 1.1 / 1.05, abs=0.01)
+    assert s["ecu_since_refuel"] == {"km": 0.0, "litres": 0.0, "l100": None}
+
+
+@pytest.mark.parametrize("bad", ["x", {}, {"km": "1", "litres": 2}, {"km": -1, "litres": 2}])
+def test_bad_stretches_never_reach_the_screen(bad):
+    shown = _fuel_log_summary(None, {"ecu_recent": bad, "ecu_since_refuel": bad})
+    assert shown["ecu_recent"] is None and shown["ecu_since_refuel"] is None
+
+
+# ── with and without the air conditioning ────────────────────────────────
+
+def climate(km, l100, kmh, ac):
+    return [(1.0, l100 / 100, 3600.0 / kmh, ac)] * km
+
+
+def test_climate_is_compared_at_the_same_speed():
+    # A/C mostly on the motorway: the plain averages would say it saves fuel
+    rows = climate(10, 8.5, 40, 1) + climate(200, 5.5, 100, 1) \
+        + climate(200, 8.0, 40, 0) + climate(30, 5.0, 100, 0)
+    out = fl.compare_climate(rows)
+    assert (out["km_on"], out["km_off"], out["matched_km"]) == (210, 230, 40)
+    assert out["diff"] == pytest.approx(0.5) and out["with"] > out["without"]
+    assert fl.compare_climate(rows, km_factor=1.05, fuel_factor=1.1)["diff"] == pytest.approx(0.52, abs=0.01)
+
+
+def test_climate_waits_for_enough_road_of_both_kinds():
+    out = fl.compare_climate(climate(500, 6.0, 80, 0) + climate(15, 7.0, 80, 1))
+    assert out["diff"] is None and (out["km_on"], out["km_off"]) == (15, 500)
+    assert fl.compare_climate([])["km_on"] == 0
+
+
+def test_log_records_only_warm_kilometres_driven_one_way(tmp_path):
+    clock, wall, bus = Clock(), Clock(T0), EventBus()
+    config = type("C", (), {"get": lambda _, k, d=None: str(tmp_path / "f.db")
+                            if k == "fuel_log.db_path" else d})()
+    log = fl.FuelLog(bus, config, wall_clock=wall, clock=clock)
+    state = {"km": 1000.0, "l": 0.0}
+
+    def drive(km, ac, temp=88.0):
+        """60 km/h, everything read every 6 s; ``ac``: function of the time."""
+        for i in range(km * 10):
+            clock.now += 6
+            wall.now += 6
+            state["km"] += 0.1
+            state["l"] += 0.006
+            log._on_coolant("", temp)
+            log._on_ac("", ac(clock.now))
+            log._on_ecu_fuel("", state["l"])
+            log._on_ecu_odometer("", round(state["km"], 1))
+
+    drive(5, lambda t: False, temp=40.0)            # cold
+    drive(10, lambda t: False)
+    drive(10, lambda t: t % 60 < 30)                # the compressor cycles: still "on"
+    log._store_ecu()
+    rows = log._climate_rows()
+    on = [r for r in rows if r[3]]
+    assert 8 <= len(on) <= 10 and 8 <= len(rows) - len(on) <= 10
+    assert all(km / s * 3600 == pytest.approx(60, abs=1) for km, _, s, _ in rows)
+    assert log.stats()["climate"]["km_on"] == pytest.approx(len(on), abs=0.2)
+    shown = _fuel_log_summary(None, log.stats())["climate"]
+    assert shown["diff"] is None and shown["km_off"] > 0
+    assert _fuel_log_summary(None, {"climate": {"km_on": "x"}})["climate"] is None
