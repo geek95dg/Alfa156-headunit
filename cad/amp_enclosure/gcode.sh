@@ -13,10 +13,9 @@ sl() {  # sl <nazwa> <configi...>
   echo "$n: $(grep -m1 'estimated printing time (normal' "$G/$n.gcode" | sed 's/.*= //')"
 }
 pids=()
-sl 10_podstawa petg4 brim8 gcpetg lh25 szklo & pids+=($!)
-sl 11_nozki petg4 brim8 gcpetg lh25 szklo & pids+=($!)
-sl 12_plyta_wzmacniacza petg4 brim5 gcpetg szklo & pids+=($!)
-sl 13_pokrywa petg4 brim8 gcpetg lh25 szklo & pids+=($!)
-sl 14_podkladki petg full brim3 gcpetg szklo & pids+=($!)
+sl 15_rama petg4 brim8 gcpetg szklo & pids+=($!)
+sl 16_plyta petg4 brim5 gcpetg szklo & pids+=($!)
+sl 17_pokrywa petg4 brim8 gcpetg lh25 szklo & pids+=($!)
+sl 18_maskownica petg4 brim5 gcpetg szklo & pids+=($!)
 for p in "${pids[@]}"; do wait "$p"; done
 "$PY" sprawdz_i_renderuj.py

@@ -1,24 +1,22 @@
-# Obudowa wzmacniacza: lista do odhaczania
+# Obudowa płytki TDA7850 i maskownica: lista do odhaczania
 
 G-code PETG na Endera 3 z **lustrem 200 × 200 × 4 mm** w lewym przednim rogu stołu, z tymi samymi ustawieniami
 co obudowa ekranu (dysza 240 °C, stół 85 °C, 10 min grzania lustra, klipsy tylko na lewej krawędzi
-10–14 cm od przodu). Razem ok. **18 h 20 min i 211 g**. Wszystkie części są **bez podpór**.
+10–14 cm od przodu). Razem ok. **9 h 50 min i 98 g**, wszystko **bez podpór**.
 
-Zacznij od **10_podstawa** i przymierz do niej radiator, zanim puścisz resztę.
+Przed 18 zmierz obrzeże wentylatora: średnica 93 mm, szerokość do uskoku 4,3 mm.
+Zacznij od **15_rama** i przymierz ją do radiatora.
 
-- [ ] **10_podstawa** · 5 h 45 min · 72 g · warstwa 0,25, brim 8 mm<br>
-  <img src="10_podstawa.png" width="600" alt="10_podstawa">
+- [ ] **15_rama** · 2 h · 16 g · warstwa 0,2, brim 8 mm<br>
+  <img src="15_rama.png" width="600" alt="15_rama">
 
-- [ ] **12_plyta_wzmacniacza** · 1 h 25 min · 17 g · warstwa 0,2, brim 5 mm<br>
-  <img src="12_plyta_wzmacniacza.png" width="600" alt="12_plyta_wzmacniacza">
+- [ ] **16_plyta** · 1 h · 12 g · warstwa 0,2, brim 5 mm<br>
+  <img src="16_plyta.png" width="600" alt="16_plyta">
 
-- [ ] **14_podkladki** · 10 min · 1 g · 4 szt. 2 mm i 4 szt. 1 mm<br>
-  <img src="14_podkladki.png" width="600" alt="14_podkladki">
+- [ ] **17_pokrywa** (dachem w dół) · 5 h · 51 g · warstwa 0,25, brim 8 mm<br>
+  <img src="17_pokrywa.png" width="600" alt="17_pokrywa">
 
-- [ ] **11_nozki** · 4 h 30 min · 45 g · warstwa 0,25, brim 8 mm<br>
-  <img src="11_nozki.png" width="600" alt="11_nozki">
+- [ ] **18_maskownica** · 1 h 50 min · 19 g · warstwa 0,2, brim 5 mm<br>
+  <img src="18_maskownica.png" width="600" alt="18_maskownica">
 
-- [ ] **13_pokrywa** (dachem w dół) · 6 h 40 min · 77 g · warstwa 0,25, brim 8 mm<br>
-  <img src="13_pokrywa.png" width="600" alt="13_pokrywa">
-
-Składanie i lista śrub: [README](../../README.md).
+Składanie, śruby i podłączenie wentylatora: [README](../../README.md).
