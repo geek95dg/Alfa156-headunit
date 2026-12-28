@@ -148,12 +148,17 @@ static void readInputs(bool *active)
     }
 }
 
+static void sayViews(void)
+{
+    Serial.printf("VIEWS:%d\n", static_cast<int>(VIEW_COUNT));
+}
+
 static void sayReady(uint32_t now)
 {
     g_ready_ms = now;
     if (Serial) {                     // bez odbiorcy zapis do CDC mógłby czekać
         Serial.println("READY");      // BCM odpowie pełnym stanem
-        Serial.printf("VIEWS:%d\n", static_cast<int>(VIEW_COUNT));
+        sayViews();
     }
 }
 
@@ -163,6 +168,7 @@ static void pumpSerial(uint32_t now)
         if (line_feed(&g_line, static_cast<char>(Serial.read())) &&
             apply_line(&g_data, g_line.buf, now) == LINE_PING) {
             Serial.println("PONG");
+            sayViews();               // BCM mógł wrócić, zanim zauważyliśmy ciszę
         }
     }
     while (g_data.view_steps > 0) {
