@@ -70,7 +70,7 @@ _ALERT_ICONS = {
     "ac_unit": "snow", "severe_cold": "snow", "weather_snowy": "snow",
     "rainy": "rain", "foggy": "rain", "air": "rain", "thunderstorm": "rain", "flood": "rain",
     "traffic": "road", "car_crash": "road", "construction": "road", "block": "road",
-    "build": "wrench", "oil_barrel": "wrench", "coffee": "break",
+    "build": "wrench", "oil_barrel": "wrench", "tire_repair": "wrench", "coffee": "break",
     "local_gas_station": "fuel", "device_thermostat": "temp", "thermostat": "temp",
     "battery_alert": "engine", "speed": "engine", "error": "engine", "warning": "warn",
 }

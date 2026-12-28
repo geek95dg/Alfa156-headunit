@@ -1609,6 +1609,7 @@ driver_hints:
     set: winter            # winter albo summer; zmieniasz w Ustawieniach
     summer: 205/55 R16
     winter: 195/65 R15
+    remind: true           # przypomnij o zmianie, gdy prognoza na 3 dni minie 7 °C
   speed:
     limit_kmh: 140         # 0 = wyłączone, 30-250; też w Ustawieniach
     voice: false           # komunikat głosowy oprócz dymka

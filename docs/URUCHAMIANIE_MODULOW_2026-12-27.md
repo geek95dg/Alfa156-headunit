@@ -1367,6 +1367,11 @@ Moduł `driver_hints` jest włączony i nie wymaga ekraniku. Ustawienia mają ka
   na danej drodze. Głos do niego: `driver_hints.speed.voice: true`.
 - **Przerwa**: po 2 h jazdy dymek i komunikat głosowy, potem co 30 min. Postój
   15 min zeruje licznik, a zgaszenie silnika na tankowanie nie.
+- **Opony**: gdy na aucie są letnie, a średnia z 3 dni prognozy spadnie poniżej
+  7 °C (wrzesień–marzec), BCM przypomni o zimowych. Od kwietnia do sierpnia, gdy
+  także noce mają co najmniej 7 °C, przypomni o letnich. Dymek i głos, najwyżej
+  raz na 7 dni, aż zaznaczysz drugi komplet. Działa z prawdziwą pogodą
+  (klucz OpenWeatherMap). Wyłączenie: `driver_hints.tyres.remind: false`.
 - **Kompas** potrzebuje GPS i ruchu powyżej 8 km/h.
 
 Bieg i kierunek widać też na ekranie Osiągi (A7), pod prędkością.

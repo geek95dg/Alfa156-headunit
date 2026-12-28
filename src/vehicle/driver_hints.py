@@ -15,6 +15,10 @@ BCM already has. Nothing here talks to the car.
   a stop of ``break.stop_min``: a toast and a spoken message, then again every
   ``break.repeat_min``. The driven time is stored, because every engine stop
   cuts the BCM's power.
+* **Tyre season.** With summer tyres marked and the coming days colder than
+  :data:`TYRE_LIMIT_C` on average (or winter ones and even the nights warmer),
+  a toast and a spoken message, at most once in :data:`TYRE_REPEAT_S`. Marking
+  the other set in Settings ends it.
 * **Compass** from the GPS course. Below :data:`COURSE_MIN_KMH` the course is
   noise, so the last good one stays.
 
@@ -26,6 +30,7 @@ until the first course).
 
 from __future__ import annotations
 
+import datetime
 import json
 import math
 import re
@@ -38,6 +43,7 @@ from src.audio import announce_api
 from src.core.fsutil import atomic_write_json
 from src.core.logger import get_logger
 from src.core.notifications import publish_notification
+from src.trip.traffic import haversine_km
 
 log = get_logger("driver_hints")
 
@@ -94,6 +100,19 @@ LIMIT_MIN, LIMIT_MAX = 30, 250
 
 SAVE_EVERY_S = 60.0
 
+#: Where winter and summer rubber change places.
+TYRE_LIMIT_C = 7.0
+TYRE_DAYS = 3                   # all that weather.forecast has
+TYRE_CHECK_S = 60.0
+TYRE_REPEAT_S = 7 * 86400.0
+#: Older weather than this says nothing about the coming days.
+FORECAST_FRESH_S = 12 * 3600.0
+#: Weather for a place this far from the car was searched for, not local.
+FORECAST_NEAR_KM = 100.0
+#: Months for each change: a cold May is no reason for winter tyres, nor a
+#: warm week in February for summer ones.
+TO_WINTER_MONTHS, TO_SUMMER_MONTHS = (9, 10, 11, 12, 1, 2, 3), (4, 5, 6, 7, 8)
+
 
 def _finite(value: Any) -> Optional[float]:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
@@ -111,6 +130,7 @@ class Settings:
     """``driver_hints.*``, clamped; read again on every ``config.changed``."""
     kmh_per_1000: tuple[float, ...] = KMH_PER_1000
     tyre_set: str = "winter"
+    tyre_remind: bool = True
     tyres: dict[str, str] = field(default_factory=lambda: dict(TYRES))
     gear: bool = True
     limit_kmh: int = 140
@@ -159,6 +179,7 @@ def load_settings(config: Any) -> Settings:
     return Settings(
         kmh_per_1000=tuple(values),
         tyre_set=tyre_set,
+        tyre_remind=get("tyres.remind", True) is not False,
         tyres=tyres,
         gear=get("gear.enabled", True) is not False,
         limit_kmh=140 if limit is None else limit,
@@ -199,6 +220,23 @@ def advised_gear(gear: Optional[int], speed: Optional[float], rpm: Optional[floa
 _HOURS_PL = {2: "godzinę", 3: "półtorej godziny", 4: "dwie godziny", 5: "dwie i pół godziny",
              6: "trzy godziny", 7: "trzy i pół godziny", 8: "cztery godziny",
              9: "cztery i pół godziny", 10: "pięć godzin"}
+
+
+def tyres_wanted(tyre_set: str, forecast: Any, month: int) -> Optional[str]:
+    """The set to change to ("winter" / "summer"), or None = stay.
+
+    ``forecast``: ``weather.forecast``, a list of days with high and low (°C).
+    """
+    days = forecast[:TYRE_DAYS] if isinstance(forecast, list) else []
+    lows = [_finite(d.get("low")) if isinstance(d, dict) else None for d in days]
+    highs = [_finite(d.get("high")) if isinstance(d, dict) else None for d in days]
+    if len(days) < TYRE_DAYS or None in lows or None in highs:
+        return None
+    if tyre_set == "summer" and month in TO_WINTER_MONTHS:
+        return "winter" if (sum(lows) + sum(highs)) / (2 * len(days)) < TYRE_LIMIT_C else None
+    if tyre_set == "winter" and month in TO_SUMMER_MONTHS:
+        return "summer" if min(lows) >= TYRE_LIMIT_C else None
+    return None
 
 
 def spoken_time(minutes: float) -> str:
@@ -245,6 +283,8 @@ class DriverHints:
         self._moved_at: Optional[float] = None
         self._told_at = 0.0
         self._saved_at = 0.0
+        self._tyres_checked = 0.0
+        self._tyres_told = 0.0
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self._load()
@@ -262,6 +302,7 @@ class DriverHints:
             return
         if not isinstance(stored, dict):
             return
+        self._tyres_told = _finite(stored.get("tyres_told_at")) or 0.0
         values = [_finite(stored.get(k)) for k in ("driven_s", "moved_at", "told_s")]
         if None not in values and 0 <= values[0] < 86400:
             self._driven, self._moved_at, self._told_at = values
@@ -271,7 +312,8 @@ class DriverHints:
         try:
             atomic_write_json(self.path, {"driven_s": round(self._driven, 1),
                                           "moved_at": self._moved_at,
-                                          "told_s": round(self._told_at, 1)})
+                                          "told_s": round(self._told_at, 1),
+                                          "tyres_told_at": self._tyres_told})
         except OSError as e:
             log.debug("Czas jazdy niezapisany: %s", e)
 
@@ -296,6 +338,9 @@ class DriverHints:
         self._gear(ecu, now)
         self._speed(speed, now)
         self._break(speed, now)
+        if not 0 <= now - self._tyres_checked < TYRE_CHECK_S:
+            self._tyres_checked = now
+            self._tyres(now)
         # The course is judged by GPS's own speed: that is what it comes from.
         course = self._reading("gps.heading", now)
         if course is not None and gps is not None and gps >= COURSE_MIN_KMH:
@@ -363,6 +408,43 @@ class DriverHints:
                     f"Jedziesz już {spoken_time(minutes)} bez przerwy. Zrób krótki postój.",
                     key=f"break_{int(minutes)}")
             log.info("Przypomnienie o przerwie po %d min jazdy", int(minutes))
+
+    def _last(self, topic: str) -> Any:
+        last = self.bus.get_last(topic)
+        return last[0] if last is not None else None
+
+    def _forecast(self, now: float) -> Any:
+        """``weather.forecast`` when it is real, recent and for this area."""
+        status = self._last("weather.status")
+        if not isinstance(status, dict) or status.get("source") not in ("live", "cache"):
+            return None
+        fetched = _finite(status.get("last_ok_ts"))
+        if fetched is None or not 0 <= now - fetched <= FORECAST_FRESH_S:
+            return None
+        place = [_finite(self._last(t)) for t in ("weather.lat", "weather.lon", "gps.lat", "gps.lon")]
+        if None not in place and haversine_km(tuple(place[:2]), tuple(place[2:])) > FORECAST_NEAR_KM:
+            return None
+        return self._last("weather.forecast")
+
+    def _tyres(self, now: float) -> None:
+        if not self.cfg.tyre_remind or 0 <= now - self._tyres_told < TYRE_REPEAT_S:
+            return
+        month = datetime.datetime.fromtimestamp(now).month
+        wanted = tyres_wanted(self.cfg.tyre_set, self._forecast(now), month)
+        if wanted is None:
+            return
+        self._tyres_told = now
+        self._save(now)
+        if wanted == "winter":
+            title, why = "Czas na zimowe opony", f"Średnio poniżej {TYRE_LIMIT_C:.0f} °C przez najbliższe dni."
+            say = "Idą chłodne dni. Czas zmienić opony na zimowe."
+        else:
+            title, why = "Czas na letnie opony", f"Także w nocy co najmniej {TYRE_LIMIT_C:.0f} °C."
+            say = "Zrobiło się ciepło. Czas zmienić opony na letnie."
+        publish_notification(self.bus, title, why + " Po zmianie zaznacz je w Ustawieniach.",
+                             severity="warning", icon="tire_repair", ttl=15, key="tyres")
+        announce_api.request_announcement(self.bus, "system", say, key="tyres")
+        log.info("Przypomnienie o zmianie opon na %s", wanted)
 
     # ── life cycle ───────────────────────────────────────────────────────
 

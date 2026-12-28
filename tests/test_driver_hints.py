@@ -206,6 +206,72 @@ def test_ratios_follow_the_tyres_on_the_car(car):
     assert car.value("drive.gear") == 4
 
 
+def _days(*pairs):
+    return [{"day": "x", "low": low, "high": high} for low, high in pairs]
+
+
+COLD, MILD, WARM = _days((1, 8), (2, 9), (0, 7)), _days((5, 12), (6, 13), (4, 11)), _days((7, 18), (9, 20), (8, 17))
+
+
+@pytest.mark.parametrize("tyres, forecast, month, wanted", [
+    ("summer", COLD, 11, "winter"), ("summer", MILD, 11, None), ("summer", COLD, 5, None),
+    ("winter", WARM, 4, "summer"), ("winter", MILD, 4, None), ("winter", WARM, 2, None),
+    ("winter", COLD, 11, None), ("summer", WARM, 6, None),
+    ("summer", COLD[:2], 11, None), ("summer", None, 11, None),
+    ("summer", [None, 3, {}], 11, None), ("summer", _days((1, "x"), (1, 2), (1, 2)), 11, None)])
+def test_tyres_wanted(tyres, forecast, month, wanted):
+    assert dh.tyres_wanted(tyres, forecast, month) == wanted
+
+
+class TestTyreReminder:
+    @pytest.fixture()
+    def autumn(self, car):
+        car.t = 1_795_000_000.0                 # November 2026
+        car.config.values["driver_hints.tyres.set"] = "summer"
+        car.restart()
+        self.weather(car, COLD)
+        return car
+
+    @staticmethod
+    def weather(car, forecast, source="live", age=60, lat=52.0):
+        for topic, value in {"weather.forecast": forecast, "weather.lat": lat, "weather.lon": 21.0,
+                             "weather.status": {"source": source, "last_ok_ts": car.t - age},
+                             "gps.lat": 52.1, "gps.lon": 21.1}.items():
+            car.bus._last_values[topic] = (value, car.t)
+
+    def test_once_a_week_until_changed(self, autumn):
+        autumn.drive(200, step=2)
+        assert autumn.toasts == ["Czas na zimowe opony"]
+        assert autumn.said == ["Idą chłodne dni. Czas zmienić opony na zimowe."]
+        autumn.t += 3 * 86400
+        autumn.restart()                        # kept over the engine stop
+        self.weather(autumn, COLD)
+        autumn.drive(70, step=2)
+        assert len(autumn.said) == 1
+        autumn.t += 5 * 86400
+        self.weather(autumn, COLD)
+        autumn.drive(70, step=2)
+        assert len(autumn.said) == 2
+        autumn.config.values["driver_hints.tyres.set"] = "winter"
+        autumn.hints._on_config("config.changed", None)
+        autumn.t += 8 * 86400
+        self.weather(autumn, COLD)
+        autumn.drive(70, step=2)
+        assert len(autumn.said) == 2
+
+    @pytest.mark.parametrize("change", [{"source": "demo"}, {"age": 86400}, {"lat": 60.0}])
+    def test_only_real_recent_local_weather(self, autumn, change):
+        self.weather(autumn, COLD, **change)
+        autumn.drive(70, step=2)
+        assert autumn.said == []
+
+    def test_switched_off(self, autumn):
+        autumn.config.values["driver_hints.tyres.remind"] = False
+        autumn.hints._on_config("config.changed", None)
+        autumn.drive(70, step=2)
+        assert autumn.said == []
+
+
 def test_measured_ratios_win_and_bad_tyres_fall_back():
     own = [8, 14, 22, 30, 40]
     assert dh.load_settings(_Config(**{"driver_hints.gear.kmh_per_1000": own})).kmh_per_1000 == tuple(own)
