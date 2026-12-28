@@ -235,6 +235,7 @@ def test_payload_audio_source_from_the_controller():
     pw._aa_connected, pw._bt_playing, pw._selected_source = True, True, None
     pw._call_busy = False
     pw._own_playing = set()
+    pw._own_sounding = set()
     bus = EventBus()
     bus.publish("audio._internals", {"pipewire": pw})
     v = WebViewer(event_bus=bus)
