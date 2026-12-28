@@ -92,7 +92,7 @@ def _sent_map(port):
 class TestLineFormatting:
     def test_first_flush_sends_full_snapshot(self, link):
         lines = link.pending_lines()
-        assert lines == [
+        assert lines[:len(esp32_link.MEDIA_KEYS)] == [
             "SRC:---\n", "TITLE:\n", "ARTIST:\n", "PLAY:0\n",
             "DUR:0\n", "POS:0\n", "CRUISE:0\n", "SETSPD:\n",
         ]

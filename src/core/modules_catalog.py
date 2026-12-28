@@ -53,7 +53,7 @@ MODULES: dict[str, dict] = {
                     "default": True},
 
     # --- registry modules (generic start via entry) ---
-    "esp32_display": {"part": 2, "description": "Wyświetlacz pomocniczy 1,8\" na ESP32 (metadane + tempomat po USB)",
+    "esp32_display": {"part": 2, "description": "Ekranik w zegarach na ESP32: 2\" (sześć widoków) albo 1,8\" (po USB)",
                     "entry": ("src.dashboard.esp32_link", "start_esp32_link"), "default": False},
     "obd":         {"part": 3,  "description": "OBD-II / K-Line Communication",
                     "entry": ("src.obd.simulator", "start_obd"), "default": False},
@@ -91,6 +91,11 @@ MODULES: dict[str, dict] = {
                     "requires": ("tracking",),
                     "hardware": "nic — litry (i opcjonalnie cena, licznik) wpisujesz na "
                                 "ekranie trasy (A3) po tankowaniu"},
+    "driver_hints": {"part": 12, "description": "Podpowiedzi: bieg, próg prędkości, przerwa w jeździe, kompas",
+                    # No "requires": each hint is silent until its data comes.
+                    "entry": ("src.vehicle.driver_hints", "start_driver_hints"), "default": False,
+                    "hardware": "bieg: kabel K-Line w gnieździe OBD (moduł obd); kompas: GPS; "
+                                "prędkość i przerwa: jedno z dwóch"},
     "service_plan": {"part": 12, "description": "Przypomnienie o serwisie: olej i rozrząd, według przebiegu i czasu",
                     "entry": ("src.vehicle.service_plan", "start_service_plan"), "default": False,
                     "requires": ("fuel_log",),

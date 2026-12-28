@@ -42,6 +42,8 @@ App.registerScreen("a7", (() => {
                         <span class="text-[9px] font-bold uppercase opacity-40">${t("speed", "SPEED")} ${tag("speed")}</span>
                         <span id="perf-speed" class="text-4xl font-black">—</span>
                         <span class="text-xs opacity-40">km/h</span>
+                        <span class="text-xs font-bold mt-1"><span class="opacity-40">${t("gear", "BIEG")}</span> <span id="perf-gear">—</span>
+                            <span class="opacity-40 ml-2">${t("course", "KIERUNEK")}</span> <span id="perf-course">—</span></span>
                     </div>
                     <div class="${cardBg} border rounded-xl p-4 flex flex-col justify-center items-center">
                         <span class="text-[9px] font-bold uppercase opacity-40">RPM ${tag("rpm")}</span>
@@ -90,6 +92,7 @@ App.registerScreen("a7", (() => {
         const g = Live.get(data, "g_h");
         const volt = Live.get(data, "battery_v");
         const timer = Live.get(data, "timer_last");
+        const drive = (data && data.drive) || {};
 
         _text("perf-boost", Live.fmt(boost, 2, ""));
         _text("perf-speed", Live.fmt(speed, 0, ""));
@@ -100,6 +103,8 @@ App.registerScreen("a7", (() => {
         _text("perf-intake", Live.fmt(Live.get(data, "intake"), 0, ""));
         _text("perf-flow", Live.fmt(Live.get(data, "fuel_flow"), 1, ""));
         _text("perf-peak", Live.fmt(Live.get(data, "boost_peak"), 2, ""));
+        _text("perf-gear", _gear(drive));
+        _text("perf-course", _course(drive.heading));
         _text("perf-boost-note", boost ? "" : App.t("live_needs_obd", "doładowanie i obroty: potrzebne OBD"));
         for (const [id, e] of [["boost", boost], ["speed", speed], ["rpm", rpm], ["g", g], ["volt", volt], ["timer", timer]]) {
             const s = Live.src(e);
@@ -120,6 +125,18 @@ App.registerScreen("a7", (() => {
             const pct = boost ? Math.min(1, Math.max(0, boost.v / BOOST_MAX)) : 0;
             arc.setAttribute("stroke-dashoffset", String(ARC_LEN * (1 - pct)));
         }
+    }
+
+    /** "4", or "4 ▸ 5" while another gear is advised (driver_hints.py). */
+    function _gear(drive) {
+        if (!Number.isInteger(drive.gear)) return "—";
+        return Number.isInteger(drive.hint) ? `${drive.gear} ▸ ${drive.hint}` : String(drive.gear);
+    }
+
+    /** Course in degrees → one of eight compass points. */
+    function _course(deg) {
+        if (typeof deg !== "number" || !Number.isFinite(deg)) return "—";
+        return ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round((((deg % 360) + 360) % 360) / 45) % 8];
     }
 
     function _text(id, text) {

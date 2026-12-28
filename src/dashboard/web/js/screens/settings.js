@@ -3448,6 +3448,17 @@ const Settings = {
         } catch (e) {}
     },
 
+    /** Settings → "Podpowiedzi" (modules.driver_hints): one accepted value,
+     *  kept in step with App.getConfig() like the unit tiles. */
+    async setHint(key, value) {
+        const body = { [key]: value };
+        try {
+            const res = await fetch("/api/config", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify(body) });
+            if (res && res.ok) Object.assign(App.getConfig(), body);
+            App.navigateTo("settings");
+        } catch (e) {}
+    },
+
     /** Settings → Motyw → "Układ A1": the main screen's layout, saved to
      *  display.dashboard.a1_layout (the server whitelists the value, see
      *  web_viewer._CONFIG_A1_LAYOUTS). The tile is re-highlighted from
@@ -4056,6 +4067,23 @@ App.registerScreen("settings", (() => {
                                 </div>
                             </div>
                         </div>
+                        <!-- Podpowiedzi (modules.driver_hints): the driver's own
+                             speed threshold and the break reminder. -->
+                        <div class="rounded-xl p-3 flex gap-6" style="background:var(--card-bg);border:1px solid var(--card-border)">
+                            <div>
+                                <p class="text-[10px] font-bold uppercase tracking-wider mb-2" style="color:var(--text-dim)">${t("hint_speed", "Ostrzegaj powyżej (km/h)")}</p>
+                                <div class="flex flex-wrap gap-2">
+                                    ${[0, 50, 90, 120, 130, 140, 150].map((v) => _hintBtn("speed_warn_kmh", v, v ? String(v) : t("hint_off", "Wył."), config.speed_warn_kmh)).join("")}
+                                </div>
+                            </div>
+                            <div>
+                                <p class="text-[10px] font-bold uppercase tracking-wider mb-2" style="color:var(--text-dim)">${t("hint_break", "Przypomnij o przerwie")}</p>
+                                <div class="flex gap-2">
+                                    ${_hintBtn("break_reminder", true, t("hint_on", "Wł."), config.break_reminder)}
+                                    ${_hintBtn("break_reminder", false, t("hint_off", "Wył."), config.break_reminder)}
+                                </div>
+                            </div>
+                        </div>
                         <!-- Jasność ekranu (modules.auto_brightness): Auto / Ręczna,
                              slider, Programowe / Sprzętowe (DDC/CI). Empty
                              slot = module off; update() swaps it. -->
@@ -4528,6 +4556,13 @@ App.registerScreen("settings", (() => {
             : `background:var(--card-border);color:var(--text-dim)`;
         return `<button class="px-3 py-2 rounded text-xs font-bold hover:opacity-80" style="${style}" onclick="App.setLang('${v}')">${label}</button>`;
     }
+    /** One choice of the "Podpowiedzi" card (key / v are our own constants). */
+    function _hintBtn(key, v, label, current) {
+        const style = v === current ? "background:var(--color-primary);color:#fff"
+            : "background:var(--card-border);color:var(--text-dim)";
+        return `<button class="px-3 py-2 rounded text-xs font-bold hover:opacity-80" style="${style}" onclick="Settings.setHint('${key}',${v})">${label}</button>`;
+    }
+
     function _unitBtn(v, label, current, type) {
         const isActive = v === current;
         const style = isActive

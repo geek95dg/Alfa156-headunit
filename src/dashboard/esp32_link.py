@@ -1,4 +1,7 @@
-"""Most do wyświetlacza pomocniczego 1,8" na ESP32-S3 (USB CDC).
+"""Most do ekraniku w zegarach na ESP32-S3 (USB CDC).
+
+Ten sam protokół czytają oba firmware'y: ``arduino/esp32_cluster`` (2",
+240x320, sześć widoków) i starszy ``arduino/esp32_display`` (1,8", 128x160).
 
 Odwrotność ``src/input/arduino_serial.py``: tam Arduino pisze, a BCM
 czyta; tutaj BCM pisze, a ESP32 czyta. Moduł subskrybuje magistralę
@@ -17,6 +20,8 @@ Protokół (115200 8N1, UTF-8, linie zakończone ``\\n``)::
     DUR:<sekundy>      długość utworu
     CRUISE:0|1         tempomat
     SETSPD:<km/h>      zadana prędkość (pusta wartość = nieznana)
+    <dane jazdy>       spalanie, bieg, nawigacja, ostrzeżenia... — pełna
+                       lista w ``esp32_telemetry.py``
     PING               keepalive, ESP32 odpowiada PONG
     VIEW:NEXT          następny widok (krótkie naciśnięcie guzika manetki);
                        zdarzenie, nie stan: nie wchodzi do pełnego zrzutu
@@ -66,6 +71,7 @@ import time
 from typing import Any, Optional
 
 from src.core.logger import get_logger
+from src.dashboard.esp32_telemetry import TELEMETRY_KEYS, telemetry_fields
 from src.input.action_dispatch import TOPIC_ESP_VIEWS
 from src.multimedia import now_playing
 
@@ -128,7 +134,10 @@ _SOURCE_BCM = "BCM"
 
 # Kolejność wypychania stanu. TITLE/ARTIST przed PLAY i licznikami, żeby
 # ESP32 zdążył zbudować ekran zanim ruszy pasek postępu.
-KEY_ORDER = ("SRC", "TITLE", "ARTIST", "PLAY", "DUR", "POS", "CRUISE", "SETSPD")
+MEDIA_KEYS = ("SRC", "TITLE", "ARTIST", "PLAY", "DUR", "POS", "CRUISE", "SETSPD")
+# Reszta (jazda, nawigacja, ostrzeżenia) dla ekraniku 2": esp32_telemetry.py.
+# Stary firmware 1,8" nieznane klucze pomija, więc wysyłamy je zawsze.
+KEY_ORDER = MEDIA_KEYS + TELEMETRY_KEYS
 
 
 def find_display_ports(preferred: Optional[str] = DEFAULT_PORT,
@@ -263,6 +272,7 @@ class Esp32DisplayLink:
             "SETSPD": "",
         }
         self._sent: dict[str, str] = {}
+        self._telemetry_failed = False  # błąd składania danych: log tylko raz
         self._view_steps = 0            # naciśnięcia czekające na wysłanie
         self._views = 0                 # ile widoków zgłosiła płytka
         self._lock = threading.Lock()
@@ -374,10 +384,18 @@ class Esp32DisplayLink:
         potem lecą wyłącznie zmienione klucze.
         """
         own = self._bcm_media()
+        try:
+            own.update(telemetry_fields(self.bus.get_last, self.config))
+        except Exception:
+            # Muzyka i tempomat mają działać także wtedy, gdy jakiś moduł
+            # opublikuje coś zupełnie nieoczekiwanego.
+            if not self._telemetry_failed:
+                log.exception("ESP32 display: nie umiem złożyć danych jazdy")
+            self._telemetry_failed = True
         with self._lock:
             lines = []
             for key in KEY_ORDER:
-                value = own.get(key, self._state[key])
+                value = own.get(key, self._state.get(key, ""))
                 if self._sent.get(key) != value:
                     self._sent[key] = value
                     lines.append(f"{key}:{value}\n")

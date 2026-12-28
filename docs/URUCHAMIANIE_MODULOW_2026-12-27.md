@@ -34,7 +34,7 @@ kasowanie błędów: co jeszcze sprawdzić, jest w §11.3.
 - [15A. Asystent „Hej Alfa”](#15a-asystent-hej-alfa)
 - [16. Traccar: pozycja auta na serwerze](#16-traccar-pozycja-auta-na-serwerze)
 - [17. Stłuczka, SMS, 112, alarm na postoju](#17-stłuczka-sms-112-alarm-na-postoju)
-- [18. Ekranik 1,8" w zegarach (ESP32)](#18-ekranik-18-w-zegarach-esp32)
+- [18. Ekranik 2" w zegarach (ESP32)](#18-ekranik-2-w-zegarach-esp32)
 - [19. Czego jeszcze nie podłączać](#19-czego-jeszcze-nie-podłączać)
 - [20. Odłożone](#20-odłożone)
 - [21. Gdy coś nie działa](#21-gdy-coś-nie-działa)
@@ -70,13 +70,13 @@ kasowanie błędów: co jeszcze sprawdzić, jest w §11.3.
 | Moduł GPS z kamerki | połączyć trzy żyły z Twoim CP2102 | są | §10 |
 | Asystent głosowy „Hej Alfa” | włączyć moduł, sprawdzić mikrofon w aucie; Bielik osobno | są | §15A |
 | K-Line: spalanie, dystans, kasowanie błędów | zaktualizować BCM (§3.1), sprawdzić w aucie | są | §11.3 |
-| K-Line: tempomat na ekraniku | ekranik 1,8" | **do kupienia** | §18 |
+| K-Line: tempomat na ekraniku | ekranik 2" | **do kupienia** | §18 |
 | Wzmacniacz TDA7850 | zasilanie, głośniki, przełączenie trybu | do sprawdzenia | §12 |
 | Ekran 10,1" | podłączyć, raz puścić skrypt | jest | §13 |
 | Modem LTE | modem i karta SIM | **do kupienia** | §14 |
 | Traccar | serwer i dwa wpisy | — | §16 |
 | Stłuczka, SMS, 112, alarm | świadome włączenie i testy | telefon w aucie | §17 |
-| Ekranik 1,8" | ESP32-S3, panel, 10 wejść | **do kupienia** | §18 |
+| Ekranik 2" | ESP32-S3, panel, 10 wejść | **do kupienia** | §18 |
 
 „Części: są” = odhaczone przez Ciebie na liście zakupów z 9 grudnia.
 
@@ -761,7 +761,7 @@ i potwierdzone w aucie.
    | spalanie: teraz, średnie, zasięg | ekran podróży (A3), §11.5 F | dziennik tankowań |
    | obroty, doładowanie, prędkość, temp. dolotu, l/h | Osiągi (A7) | tylko prędkość z GPS |
    | czas 0–100 km/h | Osiągi (A7) | GPS |
-   | tempomat i ustawiona prędkość | ekranik 1,8" | brak |
+   | tempomat i ustawiona prędkość | ekranik 2" | brak |
 
 6. **Ostrzeżenia** (moduł `engine_watch`, włączony, rusza razem z `obd`), od 28.12.2026.
    BCM pokazuje popup i mówi, gdy coś trwa dłużej niż chwilę:
@@ -842,7 +842,7 @@ MES ma tylko stan kontrolki.
 |---|---|
 | Temperatura silnika i powietrza, obroty, prędkość, napięcie, doładowanie, dawka paliwa | już w BCM |
 | Pedał gazu | kod znany, BCM go nie czyta |
-| Tempomat, ustawiona prędkość | już w BCM; pokazuje je dziś tylko ekranik 1,8" (§18) |
+| Tempomat, ustawiona prędkość | już w BCM; pokazuje je dziś tylko ekranik 2" (§18) |
 | Licznik przebiegu | już w BCM; bierze **tylko przyrost**, patrz E |
 | Klasy wtryskiwaczy i korekty wtrysku | nakładka je zapisze, jeśli MES coś pokaże; BCM ich nie używa |
 | Zakładka Testy | polecenia trafiają do raportu do wglądu, BCM ich nie wysyła |
@@ -1285,20 +1285,19 @@ Kroki w telefonie: [`PRZYGOTOWANIE_TELEFONU.md`](PRZYGOTOWANIE_TELEFONU.md)
 
 ---
 
-## 18. Ekranik 1,8" w zegarach (ESP32)
+## 18. Ekranik 2" w zegarach (ESP32)
 
-**Części:** ESP32-S3 N16R8, panel ST7735 128×160, przetwornica 5 V, do 10 × PC817
-z 4,7 kΩ.
+Stan z 2026-12-28: program jest gotowy, płytki i panelu jeszcze nie ma, więc
+**na prawdziwym sprzęcie nic nie było sprawdzane**. Widoki da się obejrzeć bez
+płytki: `make -C arduino esp32_cluster-preview` zapisuje je jako PNG
+w `arduino/build/esp32_cluster-test/`.
 
-1. Panel do ESP32: SCK → 12, SDA → 11, CS → 10, DC → 13, RST → 14, BLK → 21,
-   zasilanie według opisu modułu.
-2. Program (Arduino IDE: „USB CDC On Boot: **Enabled**”) albo z M910q:
+**Części:** ESP32-S3 **N16R8** (z 8 MB PSRAM, bez niej ekran zostanie ciemny),
+panel 2,0" IPS **ST7789 240×320 SPI**, przetwornica 5 V, do 10 × PC817 z 4,7 kΩ.
 
-   ```bash
-   cd /opt/bcm && make -C arduino esp32_display-upload PORT=/dev/ttyACM_display
-   ```
-
-3. Kabel w **natywne** gniazdo USB-C płytki, potem reguła:
+1. Panel do ESP32: SCK → 12, SDA (MOSI) → 11, CS → 10, DC → 13, RST → 14,
+   BLK → 21, VCC → 3V3, GND → GND.
+2. Kabel w **natywne** gniazdo USB-C płytki (podpisane „USB”, nie „COM”), potem reguła:
 
    ```bash
    cd /opt/bcm
@@ -1307,13 +1306,68 @@ z 4,7 kΩ.
    ls -l /dev/ttyACM_display
    ```
 
-4. Ustawienia → Moduły → `esp32_display`, restart BCM. Na ekraniku ma być
-   tytuł utworu.
-5. Sygnały z auta (drzwi, ręczny, maska) dodaj na końcu:
-   [`SCHEMATY_POLACZEN.md`](SCHEMATY_POLACZEN.md) §11.1. To jedyne miejsce,
-   gdzie otwarte drzwi są dziś naprawdę wyświetlane. Każdy przewód najpierw zmierz.
+3. Zatrzymaj BCM (trzyma port) i wgraj program:
+
+   ```bash
+   sudo systemctl stop bcm-ignition-watcher bcm-headunit
+   make -C arduino esp32_cluster-upload PORT=/dev/ttyACM_display
+   sudo reboot
+   ```
+
+   Po wgraniu, bez BCM, na ekraniku ma być „Czekam na radio”.
+4. Ustawienia → Moduły → `esp32_display`, restart BCM. W kilka sekund ma się
+   pojawić widok „Auto” z zegarem.
+5. Guzik na manetce: krótko = następny widok, przytrzymany 0,7 s = następny
+   główny ekran. Otwartą kartę krótkie naciśnięcie najpierw zamyka.
+6. Sygnały z auta (drzwi, ręczny, maska) dodaj na końcu:
+   [`SCHEMATY_POLACZEN.md`](SCHEMATY_POLACZEN.md) §11.1, piny te same co dla
+   wersji 1,8". Każdy przewód najpierw zmierz.
+
+| Widok | Co pokazuje | Skąd |
+|---|---|---|
+| Auto | spalanie chwilowe, silnik, zasięg, na zewnątrz, styl jazdy | K-Line, dziennik tankowań, pogoda |
+| Nawigacja | strzałka, metry, ulica | Android Auto po przebudowie autoapp |
+| Muzyka | tytuł, wykonawca, postęp | telefon albo odtwarzacz BCM |
+| Spalanie | chwilowe, trasa, ostatnie 100 km, od tankowania, zasięg | K-Line |
+| Silnik | temperatura, doładowanie, akumulator | K-Line |
+| Prędkość | prędkość, obroty, bieg, kierunek, ostatnie 0–100 | K-Line, bez niego GPS |
+
+Kreska zamiast liczby = nikt tego teraz nie mierzy.
+
+| Objaw | Co zrobić |
+|---|---|
+| Barwy jak na negatywie | w `esp32_cluster.ino` zmień `PANEL_INVERT` na 0 i wgraj |
+| Czerwony i niebieski zamienione | `PANEL_BGR` na 1 |
+| Ekran ciemny | `make` buduje z PSRAM; w Arduino IDE ustaw „PSRAM: OPI PSRAM” |
+| Ciągle „Czekam na radio” | czy jest `/dev/ttyACM_display` i włączony moduł `esp32_display` |
 
 Własne 5 V dla płytki? Przetnij żyłę + w kablu USB.
+
+Masz panel 1,8" ST7735? Starszy program `esp32_display` nadal działa, ma tylko
+muzykę, tempomat i drzwi.
+
+### Podpowiedzi: bieg, prędkość, przerwa, kompas
+
+Moduł `driver_hints` jest włączony i nie wymaga ekraniku. Ustawienia mają kartę
+„Ostrzegaj powyżej” i „Przypomnij o przerwie”.
+
+- **Bieg** pojawia się, gdy działa K-Line. Liczony jest z prędkości i obrotów.
+  Gdy pokazuje zły numer, jedź równo 2000 obr./min na danym biegu, podziel
+  prędkość przez 2 i wpisz wynik w `config/local.yaml`:
+
+  ```yaml
+  driver_hints:
+    gear:
+      kmh_per_1000: [9.1, 15.4, 25.4, 35.6, 45.5]   # biegi 1-5
+  ```
+
+- **Prędkość**: próg ustawiasz sam (domyślnie 140 km/h). To nie jest ograniczenie
+  na danej drodze. Głos do niego: `driver_hints.speed.voice: true`.
+- **Przerwa**: po 2 h jazdy dymek i komunikat głosowy, potem co 30 min. Postój
+  15 min zeruje licznik, a zgaszenie silnika na tankowanie nie.
+- **Kompas** potrzebuje GPS i ruchu powyżej 8 km/h.
+
+Bieg i kierunek widać też na ekranie Osiągi (A7), pod prędkością.
 
 ---
 

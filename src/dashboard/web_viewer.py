@@ -61,6 +61,7 @@ from src.vehicle import fuel_sender as _fuel_sender
 from src.assistant import actions as _assistant_actions
 from src.assistant import assistant as _assistant
 from src.vehicle import seat_climate as _seat_climate
+from src.vehicle import driver_hints as _driver_hints
 from src.vehicle import service_plan as _service_plan
 from src.network._proc import clean_error
 from src.audio import voice_announce as _voice
@@ -268,6 +269,10 @@ _CONFIG_FIELDS = (
     ("voice_cat_weather", "voice_announce.categories.weather"),
     ("voice_cat_traffic", "voice_announce.categories.traffic"),
     ("voice_cat_system", "voice_announce.categories.system"),
+    # Settings → "Podpowiedzi" (modules.driver_hints): the driver's own speed
+    # threshold (0 = off) and the break reminder. Re-read on config.changed.
+    ("speed_warn_kmh", "driver_hints.speed.limit_kmh"),
+    ("break_reminder", "driver_hints.break.enabled"),
     # The Azure voice picked in Settings (one of tts.AZURE_VOICES).
     ("voice_azure_voice", "voice_announce.azure.voice"),
     # Settings → "Obraz Android Auto": fit mode, resolution and the DPI
@@ -451,8 +456,13 @@ def _validate_config_update(data: Any) -> tuple[list[tuple[str, str, Any]], Opti
         elif key == "brightness_osd_key":
             if not isinstance(value, str) or value not in _brightness.OSD_KEYS:
                 return [], (key, f"brightness_osd_key must be one of {list(_brightness.OSD_KEYS)}")
+        elif key == "speed_warn_kmh":
+            value = _driver_hints.clean_limit(value)
+            if value is None:
+                return [], (key, f"speed_warn_kmh must be 0 or an integer "
+                                 f"{_driver_hints.LIMIT_MIN}-{_driver_hints.LIMIT_MAX}")
         elif key in ("voice_enabled", "voice_cat_weather", "voice_cat_traffic",
-                     "voice_cat_system"):
+                     "voice_cat_system", "break_reminder"):
             if not isinstance(value, bool):
                 return [], (key, f"{key} must be true or false")
         elif key == "voice_azure_voice":
@@ -3413,6 +3423,9 @@ class WebViewer:
                                       _val("promicro.connected"), _now),
             # A5 / A7: real, fresh readings only (None = "brak danych").
             "live": _live_metrics(bus.get_last, _simulation, _now),
+            # Gear, gear advice, course (src/vehicle/driver_hints.py)
+            "drive": {"gear": _val("drive.gear"), "hint": _val("drive.gear_hint"),
+                      "heading": _val("drive.heading"), "over": _val("drive.speed_over", 0)},
             # BT Media — or the local MP3 player while it owns the music
             # (src/multimedia/local_player.py): every now-playing card reads
             # these, and its buttons (bt.cmd.media) reach the local player.
@@ -4349,6 +4362,8 @@ class WebViewer:
                 "brightness_osd_key": cfg.get("display.auto_brightness.osd_brighter_key",
                                               "right"),
                 "voice_enabled": cfg.get("voice_announce.enabled", True) is not False,
+                "speed_warn_kmh": _driver_hints.load_settings(cfg).limit_kmh,
+                "break_reminder": _driver_hints.load_settings(cfg).break_on,
                 "ui_scale": _ui_scale.ui_scale_from_config(cfg),
                 # Order of the A-screens in the swipe cycle and the NavBar
                 # (display.screen_order, validated: known ids only, every

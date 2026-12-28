@@ -12,7 +12,7 @@
 #
 # Użycie:
 #   make            # kompiluje wszystkie sketche
-#   make rotary_encoder | sensor_hub | output_controller | seat_controller | esp32_display
+#   make rotary_encoder | sensor_hub | output_controller | seat_controller | esp32_display | esp32_cluster
 #   make rotary_encoder-upload PORT=/dev/ttyACM0
 #   make sensor_hub-upload PORT=/dev/ttyUSB0
 #   make sensor_hub-upload PORT=/dev/ttyUSB0 SENSOR_HUB_FEATURES=BATT_ADC
@@ -25,6 +25,9 @@
 #                             # fotele; SEAT_VCC_MV = zmierzone 5V Nano w mV
 #   make esp32_display-upload PORT=/dev/ttyACM_display
 #   make esp32_display-test   # testy hosta (g++), bez płytki i bez arduino-cli
+#   make esp32_cluster-upload PORT=/dev/ttyACM_display  # ekranik 2" (ST7789)
+#   make esp32_cluster-test   # testy hosta ekraniku 2"
+#   make esp32_cluster-preview # rysuje jego widoki do PNG, bez płytki
 #   make sensor_hub-test      # testy hosta: przycisk zasilania i wybudzanie (g++)
 #   make rotary_encoder-test  # testy hosta Pro Micro: drabinki, OSD, polecenia,
 #                             # czujnik światła, wskaźniki, telemetria (g++)
@@ -41,7 +44,7 @@
 
 ARDUINO_CLI ?= arduino-cli
 AVR_SKETCHES := rotary_encoder sensor_hub output_controller seat_controller
-SKETCHES := $(AVR_SKETCHES) esp32_display
+SKETCHES := $(AVR_SKETCHES) esp32_display esp32_cluster
 PORT ?=
 
 # Konfiguracja panelu dla TFT_eSPI. Biblioteka domyślnie czyta ją z własnego
@@ -62,6 +65,10 @@ TFT_ESPI_FLAGS ?= -DUSER_SETUP_LOADED=1 -DST7735_DRIVER=1 -DST7735_GREENTAB3=1 \
 CXX ?= g++
 HOST_CXXFLAGS ?= -std=c++17 -Wall -Wextra -Werror
 ESP32_TEST_BIN := $(CURDIR)/esp32_display/build/test_host
+
+CLUSTER_TEST_DIR = $(VARIANTS_BUILD_DIR)/esp32_cluster-test
+# Sanitizer pilnuje, żeby żaden widok nie rysował poza buforem klatki.
+CLUSTER_SANITIZE ?= -O1 -fsanitize=address,undefined -fno-sanitize-recover
 
 # Opcjonalne funkcje sensor_hub, które w sketchu są domyślnie wyłączone
 # (zakomentowane #define). Zwykłe `make` ich nie kompiluje, więc bez tego celu
@@ -130,12 +137,13 @@ ROTARY_PRESS_TEST_BIN := $(VARIANTS_BUILD_DIR)/rotary_encoder-test/test_press_lo
 # Testy hosta Pro Micro: rotary_encoder/test/test_<nazwa>.cpp
 ROTARY_HOST_TESTS := press_logic ladder_logic osd_logic cmd_parse lux_logic gauge_logic telemetry_fmt
 
-.PHONY: all $(SKETCHES) $(addsuffix -upload,$(SKETCHES)) esp32_display-test test clean \
+.PHONY: all $(SKETCHES) $(addsuffix -upload,$(SKETCHES)) esp32_display-test \
+        esp32_cluster-test esp32_cluster-preview test clean \
         sensor_hub-variants sensor_hub-test rotary_encoder-test output_controller-test seat_controller-test
 
 all: $(SKETCHES)
 
-test: esp32_display-test sensor_hub-test rotary_encoder-test output_controller-test seat_controller-test
+test: esp32_display-test esp32_cluster-test sensor_hub-test rotary_encoder-test output_controller-test seat_controller-test
 
 $(filter-out sensor_hub seat_controller,$(AVR_SKETCHES)):
 	$(ARDUINO_CLI) compile --profile default --warnings default $(CURDIR)/$@
@@ -161,6 +169,10 @@ esp32_display:
 	$(ARDUINO_CLI) compile --profile default --warnings default \
 		--build-property "compiler.cpp.extra_flags=$(TFT_ESPI_FLAGS)" \
 		$(CURDIR)/esp32_display
+
+# Ekranik 2": bez bibliotek zewnętrznych, piny i panel są w szkicu.
+esp32_cluster:
+	$(ARDUINO_CLI) compile --profile default --warnings default $(CURDIR)/esp32_cluster
 
 # Budżet RAM wariantów. Nano (ATmega328P) ma 2048 B RAM; arduino-cli przy
 # zbyt dużym programie przerywa kompilację (flash pilnuje sam), ale przy RAM
@@ -201,6 +213,20 @@ esp32_display-test:
 	$(CXX) $(HOST_CXXFLAGS) -o $(ESP32_TEST_BIN) \
 		$(CURDIR)/esp32_display/test/test_host.cpp
 	$(ESP32_TEST_BIN)
+
+esp32_cluster-test:
+	@mkdir -p $(CLUSTER_TEST_DIR)
+	$(CXX) $(HOST_CXXFLAGS) $(CLUSTER_SANITIZE) -o $(CLUSTER_TEST_DIR)/test_host \
+		$(CURDIR)/esp32_cluster/test/test_host.cpp
+	$(CLUSTER_TEST_DIR)/test_host
+
+# Arkusze PNG wszystkich widoków w trzech motywach (wymaga: pip install pillow).
+esp32_cluster-preview:
+	@mkdir -p $(CLUSTER_TEST_DIR)/ppm
+	$(CXX) $(HOST_CXXFLAGS) -O1 -o $(CLUSTER_TEST_DIR)/render_views \
+		$(CURDIR)/esp32_cluster/test/render_views.cpp
+	@for t in 0 1 2; do $(CLUSTER_TEST_DIR)/render_views $(CLUSTER_TEST_DIR)/ppm $$t || exit 1; done
+	python3 $(CURDIR)/esp32_cluster/test/sheet.py $(CLUSTER_TEST_DIR)/ppm $(CLUSTER_TEST_DIR)
 
 # power_logic.h i wake_logic.h to czysty C++ (decyzje przycisku zasilania
 # M910q, wybudzanie z zewnątrz, dekoder NEC, czytnik linii — bez I/O).

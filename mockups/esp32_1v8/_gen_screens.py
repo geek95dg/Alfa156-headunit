@@ -190,14 +190,15 @@ def doors(open_set):
     return DOC % body
 
 
-open("Main.dc.html", "w").write(now_playing(
-    "BLUETOOTH", "Nightcall", "Kavinsky", 62,
-    abs_lit=False, airbag_lit=False, immo_lit=False, brake_lit=False, cruise_speed=None))
+if __name__ == "__main__":      # tools/esp32_cluster_assets.py importuje stad obrys auta
+    open("Main.dc.html", "w").write(now_playing(
+        "BLUETOOTH", "Nightcall", "Kavinsky", 62,
+        abs_lit=False, airbag_lit=False, immo_lit=False, brake_lit=False, cruise_speed=None))
 
-open("NowPlayingActive.dc.html", "w").write(now_playing(
-    "ANDROID AUTO", "Interstellar Overdrive", "The Psychedelic Sounds", 24,
-    abs_lit=True, airbag_lit=False, immo_lit=False, brake_lit=True, cruise_speed=130))
+    open("NowPlayingActive.dc.html", "w").write(now_playing(
+        "ANDROID AUTO", "Interstellar Overdrive", "The Psychedelic Sounds", 24,
+        abs_lit=True, airbag_lit=False, immo_lit=False, brake_lit=True, cruise_speed=130))
 
-open("Doors.dc.html", "w").write(doors({"fl", "trunk"}))
-open("DoorsAll.dc.html", "w").write(doors({"fl", "fr", "rl", "rr", "bonnet", "trunk"}))
-print("ok")
+    open("Doors.dc.html", "w").write(doors({"fl", "trunk"}))
+    open("DoorsAll.dc.html", "w").write(doors({"fl", "fr", "rl", "rr", "bonnet", "trunk"}))
+    print("ok")

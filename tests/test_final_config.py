@@ -56,7 +56,7 @@ ON = {
     # Pro Micro gauge tap (firmware v8.7): fuel points + coolant calibration.
     "fuel_sender", "coolant_gauge",
     # Service reminder; engine warnings (silent until the obd module is on).
-    "service_plan", "engine_watch",
+    "service_plan", "engine_watch", "driver_hints",
 }
 
 
