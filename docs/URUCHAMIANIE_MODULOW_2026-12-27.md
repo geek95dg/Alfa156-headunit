@@ -62,7 +62,7 @@ kasowanie błędów: co jeszcze sprawdzić, jest w §11.3.
 | Funkcja | Czego brakuje | Części | Opis |
 |---|---|---|---|
 | Czujnik światła | podłączyć, zamontować pod szybą | są | §5 |
-| Przycisk w manetce: następny ekran | znaleźć przewód, podłączyć | są | §6 |
+| Przycisk w manetce: ekranik i główny ekran | znaleźć przewód, podłączyć | są | §6 |
 | Panel z pokrętłem | podłączyć kostkę, skalibrować | są | §7 |
 | Jasność przyciskami OSD | zmierzyć, przylutować do płytki ekranu, policzyć kroki | są | §8 |
 | Poziom paliwa ze wskaźnika | dzielniki, trzy przewody za wskaźnikami, kalibracja | są | §9 |
@@ -320,7 +320,10 @@ Ma być `Pro Micro serial … connected`.
 
 ## 6. Przycisk w manetce
 
-**Co da:** każde wciśnięcie przełącza na następny ekran BCM.
+**Co da:** krótkie naciśnięcie przełącza widok ekraniku w zegarach, a
+przytrzymanie (0,7 s) główny ekran BCM. Dopóki ekraniku nie ma, krótkie też
+przełącza główny ekran. Wymaga firmware'u Pro Micro z 2026-12-28 lub nowszego
+i aktualnego BCM; ze starszym każde wciśnięcie zmienia główny ekran.
 **Części:** jeden PC817 (goła kostka), 2,2 kΩ, bezpiecznik 1 A z oprawką.
 
 1. **Znajdź przewody.** Zdejmij osłonę kolumny, miernik na ciągłość, akumulator
@@ -338,8 +341,9 @@ Ma być `Pro Micro serial … connected`.
 
 4. **Połącz stronę Arduino:** nóżka 4 → `A2`, nóżka 3 → `GND`. Rezystora do 5 V
    nie dodajesz.
-5. Serial Monitor: wciśnięcie wypisuje `STALK: Next screen`.
-6. W aucie: przycisk przechodzi A1 → A2 → A3 → A4 → A1.
+5. Serial Monitor: krótkie wciśnięcie wypisuje `STALK: Next view` (po
+   puszczeniu), przytrzymanie `STALK: Next screen`.
+6. W aucie: przytrzymanie przechodzi A1 → A2 → A3 → A4 → A1.
 
 | Objaw | Przyczyna |
 |---|---|

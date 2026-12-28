@@ -323,6 +323,12 @@ SETSPD:130
 PING
 ```
 
+**Przełączanie widoków guzikiem manetki.** Krótkie naciśnięcie przychodzi
+przez Pro Micro i BCM jako jednorazowa linia `VIEW:NEXT`. BCM wysyła ją
+tylko płytce, która po `READY` zgłosiła `VIEWS:<n>` z `n` > 1; dla
+pozostałych (także dla obecnego firmware'u z jednym widokiem) krótkie
+naciśnięcie zmienia główny ekran. Przytrzymanie 0,7 s zawsze zmienia główny.
+
 Kolejność w pełnym zrzucie jest taka jak wyżej (`KEY_ORDER`
 w `esp32_link.py`): najpierw źródło i metadane, potem `DUR` przed `POS`,
 żeby ESP32 miał czym podzielić pozycję, zanim narysuje pasek. Później lecą

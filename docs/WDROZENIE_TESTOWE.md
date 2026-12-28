@@ -1980,7 +1980,8 @@ przejścia.
 
 - **Dźwigienka** (akcja SWC „Brightness”, klawisz F9 →
   `input.brightness_cycle`): 6 stopni 15 / 30 / 45 / 60 / 80 / 100 %.
-  Od firmware v8.6 przycisk na manetce domyślnie przełącza **ekrany** (F14);
+  Od firmware v8.6 przycisk na manetce domyślnie przełącza **ekrany** (krótko
+  widok ekraniku w zegarach, 0,7 s główny ekran);
   cykl jasności wraca po odkomentowaniu `STALK_F9` w `rotary_encoder.ino`.
   Pierwsze naciśnięcie wybiera stopień najbliższy obecnej jasności.
 - **Suwak** w Ustawieniach → „Jasność ekranu” (zapis

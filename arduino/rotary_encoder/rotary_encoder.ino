@@ -172,8 +172,11 @@
  *   PICKUP, HANGUP, VOICE (mikrofon).
  * PLAY: krótko → MEDIA_PLAY_PAUSE; trzymane ≥ PLAY_LONG_MS → F13
  *   (BCM: input.system_sleep → bcm-power-toggle.sh: stop BCM, S3).
- * Manetka (FEATURE_STALK, A2 przez transoptor): F14 → input.screen_next
- *   (następny ekran). Stare zachowanie (F9, cykl jasności): STALK_F9.
+ * Manetka (FEATURE_STALK, A2 przez transoptor): krótko → F15 (następny
+ *   widok ekraniku w zegarach; dopóki go nie ma, BCM zmienia główny ekran),
+ *   trzymana ≥ STALK_LONG_MS → F14 → input.screen_next (następny główny
+ *   ekran, bez czekania na puszczenie). Stare zachowanie (F9, cykl
+ *   jasności, bez długiego naciśnięcia): STALK_F9.
  * Logika wciśnięć: press_logic.h (test na hoście: test/test_press_logic.cpp).
  * Schemat podłączenia: docs/SCHEMATY_POLACZEN.md §4.4.
  * ---------------------------------------------------------------------------
@@ -221,7 +224,7 @@
 // Domyślnie: komplet dla TEGO auta (docs/TODO_2026-12-09.md §4).
 #define FEATURE_SWC        // drabinka nr 1: adapter SWC kierownicy na A0
 #define FEATURE_PANEL      // drabinka nr 2: panel z pokrętłem na A6 (pad „4”)
-#define FEATURE_STALK      // przycisk manetki (A2, PC817) → F14 = następny ekran
+#define FEATURE_STALK      // przycisk manetki (A2, PC817): krótko F15, długo F14
 // #define STALK_F9        // ...albo stare F9 = cykl jasności zamiast ekranu
 #define FEATURE_OSD        // jasność ekranu: PC817 na przyciskach OSD (D14, D15)
 // #define OSD_SWAP_KEYS   // D14 (Left/Up) rozjaśnia — gdy OSD UP ściemnia
@@ -313,6 +316,7 @@
 #define ADC_TOLERANCE 40
 #define LIGHT_REPORT_MS 2000  // Send light level every 2 seconds
 #define STALK_CONFIRM_MS 40   // PC817 output is clean; 40 ms rejects spikes
+#define STALK_LONG_MS 700     // held this long → main screen (F14), else F15
 
 // --- Odczyt ADC (patrz nota v8.5.3 w nagłówku) ---
 // Dwie konwersje na rozruch multipleksera, potem 5 próbek i mediana.
@@ -879,17 +883,27 @@ void loop() {
   {
     int8_t which;
     int8_t btn = digitalRead(STALK_BTN_PIN) == LOW ? 0 : -1;
-    PressEvent ev = pressStep(stalkSt, btn, now, STALK_CONFIRM_MS, PLAY_LONG_MS,
+#ifdef STALK_F9
+    // Stare zachowanie: cykl jasności od razu przy wciśnięciu.
+    PressEvent ev = pressStep(stalkSt, btn, now, STALK_CONFIRM_MS, STALK_LONG_MS,
                               [](int8_t) { return false; }, which);
     if (ev == PRESS_DOWN) {
-#ifdef STALK_F9
-      tapKey(KEY_F9);                // stare: cykl jasności
+      tapKey(KEY_F9);
       if (txRoom(24)) Serial.println(F("STALK: Brightness cycle"));
-#else
-      tapKey(KEY_F14);               // BCM: input.screen_next — następny ekran
-      if (txRoom(24)) Serial.println(F("STALK: Next screen"));
-#endif
     }
+#else
+    // Długie działa już w trakcie trzymania; krótkie dopiero po puszczeniu,
+    // bo wcześniej nie wiadomo, czy to nie początek długiego.
+    PressEvent ev = pressStep(stalkSt, btn, now, STALK_CONFIRM_MS, STALK_LONG_MS,
+                              [](int8_t) { return true; }, which);
+    if (ev == PRESS_SHORT) {
+      tapKey(KEY_F15);               // BCM: widok ekraniku w zegarach
+      if (txRoom(24)) Serial.println(F("STALK: Next view"));
+    } else if (ev == PRESS_LONG) {
+      tapKey(KEY_F14);               // BCM: input.screen_next, główny ekran
+      if (txRoom(24)) Serial.println(F("STALK: Next screen"));
+    }
+#endif
   }
 #endif
 

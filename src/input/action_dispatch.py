@@ -44,7 +44,8 @@ KEY_F10 = 68  # SWC power toggle (BCM on/off)
 # because Chromium (the kiosk) does nothing with them — F11 would toggle
 # full screen.
 KEY_F13 = 183  # long PLAY on the panel → put BCM to sleep (S3)
-KEY_F14 = 184  # stalk button → next screen
+KEY_F14 = 184  # stalk button held → next main screen
+KEY_F15 = 185  # stalk button, short press → next view of the cluster display
 
 # Map evdev keycodes → event bus topics
 KEYCODE_MAP: dict[int, str] = {
@@ -73,7 +74,12 @@ KEYCODE_MAP: dict[int, str] = {
     # Panel / stalk (Pro Micro v8.6)
     KEY_F13: "input.system_sleep",
     KEY_F14: "input.screen_next",
+    KEY_F15: "input.esp_view_next",
 }
+
+#: Views the ESP32 cluster display can cycle through (int), published by
+#: src/dashboard/esp32_link.py; 0 or nothing = no such display connected.
+TOPIC_ESP_VIEWS = "esp32.views"
 
 # Keyboard key names → keycodes (for x86 development without HID devices)
 KEYBOARD_MAP: dict[str, int] = {
@@ -100,6 +106,7 @@ KEYBOARD_MAP: dict[str, int] = {
     # both paths lead to the same action; the handlers are debounced.
     "f13": KEY_F13,
     "f14": KEY_F14,
+    "f15": KEY_F15,
     # Browser/X names for HID consumer-page keys, as sent by the SWC pod via
     # the Arduino. dispatch_keyname() lowercases before lookup, hence these are
     # lowercase. Listed here as well as in web_viewer's _BROWSER_KEY_MAP so any
@@ -250,11 +257,20 @@ class ActionDispatcher:
             if delta is None and not self._echo.counts(keycode, source):
                 log.debug("Key %d (%s) → echo of the other source dropped", keycode, source)
                 return True
+            if keycode == KEY_F15 and not self._esp_has_views():
+                # No cluster display to switch: a short press must not be
+                # dead, so it changes the main screen like a long one.
+                action = KEYCODE_MAP[KEY_F14]
             self._event_bus.publish(action, True)
             log.debug("Key %d → %s", keycode, action)
             return True
         log.debug("Unmapped keycode: %d", keycode)
         return False
+
+    def _esp_has_views(self) -> bool:
+        """Is a cluster display connected that has views to switch?"""
+        last = self._event_bus.get_last(TOPIC_ESP_VIEWS)
+        return last is not None and isinstance(last[0], int) and last[0] > 1
 
     def dispatch_keyname(self, name: str, source: str = "browser") -> bool:
         """Dispatch an action for a key name (keyboard fallback).

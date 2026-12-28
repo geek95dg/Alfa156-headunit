@@ -18,6 +18,16 @@ Protokół (115200 8N1, UTF-8, linie zakończone ``\\n``)::
     CRUISE:0|1         tempomat
     SETSPD:<km/h>      zadana prędkość (pusta wartość = nieznana)
     PING               keepalive, ESP32 odpowiada PONG
+    VIEW:NEXT          następny widok (krótkie naciśnięcie guzika manetki);
+                       zdarzenie, nie stan: nie wchodzi do pełnego zrzutu
+
+W drugą stronę, poza ``PONG`` i ``READY``::
+
+    VIEWS:<n>          ile widoków umie przełączać firmware (po ``READY``)
+
+``n`` trafia na magistralę jako ``esp32.views``. Bez tej linii (starszy
+firmware, brak płytki) krótkie naciśnięcie zmienia główny ekran — decyduje
+o tym ``src/input/action_dispatch.py``.
 
 ESP32 po starcie wysyła ``READY``; wtedy wypychamy pełny stan od nowa,
 bo płytka zgubiła wszystko, co dostała wcześniej.
@@ -56,6 +66,7 @@ import time
 from typing import Any, Optional
 
 from src.core.logger import get_logger
+from src.input.action_dispatch import TOPIC_ESP_VIEWS
 from src.multimedia import now_playing
 
 log = get_logger("dashboard.esp32_link")
@@ -99,6 +110,7 @@ RECONNECT_BACKOFF_S = (1.0, 2.0, 5.0, 10.0, 30.0)
 MAX_TITLE_BYTES = 95
 MAX_ARTIST_BYTES = 63
 MAX_SPEED_KMH = 320
+MAX_VIEWS = 20               # więcej to śmieć z portu, nie liczba widoków
 
 # Znaki sterujące rozbiłyby linię protokołu (albo zawiesiły parser na
 # ESP32), a i tak żadnego z nich nie ma w foncie bitmapowym.
@@ -217,8 +229,10 @@ class Esp32DisplayLink:
     - ``vehicle.cruise_set_speed`` (int km/h) → ``SETSPD``
     - ``audio.source_changed`` (str) → ``SRC``
 
-    Nic nie publikuje — ruch jest jednokierunkowy, z portu czytamy tylko
-    ``PONG`` i ``READY``.
+    - ``input.esp_view_next`` (True) → jednorazowe ``VIEW:NEXT``
+
+    Publikuje ``esp32.views`` (int): ile widoków zgłosił firmware, 0 po
+    utracie portu. Poza tym z portu czyta tylko ``PONG`` i ``READY``.
     """
 
     def __init__(self, config, event_bus, hal=None):
@@ -249,6 +263,8 @@ class Esp32DisplayLink:
             "SETSPD": "",
         }
         self._sent: dict[str, str] = {}
+        self._view_steps = 0            # naciśnięcia czekające na wysłanie
+        self._views = 0                 # ile widoków zgłosiła płytka
         self._lock = threading.Lock()
         self._write_lock = threading.Lock()
 
@@ -282,6 +298,8 @@ class Esp32DisplayLink:
             last = self.bus.get_last(topic)
             if last is not None:
                 self._apply(topic, last[0])
+        # Bez get_last: stare naciśnięcie nie ma prawa przełączyć widoku.
+        self.bus.subscribe("input.esp_view_next", self._on_view_next)
 
     @property
     def available(self) -> bool:
@@ -320,6 +338,22 @@ class Esp32DisplayLink:
 
     def _on_event(self, topic, value, timestamp) -> None:
         self._apply(topic, value)
+
+    def _on_view_next(self, topic, value, timestamp) -> None:
+        if value and self._views > 1:
+            with self._lock:
+                # Pełny obrót wraca w to samo miejsce, więc modulo wystarcza
+                # i kolejka nie urośnie, gdy port akurat stoi.
+                self._view_steps = (self._view_steps + 1) % self._views
+
+    def _set_views(self, count: int) -> None:
+        """Zapamiętuje i ogłasza liczbę widoków (0 = nie ma czego przełączać)."""
+        if count == self._views:
+            return
+        with self._lock:
+            self._views = count
+            self._view_steps = 0
+        self.bus.publish(TOPIC_ESP_VIEWS, count)
 
     def _apply(self, topic: str, value: Any) -> None:
         key, convert = self._topics[topic]
@@ -401,6 +435,10 @@ class Esp32DisplayLink:
             return
         for line in self.pending_lines():
             self._write(line)
+        with self._lock:
+            steps, self._view_steps = self._view_steps, 0
+        for _ in range(steps):
+            self._write("VIEW:NEXT\n")
         now = time.monotonic()
         if now - self._last_ping >= self._ping_interval:
             self._last_ping = now
@@ -470,6 +508,10 @@ class Esp32DisplayLink:
             log.info("ESP32 display: READY, wysyłam pełny stan")
             with self._lock:
                 self._sent.clear()
+        elif line.startswith("VIEWS:"):
+            text = line[6:].strip()
+            count = int(text) if text.isascii() and text.isdigit() else 0
+            self._set_views(count if count <= MAX_VIEWS else 0)
         else:
             log.debug("ESP32 -> %s", line)
 
@@ -565,6 +607,7 @@ class Esp32DisplayLink:
         # Po ponownym podłączeniu ESP32 musi dostać pełny stan.
         with self._lock:
             self._sent.clear()
+        self._set_views(0)      # bez ekraniku guzik manetki wraca do głównego
         self._backoff_idx = 0
 
     def _bump_backoff(self) -> None:
