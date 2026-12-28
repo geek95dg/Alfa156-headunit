@@ -82,6 +82,8 @@ STATUS_TOPIC = "voice.status"
 VOICE_TOPIC = "audio.voice_announcement"
 #: Categories with a Settings switch ("test" is the button, always allowed).
 USER_CATEGORIES = ("weather", "traffic", "system")
+#: Asked for by the driver a moment ago: never "already said" or rate-limited.
+ON_DEMAND = ("test", "assistant")
 PRIORITY_RANK = {"high": 0, "normal": 1, "low": 2}
 TEST_PHRASE = "Test komunikatów głosowych. Tak będą brzmiały ostrzeżenia."
 TEST_KEY = "voice_test"
@@ -280,8 +282,8 @@ class AnnounceQueue:
         """Queue a VALIDATED request → 'queued' | 'replaced' | 'duplicate' | 'full'."""
         now = self._clock()
         key = self.dedupe_key(req)
-        test = req.get("category") == "test"
-        if not test and self._recently_spoken(key, req, now):
+        on_demand = req.get("category") in ON_DEMAND
+        if not on_demand and self._recently_spoken(key, req, now):
             return "duplicate"
         for i, it in enumerate(self._items):
             if it.dedupe == key:
@@ -328,6 +330,8 @@ class AnnounceQueue:
                 del self._spoken_keys[k]
 
     def _rate_ok(self, item: Item, now: float) -> bool:
+        if item.req["category"] == "assistant":
+            return True
         if self._spoken_at and now - self._spoken_at[-1] < self.settings.min_gap_s:
             return False
         if item.req["priority"] == "high" or item.req["category"] == "test":
@@ -356,7 +360,7 @@ class AnnounceQueue:
     def mark_spoken(self, item: Item) -> None:
         now = self._clock()
         self._spoken_at.append(now)
-        if item.req.get("category") != "test":
+        if item.req.get("category") not in ON_DEMAND:
             self._spoken_keys[item.dedupe] = (
                 now, PRIORITY_RANK[item.req["priority"]],
                 self._text_hash(item.req["text"]))
@@ -554,7 +558,8 @@ class VoiceAnnouncer:
         with self._lock:
             if not self.settings.enabled:
                 return "disabled"
-            if not self.settings.categories.get(req["category"], False):
+            if req["category"] != "assistant" \
+                    and not self.settings.categories.get(req["category"], False):
                 return "category_off"
             result = self.queue.offer(req)
         self._wake.set()
@@ -753,7 +758,8 @@ class VoiceAnnouncer:
             self._last_result = "no_engine" if used == "no_engine" else "synth_failed"
             self._publish_status()
             return True
-        chime = self.synth.chime() if self.settings.chime else None
+        chime = self.synth.chime() if self.settings.chime \
+            and item.req["category"] != "assistant" else None
         target = self._target()
         gain = self._gain()
         volume = self.settings.volume / 100.0

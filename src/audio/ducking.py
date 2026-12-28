@@ -1,6 +1,7 @@
 """Audio priority & ducking system.
 
 Priority levels (highest to lowest):
+    0. "Hej Alfa" is listening — music ducked to -18dB, the mic hears the driver
     1. Parking sensor beeps — music ducked to -18dB
     2. Voice announcements (TTS) — music ducked to -12dB
     3. Phone calls (HFP) — music ducked to -15dB
@@ -27,6 +28,7 @@ FADE_BACK_DURATION = 1.0  # seconds for smooth fade-back
 
 class Priority(IntEnum):
     """Audio priority levels (lower number = higher priority)."""
+    LISTENING = 0
     PARKING = 1
     VOICE = 2
     PHONE = 3
@@ -35,6 +37,7 @@ class Priority(IntEnum):
 
 # Duck level in dB for each priority (applied to music)
 DUCK_LEVELS: dict[Priority, float] = {
+    Priority.LISTENING: -18.0,
     Priority.PARKING: -18.0,
     Priority.VOICE: -12.0,
     Priority.PHONE: -15.0,
@@ -43,6 +46,7 @@ DUCK_LEVELS: dict[Priority, float] = {
 
 # Gain boost for the priority source itself (dB)
 SOURCE_BOOST: dict[Priority, float] = {
+    Priority.LISTENING: 0.0,
     Priority.PARKING: 0.0,
     Priority.VOICE: 3.0,
     Priority.PHONE: 0.0,
@@ -60,6 +64,7 @@ class DuckingManager:
         - parking.active: bool — parking sensors active
         - audio.voice_announcement: bool — TTS playing
         - audio.phone_call: bool — HFP call active
+        - audio.voice_listening: bool — the voice assistant listens or thinks
 
     Events published:
         - audio.duck_level: float — current duck level in dB
@@ -79,6 +84,7 @@ class DuckingManager:
         self._event_bus.subscribe("parking.active", self._on_parking)
         self._event_bus.subscribe("audio.voice_announcement", self._on_voice)
         self._event_bus.subscribe("audio.phone_call", self._on_phone)
+        self._event_bus.subscribe("audio.voice_listening", self._on_listening)
 
         log.info("DuckingManager initialized")
 
@@ -99,6 +105,12 @@ class DuckingManager:
             self.activate(Priority.PHONE)
         else:
             self.deactivate(Priority.PHONE)
+
+    def _on_listening(self, topic: str, value: Any, timestamp: float) -> None:
+        if value:
+            self.activate(Priority.LISTENING)
+        else:
+            self.deactivate(Priority.LISTENING)
 
     def activate(self, priority: Priority) -> None:
         """Activate a priority event — instantly duck music."""

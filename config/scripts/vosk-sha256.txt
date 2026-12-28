@@ -1,0 +1,10 @@
+# SHA-256 of every file config/scripts/install-vosk.sh downloads.
+# Format: "<64 hex digits>  <file name>" (like sha256sum). Nothing whose hash
+# is missing here or does not match is installed. Local supplement:
+# /etc/bcm/vosk.sha256 (root-owned, mode 0644), its entries win.
+#
+# libvosk 0.3.45 from PyPI (files.pythonhosted.org), computed 2026-12-28:
+25e025093c4399d7278f543568ed8cc5460ac3a4bf48c23673ace1e25d26619f  vosk-0.3.45-py3-none-manylinux_2_12_x86_64.manylinux2010_x86_64.whl
+#
+# Model from alphacephei.com (which publishes no checksum), computed 2026-12-28:
+c4cd16498ea544f446f9e9a55cbd602b71cfe5a2b6f2b0834d81e1b6fce15f0d  vosk-model-small-pl-0.22.zip

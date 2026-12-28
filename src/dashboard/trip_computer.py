@@ -73,6 +73,12 @@ def _finite(value: Any) -> Optional[float]:
     return value if math.isfinite(value) else None
 
 
+#: Commands from other modules (the voice assistant, src/assistant/actions.py):
+#: ``{lat, lon, name}`` plans a route like the A3 screen, anything clears it.
+TOPIC_SET_DESTINATION = "trip.cmd.set_destination"
+TOPIC_CLEAR = "trip.cmd.clear"
+
+
 class TripComputer:
     """Tracks trip data based on OBD events.
 
@@ -101,6 +107,8 @@ class TripComputer:
         self.reset()
         if event_bus is not None:
             event_bus.subscribe("gps.fix", self._on_gps_fix)
+            event_bus.subscribe(TOPIC_SET_DESTINATION, self._on_set_destination)
+            event_bus.subscribe(TOPIC_CLEAR, lambda *_: self.clear_destination())
 
     def reset(self) -> None:
         """Reset all trip counters."""
@@ -389,6 +397,13 @@ class TripComputer:
                 "origin_lat": self.origin_lat,
                 "origin_lon": self.origin_lon,
             }
+
+    def _on_set_destination(self, topic: str, value: Any, timestamp: float) -> None:
+        if not isinstance(value, dict):
+            return
+        lat, lon, name = _finite(value.get("lat")), _finite(value.get("lon")), value.get("name")
+        if lat is not None and lon is not None and isinstance(name, str) and name:
+            self.set_destination(lat, lon, name)
 
     def _on_gps_fix(self, topic: str, value: Any, timestamp: float) -> None:
         """``gps.fix`` → True: re-plan once if the active plan used the fallback.

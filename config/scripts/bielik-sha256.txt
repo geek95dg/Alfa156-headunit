@@ -1,0 +1,9 @@
+# SHA-256 of every file config/scripts/install-bielik.sh downloads (format of
+# sha256sum). Nothing that does not match is built or installed.
+#
+# llama.cpp as shipped in the source package of llama-cpp-python (PyPI);
+# Debian 13 has no llama.cpp package. The hash PyPI publishes:
+0570c9736b5e2a239b651da18687238eeba7fc2369dcdfd8cbb009dc1321e23f  llama_cpp_python-0.3.38.tar.gz
+#
+# huggingface.co/speakleash/Bielik-1.5B-v3.0-Instruct-GGUF, computed 2026-12-28:
+014fc8a22eb85c557e395476071bacd14dd8c8a69dedb96e5dd17e8bb7cee9c3  Bielik-1.5B-v3.0-Instruct.Q8_0.gguf

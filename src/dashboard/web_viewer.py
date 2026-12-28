@@ -58,6 +58,8 @@ from src.trip import trip_history as _trip_history
 from src.trip import place_names as _place_names
 from src.vehicle import coolant_gauge as _coolant_gauge
 from src.vehicle import fuel_sender as _fuel_sender
+from src.assistant import actions as _assistant_actions
+from src.assistant import assistant as _assistant
 from src.vehicle import seat_climate as _seat_climate
 from src.vehicle import service_plan as _service_plan
 from src.network._proc import clean_error
@@ -2315,6 +2317,19 @@ def _display_dim_summary(value: Any) -> Optional[dict]:
     return {"level": round(float(level), 3), "brightness_pct": pct}
 
 
+def _show_screen(value: Any) -> Optional[str]:
+    """``ui.show_screen`` → a known screen id, or None."""
+    return value if value in [s[0] for s in _assistant_actions.SCREENS.values()] else None
+
+
+def _assistant_summary(value: Any) -> Optional[dict]:
+    """``voice.assistant`` for components/assistant_bubble.js; None = nothing
+    to show (idle, module off)."""
+    if not isinstance(value, dict) or value.get("state") not in _assistant.STATES[1:]:
+        return None
+    return {"state": value["state"], "text": _clean_text(value.get("text") or "", 700)}
+
+
 def _seats_summary(value: Any) -> Optional[dict]:
     """``vehicle.seats`` (src/vehicle/seat_climate.py) for the seat bars
     (components/seat_bars.js), whitelisted field by field. Malformed or
@@ -3585,6 +3600,9 @@ class WebViewer:
             "navigate_aa": _val("input.navigate_aa", False),
             "home": _val("input.home", False),
             "screen_next": _val("input.screen_next", False),
+            # The voice assistant: "pokaż pogodę" and its bubble
+            "show_screen": _show_screen(_val(_assistant_actions.TOPIC_SHOW_SCREEN)),
+            "assistant": _assistant_summary(_val(_assistant.TOPIC)),
         }
         # The browser's DataStore only fires subscribers on value *change*, so
         # a latched True would navigate once and never again (and would nav
@@ -3593,6 +3611,8 @@ class WebViewer:
         for _nav in ("input.navigate_aa", "input.home", "input.screen_next"):
             if _val(_nav, False):
                 bus.publish(_nav, False)
+        if _val(_assistant_actions.TOPIC_SHOW_SCREEN) is not None:
+            bus.publish(_assistant_actions.TOPIC_SHOW_SCREEN, None)
         # Which backend process this is. splash.js replays the boot/wake
         # splash on a reconnect only when this changes (a real BCM restart or
         # a wake that restarted it), not on every WebSocket gap — a short drop

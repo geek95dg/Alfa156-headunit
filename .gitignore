@@ -34,3 +34,6 @@ stitch_heritage_warmth_wood_glow_prd*.zip
 # Piper TTS (config/scripts/install-piper.sh) installs into /opt/bcm/piper —
 # inside the checkout; binaries and voice models never belong in git.
 /piper/
+# libvosk and the speech model (config/scripts/install-vosk.sh), as above.
+/vosk/
+/bielik/

@@ -320,6 +320,8 @@ else
     echo "             Fix: sudo apt-get install espeak-ng, then re-run this script."
 fi
 bash "$BCM_DIR/config/scripts/install-piper.sh" || echo "    WARNING: install-piper.sh failed — BCM speaks with espeak-ng."
+# Voice assistant "Hej Alfa" (modules.voice_assistant): offline recognition.
+bash "$BCM_DIR/config/scripts/install-vosk.sh" || echo "    WARNING: install-vosk.sh failed — \"Hej Alfa\" will not work."
 # Audio peak limiter (audio.limiter: auto, § 14.4): LADSPA
 # fast_lookahead_limiter_1913 from swh-plugins. Optional — offline or a
 # missing package is a warning; BCM probes it at every graph start.
