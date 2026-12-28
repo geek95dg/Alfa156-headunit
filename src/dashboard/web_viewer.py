@@ -785,6 +785,17 @@ def _fuel_last_reading(r: Any) -> Optional[dict]:
     return {"id": rid, "km": km, "ts": _fuel_num(r.get("ts"), 0, 1e11, 0)}
 
 
+def _fuel_stretch(s: Any) -> Optional[dict]:
+    """Road the engine ECU measured (``ecu_recent`` / ``ecu_since_refuel``)
+    → ``{km, litres, l100}``, or None."""
+    if not isinstance(s, dict):
+        return None
+    km, litres = _fuel_num(s.get("km"), 0, 1e6, 1), _fuel_num(s.get("litres"), 0, 1e5)
+    if km is None or litres is None:
+        return None
+    return {"km": km, "litres": litres, "l100": _fuel_num(s.get("l100"), 0, 100)}
+
+
 def _fuel_log_summary(config: Any, stats: Any) -> dict:
     """``fuel.stats`` → what A3 shows (``data.fuel_log``).
 
@@ -830,6 +841,8 @@ def _fuel_log_summary(config: Any, stats: Any) -> dict:
         if stats.get("consumption_source") in _FUEL_CONS_SOURCES else None,
         "consumption_blend": stats.get("consumption_blend") is True,
         "ecu_l100": _fuel_num(stats.get("ecu_l100"), 0, 100),
+        "ecu_recent": _fuel_stretch(stats.get("ecu_recent")),
+        "ecu_since_refuel": _fuel_stretch(stats.get("ecu_since_refuel")),
         "manual_l100": _fuel_num(stats.get("manual_l100"), 0, 100),
         "km_since_source": stats.get("km_since_source")
         if stats.get("km_since_source") in _FUEL_KM_SOURCES else "none",

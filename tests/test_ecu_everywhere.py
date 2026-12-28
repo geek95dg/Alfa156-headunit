@@ -332,3 +332,46 @@ def test_gps_waits_while_the_ecu_answers(run):
         run("obd.speed", [v], 0.4)
         run("gps.speed", [0], 0.1)
     assert run.result() == [9.7]
+
+
+def test_last_100_km_and_since_the_last_refuel():
+    points, fuel = road(150, 6.0)
+    more_points, more = road(60, 8.0, start=points[-1][0], first=points[-1][1])
+    points, fuel = points + more_points[1:], fuel + more
+    partial = {**refuel(2, points[150][0], 20), "full": False}      # a partial one counts
+    s = fl.compute_stats([refuel(1, T0, 50), partial], None, ecu_points=points,
+                         ecu_fuel=fuel, now=points[-1][0])
+    assert s["ecu_recent"] == {"km": 100.0, "litres": 7.2, "l100": 7.2}     # 40 x 6 + 60 x 8
+    assert s["ecu_since_refuel"] == {"km": 60.0, "litres": 4.8, "l100": 8.0}
+    shown = _fuel_log_summary(None, s)
+    assert shown["ecu_recent"]["l100"] == 7.2 and shown["ecu_since_refuel"]["km"] == 60.0
+
+
+def test_last_100_km_waits_for_the_whole_distance():
+    points, fuel = road(99, 6.0)
+    s = fl.compute_stats([], None, ecu_points=points, ecu_fuel=fuel, now=points[-1][0])
+    assert s["ecu_recent"] == {"km": 99.0, "litres": 5.94, "l100": None}
+    assert s["ecu_since_refuel"] is None                            # nothing refuelled
+    s = fl.compute_stats([refuel(1, points[-5][0], 40)], None, ecu_points=points,
+                         ecu_fuel=fuel, now=points[-1][0])
+    assert s["ecu_since_refuel"] == {"km": 4.0, "litres": 0.24, "l100": None}
+    # Real kilometre steps are not round: their sum must still reach 100 km
+    s = fl.compute_stats([], None, ecu_fuel=[(T0 + i, 1.1, 0.066) for i in range(200)], now=T0)
+    assert s["ecu_recent"]["l100"] == 6.0 and 100 <= s["ecu_recent"]["km"] < 101.2
+
+
+def test_last_100_km_are_dash_kilometres_and_refuelled_litres():
+    points, fuel = road(400, 6.0)
+    fills = [{**refuel(1, T0, 50), "odometer_km": 5000.0},
+             {**refuel(2, points[-1][0], 26.4), "odometer_km": 5420.0}]     # dash: 5 % more
+    s = fl.compute_stats(fills, None, ecu_points=points, ecu_fuel=fuel, now=points[-1][0])
+    assert (s["ecu_factor"], s["ecu_fuel_factor"]) == (1.05, 1.1)
+    assert 100 <= s["ecu_recent"]["km"] < 101.1
+    assert s["ecu_recent"]["l100"] == pytest.approx(6.0 * 1.1 / 1.05, abs=0.01)
+    assert s["ecu_since_refuel"] == {"km": 0.0, "litres": 0.0, "l100": None}
+
+
+@pytest.mark.parametrize("bad", ["x", {}, {"km": "1", "litres": 2}, {"km": -1, "litres": 2}])
+def test_bad_stretches_never_reach_the_screen(bad):
+    shown = _fuel_log_summary(None, {"ecu_recent": bad, "ecu_since_refuel": bad})
+    assert shown["ecu_recent"] is None and shown["ecu_since_refuel"] is None

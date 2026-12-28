@@ -4,7 +4,8 @@
  * full to full, cost, range, the last refuels and the big "Zatankowano"
  * button with its entry form. With the engine ECU connected (K-Line) the
  * distance and the consumption come from it, also the instant one ("—"
- * without it; l/h while the car stands).
+ * without it; l/h while the car stands). The refuel tab opens with three
+ * large tiles from the ECU: right now, the last 100 km, since the last refuel.
  */
 
 App.registerScreen("a3", (() => {
@@ -43,6 +44,7 @@ App.registerScreen("a3", (() => {
         _updateEl("trip-avg-cons", _fmt(data.avg_consumption, 1));
         _updateEl("trip-range", _fmt(data.estimated_range, 0));
         _updateEl("trip-instant", _instant(data));
+        _updateInstantTile(data);
         _refreshFuelPanel(data);
         _refreshHistory();
         _refreshTravelPlan(data);
@@ -58,10 +60,29 @@ App.registerScreen("a3", (() => {
     /** Consumption right now, unit included: "5.4 l/100 km" on the move,
      *  "0.7 l/h" while the engine idles, "—" without the engine ECU. */
     function _instant(data) {
+        const now = _instantParts(data);
+        return now.unit ? now.value + " " + now.unit : now.value;
+    }
+
+    function _instantParts(data) {
         const moving = _fmt(data.instant_consumption, 1);
-        if (moving !== "—") return moving + " l/100 km";
+        if (moving !== "—") return { value: moving, unit: "l/100 km" };
         const idle = _fmt(data.trip_fuel_rate, 1);
-        return idle === "—" ? idle : idle + " l/h";
+        return { value: idle, unit: idle === "—" ? "" : "l/h" };
+    }
+
+    /** The "right now" tile changes every second: only its texts are touched,
+     *  a redraw of the whole panel would swallow taps on its buttons. */
+    function _updateInstantTile(data) {
+        const now = _instantParts(data);
+        _updateEl("fuel-now", now.value);
+        _updateEl("fuel-now-unit", now.unit);
+        _updateEl("fuel-now-note", _instantNote(now));
+    }
+
+    function _instantNote(now) {
+        return now.unit ? _tr("fuel_src_ecu", "sterownik")
+            : _tr("fuel_ecu_none", "brak danych ze sterownika");
     }
 
     function _tr(k, d) {
@@ -137,9 +158,40 @@ App.registerScreen("a3", (() => {
         return { cons, km, range };
     }
 
+    /** Consumption measured by the engine ECU: right now, over the last
+     *  100 km (only once that much is recorded; until then how far it is)
+     *  and since the last refuel. */
+    function _ecuTilesHtml(fl, c, now) {
+        const tile = (name, label, value, unit, note, id) => `
+            <div data-fuel-ecu="${name}" style="flex:1;min-width:0;background:${c.tile};border:1px solid ${c.accent};border-radius:8px;padding:5px 8px;">
+                <div style="font-size:10px;color:${c.dim};text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${_esc(label)}</div>
+                <div style="font-size:24px;line-height:1.15;font-weight:800;color:${c.text};white-space:nowrap;"><span${id ? ` id="${id}"` : ""}>${_esc(value)}</span> <span${id ? ` id="${id}-unit"` : ""} style="font-size:10px;color:${c.dim};">${_esc(unit)}</span></div>
+                <div${id ? ` id="${id}-note"` : ""} style="font-size:10px;color:${c.dim};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${_esc(note)}</div>
+            </div>`;
+        const none = _tr("fuel_ecu_none", "brak danych ze sterownika");
+        const measured = (s) => `${_fmt(s.km, 0)} km · ${_fmt(s.litres, 1)} l`;
+        const known = (s) => !!s && typeof s.l100 === "number";
+        const recent = fl.ecu_recent;
+        const recentNote = !recent || !(recent.km > 0) ? none
+            : (known(recent) || recent.km >= 100 ? measured(recent)
+                : _tr("fuel_ecu_progress", "zebrano {km} ze 100 km")
+                    .replace("{km}", String(Math.floor(recent.km))));
+        const refuel = fl.ecu_since_refuel;
+        const refuelNote = !refuel ? _tr("fuel_ecu_no_refuel", "wpisz „Zatankowano”")
+            : (known(refuel) || refuel.km >= 5 ? measured(refuel)
+                : _tr("fuel_ecu_wait", "po 5 km jazdy"));
+        return `<div data-fuel-ecu-row style="display:flex;gap:6px;">${[
+            tile("now", _tr("fuel_ecu_now", "chwilowe"), now.value, now.unit, _instantNote(now), "fuel-now"),
+            tile("recent", _tr("fuel_ecu_recent", "ostatnie 100 km"),
+                 _fmt(recent && recent.l100, 1), "l/100 km", recentNote),
+            tile("refuel", _tr("fuel_ecu_refuel", "od tankowania"),
+                 _fmt(refuel && refuel.l100, 1), "l/100 km", refuelNote),
+        ].join("")}</div>`;
+    }
+
     /** Inner HTML of the panel. Every value is a number from
      *  _fuel_log_summary formatted here, or a fixed string; still escaped. */
-    function _fuelPanelHtml(fl, theme) {
+    function _fuelPanelHtml(fl, theme, data) {
         const c = _pal(theme);
         fl = (fl && typeof fl === "object") ? fl : {};
         if (!fl.enabled) {
@@ -242,6 +294,7 @@ App.registerScreen("a3", (() => {
                    ${_esc(_tr("fuel_delete_last", "Usuń ostatnie"))}</button>`
             : "";
         return `
+            ${_ecuTilesHtml(fl, c, _instantParts(data || {}))}
             <div style="display:flex;gap:6px;">${tiles}</div>
             ${status ? `<div data-fuel-status="${_esc(fl.status)}" style="font-size:11px;color:${c.warn};">${_esc(status)}</div>` : ""}
             ${stale ? `<div data-fuel-stale="${fl.km_since_stale_reason === "no_fill_odometer" ? "no_fill_odometer" : "no_gps"}" style="font-size:11px;font-weight:700;color:${c.warn};">${_esc(staleText)}</div>` : ""}
@@ -273,7 +326,7 @@ App.registerScreen("a3", (() => {
     function _fuelPanelSlot(data, theme) {
         const hist = _tab !== "fuel";
         return `<div data-fuel-panel style="flex:1;min-height:0;overflow-y:auto;display:${hist ? "none" : "flex"};flex-direction:column;gap:6px;">
-                    ${_fuelPanelHtml(data.fuel_log, theme)}</div>
+                    ${_fuelPanelHtml(data.fuel_log, theme, data)}</div>
                 <div data-trips-panel data-trips-view="${_esc(_tab)}" style="flex:1;min-height:0;min-width:0;contain:inline-size;overflow-y:auto;display:${hist ? "flex" : "none"};flex-direction:column;gap:6px;">
                     ${hist ? _historyHtml(theme) : ""}</div>`;
     }
@@ -285,7 +338,7 @@ App.registerScreen("a3", (() => {
         const key = JSON.stringify([data.fuel_log || null, _fuelMsg, _theme()]);
         if (key === _fuelKey) return;
         _fuelKey = key;
-        panel.innerHTML = _fuelPanelHtml(data.fuel_log, _theme());
+        panel.innerHTML = _fuelPanelHtml(data.fuel_log, _theme(), data);
     }
 
     function _bindFuelPanel(panel) {

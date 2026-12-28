@@ -89,7 +89,9 @@ wtrysnął (tabela ``ecu_fuel``). Odcinki z przerwą w odczycie odpadają, więc
 kilometry i litry zawsze dotyczą tej samej drogi. Od :data:`ECU_FUEL_MIN_KM`
 km jest z tego spalanie („ecu”): używane, dopóki nie ma mierzonego z dwóch
 tankowań, przed ręcznym. „Od pełna” liczy litry ze sterownika tam, gdzie je
-zna, a średnie spalanie tylko dla reszty drogi. Dawka to wyliczenie
+zna, a średnie spalanie tylko dla reszty drogi. A3 pokazuje też osobno
+spalanie z ostatnich :data:`ECU_RECENT_KM` km (dopiero gdy tyle się uzbiera)
+i od ostatniego tankowania, także częściowego. Dawka to wyliczenie
 sterownika, nie pomiar: przedziały między tankowaniami, w których sterownik
 widział co najmniej :data:`ECU_FUEL_COVER` drogi, dają poprawkę
 ``Σ zatankowane / Σ sterownik`` (0,7–1,4).
@@ -174,6 +176,11 @@ ECU_FUEL_TOPIC = "obd.fuel_used"
 #: of the newest road it is averaged over.
 ECU_FUEL_MIN_KM = 20.0
 ECU_FUEL_WINDOW_KM = 1000.0
+#: The driver's "last 100 km" figure: shown only once that much is recorded.
+ECU_RECENT_KM = 100.0
+#: Road since the last refuel before its consumption is shown: the first
+#: kilometres of a cold engine say nothing about the tank.
+ECU_REFUEL_MIN_KM = 5.0
 #: Share of a fill-to-fill distance the ECU must have seen to be corrected by it.
 ECU_FUEL_COVER = 0.8
 ECU_FUEL_CALIB_MIN, ECU_FUEL_CALIB_MAX = 0.7, 1.4
@@ -500,6 +507,13 @@ class EcuFuel:
         a = bisect.bisect_left(self._km, self._km[-1] - km)
         return self._km[-1] - self._km[a], self._litres[-1] - self._litres[a]
 
+    def last(self, km: float) -> tuple[float, float]:
+        """(km, litres) of the newest road, at least ``km`` long when there is
+        that much, else all of it."""
+        # The margin: a sum of float kilometres may end a hair short
+        a = max(0, bisect.bisect_right(self._km, self._km[-1] - km + 1e-6) - 1)
+        return self._km[-1] - self._km[a], self._litres[-1] - self._litres[a]
+
 
 def compute_stats(rows: list, gps_distance: Optional[Callable[[float, Optional[float]],
                                                                 Optional[float]]],
@@ -613,6 +627,20 @@ def compute_stats(rows: list, gps_distance: Optional[Callable[[float, Optional[f
         value = litres_seen * fuel_factor / (km_seen * ecu.factor) * 100.0
         if L100_MIN <= value <= L100_MAX:
             ecu_l100 = round(value, 2)
+
+    def ecu_stretch(km_seen: float, litres_seen: float, min_km: float) -> dict:
+        """Corrected km, litres and l/100 km (None below ``min_km``)."""
+        km = km_seen * ecu.factor
+        litres = litres_seen * fuel_factor
+        value = litres / km * 100.0 if km >= min_km - 1e-6 else None
+        return {"km": round(km, 1), "litres": round(litres, 2),
+                "l100": round(value, 2) if value is not None
+                and L100_MIN <= value <= L100_MAX else None}
+
+    ecu_recent = ecu_stretch(*burnt.last(ECU_RECENT_KM / ecu.factor), ECU_RECENT_KM)
+    # Since the last refuel, partial ones too; None = nothing refuelled yet
+    ecu_refuel = ecu_stretch(*burnt.between(rows[-1]["ts"]), ECU_REFUEL_MIN_KM) \
+        if rows else None
 
     # Effective consumption: measured wins, then the ECU's; the manual value fills the gap
     # before the first usable interval and softens a single one.
@@ -784,6 +812,8 @@ def compute_stats(rows: list, gps_distance: Optional[Callable[[float, Optional[f
         "ecu_factor": round(ecu.factor, 4),
         "ecu_fuel_factor": round(fuel_factor, 4),
         "ecu_l100": ecu_l100,
+        "ecu_recent": ecu_recent,
+        "ecu_since_refuel": ecu_refuel,
         "gps_available": gps_distance is not None,
         "last_refuel": ({"id": last["id"], "ts": last["ts"], "litres": last["litres"],
                          "price_per_l": last.get("price_per_l"),

@@ -947,6 +947,12 @@ wystarczy działający moduł `obd`.
 - **Dziennik tankowań**: po 20 km ze sterownikiem pokazuje spalanie z podpisem
   „sterownik”, zanim zbierzesz dwa tankowania do pełna. „Od pełna” i zasięg
   liczą prawdziwe litry z tej jazdy, a nie średnią.
+- **Trzy duże kafelki** (A3, zakładka „Tankowania”), od 28.12.2026:
+  - *chwilowe*: to samo co „Teraz”;
+  - *ostatnie 100 km*: średnia z ostatnich 100 km ze sterownikiem. Pojawia się,
+    gdy tyle się uzbiera (także z kilku jazd). Wcześniej kafelek pisze, ile już ma;
+  - *od tankowania*: średnia, kilometry i litry od ostatniego wpisu
+    **Zatankowano**, także częściowego. Pierwszy wynik po 5 km.
 - **Historia jazd**: litry każdej jazdy, którą sterownik widział.
 
 Dawka to wyliczenie sterownika, nie przepływomierz, więc może się
