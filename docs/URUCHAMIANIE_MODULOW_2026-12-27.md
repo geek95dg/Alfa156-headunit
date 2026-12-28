@@ -757,6 +757,33 @@ i potwierdzone w aucie.
    | czas 0–100 km/h | Osiągi (A7) | GPS |
    | tempomat i ustawiona prędkość | ekranik 1,8" | brak |
 
+6. **Ostrzeżenia** (moduł `engine_watch`, włączony, rusza razem z `obd`), od 28.12.2026.
+   BCM pokazuje popup i mówi, gdy coś trwa dłużej niż chwilę:
+
+   | Ostrzeżenie | Kiedy |
+   |---|---|
+   | wysoka temperatura / przegrzanie | ponad 100 °C przez 30 s / ponad 105 °C |
+   | silnik się nie dogrzewa | poniżej 70 °C po 20 min jazdy od 40 km/h (termostat) |
+   | słabe ładowanie / za wysokie napięcie | poniżej 13 V przez minutę / ponad 15 V |
+   | za niskie / za wysokie doładowanie | 0,3 bar różnicy od zadanego przez 4 s |
+   | ciśnienie paliwa poza normą | ponad 25% (i 80 bar) różnicy od zadanego, 5 odczytów z rzędu |
+   | za mało powietrza w dolocie | poniżej 65% zadanego, 5 odczytów z rzędu |
+   | nowy błąd silnika | kod, którego wcześniej nie było |
+
+   Kody, które auto ma przy pierwszym odczycie, i kody EGR (P0400–P0404) nie
+   wywołują ostrzeżeń. Listę zmienisz w `config/local.yaml`
+   (`engine_watch: ignore_codes:`), progi temperatury w `a1_gauges: coolant:`.
+   To progi zdroworozsądkowe, nie dane Boscha: gdyby któreś ostrzeżenie
+   odzywało się bez powodu, spisz jego treść i sytuację.
+   Głos wyłącza przełącznik „komunikaty systemowe” w Ustawieniach.
+7. **Przypomnienie o serwisie** (moduł `service_plan`, działa też bez `obd`):
+   ekran **Serwis** → kafelek **Do serwisu**. Wpisz, przy jakim stanie licznika
+   i ile miesięcy temu był olej z filtrami oraz rozrząd, i co ile mają być.
+   Podpowiadane 15 000 km / 12 mies. i 120 000 km / 60 mies. to punkt wyjścia,
+   ustaw swoje. BCM przypomni 1000 km albo 30 dni wcześniej, potem raz
+   w tygodniu, a po terminie raz dziennie. Do liczenia kilometrów potrzebuje
+   stanu licznika (A3 → **Licznik**), bez niego pilnuje samych miesięcy.
+
 Kasuj błędy dopiero, gdy je spiszesz.
 
 **Do sprawdzenia w aucie po aktualizacji z 27.12:**
@@ -797,7 +824,7 @@ zmienia w MES. Wystarcza jeden kabel.
 | Tempomat trzyma prędkość | `21 46` | drugi bajt, bit 1 |
 | Ustawiona prędkość tempomatu | `21 5C` | 2 bajty x 0,01 |
 | Paliwo na wtrysk | `21 61` | 2 bajty x 0,01 mg |
-| Pedał hamulca, sprzęgło, włączona klima | `21 45` | bity: hamulec (pierwszy bajt, bit 0), sprzęgło (drugi, bit 0), klima (drugi, bit 1) |
+| Pedał hamulca, sprzęgło, włączona klima (klimę BCM czyta) | `21 45` | bity: hamulec (pierwszy bajt, bit 0), sprzęgło (drugi, bit 0), klima (drugi, bit 1) |
 
 Pozostałe znalezione (ciśnienia paliwa, wtrysk, przepływ powietrza, pedał gazu) są
 w `src/obd/mes_known.py`. **Ciśnienia oleju** ten sterownik nie podaje w barach,
@@ -947,19 +974,25 @@ wystarczy działający moduł `obd`.
 - **Dziennik tankowań**: po 20 km ze sterownikiem pokazuje spalanie z podpisem
   „sterownik”, zanim zbierzesz dwa tankowania do pełna. „Od pełna” i zasięg
   liczą prawdziwe litry z tej jazdy, a nie średnią.
-- **Trzy duże kafelki** (A3, zakładka „Tankowania”), od 28.12.2026:
+- **Styl jazdy** (A3): ze spalania z ostatnich ok. 30 s jazdy: do 5 l/100 km eko,
+  do 7 normalny, do 10 dynamiczny, wyżej sportowy. Na postoju zostaje ostatni.
+- **Cztery duże kafelki** (A3, zakładka „Tankowania”), od 28.12.2026:
   - *chwilowe*: to samo co „Teraz”;
   - *ostatnie 100 km*: średnia z ostatnich 100 km ze sterownikiem. Pojawia się,
     gdy tyle się uzbiera (także z kilku jazd). Wcześniej kafelek pisze, ile już ma;
   - *od tankowania*: średnia, kilometry i litry od ostatniego wpisu
     **Zatankowano**, także częściowego. Pierwszy wynik po 5 km.
+  - *klimatyzacja*: o ile więcej pali z klimą, przy tej samej prędkości. Liczy
+    tylko ciepły silnik (od 70 °C) i potrzebuje co najmniej 20 km z klimą i 20 km
+    bez niej przy podobnych prędkościach. Wcześniej pokazuje, ile już ma.
 - **Historia jazd**: litry każdej jazdy, którą sterownik widział.
 
 Dawka to wyliczenie sterownika, nie przepływomierz, więc może się
 od prawdy trochę różnić. Poprawia ją dystrybutor: po **dwóch tankowaniach do
 pełna** wpisanych na A3 BCM porówna litry i sam ustawi poprawkę. Do tego czasu
 traktuj wynik jako przybliżony. Wpisane wcześniej w `local.yaml` własne `pids:`
-zastępują całą listę. Usuń je, żeby dostać wpis `obd.injector_qty`.
+zastępują całą listę. Usuń je, żeby dostać wpis `obd.injector_qty`, a także
+klimatyzację i wartości zadane dla ostrzeżeń.
 
 #### G. Zapas: nagranie Wiresharkiem
 

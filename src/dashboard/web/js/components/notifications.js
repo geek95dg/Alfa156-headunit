@@ -46,8 +46,8 @@ const Notifications = (() => {
             items.push({
                 severity: "danger",
                 icon: "oil_barrel",
-                title: "Maintenance Due",
-                desc: `Scheduled oil change in ${data.service_km} km.`,
+                title: typeof App !== "undefined" && App.t ? App.t("a5c_service", "Do serwisu") : "Do serwisu",
+                desc: `${data.service_km} km`,
             });
         }
         // Always show at least one

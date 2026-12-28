@@ -59,6 +59,7 @@ from src.trip import place_names as _place_names
 from src.vehicle import coolant_gauge as _coolant_gauge
 from src.vehicle import fuel_sender as _fuel_sender
 from src.vehicle import seat_climate as _seat_climate
+from src.vehicle import service_plan as _service_plan
 from src.network._proc import clean_error
 from src.audio import voice_announce as _voice
 from src.audio import tts as _tts
@@ -796,6 +797,46 @@ def _fuel_stretch(s: Any) -> Optional[dict]:
     return {"km": km, "litres": litres, "l100": _fuel_num(s.get("l100"), 0, 100)}
 
 
+def _climate_json(c: Any) -> Optional[dict]:
+    """``fuel.stats`` ``climate`` (consumption with and without A/C)."""
+    if not isinstance(c, dict):
+        return None
+    out = {k: _fuel_num(c.get(k), 0, 1e6, 1) for k in ("km_on", "km_off")}
+    if None in out.values():
+        return None
+    return {**out, "with": _fuel_num(c.get("with"), 0, 100),
+            "without": _fuel_num(c.get("without"), 0, 100),
+            "diff": _fuel_num(c.get("diff"), -100, 100)}
+
+
+def _service_plan_summary(value: Any) -> dict:
+    """``service.plan`` → A5's tile and form, numbers and fixed codes only."""
+    value = value if isinstance(value, dict) else {}
+    items = []
+    for i in value.get("items") if isinstance(value.get("items"), list) else []:
+        if not isinstance(i, dict) or i.get("id") not in _service_plan.ITEMS \
+                or i.get("level") not in ("ok", "soon", "over"):
+            continue
+        entry = {"id": i["id"], "level": i["level"], "by": "km" if i.get("by") == "km" else "days",
+                 "km_left": _fuel_num(i.get("km_left"), -1e7, 1e7, 0),
+                 "days_left": _fuel_num(i.get("days_left"), -1e5, 1e5, 0),
+                 "last_km": _fuel_num(i.get("last_km"), 0, 1e7, 0),
+                 "last_ts": _fuel_num(i.get("last_ts"), 0, 1e11, 0),
+                 "every_km": _fuel_num(i.get("every_km"), 0, 1e7, 0),
+                 "every_months": _fuel_num(i.get("every_months"), 0, 1e4, 0)}
+        if None not in (entry["days_left"], entry["last_km"], entry["last_ts"],
+                        entry["every_km"], entry["every_months"]):
+            items.append(entry)
+    return {"odometer": _fuel_num(value.get("odometer"), 0, 1e7, 0), "items": items}
+
+
+def _engine_alerts_json(value: Any) -> list:
+    """``engine.alerts`` (src/obd/engine_watch.py) for A5's alert chip."""
+    return [{"severity": "danger" if a.get("severity") == "danger" else "warning",
+             "title": _clean_text(a.get("title"), 80), "desc": _clean_text(a.get("desc"), 200)}
+            for a in (value if isinstance(value, list) else [])[:10] if isinstance(a, dict)]
+
+
 def _fuel_log_summary(config: Any, stats: Any) -> dict:
     """``fuel.stats`` → what A3 shows (``data.fuel_log``).
 
@@ -843,6 +884,7 @@ def _fuel_log_summary(config: Any, stats: Any) -> dict:
         "ecu_l100": _fuel_num(stats.get("ecu_l100"), 0, 100),
         "ecu_recent": _fuel_stretch(stats.get("ecu_recent")),
         "ecu_since_refuel": _fuel_stretch(stats.get("ecu_since_refuel")),
+        "climate": _climate_json(stats.get("climate")),
         "manual_l100": _fuel_num(stats.get("manual_l100"), 0, 100),
         "km_since_source": stats.get("km_since_source")
         if stats.get("km_since_source") in _FUEL_KM_SOURCES else "none",
@@ -3280,6 +3322,7 @@ class WebViewer:
             "instant_consumption": _val("trip.instant_consumption", 0),
             # l/h for standing still, and where the trip's average comes from
             "trip_fuel_rate": _val("trip.fuel_rate"),
+            "trip_style_l100": _val("trip.style_l100"),
             "trip_avg_source": _val("trip.avg_source"),
             "estimated_range": _val("trip.estimated_range", 0),
             # Service
@@ -3337,6 +3380,9 @@ class WebViewer:
             "trip_planning": _val("trip.planning", False),
             # Refuel log (src/trip/fuel_log.py) — A3 stats card and list.
             "fuel_log": _fuel_summary,
+            # Service screen: due dates and what is wrong with the engine now
+            "service_plan": _service_plan_summary(_val("service.plan")),
+            "engine_alerts": _engine_alerts_json(_val("engine.alerts")),
             # A1 side bars: fuel (sensor → refuel-log estimate) and coolant.
             "a1_gauges": _a1_gauges(
                 bus.get_last("obd.fuel_level"), bus.get_last("obd.coolant_temp"),
@@ -7122,6 +7168,25 @@ class WebViewer:
             warnings = [w for w in result.get("warnings") or []
                         if w in ("litres_over_tank", "odometer_backwards", "clock_behind")]
             return jsonify({"ok": True, "refuel": refuel, "warnings": warnings}), 201
+
+        @app.route("/api/service/plan", methods=["POST"])
+        def api_service_plan():
+            """The service form on A5: ``{item, last_km, months_ago, every_km,
+            every_months}`` (src/vehicle/service_plan.py). Kiosk only. Saving
+            the same form twice changes nothing, so there is no rate limit."""
+            refused = _crash_kiosk_only("entering a service")
+            if refused is not None:
+                return refused
+            plan = _service_plan.get_service_plan(viewer._event_bus)
+            if plan is None:
+                return jsonify({"ok": False, "error": "not_running"}), 409
+            data, err = _fuel_body()
+            if err is not None:
+                return err
+            result = plan.set_item(data)
+            if result.get("ok"):
+                return jsonify({"ok": True})
+            return jsonify(result), 503 if result.get("error") == "write_failed" else 400
 
         @app.route("/api/fuel/refuel/<int:refuel_id>", methods=["DELETE"])
         def api_fuel_refuel_delete(refuel_id):
