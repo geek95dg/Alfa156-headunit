@@ -55,6 +55,10 @@ PROMPT = ("Jesteś Alfa, asystent głosowy w samochodzie Alfa Romeo 156. Odpowia
           "Jeśli nie znasz jakiegoś faktu, mówisz, że nie wiesz.")
 FROM_TEXT = ("Tekst z internetu:\n{pages}\n\nPytanie: {question}\nOdpowiedz jednym krótkim zdaniem "
              "na podstawie tekstu. Jeśli tekst nie zawiera odpowiedzi, napisz: Nie wiem.")
+#: The model alone claims any engine and any mileage; this is all it may use.
+FROM_CAR = ("Dane z tego auta:\n{facts}\n\nPytanie: {question}\nOdpowiedz jednym krótkim zdaniem "
+            "tylko na podstawie tych danych. Jeśli nie ma w nich odpowiedzi, napisz: Nie wiem.")
+NOT_IN_CAR = "Tego nie mam w danych auta."
 #: Never left to a model or a web page: both gave dangerous advice in tests
 #: ("check the oil level, and if it is fine, stop the car").
 WARNING_LIGHT = ("Przy czerwonej kontrolce, zwłaszcza oleju lub temperatury, zatrzymaj się "
@@ -101,6 +105,10 @@ def is_question(text: Any) -> bool:
         r"któr\w+|w który\w+|opowiedz|powiedz|wyjaśnij|znajdź|sprawdź|wyszukaj)\b", text))
 
 
+def _numbers(text: str) -> set[str]:
+    return set(re.findall(r"\d+(?:\.\d+)?", text.replace(",", ".")))
+
+
 def is_polish(text: str) -> bool:
     """The voice is Polish; an English answer read by it is no answer."""
     words = set(re.findall(r"\w+", text.lower()))
@@ -131,9 +139,11 @@ class Chat:
         self._last: Optional[tuple[str, str]] = None        # question, answer
         self._last_at = 0.0
 
-    def ask(self, question: Any) -> str:
+    def ask(self, question: Any, facts: str = "") -> str:
         """The written question → a sentence to read aloud ('' = nobody could
-        answer: no internet and no Bielik). Blocking, never raises."""
+        answer: no internet and no Bielik). ``facts``: what the car knows
+        about itself; given, the answer comes only from there. Blocking,
+        never raises."""
         question = clean_text(question if isinstance(question, str) else "", MAX_QUESTION)
         if not question:
             return ""
@@ -141,6 +151,14 @@ class Chat:
             return WARNING_LIGHT
         if _ORDER.match(question.lower()):
             return CANNOT
+        if facts:
+            answer = self._bielik(FROM_CAR.format(facts=facts, question=question), alone=True)
+            # Asked about the fuel it once said 19 litres with "34 litry" before
+            # it: a number that the car did not give is not read aloud.
+            if not answer or "nie wiem" in answer.lower() \
+                    or not _numbers(answer) <= _numbers(facts):
+                return NOT_IN_CAR
+            return answer
         if self._clock() - self._last_at > MEMORY_S:
             self._last = None
         if not self._search_on or question.lower().startswith(_SMALL_TALK):
@@ -233,6 +251,6 @@ class Chat:
         except (ValueError, KeyError, IndexError, TypeError):
             return ""
         if choice.get("finish_reason") == "length":     # cut: keep whole sentences
-            whole = re.match(r".*[.!?]", answer)
+            whole = re.match(r".*[.!?](?=\s|$)", answer)          # not at "1.9"
             answer = whole.group(0) if whole else answer
         return answer.strip(' "„”')

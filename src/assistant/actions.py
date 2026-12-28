@@ -24,6 +24,9 @@ from src.core.notifications import clean_text
 from src.dashboard.trip_computer import TOPIC_CLEAR, TOPIC_SET_DESTINATION
 from src.multimedia import now_playing
 from src.network import net_services as _net
+from src.trip import fuel_log as _fuel_log
+from src.trip.route_planner import RoutePlanner
+from src.trip.trip_history import TripHistory
 from src.vehicle import seat_climate as _seats
 from src.weather.weather import valid_coords
 
@@ -43,7 +46,14 @@ LEVEL_NAMES = {1: "jeden", 2: "dwa", 3: "trzy"}
 SEAT_NAMES = {"driver": "fotela kierowcy", "passenger": "fotela pasażera", "both": "obu foteli"}
 SEAT_FUNCTIONS = ("heat", "vent", "vent_back", "vent_cushion", "all")
 MUSIC_ACTIONS = ("quieter", "louder", "mute", "unmute", "next", "previous", "pause", "play")
-CAR_TOPICS = ("engine_temp", "consumption", "range", "voltage", "faults", "service", "time")
+CAR_TOPICS = ("engine_temp", "consumption", "range", "voltage", "faults", "service", "time",
+              "odometer", "refuel", "trip", "boost")
+CAR = "To Alfa Romeo 156 z silnikiem diesla 1.9 JTD."
+DRIVE_TOPICS = ("fuel", "distance", "last")
+#: "Do Chorzowa": a journey that ended this close to the centre of the town.
+TOWN_KM = 7.0
+MONTHS = ("stycznia", "lutego", "marca", "kwietnia", "maja", "czerwca", "lipca", "sierpnia",
+          "września", "października", "listopada", "grudnia")
 DAYS = ("now", "today", "tomorrow")
 
 
@@ -73,6 +83,30 @@ def duration(minutes: float) -> str:
     if rest:
         parts.append(f"{rest} {plural(rest, 'minuta', 'minuty', 'minut')}")
     return " ".join(parts)
+
+
+def litres(value: float) -> str:
+    """Below ten with a tenth: 1,6 litra; from ten whole: 12 litrów."""
+    if value < 9.95 and round(value, 1) != round(value):
+        return f"{number(value)} litra"
+    n = round(value)
+    return f"{n} {plural(n, 'litr', 'litry', 'litrów')}"
+
+
+def kilometres(value: float) -> str:
+    n = round(value)
+    return f"{n} {plural(n, 'kilometr', 'kilometry', 'kilometrów')}"
+
+
+def day_name(ts: float, now: float) -> str:
+    """"dzisiaj", "wczoraj", "12 grudnia"."""
+    t, n = time.localtime(ts), time.localtime(now)
+    midnight = time.mktime((n.tm_year, n.tm_mon, n.tm_mday, 0, 0, 0, 0, 0, -1))
+    if ts >= midnight:
+        return "dzisiaj"
+    if ts >= midnight - 86400:
+        return "wczoraj"
+    return f"{t.tm_mday} {MONTHS[t.tm_mon - 1]}"
 
 
 def sky(weather_id: Any) -> str:
@@ -122,17 +156,19 @@ class Actions:
     """``http`` / ``sleep`` / ``wall`` are the test seams."""
 
     def __init__(self, config: Any, event_bus: Any, *, http: _net.HttpFn = _net.default_http,
-                 sleep: Callable[[float], None] = time.sleep,
+                 sleep: Callable[[float], None] = time.sleep, planner: Any = None,
                  wall: Callable[[], float] = time.time) -> None:
         self._config = config
         self._bus = event_bus
         self._http = http
         self._sleep = sleep
         self._wall = wall
+        self._planner = planner
+        self._history = TripHistory(self._tracker, self._fuel_rows, clock=wall)
         self._tools: dict[str, Callable[..., str]] = {
             "seats": self.seats, "music": self.music, "show_screen": self.show_screen,
             "weather": self.weather, "car_info": self.car_info, "plan_route": self.plan_route,
-            "route_status": self.route_status, "cancel_route": self.cancel_route,
+            "drive_info": self.drive_info, "route_status": self.route_status, "cancel_route": self.cancel_route,
         }
 
     def run(self, tool: Any, args: Any) -> str:
@@ -376,6 +412,79 @@ class Actions:
             text += " licząc od domyślnego miejsca, bo nie mam pozycji GPS"
         return f"{text}, około {duration(minutes * share)}." if minutes else f"{text}."
 
+    # ── a drive that is not planned: how far, how much fuel ───────────────
+
+    def _tracker(self) -> Any:
+        internals = self._last("tracking._internals")
+        return internals.get("tracker") if isinstance(internals, dict) else None
+
+    def _fuel_rows(self) -> Optional[tuple]:
+        fuel = _fuel_log.get_fuel_log(self._bus)
+        return (fuel.list_refuels(_fuel_log.MAX_LIST_LIMIT), fuel.stats(),
+                fuel.ecu_fuel_rows()) if fuel is not None else None
+
+    def _price(self) -> Optional[float]:
+        """Of the last refuel that has one, PLN per litre."""
+        rows = self._fuel().get("recent")
+        prices = (_finite(r.get("price_per_l")) for r in rows or [] if isinstance(r, dict))
+        return next((p for p in prices if p), None)
+
+    def drive_info(self, args: dict) -> str:
+        """Distance and fuel to a place (road × real consumption), and what
+        the last drive there really took. Changes nothing on the screen."""
+        text = clean_text(args.get("destination") or "", 100)
+        topic = args.get("topic") or "fuel"
+        if len(text) < 2 or topic not in DRIVE_TOPICS:
+            return "Nie zrozumiałem, dokąd."
+        found = self.geocode(text)
+        if isinstance(found, str):
+            return found
+        dest, name = found[:2], found[2]
+        origin = clean_text(args.get("origin") or "", 100)
+        last = None if origin or topic == "distance" else self._history.last_to(dest, TOWN_KM)
+        past = ""
+        if last is not None:
+            used = f", poszło około {litres(last['litres'])}" if last["litres"] else ""
+            past = f" Ostatnio, {day_name(last['start_ts'], self._wall())}: " \
+                   f"{kilometres(last['distance_km'])}{used}."
+        if topic == "last":
+            return f"{name}.{past}" if past else f"Nie mam zapisanej jazdy: {name}."
+        if origin:
+            start = self.geocode(origin)
+            if isinstance(start, str):
+                return start
+            here, name = start[:2], f"{start[2]} – {name}"
+        else:
+            here = self._position() or self._history.last_position()
+        if here is None:
+            return f"Nie znam pozycji auta, więc nie policzę drogi.{past}"
+        if self._planner is None:
+            self._planner = RoutePlanner(self._config, self._bus)
+        road = self._planner.road(here, dest)
+        if not road or not road.get("distance_km"):
+            return f"Nie udało się policzyć drogi: {name}.{past}"
+        times = 2 if args.get("both_ways") is True else 1
+        km = road["distance_km"] * times
+        way = f"{name}{', tam i z powrotem' if times == 2 else ''}: {kilometres(km)}"
+        if road.get("approximate"):         # no ORS key: too short, so say it
+            way += " w linii prostej"
+        if topic == "distance":
+            return f"{way}, około {duration(road['duration_min'] * times)}."
+        stats = self._fuel()
+        average = _finite(stats.get("avg_l100_effective"))
+        if not average:
+            return f"{way}. Nie znam jeszcze spalania tego auta.{past}"
+        need = km * average / 100
+        price = self._price()
+        cost = round(need * price) if price else 0
+        money = f", czyli {cost} {plural(cost, 'złoty', 'złote', 'złotych')}" if cost else ""
+        left = _finite(stats.get("fuel_left_est_l"))
+        short = f" Paliwa może nie wystarczyć, w baku około {litres(left)}." \
+            if left is not None and not origin and need + (_finite(stats.get("reserve_l")) or 0) > left \
+            else ""
+        return f"{way}. Przy średnim spalaniu {number(average)} to około {litres(need)}{money}." \
+               f"{short}{past}"
+
     def route_status(self, args: dict) -> str:
         plan = self._last("trip.route")
         if not isinstance(plan, dict):
@@ -437,6 +546,55 @@ class Actions:
         text = f"Około {round(km)} {plural(round(km), 'kilometr', 'kilometry', 'kilometrów')}"
         return f"{text}, w baku około {round(left)} " \
                f"{plural(round(left), 'litr', 'litry', 'litrów')}." if left is not None else f"{text}."
+
+    def _car_odometer(self) -> str:
+        """The ECU counts a little differently than the dashboard: both, by name."""
+        ecu = _finite(self._last("obd.odometer"))
+        dash = _finite(self._fuel().get("odometer_now_est"))
+        if ecu is None and dash is None:
+            return "Nie mam odczytu przebiegu. Włącz zapłon albo wpisz licznik na ekranie trasy."
+        parts = [f"Według sterownika {kilometres(ecu)}"] if ecu is not None else []
+        if dash is not None:
+            parts.append(f"{'na' if parts else 'Na'} liczniku około {kilometres(dash)}")
+        return ", ".join(parts) + "."
+
+    def _car_refuel(self) -> str:
+        stats = self._fuel()
+        last = stats.get("last_refuel")
+        if not isinstance(last, dict) or _finite(last.get("ts")) is None:
+            return "Nie masz wpisanego żadnego tankowania."
+        text = f"Ostatnie tankowanie: {day_name(last['ts'], self._wall())}"
+        if _finite(last.get("litres")):
+            text += f", {litres(last['litres'])}"
+        since = stats.get("ecu_since_refuel")
+        if isinstance(since, dict) and _finite(since.get("km")):
+            text += f". Od tamtej pory {kilometres(since['km'])}"
+            if _finite(since.get("l100")):
+                text += f", średnio {number(since['l100'])} litra na sto"
+        return text + "."
+
+    def _car_trip(self) -> str:
+        km, speed = _finite(self._last("trip.distance")), _finite(self._last("trip.avg_speed"))
+        if not km:
+            return "Nie mam jeszcze danych z tej jazdy."
+        text = f"W tej jeździe {kilometres(km)}" if km >= 1 else "W tej jeździe niecały kilometr"
+        if speed:
+            text += f", {duration(km / speed * 60)}"
+        average = _finite(self._last("trip.avg_consumption"))
+        if average:
+            text += f", średnio {number(average)} litra na sto, razem około {litres(km * average / 100)}"
+        return text + "."
+
+    def _car_boost(self) -> str:
+        value = _finite(self._last("obd.boost", FRESH_S))
+        return f"Doładowanie {number(max(0.0, value))} bara." if value is not None \
+            else "Nie mam teraz odczytu doładowania."
+
+    def facts(self) -> str:
+        """Everything known about the car, one sentence a line: what Bielik
+        answers from when a question about the car fits no rule."""
+        lines = [CAR, *(getattr(self, f"_car_{t}")() for t in CAR_TOPICS if t != "time")]
+        return "\n".join(line for line in lines if not line.startswith("Nie "))
 
     def _car_faults(self) -> str:
         """Codes already read (engine_watch reads them at the start of a

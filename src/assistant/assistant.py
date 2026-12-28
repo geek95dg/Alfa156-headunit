@@ -28,7 +28,7 @@ from src.assistant.actions import Actions
 from src.assistant.chat import Chat, is_question
 from src.assistant.gemini import Gemini
 from src.assistant.listener import DEFAULT_LIBRARY, DEFAULT_MODEL, Listener
-from src.assistant.understand import decide
+from src.assistant.understand import about_car, decide
 from src.audio.announce_api import MAX_TEXT, request_announcement
 from src.core.logger import get_logger
 from src.core.notifications import clean_text, publish_notification
@@ -213,7 +213,7 @@ class VoiceAssistant:
             city = self._bus.get_last("weather.city")
             answer = self.gemini.ask(wav, city[0] if city and isinstance(city[0], str) else "")
         else:
-            answer = self.chat.ask(text) or NOT_UNDERSTOOD
+            answer = self.chat.ask(text, self.actions.facts() if about_car(text) else "") or NOT_UNDERSTOOD
         if self._allowed():
             self._answer(answer)
 

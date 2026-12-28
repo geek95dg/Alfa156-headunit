@@ -78,6 +78,7 @@ _CAR = {
                 "napięcie akumulatora"),
     "faults": ("czy są błędy", "czy są błędy silnika", "czy silnik ma błędy"),
     "service": ("kiedy serwis", "kiedy jest serwis", "kiedy przegląd", "kiedy wymiana oleju"),
+    "odometer": ("jaki jest przebieg", "jaki masz przebieg", "jaki mam przebieg", "jaki przebieg"),
     "time": ("która godzina", "która jest godzina"),
 }
 _ROUTE = {

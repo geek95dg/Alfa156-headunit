@@ -292,6 +292,16 @@ class RoutePlanner:
             "service_errors": list(errors),
         }
 
+    def road(self, start: tuple[float, float], dest: tuple[float, float]) -> Optional[dict]:
+        """Only the road, for a question ("ile spalę do Chorzowa"): no weather,
+        no incidents, nothing on the screen. ``distance_km``, ``duration_min``
+        and ``approximate`` (straight line, no key); None = no route."""
+        return self._fetch_route(start, dest)
+
+    def consumption(self) -> float:
+        """L/100 km the fuel estimates are made with."""
+        return self._consumption(None)[0]
+
     def _consumption(self, avg_consumption: Any) -> tuple[float, str]:
         """L/100 km for the fuel estimate and where it came from."""
         if isinstance(avg_consumption, (int, float)) and not isinstance(avg_consumption, bool) \

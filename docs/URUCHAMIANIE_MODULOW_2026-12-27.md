@@ -1177,12 +1177,24 @@ Mówisz „Hej Alfa” i od razu polecenie, albo robisz przerwę i czekasz na dy
 | Fotele | „włącz grzanie foteli”, „grzanie pasażera na trzy”, „chłodzenie oparcia”, „wyłącz fotele”, „zimno mi” |
 | Muzyka | „ścisz”, „głośniej”, „wycisz”, „następny utwór”, „pauza” |
 | Ekrany | „pokaż nawigację”, „pokaż pogodę”, „pokaż serwis” |
-| Auto | „jaka temperatura silnika”, „jaki mam zasięg”, „jakie jest spalanie”, „czy są błędy”, „kiedy serwis”, „która godzina” |
+| Auto | „jaki masz przebieg”, „ile spaliłem”, „kiedy tankowałem”, „jakie doładowanie”, „jaka temperatura silnika”, „jaki mam zasięg”, „jakie jest spalanie”, „czy są błędy”, „kiedy serwis”, „która godzina” |
 
 **Potrzebuje internetu:** pogoda („czy jutro będzie padać”, „pogoda w Krakowie”),
 trasy („prowadź do Gdańska”, „ile zostało do celu”, „anuluj trasę”) i pytania
 ogólne („jak wysoki jest Giewont”). Trasa pojawia się w planerze BCM. Nawigacji
 w Android Auto BCM uruchomić nie może.
+
+Spalanie i droga do miejscowości, bez ustawiania trasy: „ile spalę do Chorzowa”,
+„ile spalę do Chorzowa i z powrotem”, „ile kilometrów z Katowic do Krakowa”,
+„ile spaliłem ostatnio do Chorzowa”. BCM bierze drogę z planera, średnie
+spalanie i cenę z dziennika tankowań, a ostatni przejazd z zapisanych jazd GPS
+(koniec do 7 km od środka miasta).
+
+Przebieg podaje osobno ze sterownika i z licznika, bo te dwa trochę się różnią.
+Stan licznika liczy od ostatniego, który wpisałeś przy tankowaniu.
+
+Na inne pytania o Twoje auto („jaki masz silnik”) odpowiada Bielik, tylko
+z danych auta. Takie pytania nie idą do internetu.
 
 **Celowo nie potrafi:** zamków, bagażnika, alarmu, 112, kasowania błędów.
 

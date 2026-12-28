@@ -21,7 +21,7 @@ from src.assistant import chat as ch
 from src.assistant import gemini as gm
 from src.assistant import listener as ln
 from src.assistant import phrases, worker
-from src.assistant.understand import decide, understand
+from src.assistant.understand import about_car, decide, understand
 from src.audio import announce_api
 from src.audio.ducking import DuckingManager
 from src.audio.voice_announce import AnnounceQueue, Settings
@@ -110,6 +110,25 @@ def test_words_the_model_lacks_are_spelled_and_read_back():
     ("czy na dworze jest zimno", ("weather", {"day": "now", "topic": "weather"})),
     ("ile jeszcze zostało do celu", ("route_status", {})),
     ("starczy mi paliwa czy nie", ("car_info", {"topic": "range"})),
+    ("jaki masz przebieg", ("car_info", {"topic": "odometer"})),
+    ("ile kilometrów masz na liczniku", ("car_info", {"topic": "odometer"})),
+    ("jaki był przebieg bitwy pod grunwaldem", None),
+    ("ile spaliłem", ("car_info", {"topic": "trip"})),
+    ("ile spaliłem od tankowania", ("car_info", {"topic": "refuel"})),
+    ("kiedy ostatnio tam kowałem", ("car_info", {"topic": "refuel"})),
+    ("jaki jest tu ładowanie", ("car_info", {"topic": "boost"})),
+    ("jakie jest doładowanie", ("car_info", {"topic": "boost"})),
+    ("ile spalę do domu", ("car_info", {"topic": "consumption"})),
+    ("ile pali nowa toyota corolla", None), ("ile kosztuje litr paliwa", None),
+    ("jakie będzie spalanie na trasie do chorzowa",
+     ("drive_info", {"destination": "Chorzów", "topic": "fuel"})),
+    ("ile spalę do chorzowa i z powrotem",
+     ("drive_info", {"destination": "Chorzów", "topic": "fuel", "both_ways": True})),
+    ("ile spaliłem ostatnio do chorzowa", ("drive_info", {"destination": "Chorzów", "topic": "last"})),
+    ("ile kilometrów z katowic do krakowa",
+     ("drive_info", {"destination": "Kraków", "origin": "Katowice", "topic": "distance"})),
+    ("jedziemy do chorzowa", ("plan_route", {"destination": "Chorzów"})),
+    ("jak daleko z ziemi do księżyca", None), ("ile kosztuje bilet do krakowa", None),
     ("prowadź do domu", None), ("nie jest mi zimno", None), ("jaka jest stolica portugalii", None),
     ("co zrobić gdy zaświeci się kontrolka oleju", None), ("", None), (None, None),
 ])
@@ -500,7 +519,7 @@ def env():
     bus.subscribe(announce_api.TOPIC, lambda t, v, ts: said.append(v))
     actions = SimpleNamespace(run=lambda tool, args: {"music": ""}.get(tool, "Grzanie włączone."))
     gemini = SimpleNamespace(ready=False, model="m", ask=lambda wav, city: "Z Gemini.")
-    chat = SimpleNamespace(ask=lambda text: "Dokąd jedziemy?")
+    chat = SimpleNamespace(ask=lambda text, facts: "Dokąd jedziemy?")
     cfg = Cfg()
     m = va.VoiceAssistant(cfg, bus, listener=FakeListener(), actions=actions, chat=chat, gemini=gemini,
                           clock=lambda: clock.t)
@@ -542,7 +561,7 @@ def test_a_question_opens_the_microphone(env):
 
 def test_who_answers_a_question(env):
     question = {"t": "final", "words": [], "text": "kto to był", "sure": True, "wav": "UklGRg=="}
-    env.chat.ask = lambda text: ""                  # no internet, no Bielik
+    env.chat.ask = lambda text, facts: ""                  # no internet, no Bielik
     env.m.handle(question)
     assert env.state()["text"] == va.NOT_UNDERSTOOD
     env.gemini.ready = True
@@ -554,7 +573,7 @@ def test_talk_that_only_sounded_like_the_wake_words_is_dropped(env):
     env.chat.ask = None
     env.m.handle({"t": "final", "words": [], "text": "chodź tutaj", "sure": False, "wav": "x"})
     assert env.said == [] and env.state()["state"] == "idle" and env.m.listener.sent == ["U"]
-    env.chat.ask = lambda text: "Lizbona."          # a clear question counts in noise too
+    env.chat.ask = lambda text, facts: "Lizbona."          # a clear question counts in noise too
     env.m.handle({"t": "final", "words": [], "text": "jaka jest stolica portugalii", "sure": False})
     assert env.state()["text"] == "Lizbona."
 
@@ -812,3 +831,104 @@ def test_setup_script_does_everything(setup_run, tmp_path):
 def test_setup_script_refuses_a_wrong_key_and_goes_on(setup_run):
     res, env_file, local, _ = setup_run("haslo; rm -rf /")
     assert res.returncode == 0 and not env_file.exists() and local.exists()
+
+
+def test_the_car_tells_its_mileage_and_this_drive():
+    bus = EventBus()
+    a = act.Actions(Cfg(), bus)
+    say_ = lambda topic: a.run("car_info", {"topic": topic})
+    assert "Nie mam" in say_("odometer") and "Nie masz" in say_("refuel") and "Nie mam" in say_("trip")
+    bus.publish("obd.odometer", 262206.3)
+    assert say_("odometer") == "Według sterownika 262206 kilometrów."
+    bus.publish("fuel.stats", {
+        "odometer_now_est": 258001, "last_refuel": {"ts": time.time(), "litres": 41.2},
+        "ecu_since_refuel": {"km": 122.0, "litres": 7.9, "l100": 6.5}})
+    assert say_("odometer") == "Według sterownika 262206 kilometrów, na liczniku około 258001 kilometrów."
+    assert say_("refuel") == "Ostatnie tankowanie: dzisiaj, 41 litrów. " \
+                             "Od tamtej pory 122 kilometry, średnio 6,5 litra na sto."
+    for key, value in (("distance", 24.0), ("avg_speed", 48.0), ("avg_consumption", 6.6)):
+        bus.publish(f"trip.{key}", value)
+    assert say_("trip") == "W tej jeździe 24 kilometry, 30 minut, średnio 6,6 litra na sto, " \
+                           "razem około 1,6 litra."
+    bus.publish("obd.boost", 0.93)
+    assert say_("boost") == "Doładowanie 0,9 bara."
+
+
+CHORZOW = (50.30, 18.95)
+
+
+def driver(road=True, stats=None, trips=()):
+    """Actions of a car parked in Kraków, by its last recorded journey."""
+    bus = EventBus()
+    bus.publish("fuel.stats", {"avg_l100_effective": 6.5, "fuel_left_est_l": 30.0, "reserve_l": 8.0,
+                               "recent": [{"price_per_l": 6.0}], **(stats or {})})
+    bus.publish("tracking._internals", {"tracker": SimpleNamespace(
+        trips_between=lambda lo, hi: list(trips))})
+    answer = {"distance_km": 82.4, "duration_min": 65.0} if road else None
+    planner = SimpleNamespace(road=lambda start, dest: answer)
+    http, _ = geocoder("Chorzów, SL, Polska", (CHORZOW[1], CHORZOW[0]))
+    return act.Actions(Cfg({"travel.openrouteservice_key": "k"}), bus, http=http,
+                       planner=planner, sleep=lambda s: None), bus
+
+
+def journey(start, end, days_ago, km=81.0, **more):
+    t0 = time.time() - days_ago * 86400
+    return {"start_ts": t0, "end_ts": t0 + 4000, "distance_km": km, "start": start, "end": end,
+            "open": False, **more}
+
+
+def test_fuel_for_a_drive():
+    krakow = (50.06, 19.94)
+    a, bus = driver(trips=[journey(krakow, CHORZOW, 1), journey(CHORZOW, krakow, 0.5)])
+    ask = lambda **args: a.run("drive_info", {"destination": "Chorzów", "topic": "fuel", **args})
+    basis = "Chorzów: 82 kilometry. Przy średnim spalaniu 6,5 to około 5,4 litra, czyli 32 złote."
+    assert ask().startswith(basis + " Ostatnio, ") and ask().endswith(": 81 kilometrów.")
+    assert ask(topic="last").startswith("Chorzów. Ostatnio, ")
+    assert ask(topic="distance") == "Chorzów: 82 kilometry, około 1 godzina 5 minut."
+    assert "tam i z powrotem: 165 kilometrów" in ask(both_ways=True)
+    assert bus.get_last("trip.set_destination") is None and bus.get_last(act.TOPIC_SHOW_SCREEN) is None
+
+
+def test_fuel_for_a_drive_without_all_the_data():
+    a, bus = driver()                               # no fix, no journey
+    ask = lambda act_=None, **args: (act_ or a).run(
+        "drive_info", {"destination": "Chorzów", "topic": "fuel", **args})
+    assert ask() == "Nie znam pozycji auta, więc nie policzę drogi."
+    assert ask(topic="last") == "Nie mam zapisanej jazdy: Chorzów."
+    for topic, value in (("fix", True), ("lat", 50.06), ("lon", 19.94)):
+        bus.publish(f"gps.{topic}", value)
+    assert ask().endswith("czyli 32 złote.")
+    bus.publish("fuel.stats", {"avg_l100_effective": 6.5, "fuel_left_est_l": 9.0, "reserve_l": 8.0})
+    assert ask().endswith("5,4 litra. Paliwa może nie wystarczyć, w baku około 9 litrów.")
+    bus.publish("fuel.stats", {})
+    assert ask() == "Chorzów: 82 kilometry. Nie znam jeszcze spalania tego auta."
+    nowhere, _ = driver(road=False, trips=[journey(CHORZOW, (50.06, 19.94), 1)])
+    assert ask(nowhere) == "Nie udało się policzyć drogi: Chorzów."
+
+
+def test_the_last_journey_there_uses_the_litres_of_the_ecu():
+    from src.trip.trip_history import TripHistory
+    there = journey((50.06, 19.94), CHORZOW, 3)
+    around = journey((50.31, 18.96), CHORZOW, 1)    # within the town: not "to Chorzów"
+    running = journey((50.06, 19.94), CHORZOW, 0.1, open=True)
+    tracker = SimpleNamespace(trips_between=lambda lo, hi: [there, around, running])
+    ecu = [(there["start_ts"] + i * 400, 8.1, 0.5) for i in range(1, 11)]
+    stats = {"avg_l100_effective": 9.0}
+    found = TripHistory(lambda: tracker, lambda: ([], stats, ecu)).last_to(CHORZOW, act.TOWN_KM)
+    assert found["start_ts"] == there["start_ts"] and found["litres"] == pytest.approx(5.0, abs=0.1)
+    assert TripHistory(lambda: None).last_to(CHORZOW, 7) is None
+
+
+def test_other_questions_about_the_car_use_only_its_data():
+    assert about_car("jaki masz silnik") and not about_car("jaki silnik ma ferrari")
+    assert not about_car("ile masz lat")
+    bus = EventBus()
+    bus.publish("obd.odometer", 262206.3)
+    facts = act.Actions(Cfg(), bus).facts()
+    assert "1.9 JTD" in facts and "262206" in facts and "Nie mam" not in facts
+    c, seen = chat(bielik="Diesel 1.9 JTD.")
+    assert c.ask("jaki masz silnik", facts) == "Diesel 1.9 JTD."
+    assert len(seen) == 1 and seen[0][0].startswith("http://127.0.0.1")     # never the web
+    assert chat(bielik="Mam 19 litrów.")[0].ask("jaki masz bak", facts) == ch.NOT_IN_CAR
+    assert chat(bielik="Nie wiem.")[0].ask("jaki masz silnik", facts) == ch.NOT_IN_CAR
+    assert chat()[0].ask("jaki masz silnik", facts) == ch.NOT_IN_CAR
