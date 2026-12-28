@@ -129,6 +129,10 @@ BT_SOURCE_PREFIX = "bluez_input."
 # zależnym od telefonu — 10 × 1 s wystarcza z zapasem.
 BT_ATTACH_ATTEMPTS = 10
 BT_ATTACH_DELAY = 1.0
+#: The stream of BCM's own player (the kiosk's Chromium, mpv) shows up a
+#: moment after "playing": how often / how long to look for it.
+OWN_STREAM_ATTEMPTS = 8
+OWN_STREAM_DELAY = 1.0
 # Po bt.call_state=active węzły SCO pojawiają się z opóźnieniem — tyle czekamy
 # na nie, zanim zgłosimy w logu, że rozmowa nie jest podłączona.
 CALL_ROUTE_WAIT_S = 3.0
@@ -1159,6 +1163,44 @@ def eq_bypass_streams(objects: list[dict], direct_sinks: Any) -> list[str]:
     return sorted(found)[:EQ_BYPASS_MAX]
 
 
+def own_player_streams(objects: list[dict], topic: str) -> list[dict[str, Any]]:
+    """Playback streams of BCM's own player ``topic``: the kiosk's Chromium
+    (jw.org video) or mpv (local MP3).
+
+    ``[{"id": "88", "name": "Chromium", "volume": 0.02, "muted": False}]`` —
+    ``volume`` is the lowest channel (linear), None when PipeWire does not
+    say."""
+    wanted = ("chromium", "chrome") if topic == now_playing.TOPIC_VIDEO else ("mpv", "bcm-music")
+    out: list[dict[str, Any]] = []
+    for obj in objects:
+        oid = obj.get("id")
+        if not str(obj.get("type", "")).endswith("Interface:Node") \
+                or isinstance(oid, bool) or not isinstance(oid, int) or oid < 0:
+            continue
+        props = _obj_props(obj)
+        if props.get("media.class") != "Stream/Output/Audio":
+            continue
+        labels = " ".join(str(props.get(k) or "") for k in (
+            "application.name", "application.process.binary", "node.name")).lower()
+        if not any(w in labels for w in wanted):
+            continue
+        volume, muted = None, False
+        info = obj.get("info") if isinstance(obj.get("info"), dict) else {}
+        params = info.get("params") if isinstance(info.get("params"), dict) else {}
+        for entry in params.get("Props") or []:
+            if not isinstance(entry, dict):
+                continue
+            channels = [float(v) for v in entry.get("channelVolumes") or []
+                        if isinstance(v, (int, float)) and not isinstance(v, bool)]
+            if channels:
+                volume = min(channels)
+            if entry.get("mute") is True:
+                muted = True
+        name = _BYPASS_LABEL_RE.sub("", str(props.get("application.name") or ""))[:48]
+        out.append({"id": str(oid), "name": name or "?", "volume": volume, "muted": muted})
+    return out
+
+
 def bt_direct_links(objects: list[dict], direct_sinks: Any) -> list[dict[str, Any]]:
     """Links from the phone's A2DP input straight into ``direct_sinks``.
 
@@ -1295,6 +1337,8 @@ class PipeWireController:
         self._selected_source: Optional[str] = None
         # BCM's own players that own the music (now_playing.py topics).
         self._own_playing: set[str] = set()
+        # ... and those really sounding now (not paused): _pin_own_player_unity.
+        self._own_sounding: set[str] = set()
         # A phone call is active (HFP audio goes through bcm_eq_sink too):
         # no per-source adjust meanwhile, the caller is not a music source.
         self._call_busy = False
@@ -3616,11 +3660,61 @@ class PipeWireController:
 
     def _on_own_player(self, topic: str, value: Any, timestamp: float) -> None:
         # Published about once a second while playing: act on changes only.
+        playing = isinstance(value, dict) and value.get("playing") is True
+        if playing != (topic in self._own_sounding):
+            (self._own_sounding.add if playing else self._own_sounding.discard)(topic)
+            if playing:
+                threading.Thread(target=self._pin_own_player_unity, args=(topic,),
+                                 daemon=True, name="own-player-volume").start()
         active = isinstance(value, dict) and value.get("active") is True
         if active == (topic in self._own_playing):
             return
         (self._own_playing.add if active else self._own_playing.discard)(topic)
         self._schedule_preamp_now()
+
+    def _pin_own_player_unity(self, topic: str) -> None:
+        """Set the stream of BCM's own player to volume 1.0 (100 %).
+
+        WirePlumber remembers a volume per application and gives it to every
+        new stream of that application. A value that once got low (ducked
+        when BCM was killed, changed in a mixer) would keep the video quiet
+        for ever: there is no slider for it anywhere in BCM. The car's volume
+        is the master volume, so this one always belongs at 100 %.
+        Runs on its own thread; never raises.
+        """
+        try:
+            for attempt in range(OWN_STREAM_ATTEMPTS):
+                if attempt:
+                    time.sleep(OWN_STREAM_DELAY)
+                if self._stopping or topic not in self._own_sounding:
+                    return
+                if self._eq_proc is None and self._music_ducked():
+                    continue        # no EQ: MusicDucker is holding this very stream down
+                rc, out, _ = _run_cmd(["pw-dump"], timeout=8.0)
+                streams = own_player_streams(_pw_dump_objects(out) if rc == 0 else [], topic)
+                if not streams:
+                    continue
+                for st in streams:
+                    if st["muted"]:
+                        _run_cmd(["wpctl", "set-mute", st["id"], "0"])
+                    if st["volume"] is not None and abs(st["volume"] - 1.0) < 0.01:
+                        continue
+                    rc, _, err = _run_cmd(["wpctl", "set-volume", st["id"], "1.0"])
+                    if rc != 0:
+                        log.warning("%s: wpctl set-volume 1.0 failed: %s",
+                                    st["name"], err.strip())
+                    else:
+                        log.info("%s: stream volume %s -> 1.0", st["name"],
+                                 "?" if st["volume"] is None else f"{st['volume']:.3f}")
+                return
+        except Exception:
+            log.warning("Own player volume pin failed", exc_info=True)
+
+    def _music_ducked(self) -> bool:
+        """DuckingManager holds the music down right now (a spoken warning)."""
+        get_last = getattr(self._event_bus, "get_last", None)
+        last = get_last("audio.music_gain") if callable(get_last) else None
+        return bool(last) and db_to_gain(last[0]) < 0.999
 
     def _seed_source_state(self) -> None:
         """Take the source state from the bus's last values: the audio
