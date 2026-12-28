@@ -1351,14 +1351,16 @@ muzykę, tempomat i drzwi.
 Moduł `driver_hints` jest włączony i nie wymaga ekraniku. Ustawienia mają kartę
 „Ostrzegaj powyżej” i „Przypomnij o przerwie”.
 
-- **Bieg** pojawia się, gdy działa K-Line. Liczony jest z prędkości i obrotów.
+- **Bieg** pojawia się, gdy działa K-Line. Liczony jest z prędkości i obrotów,
+  dla opon wybranych w Ustawieniach → „Opony na aucie” (zimowe 195/65 R15,
+  letnie 205/55 R16; rozmiary: `driver_hints.tyres`). Po zmianie kół przestaw.
   Gdy pokazuje zły numer, jedź równo 2000 obr./min na danym biegu, podziel
   prędkość przez 2 i wpisz wynik w `config/local.yaml`:
 
   ```yaml
   driver_hints:
     gear:
-      kmh_per_1000: [9.1, 15.4, 25.4, 35.6, 45.5]   # biegi 1-5
+      kmh_per_1000: [9.2, 15.6, 25.7, 36.1, 46.0]   # biegi 1-5
   ```
 
 - **Prędkość**: próg ustawiasz sam (domyślnie 140 km/h). To nie jest ograniczenie

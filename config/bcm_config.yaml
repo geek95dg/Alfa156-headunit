@@ -1600,11 +1600,15 @@ engine_watch:
 driver_hints:
   gear:
     enabled: true
-    # km/h na 1000 obr./min na kolejnych biegach: skrzynia 5-biegowa 1.9 JTD 8V
-    # (3,80 / 2,24 / 1,36 / 0,97 / 0,76, przełożenie główne 3,35) i opony
-    # 205/60 R15. Inna skrzynia albo opony: odczytaj prędkość przy równych
-    # 2000 obr./min i podziel przez 2.
-    kmh_per_1000: [9.1, 15.4, 25.4, 35.6, 45.5]
+    # km/h na 1000 obr./min na kolejnych biegach. null = policz ze skrzyni
+    # 5-biegowej 1.9 JTD 8V i z opon niżej. Inna skrzynia: odczytaj prędkość
+    # przy równych 2000 obr./min i podziel przez 2,
+    # np. [9.2, 15.6, 25.7, 36.1, 46.0].
+    kmh_per_1000: null
+  tyres:
+    set: winter            # winter albo summer; zmieniasz w Ustawieniach
+    summer: 205/55 R16
+    winter: 195/65 R15
   speed:
     limit_kmh: 140         # 0 = wyłączone, 30-250; też w Ustawieniach
     voice: false           # komunikat głosowy oprócz dymka

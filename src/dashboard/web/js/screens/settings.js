@@ -4083,6 +4083,12 @@ App.registerScreen("settings", (() => {
                                     ${_hintBtn("break_reminder", false, t("hint_off", "Wył."), config.break_reminder)}
                                 </div>
                             </div>
+                            <div>
+                                <p class="text-[10px] font-bold uppercase tracking-wider mb-2" style="color:var(--text-dim)">${t("tyre_set", "Opony na aucie")}</p>
+                                <div class="flex gap-2">
+                                    ${["winter", "summer"].map((v) => _hintBtn("tyre_set", v, _tyreLabel(v, config.tyre_sizes), config.tyre_set)).join("")}
+                                </div>
+                            </div>
                         </div>
                         <!-- Jasność ekranu (modules.auto_brightness): Auto / Ręczna,
                              slider, Programowe / Sprzętowe (DDC/CI). Empty
@@ -4556,11 +4562,18 @@ App.registerScreen("settings", (() => {
             : `background:var(--card-border);color:var(--text-dim)`;
         return `<button class="px-3 py-2 rounded text-xs font-bold hover:opacity-80" style="${style}" onclick="App.setLang('${v}')">${label}</button>`;
     }
+    /** "Zimowe 195/65 R15"; anything but a plain size is left out. */
+    function _tyreLabel(set, sizes) {
+        const name = set === "winter" ? App.t("tyre_winter", "Zimowe") : App.t("tyre_summer", "Letnie");
+        const size = sizes && sizes[set];
+        return /^\d{3}\/\d{2} R\d{2}$/.test(size) ? `${name} ${size}` : name;
+    }
+
     /** One choice of the "Podpowiedzi" card (key / v are our own constants). */
     function _hintBtn(key, v, label, current) {
         const style = v === current ? "background:var(--color-primary);color:#fff"
             : "background:var(--card-border);color:var(--text-dim)";
-        return `<button class="px-3 py-2 rounded text-xs font-bold hover:opacity-80" style="${style}" onclick="Settings.setHint('${key}',${v})">${label}</button>`;
+        return `<button class="px-3 py-2 rounded text-xs font-bold hover:opacity-80" style="${style}" onclick="Settings.setHint('${key}',${typeof v === "string" ? `'${v}'` : v})">${label}</button>`;
     }
 
     function _unitBtn(v, label, current, type) {

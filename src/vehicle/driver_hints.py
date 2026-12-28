@@ -4,7 +4,8 @@ Four small things modern instrument clusters show, worked out from values the
 BCM already has. Nothing here talks to the car.
 
 * **Gear hint.** The engaged gear follows from road speed / engine speed: each
-  gear has its own km/h per 1000 rpm (``driver_hints.gear.kmh_per_1000``).
+  gear has its own km/h per 1000 rpm, worked out from the gearbox and the
+  tyres now on the car (``driver_hints.tyres``, switched in Settings).
   A higher gear is suggested when the engine would still pull well in it, a
   lower one when the engine labours. A clutch pressed, neutral or a slipping
   wheel fits no gear, so then there is no hint.
@@ -27,6 +28,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import threading
 import time
 from dataclasses import dataclass, field
@@ -46,9 +48,33 @@ QTY_FRESH_S = 5.0
 MOVING_KMH = 5.0
 COURSE_MIN_KMH = 8.0
 
-#: 1.9 JTD 8V five-speed box (3.80 / 2.24 / 1.36 / 0.97 / 0.76, final drive
-#: 3.35) on 205/60 R15 tyres. A different box or tyre: driver_hints.gear.
-KMH_PER_1000 = (9.1, 15.4, 25.4, 35.6, 45.5)
+#: 1.9 JTD 8V five-speed box. A different one: driver_hints.gear.kmh_per_1000.
+GEARBOX, FINAL_DRIVE = (3.80, 2.24, 1.36, 0.97, 0.76), 3.35
+#: The owner's two sets; driver_hints.tyres.
+TYRES = {"winter": "195/65 R15", "summer": "205/55 R16"}
+#: A loaded tyre rolls a little shorter than its outside diameter says.
+ROLLING = 0.98
+_TYRE_RE = re.compile(r"\s*(\d{3})\s*/\s*(\d{2})\s*Z?R\s*(\d{2})\s*", re.IGNORECASE)
+
+
+def tyre_size(value: Any) -> Optional[tuple[int, int, int]]:
+    """"205/55 R16" -> (205, 55, 16); None = not a car tyre."""
+    match = _TYRE_RE.fullmatch(value) if isinstance(value, str) else None
+    if match is None:
+        return None
+    width, profile, rim = (int(part) for part in match.groups())
+    return (width, profile, rim) if 125 <= width <= 355 and 25 <= profile <= 85 \
+        and 12 <= rim <= 22 else None
+
+
+def ratios_for(size: tuple[int, int, int]) -> tuple[float, ...]:
+    """km/h per 1000 rpm in each gear on tyres of this size."""
+    width, profile, rim = size
+    metres = math.pi * (rim * 25.4 + 2 * width * profile / 100.0) / 1000.0 * ROLLING
+    return tuple(round(metres * 60.0 / (gear * FINAL_DRIVE), 1) for gear in GEARBOX)
+
+
+KMH_PER_1000 = ratios_for((195, 65, 15))
 #: How far off a gear's own ratio still counts as that gear.
 GEAR_TOLERANCE = 0.10
 #: Upshift when the engine is past UP_RPM and would keep NEXT_MIN_RPM; with
@@ -84,6 +110,8 @@ def _bounded(value: Any, default: float, low: float, high: float) -> float:
 class Settings:
     """``driver_hints.*``, clamped; read again on every ``config.changed``."""
     kmh_per_1000: tuple[float, ...] = KMH_PER_1000
+    tyre_set: str = "winter"
+    tyres: dict[str, str] = field(default_factory=lambda: dict(TYRES))
     gear: bool = True
     limit_kmh: int = 140
     speed_voice: bool = False
@@ -110,6 +138,15 @@ def load_settings(config: Any) -> Settings:
     def get(key: str, default: Any) -> Any:
         return config.get("driver_hints." + key, default)
 
+    tyres = {}
+    for name, default in TYRES.items():
+        size = tyre_size(get(f"tyres.{name}", default))
+        if size is None:
+            log.warning("driver_hints.tyres.%s: oczekuję np. \"205/55 R16\", biorę %s", name, default)
+            size = tyre_size(default)
+        tyres[name] = "{}/{} R{}".format(*size)
+    tyre_set = get("tyres.set", "winter")
+    tyre_set = tyre_set if isinstance(tyre_set, str) and tyre_set in TYRES else "winter"
     ratios = get("gear.kmh_per_1000", None)
     values = [_finite(v) for v in ratios] if isinstance(ratios, (list, tuple)) else []
     if not (2 <= len(values) <= 8 and None not in values and values[0] > 0
@@ -117,10 +154,12 @@ def load_settings(config: Any) -> Settings:
         if ratios is not None:
             log.warning("driver_hints.gear.kmh_per_1000: oczekuję rosnącej listy liczb, "
                         "biorę wartości dla skrzyni 1.9 JTD 8V")
-        values = list(KMH_PER_1000)
+        values = list(ratios_for(tyre_size(tyres[tyre_set])))
     limit = clean_limit(get("speed.limit_kmh", 140))
     return Settings(
         kmh_per_1000=tuple(values),
+        tyre_set=tyre_set,
+        tyres=tyres,
         gear=get("gear.enabled", True) is not False,
         limit_kmh=140 if limit is None else limit,
         speed_voice=get("speed.voice", False) is True,

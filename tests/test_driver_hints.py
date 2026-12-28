@@ -187,6 +187,39 @@ def test_bad_ratios_fall_back(tmp_path):
                                 ).kmh_per_1000 == dh.KMH_PER_1000
 
 
+@pytest.mark.parametrize("text, size", [
+    ("205/55 R16", (205, 55, 16)), ("195/65r15", (195, 65, 15)), ("205/55 ZR16", (205, 55, 16)),
+    ("205/55", None), ("999/55 R16", None), ("", None), (None, None), (195, None)])
+def test_tyre_size(text, size):
+    assert dh.tyre_size(text) == size
+
+
+def test_ratios_follow_the_tyres_on_the_car(car):
+    winter = dh.load_settings(car.config)
+    assert (winter.tyre_set, winter.tyres["winter"]) == ("winter", "195/65 R15")
+    assert winter.kmh_per_1000 == dh.ratios_for((195, 65, 15))
+    car.config.values["driver_hints.tyres.set"] = "summer"
+    car.hints._on_config("config.changed", None)
+    assert car.hints.cfg.kmh_per_1000 == dh.ratios_for((205, 55, 16)) != winter.kmh_per_1000
+    # The two sets differ by 0.4 %, so either finds the right gear.
+    car.drive(1, speed=winter.kmh_per_1000[3] * 2, rpm=2000)
+    assert car.value("drive.gear") == 4
+
+
+def test_measured_ratios_win_and_bad_tyres_fall_back():
+    own = [8, 14, 22, 30, 40]
+    assert dh.load_settings(_Config(**{"driver_hints.gear.kmh_per_1000": own})).kmh_per_1000 == tuple(own)
+    bad = dh.load_settings(_Config(**{"driver_hints.tyres.set": ["x"], "driver_hints.tyres.winter": "<b>"}))
+    assert (bad.tyre_set, bad.tyres) == ("winter", dh.TYRES)
+
+
+@pytest.mark.parametrize("value, ok", [("winter", True), ("summer", True), ("all", False), (["winter"], False)])
+def test_tyre_choice_in_settings(value, ok):
+    updates, error = _validate_config_update({"tyre_set": value})
+    assert (error is None) is ok
+    assert updates == ([("tyre_set", "driver_hints.tyres.set", value)] if ok else [])
+
+
 @pytest.mark.parametrize("value, ok", [
     (0, True), (130, True), (90.0, True), (20, False), (300, False), (True, False),
     ("90", False), (None, False), (90.5, False)])

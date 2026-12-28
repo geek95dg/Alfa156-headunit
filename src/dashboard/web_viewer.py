@@ -273,6 +273,7 @@ _CONFIG_FIELDS = (
     # threshold (0 = off) and the break reminder. Re-read on config.changed.
     ("speed_warn_kmh", "driver_hints.speed.limit_kmh"),
     ("break_reminder", "driver_hints.break.enabled"),
+    ("tyre_set", "driver_hints.tyres.set"),
     # The Azure voice picked in Settings (one of tts.AZURE_VOICES).
     ("voice_azure_voice", "voice_announce.azure.voice"),
     # Settings → "Obraz Android Auto": fit mode, resolution and the DPI
@@ -456,6 +457,9 @@ def _validate_config_update(data: Any) -> tuple[list[tuple[str, str, Any]], Opti
         elif key == "brightness_osd_key":
             if not isinstance(value, str) or value not in _brightness.OSD_KEYS:
                 return [], (key, f"brightness_osd_key must be one of {list(_brightness.OSD_KEYS)}")
+        elif key == "tyre_set":
+            if not isinstance(value, str) or value not in _driver_hints.TYRES:
+                return [], (key, "tyre_set must be winter or summer")
         elif key == "speed_warn_kmh":
             value = _driver_hints.clean_limit(value)
             if value is None:
@@ -4364,6 +4368,8 @@ class WebViewer:
                 "voice_enabled": cfg.get("voice_announce.enabled", True) is not False,
                 "speed_warn_kmh": _driver_hints.load_settings(cfg).limit_kmh,
                 "break_reminder": _driver_hints.load_settings(cfg).break_on,
+                "tyre_set": _driver_hints.load_settings(cfg).tyre_set,
+                "tyre_sizes": _driver_hints.load_settings(cfg).tyres,
                 "ui_scale": _ui_scale.ui_scale_from_config(cfg),
                 # Order of the A-screens in the swipe cycle and the NavBar
                 # (display.screen_order, validated: known ids only, every
