@@ -4069,7 +4069,7 @@ App.registerScreen("settings", (() => {
                         </div>
                         <!-- Podpowiedzi (modules.driver_hints): the driver's own
                              speed threshold and the break reminder. -->
-                        <div class="rounded-xl p-3 flex gap-6" style="background:var(--card-bg);border:1px solid var(--card-border)">
+                        <div class="rounded-xl p-3 flex flex-col gap-3" style="background:var(--card-bg);border:1px solid var(--card-border)">
                             <div>
                                 <p class="text-[10px] font-bold uppercase tracking-wider mb-2" style="color:var(--text-dim)">${t("hint_speed", "Ostrzegaj powyżej (km/h)")}</p>
                                 <div class="flex flex-wrap gap-2">
