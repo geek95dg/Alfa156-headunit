@@ -3,12 +3,19 @@
 // Czysta logika (bez Arduino.h) — test na hoście: test/test_osd_logic.cpp.
 //
 // Płytka głównego ekranu („10.1" LCD Display-G”) ma przyciski OSD; Left/Up
-// i Right/Down zmieniają jasność podświetlenia BEZ wchodzenia w menu.
+// i Right/Down zmieniają jasność podświetlenia, gdy otwarte jest okienko
+// jasności: pierwsze naciśnięcie Right/Down tylko je otwiera (nic nie zmienia),
+// a po ok. 10 s bez naciskania samo znika. Kolejka tego NIE pilnuje — naciska
+// tyle razy, ile jej kazano; otwieranie robi host (src/power/osd_brightness.py),
+// a w OSD TEST pierwszy odcinek (menuKey).
 // Pro Micro „naciska” je transoptorem PC817 (tranzystor równolegle do
 // switcha). Ta kolejka pilnuje, żeby:
 // - każde naciśnięcie trwało dokładnie pressMs, a przerwa po nim gapMs
 //   (płytka liczy krótkie naciśnięcia; za krótkie gubi, za długie może
 //   włączyć auto-repeat);
+// - auto-repeat dało się wykorzystać CELOWO: osdStartHold() trzyma przycisk
+//   przez zadany czas (dojazd do końca zakresu bez stu naciśnięć). Tempo
+//   auto-repeatu nie jest znane, więc to działa tylko „do oporu”;
 // - nigdy nie były „wciśnięte” dwa przyciski naraz;
 // - nowe polecenie w trakcie pracy było ODRZUCANE (BUSY), a nie doklejane —
 //   host wie dokładnie, ile kroków poszło;
@@ -33,7 +40,7 @@
 #ifndef OSD_GAP_MS_DEFAULT
 #define OSD_GAP_MS_DEFAULT 120
 #endif
-// Przerwa między dwoma odcinkami OSD TEST (ciemniej → jaśniej): dość długa,
+// Przerwa między odcinkami OSD TEST (otwarcie → ciemniej → jaśniej): dość długa,
 // żeby było widać zmianę na ekranie.
 #ifndef OSD_TEST_PAUSE_MS
 #define OSD_TEST_PAUSE_MS 1000
@@ -45,6 +52,10 @@
 #define OSD_PRESS_MS_MAX  500
 #define OSD_GAP_MS_MIN    50
 #define OSD_GAP_MS_MAX    2000
+// Przytrzymanie (OSD HOLD): górna granica = najdłużej, jak wyjście może być
+// wciśnięte ciągiem. OSD STOP i zniknięcie hosta z USB puszczają od razu.
+#define OSD_HOLD_MS_MIN   500
+#define OSD_HOLD_MS_MAX   20000
 
 enum OsdKey : uint8_t {
   OSD_KEY_NONE   = 0,
@@ -67,6 +78,7 @@ struct OsdQueue {
   uint8_t  remaining;   // naciśnięć do zrobienia w bieżącym odcinku (z bieżącym)
   uint8_t  nextKey;     // drugi odcinek (tylko OSD TEST), 0 = brak
   uint8_t  nextCount;
+  uint8_t  lastKey;     // trzeci odcinek, 1 naciśnięcie (tylko OSD TEST), 0 = brak
   uint8_t  phase;       // OsdPhase
   bool     finished;    // właśnie skończyła — sketch wypisze "OSD:IDLE 0"
   bool     driven;      // PRESS: wyjście już HIGH, q.t = początek naciśnięcia
@@ -74,6 +86,7 @@ struct OsdQueue {
   uint32_t gapNow;      // długość bieżącej przerwy (gapMs albo pauza TEST)
   uint16_t pressMs;
   uint16_t gapMs;
+  uint16_t holdMs;      // > 0: bieżące naciśnięcie to przytrzymanie (OSD HOLD)
 };
 
 inline void osdInit(OsdQueue &q) {
@@ -81,6 +94,7 @@ inline void osdInit(OsdQueue &q) {
   q.remaining = 0;
   q.nextKey = OSD_KEY_NONE;
   q.nextCount = 0;
+  q.lastKey = OSD_KEY_NONE;
   q.phase = OSD_IDLE;
   q.finished = false;
   q.driven = false;
@@ -88,15 +102,16 @@ inline void osdInit(OsdQueue &q) {
   q.gapNow = OSD_GAP_MS_DEFAULT;
   q.pressMs = OSD_PRESS_MS_DEFAULT;
   q.gapMs = OSD_GAP_MS_DEFAULT;
+  q.holdMs = 0;
 }
 
 inline bool osdBusy(const OsdQueue &q) { return q.phase != OSD_IDLE; }
 
-// Ile naciśnięć jeszcze zostało (z bieżącym i z drugim odcinkiem).
+// Ile naciśnięć jeszcze zostało (z bieżącym i z dalszymi odcinkami).
 inline uint8_t osdRemaining(const OsdQueue &q) {
   if (q.phase == OSD_IDLE) return 0;
   // W przerwie bieżące naciśnięcie jest już odliczone.
-  return (uint8_t)(q.remaining + q.nextCount);
+  return (uint8_t)(q.remaining + q.nextCount + (q.lastKey ? 1 : 0));
 }
 
 inline bool osdValidKey(uint8_t k) {
@@ -114,20 +129,41 @@ inline OsdResult osdStart(OsdQueue &q, uint8_t key, uint16_t n, uint32_t now) {
   q.remaining = (uint8_t)n;
   q.nextKey = OSD_KEY_NONE;
   q.nextCount = 0;
+  q.lastKey = OSD_KEY_NONE;
   q.phase = OSD_PRESS;
   q.finished = false;
+  q.holdMs = 0;
   q.driven = false;    // zegar naciśnięcia rusza przy pierwszym osdStep()
   q.t = now;
   return OSD_OK;
 }
 
-// OSD TEST: jedno „ciemniej”, pauza, jedno „jaśniej” — jasność wraca tam,
-// gdzie była (o ile nie stała na minimum: wtedy pierwszy krok nic nie zmieni).
-inline OsdResult osdStartTest(OsdQueue &q, uint32_t now) {
-  OsdResult r = osdStart(q, OSD_KEY_DN, 1, now);
+// Jedno długie przytrzymanie `key` przez `ms` — płytka sama powtarza kroki.
+// Nigdy Power (długie przytrzymanie wyłączałoby ekran).
+inline OsdResult osdStartHold(OsdQueue &q, uint8_t key, uint16_t ms, uint32_t now) {
+  if (key != OSD_KEY_UP && key != OSD_KEY_DN) return OSD_ERR_KEY;
+  if (ms < OSD_HOLD_MS_MIN || ms > OSD_HOLD_MS_MAX) return OSD_ERR_RANGE;
+  OsdResult r = osdStart(q, key, 1, now);
+  if (r == OSD_OK) q.holdMs = ms;
+  return r;
+}
+
+// Trwa zwykłe, krótkie naciśnięcie, którego nie wolno wydłużyć (przytrzymaniu
+// kilkadziesiąt ms więcej nie szkodzi).
+inline bool osdPressTimed(const OsdQueue &q) {
+  return q.phase == OSD_PRESS && q.holdMs == 0;
+}
+
+// OSD TEST: `menuKey` (przycisk Right/Down płytki — otwiera okienko jasności),
+// pauza, jedno „ciemniej”, pauza, jedno „jaśniej” — jasność wraca tam, gdzie
+// była (o krok wyżej, jeśli okienko było już otwarte).
+inline OsdResult osdStartTest(OsdQueue &q, uint8_t menuKey, uint32_t now) {
+  if (menuKey != OSD_KEY_UP && menuKey != OSD_KEY_DN) return OSD_ERR_KEY;
+  OsdResult r = osdStart(q, menuKey, 1, now);
   if (r != OSD_OK) return r;
-  q.nextKey = OSD_KEY_UP;
+  q.nextKey = OSD_KEY_DN;
   q.nextCount = 1;
+  q.lastKey = OSD_KEY_UP;
   return OSD_OK;
 }
 
@@ -139,9 +175,11 @@ inline uint8_t osdStop(OsdQueue &q) {
   q.remaining = 0;
   q.nextKey = OSD_KEY_NONE;
   q.nextCount = 0;
+  q.lastKey = OSD_KEY_NONE;
   q.phase = OSD_IDLE;
   q.finished = false;
   q.driven = false;
+  q.holdMs = 0;
   return dropped;
 }
 
@@ -167,7 +205,8 @@ inline uint8_t osdStep(OsdQueue &q, uint32_t now) {
       q.t = now;
       return q.key;
     }
-    if ((uint32_t)(now - q.t) < q.pressMs) return q.key;
+    if ((uint32_t)(now - q.t) < (q.holdMs ? q.holdMs : q.pressMs)) return q.key;
+    q.holdMs = 0;
     // koniec naciśnięcia → przerwa (wyjście puszczone od tej chwili)
     q.remaining--;
     q.phase = OSD_GAP;
@@ -178,11 +217,12 @@ inline uint8_t osdStep(OsdQueue &q, uint32_t now) {
   }
   if (q.phase == OSD_GAP) {
     if ((uint32_t)(now - q.t) < q.gapNow) return OSD_KEY_NONE;
-    if (q.remaining == 0 && q.nextCount > 0) {     // drugi odcinek (TEST)
+    if (q.remaining == 0 && q.nextCount > 0) {     // kolejny odcinek (TEST)
       q.key = q.nextKey;
       q.remaining = q.nextCount;
-      q.nextKey = OSD_KEY_NONE;
-      q.nextCount = 0;
+      q.nextKey = q.lastKey;
+      q.nextCount = q.lastKey ? 1 : 0;
+      q.lastKey = OSD_KEY_NONE;
     }
     if (q.remaining > 0) {
       q.phase = OSD_PRESS;

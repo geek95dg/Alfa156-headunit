@@ -901,12 +901,18 @@ V DC, czarna sonda na masie płytki — GND przy gnieździe zasilania):
 - **Czasy:** naciśnięcie 80 ms, przerwa 120 ms. Gdy płytka gubi kroki,
   wydłuż na próbę `OSD T 150 200` (do resetu Pro Micro); dobre wartości
   wpisz w `OSD_PRESS_MS_DEFAULT` / `OSD_GAP_MS_DEFAULT` (osd_logic.h).
-- **Bezpieczeństwo:** kolejka przyjmuje najwyżej 64 kroki, odrzuca nowe
+- **Okienko jasności:** pierwsze naciśnięcie Right/Down tylko je otwiera
+  (jasność bez zmian), a po ok. 10 s bez naciskania samo znika. BCM otwiera je
+  sam (`osd_menu_s`), `OSD TEST` też; przy ręcznych `OSD UP/DN` zacznij od
+  `OSD UP 1`. Zmierzone 29.12.2026: 100 kroków, przytrzymanie od końca do końca 10,07 s.
+- **Przytrzymanie:** `OSD HOLD UP|DN <500..20000 ms>` trzyma przycisk, płytka
+  sama powtarza kroki. Tylko do dojazdu do końca zakresu.
+- **Bezpieczeństwo:** kolejka przyjmuje najwyżej 64 kroki na polecenie, odrzuca nowe
   polecenie w trakcie (`OSD:BUSY`), `OSD STOP` puszcza przycisk od razu,
   kalibracja CAL/CAL2 i utrata USB zatrzymują kolejkę. Backend „osd” po
   stronie BCM (następny etap) nie zejdzie poniżej podłogi jasności
   (`min_pct`) i nigdy nie wyśle Power; minimum płytki to przyciemnione,
-  nie wyłączone podświetlenie (sprawdź to raz: `OSD DN 64`).
+  nie wyłączone podświetlenie (sprawdź to raz: `OSD UP 1`, `OSD DN 64`, `OSD DN 40`).
 
 #### 4.4.5 Czujnik światła BH1750 (GY-302) → Pro Micro D2 / D3 (I2C)
 

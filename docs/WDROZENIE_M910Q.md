@@ -895,7 +895,7 @@ Od firmware v8.7 Pro Micro poza klawiaturą HID ma port szeregowy CDC
   `LUXSENS:`, `GAUGE:F=,T=,V=` (trzy liczby 0..1023), `LIGHT:`, odpowiedzi
   `OSD:` z białej listy, `CAL:START`/`CAL:END` (płytka zajęta — BCM nic nie
   wysyła, najdłużej 10 min); reszta tylko do logu;
-- do płytki BCM wysyła **wyłącznie**: `OSD UP/DN <1..64>`, `OSD STOP`,
+- do płytki BCM wysyła **wyłącznie**: `OSD UP/DN <1..64>`, `OSD HOLD UP/DN <ms>`, `OSD STOP`,
   `OSD?`, `OSD T <p> <g>`, `LUX?`, `GAUGE?`, `VER?` — najwyżej 5 poleceń na
   sekundę. **Nigdy** `CAL`, `RESET` ani `OSD PWR`.
 
@@ -907,16 +907,16 @@ pomijane. Ustawienia → „Jasność ekranu” pokazuje, które źródło dzia�
 **Backend „Przyciski ekranu (OSD)”.** Płytka ekranu nie mówi, na jakim
 poziomie jest, więc BCM **liczy** naciśnięcia:
 
-1. Policz kroki OSD od minimum do maksimum (`OSD DN 64`, potem `OSD UP 1`
-   po kolei z Serial Monitora — `docs/TODO_2026-12-09.md` §2) i wpisz
-   w Ustawienia → Jasność ekranu → „Kroki OSD” (albo
-   `display.auto_brightness.osd_steps`). Dopóki `osd_steps: 0`, backend
+1. Kroki OSD: ekran 10,1" ma ich 100 i tyle jest domyślnie. Przy innym ekranie
+   policz i wpisz w Ustawienia → Jasność ekranu → „Kroki OSD” (albo
+   `display.auto_brightness.osd_steps`, najwyżej 120). Dopóki `osd_steps: 0`, backend
    „osd” **nic nie wysyła** i jasność działa nakładką css.
 2. „Jaśniej”: `Prawy` (domyślnie, Right/Down rozjaśnia) albo `Lewy`. Albo to,
    albo `OSD_SWAP_KEYS` w firmware — nie oba.
 3. Wybierz backend „Przyciski ekranu (OSD)” i naciśnij „Kalibruj (zeruj)”:
-   domyślnie (`osd_home: up`) BCM wysyła `OSD UP <kroki+2>` (do oporu, do
-   maksimum), potem `OSD DN` do celu — poziomu 0 nie używa nigdy, a na czas
+   domyślnie (`osd_home: up`) BCM jedzie do oporu, do
+   maksimum (`OSD HOLD UP`, a bez `osd_hold_full_s` albo ze starszym firmware
+   `OSD UP` na kroki+2, po najwyżej 64 w poleceniu), potem `OSD DN` do celu — poziomu 0 nie używa nigdy, a na czas
    zerowania i ruchu do celu ekran przyciemnia nakładka css. `auto`
    (do bliższego końca) albo `down` tylko wtedy, gdy minimum panelu
    **nie gasi** podświetlenia.
@@ -932,7 +932,10 @@ poziomie jest, więc BCM **liczy** naciśnięcia:
    nakładka css. Przy zmianie backendu z „osd” na inny (także „Kroki OSD”
    → 0) BCM przywraca pełną jasność panelu starą liczbą kroków. Nowa liczba
    kroków / klawisz działa po ~3 s bez kolejnej zmiany.
-5. Gubi kroki? `osd_press_ms` / `osd_gap_ms` (np. 150 / 200) — BCM wysyła
+5. Przed regulacją BCM naciska raz Right/Down, bo to dopiero otwiera okienko
+   jasności; tego kroku nie liczy. Okienko znika po `osd_menu_s` (10 s); w pobliżu
+   tej chwili (±2 s) BCM czeka, aż na pewno zniknie.
+6. Gubi kroki? `osd_press_ms` / `osd_gap_ms` (np. 150 / 200) — BCM wysyła
    `OSD T` po każdym podłączeniu płytki.
 
 **Wskaźniki (podgląd przewodów za zegarami).** `GAUGE:` daje surowe ADC;

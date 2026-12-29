@@ -95,7 +95,9 @@ class TestParsers:
         assert parse_osd("STOP 12") == {"state": "stop", "key": "", "n": 12}
         assert parse_osd("ERR OFF") == {"state": "err", "key": "OFF", "n": 0}
         assert parse_osd("ERR RANGE")["key"] == "RANGE"
-        for bad in ("ACK UP 65", "ACK UP", "IDLE 1", "ACK XX 1", "ERR NOPE", "ack up 1",
+        assert parse_osd("ACK HUP 11610") == {"state": "ack", "key": "HUP", "n": 11610}
+        assert parse_osd("BUSY 3") == {"state": "busy", "key": "", "n": 3}
+        for bad in ("ACK HUP 20001", "ACK HDN", "ACK UP 65", "ACK UP", "IDLE 1", "ACK XX 1", "ERR NOPE", "ack up 1",
                     "BUSY -1", "ACK UP 1 2"):
             with pytest.raises(ValueError):
                 parse_osd(bad)
@@ -127,12 +129,15 @@ class TestGaugeRatios:
 class TestCommandWhitelist:
     @pytest.mark.parametrize("cmd", ["OSD UP 1", "OSD DN 64", "OSD UP 22", "OSD STOP", "OSD?",
                                      "LUX?", "GAUGE?", "VER?", "OSD T 80 120", "OSD T 30 50",
-                                     "OSD T 500 2000"])
+                                     "OSD T 500 2000", "OSD HOLD UP 500", "OSD HOLD DN 11610",
+                                     "OSD HOLD UP 20000"])
     def test_allowed(self, cmd):
         assert valid_command(cmd)
 
     @pytest.mark.parametrize("cmd", ["CAL", "CAL2", "RESET", "RESET2", "OSD PWR", "OSD TEST",
                                      "OSD UP 0", "OSD UP 65", "OSD UP", "osd up 1", "OSD UP 1\n",
+                                     "OSD HOLD UP", "OSD HOLD UP 499", "OSD HOLD UP 20001",
+                                     "OSD HOLD UP 05000", "OSD HOLD PWR 900",
                                      "OSD UP 01", "OSD T 29 120", "OSD T 80 49", "OSD T 501 50",
                                      "OSD T 80 2001", "HELP", "VAL", "ADC", "OSD UP 1;CAL", "",
                                      None, 5, b"OSD?"])

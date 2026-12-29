@@ -65,7 +65,7 @@ kasowanie błędów: co jeszcze sprawdzić, jest w §11.3.
 | Czujnik światła | podłączyć, zamontować pod szybą | są | §5 |
 | Przycisk w manetce: ekranik i główny ekran | znaleźć przewód, podłączyć | są | §6 |
 | Panel z pokrętłem | podłączyć kostkę, skalibrować | są | §7 |
-| Jasność przyciskami OSD | zmierzyć, przylutować do płytki ekranu, policzyć kroki | są | §8 |
+| Jasność przyciskami OSD | przylutować do płytki ekranu, wgrać nowy firmware (pomiary i kroki już są) | są | §8 |
 | Poziom paliwa ze wskaźnika | dzielniki, trzy przewody za wskaźnikami, kalibracja | są | §9 |
 | Temperatura na zewnątrz | Nano z czujnikiem, przewód do zderzaka | DS18B20 i Nano: do sprawdzenia | §9A |
 | Moduł GPS z kamerki | połączyć trzy żyły z Twoim CP2102 | są | §10 |
@@ -399,40 +399,87 @@ nakładka. **Części:** 2 × PC817 (gołe kostki), 2 × 1 kΩ. Dotyczy ekranu 1
 > Nie używaj gotowej płytki „PC817 4 channel”. Często ma odwrotne sterowanie
 > i trzymałaby przycisk wciśnięty na stałe.
 
-1. **Pomiar.** Ekran włączony, czarna sonda na masie płytki ekranu. Na przyciskach
-   **Left/Up** i **Right/Down** znajdź nóżkę 0 V („masa”) i nóżkę ok. 3,3 V
-   („gorąca”). Wciśnięcie ma ściągać gorącą do 0 V.
+**Zmierzone na Twoim ekranie (29.12.2026), BCM ma to już wpisane:**
+
+| Co | Wynik |
+|---|---|
+| nóżki **Left/Up** i **Right/Down** | górna para gorąca, dolna para to masa; dwie nóżki obok siebie to ten sam punkt |
+| **Right/Down** / **Left/Up** | rozjaśnia / ściemnia, więc `OSD_SWAP_KEYS` zostaje zakomentowane |
+| zakres | 100 kroków |
+| okienko jasności | otwiera je pierwsze wciśnięcie i puszczenie **Right/Down**, bez zmiany jasności; znika po ok. 10 s bez naciskania |
+| przytrzymanie | jasność leci sama, od 100 do 0 w 10,07 s |
+
+BCM sam otwiera okienko przed regulacją i nie liczy tego naciśnięcia.
+
+1. **Sprawdzenie przed lutowaniem.** „Górna” to górna tak, jak leżała płytka przy
+   pomiarze, a napisy na niej mogą być wtedy do góry nogami. Ekran włączony,
+   czarna sonda na masie płytki: gorąca ma ok. 3,3 V, masa 0 V. Potem wyłącz ekran.
 2. **Lutowanie**, jedna kostka na przycisk:
 
    | PC817 | Left/Up | Right/Down |
    |---|---|---|
    | 1 przez 1 kΩ | pad `14` | pad `15` |
    | 2 | `GND` Pro Micro | `GND` Pro Micro |
-   | 3 | „masa” przycisku | „masa” przycisku |
-   | 4 | „gorąca” przycisku | „gorąca” przycisku |
+   | 3 | dolna nóżka („masa”), lewa albo prawa | tak samo |
+   | 4 | górna nóżka („gorąca”), lewa albo prawa | tak samo |
 
    **Nie łącz** masy płytki ekranu z GND Pro Micro.
 3. Obie nóżki mają napięcie? Nóżka 4 na wyższe, 3 na niższe. Gdy nie działa,
    zamień 3 z 4.
-4. Serial Monitor: `OSD TEST` → ekran ciemnieje i po sekundzie wraca.
-5. `OSD UP 3` ma rozjaśniać. Ściemnia? Odkomentuj `#define OSD_SWAP_KEYS`
-   i wgraj ponownie.
-6. **Policz kroki:** `OSD DN 64` (minimum; ekran ma być ciemny, ale nie zgaszony),
-   potem `OSD UP 1` tyle razy, aż przestanie jaśnieć. Zapisz: ______ kroków.
+4. **Wgraj firmware** z aktualnego repo (§4), nawet jeśli v8.7 już tam jest.
+   `VER?` ma pokazać `OSD OSD_HOLD` na liście `FEAT:`. Starsza wersja też
+   zadziała, tylko zerowanie potrwa ok. 20 s zamiast 12 s.
+5. Serial Monitor, `OSD TEST`: otwiera się okienko jasności, po sekundzie jasność
+   spada o 1, po następnej wraca. To tylko 1 krok ze 100, więc patrz na liczbę
+   w okienku, nie na jasność ekranu.
+6. **Dalsze próby.** Tu okienko otwierasz sam: zacznij od `OSD UP 1`, następną
+   komendę wyślij w ciągu 8 s od końca poprzedniej (`OSD:IDLE 0`).
+
+   | Wpisz | Ma być |
+   |---|---|
+   | `OSD UP 1`, potem `OSD DN 10` | 10 kroków ciemniej |
+   | `OSD HOLD UP 11600` | po ok. 10 s jasność stoi na 100 |
+   | `OSD DN 64`, a po nim `OSD DN 40` | minimum; zapisz, czy podświetlenie gaśnie |
+   | `OSD UP 64` | w okienku 64. Mniej? Płytka gubi naciśnięcia, patrz tabela niżej |
+
+   Jedno polecenie bierze najwyżej 64 naciśnięcia, dlatego 100 kroków to dwa
+   polecenia. BCM dzieli je sam.
 7. W aucie, Ustawienia → **Jasność ekranu**:
-   1. „Kroki OSD” = Twoja liczba, odczekaj 3 s;
-   2. „Jaśniej” = **Prawy** (także po `OSD_SWAP_KEYS`);
+   1. „Kroki OSD” ma pokazywać **100**. Inna liczba? Popraw przyciskami ±10, ±5,
+      ±1 i odczekaj 3 s;
+   2. „Jaśniej” = **Prawy**;
    3. Ściemnianie = **Przyciski ekranu (OSD)**;
-   4. **Kalibruj (zeruj)**.
+   4. **Kalibruj (zeruj)**. Jasność jedzie do maksimum, a potem schodzi do celu.
+      W tym czasie ekran przyciemnia nakładka, więc nie oślepi w nocy.
+
+**Ile to trwa:**
+
+| Zmiana | Czas |
+|---|---|
+| zerowanie (po starcie i co godzinę na postoju) | ok. 12 s przytrzymania |
+| zwykła zmiana automatu, 10 punktów % | ok. 12 kroków, 2,5 s |
+| z maksimum do minimum | 99 kroków, ok. 20 s |
+
+Do poziomu pośredniego BCM zawsze dochodzi liczonymi naciśnięciami, bo tempa przy
+trzymaniu nie zna co do kroku. Przytrzymuje tylko wtedy, gdy może dojechać do oporu.
+
+**Szybciej (opcjonalnie).** Wpisz `OSD T 40 60` i powtórz próby z punktu 6. Jeśli
+po `OSD DN 64`, `OSD DN 40` i `OSD UP 64` okienko nadal pokazuje 64, płytka nadąża:
+ustaw `osd_press_ms: 40` i `osd_gap_ms: 60`, a wszystkie naciśnięcia
+przyspieszą dwa razy. Inna liczba oznacza, że zostają wartości domyślne.
 
 | Objaw | Przyczyna |
 |---|---|
 | jasność „pływa” po kilku zmianach | gubione naciśnięcia: `osd_press_ms: 150`, `osd_gap_ms: 200` |
 | „najpierw policz kroki OSD” | krok 7.1 |
+| jasność co jakiś czas o krok wyżej, niż powinna | okienko znika później niż po 10 s, zwiększ `osd_menu_s` |
+| pierwsze naciśnięcia giną | okienko znika wcześniej, zmniejsz `osd_menu_s` |
+| zmiana suwakiem rusza po 1–4 s | normalne: ok. 10 s po poprzedniej zmianie BCM czeka, aż okienko na pewno zniknie |
+| zerowanie nie dojeżdża do 100 | zwiększ `osd_hold_full_s` (domyślnie 10.1) |
 | minimum gasi ekran | nic nie zmieniaj, BCM i tak nie używa zera; zostaw `osd_home: up` |
 | pasek OSD miga za często | zwiększ `osd_min_interval_s` |
 
-Te cztery klucze są w `display.auto_brightness` (`config/local.yaml`, §3.2).
+Wszystkie klucze `osd_…` są w `display.auto_brightness` (`config/local.yaml`, §3.2).
 
 ---
 

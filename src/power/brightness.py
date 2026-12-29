@@ -199,6 +199,7 @@ TOPIC_SENSOR_NAME = "promicro.lux_sensor"
 TOPIC_OSD = "promicro.osd"
 TOPIC_PM_LINK = "promicro.connected"
 TOPIC_PM_BUSY = "promicro.busy"
+TOPIC_PM_FEATURES = "promicro.features"
 
 #: Range of display.auto_brightness.boost_pct (percentage points).
 BOOST_MIN, BOOST_MAX = -30, 50
@@ -242,7 +243,7 @@ REASONS = ("", "no_ddcutil", "no_i2c", "no_display", "no_vcp", "timeout",
 #: OSD driver state → the row's reason while the osd backend is chosen.
 _OSD_REASON = {"uncalibrated": "osd_uncalibrated", "offline": "osd_offline",
                "busy": "osd_busy", "error": "osd_error", "no_osd": "osd_no_osd"}
-#: ``osd_steps`` 0 = not counted yet; otherwise 2..62.
+#: ``osd_steps`` 0 = not counted yet; otherwise 2..120.
 OSD_STEPS_MAX = _osd.STEPS_MAX
 OSD_STEPS_MIN = _osd.STEPS_MIN
 OSD_KEYS = _osd.KEYS
@@ -467,7 +468,7 @@ def parse_priority(value: Any) -> Optional[tuple]:
 
 
 def parse_osd_steps(value: Any) -> Optional[int]:
-    """``osd_steps`` from config / Settings: 0 (not counted) or 2..62;
+    """``osd_steps`` from config / Settings: 0 (not counted) or 2..120;
     None when invalid (bool, float with a fraction, out of range)."""
     if isinstance(value, float) and value.is_integer():
         value = int(value)
@@ -515,6 +516,16 @@ def load_osd_settings(config: Any, min_pct: int) -> OsdSettings:
             return 0
         return v
 
+    hold = num("osd_hold_full_s", 0.0, 0.0, _osd.HOLD_FULL_S_RANGE[1])
+    if 0.0 < hold < _osd.HOLD_FULL_S_RANGE[0]:
+        log.warning("%s.osd_hold_full_s=%s is below %s s — not holding the keys",
+                    CFG, hold, _osd.HOLD_FULL_S_RANGE[0])
+        hold = 0.0
+    menu = num("osd_menu_s", 0.0, 0.0, _osd.MENU_S_RANGE[1])
+    if 0.0 < menu < _osd.MENU_S_RANGE[0]:
+        log.warning("%s.osd_menu_s=%s is below %s s — using %s", CFG, menu,
+                    _osd.MENU_S_RANGE[0], _osd.MENU_S_RANGE[0])
+        menu = _osd.MENU_S_RANGE[0]
     min_step = int(round(num("osd_min_step", 1, 1, OSD_STEPS_MAX - 1)))
     if steps and min_step >= steps:
         log.warning("%s.osd_min_step=%d is not below osd_steps=%d — using 1", CFG, min_step, steps)
@@ -526,6 +537,8 @@ def load_osd_settings(config: Any, min_pct: int) -> OsdSettings:
         home=choice("osd_home", _osd.HOME_MODES, "up"),
         press_ms=timing("osd_press_ms", _osd.PRESS_MS_RANGE),
         gap_ms=timing("osd_gap_ms", _osd.GAP_MS_RANGE),
+        hold_full_s=hold,
+        menu_s=menu,
         min_interval_s=num("osd_min_interval_s", 15.0, 2.0, 600.0),
         hysteresis_pp=int(round(num("osd_hysteresis_pp", 10, 1, 50))),
         rehome_s=num("osd_rehome_min", 60.0, 0.0, 1440.0) * 60.0,
@@ -656,6 +669,7 @@ class BrightnessController:
         last = _bus_last(event_bus, TOPIC_PM_LINK)
         if last is True:
             self._osd.on_link(True)
+        self._osd.on_features(_bus_last(event_bus, TOPIC_PM_FEATURES))
         if _bus_last(event_bus, TOPIC_PM_BUSY) is True:
             self._osd.on_busy(True)
         name = _bus_last(event_bus, TOPIC_SENSOR_NAME)
@@ -681,6 +695,7 @@ class BrightnessController:
                 (TOPIC_OSD, self._on_osd_status),
                 (TOPIC_PM_LINK, self._on_pm_link),
                 (TOPIC_PM_BUSY, self._on_pm_busy),
+                (TOPIC_PM_FEATURES, self._on_pm_features),
                 ("obd.speed", self._on_speed),
                 ("gps.speed", self._on_speed),
                 ("config.changed", self._on_config_changed),
@@ -1552,6 +1567,9 @@ class BrightnessController:
     def _on_pm_busy(self, topic: str, value: Any, timestamp: float) -> None:
         if isinstance(value, bool):
             self._osd_event(lambda: self._osd.on_busy(value))
+
+    def _on_pm_features(self, topic: str, value: Any, timestamp: float) -> None:
+        self._osd_event(lambda: self._osd.on_features(value))
 
     def _on_config_changed(self, topic: str, value: Any, timestamp: float) -> None:
         """``POST /api/config`` (validated there; checked again here). One

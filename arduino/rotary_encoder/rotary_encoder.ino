@@ -60,6 +60,7 @@
  *                         i co 2 s (FEATURE_REVERSE, reverse_logic.h)
  *   LIGHT:<0-1023>        LDR co 2 s (FEATURE_LIGHT)
  *   OSD:ACK UP|DN|TEST|PWR <n>   polecenie przyjęte
+ *   OSD:ACK HUP|HDN <ms>  przytrzymanie przyjęte (OSD HOLD)
  *   OSD:BUSY <zostało>    kolejka pracuje (odpowiedź na OSD? i ODMOWA
  *                         nowego OSD UP/DN/TEST/PWR/T w trakcie)
  *   OSD:IDLE 0            kolejka pusta (po ostatniej przerwie, OSD?, STOP)
@@ -109,9 +110,12 @@
  *   GAUGE?          wskaźniki: ADC i napięcie na przewodzie w aucie
  *   OSD UP [n]      n × „jaśniej” (1..64, bez n = 1)
  *   OSD DN [n]      n × „ciemniej” (1..64)
+ *   OSD HOLD UP|DN <ms>  trzymaj przycisk 500..20000 ms (płytka sama
+ *                   powtarza kroki) — szybki dojazd do końca zakresu
  *   OSD STOP        natychmiast puść przyciski, wyczyść kolejkę
  *   OSD?            stan kolejki (OSD:BUSY <n> / OSD:IDLE 0)
- *   OSD TEST        jedno „ciemniej”, 1 s pauzy, jedno „jaśniej”
+ *   OSD TEST        Right/Down (otwiera okienko jasności), 1 s, jedno
+ *                   „ciemniej”, 1 s, jedno „jaśniej”
  *   OSD T <p> <g>   czasy naciśnięcia / przerwy w ms (30..500 / 50..2000),
  *                   do resetu płytki (domyślnie 80 / 120)
  *   OSD PWR         jedno naciśnięcie Power (tylko FEATURE_OSD_POWER)
@@ -307,9 +311,11 @@
 #ifdef OSD_SWAP_KEYS
 #define OSD_PIN_BRIGHTER OSD_PIN_LEFT
 #define OSD_PIN_DARKER   OSD_PIN_RIGHT
+#define OSD_MENU_KEY     OSD_KEY_DN
 #else
 #define OSD_PIN_BRIGHTER OSD_PIN_RIGHT
 #define OSD_PIN_DARKER   OSD_PIN_LEFT
+#define OSD_MENU_KEY     OSD_KEY_UP   // Right/Down opens the brightness menu (OSD TEST)
 #endif
 
 // Gauge taps (100k/33k + Zener 5V1 + 100 nF each — gauge_logic.h: why not 47k)
@@ -1303,8 +1309,16 @@ static void osdCommand(const Command &c, uint32_t now) {
       osdReply(osdStart(osdQ, OSD_KEY_DN, c.a, now), F("DN"), c.a);
       osdKick();
       break;
+    case CMD_OSD_HOLD_UP:
+      osdReply(osdStartHold(osdQ, OSD_KEY_UP, c.a, now), F("HUP"), c.a);
+      osdKick();
+      break;
+    case CMD_OSD_HOLD_DN:
+      osdReply(osdStartHold(osdQ, OSD_KEY_DN, c.a, now), F("HDN"), c.a);
+      osdKick();
+      break;
     case CMD_OSD_TEST:
-      osdReply(osdStartTest(osdQ, now), F("TEST"), 2);
+      osdReply(osdStartTest(osdQ, OSD_MENU_KEY, now), F("TEST"), 3);
       osdKick();
       break;
     case CMD_OSD_PWR:
@@ -1464,7 +1478,8 @@ void luxService(uint32_t now) {
   // przy wykrywaniu) wydłużyłaby naciśnięcie i mogła włączyć auto-repeat
   // płytki. W przerwie między naciśnięciami wolno — dłuższa przerwa niczego
   // nie psuje, a LUX: nie zamiera na całą serię (64 kroki = 12,8 s).
-  if (osdQ.phase == OSD_PRESS) return;
+  // Przytrzymanie (OSD HOLD) trwa sekundy i jest „do oporu” — tu I2C wolno.
+  if (osdPressTimed(osdQ)) return;
 #endif
   if (luxChip == LUX_NONE) {
     if ((int32_t)(now - luxNextDetectAt) >= 0) luxDetect(now, false);
@@ -1741,6 +1756,7 @@ void printVersion() {
 #ifdef OSD_SWAP_KEYS
   Serial.print(F("(SWAP)"));
 #endif
+  Serial.print(F(" OSD_HOLD"));      // host: wolno wysłać OSD HOLD
 #endif
 #ifdef FEATURE_OSD_POWER
   Serial.print(F(" OSD_POWER"));
@@ -1779,7 +1795,8 @@ void printHelp() {
   Serial.println(F("  LUX?            czujnik swiatla (typ, zakres, lx)"));
   Serial.println(F("  GAUGE?          wskazniki paliwa / temperatury / zasilania"));
   Serial.println(F("  OSD UP [n]      n x jasniej (1..64);  OSD DN [n]  n x ciemniej"));
-  Serial.println(F("  OSD TEST        ciemniej, 1 s, jasniej;  OSD STOP;  OSD?"));
+  Serial.println(F("  OSD HOLD UP|DN <ms>  trzymaj przycisk (500..20000)"));
+  Serial.println(F("  OSD TEST        menu, ciemniej, jasniej;  OSD STOP;  OSD?"));
   Serial.println(F("  OSD T <p> <g>   czas nacisniecia / przerwy ms (30..500 / 50..2000)"));
   Serial.println(F("  OSD PWR         przycisk Power (tylko FEATURE_OSD_POWER)"));
 }

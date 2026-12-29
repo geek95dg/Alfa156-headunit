@@ -84,12 +84,13 @@ html = row({ sensor_name: "<img src=x>", osd: { state: "<b>", steps: "<script>",
 assert.ok(!html.includes("<img") && !html.includes("<script") && !html.includes("<b>") && !html.includes("<i>"), html);
 assert.ok(html.includes("Auto (czujnik światła)"), "unknown sensor name not shown");
 
-// osd_steps stepping: 0 or 2..62
+// osd_steps stepping: 0 or 2..120 (the owner's panel has 100)
 assert.strictEqual(Settings.osdStepsNext(0, 1), 2);
 assert.strictEqual(Settings.osdStepsNext(0, 5), 5);
 assert.strictEqual(Settings.osdStepsNext(2, -1), 0);
 assert.strictEqual(Settings.osdStepsNext(3, -5), 0);
-assert.strictEqual(Settings.osdStepsNext(60, 5), 62);
+assert.strictEqual(Settings.osdStepsNext(118, 5), 120);
+assert.strictEqual(Settings.osdStepsNext(90, 10), 100);
 assert.strictEqual(Settings.osdStepsNext("x", 1), 2);
 assert.strictEqual(Settings.osdStepsNext(20, -1), 19);
 

@@ -17,7 +17,7 @@
 // Polecenia (pełna lista z opisem: nagłówek rotary_encoder.ino i HELP):
 //   HELP  VER?  VAL  VAL2  ADC  ADC2  CAL  CAL2  RESET  RESET2  LUX?  GAUGE?
 //   OSD UP [n]  OSD DN [n]  OSD STOP  OSD?  OSD TEST  OSD T <press> <gap>
-//   OSD PWR
+//   OSD PWR  OSD HOLD UP|DN <ms>
 #pragma once
 #include <stdint.h>
 #include "osd_logic.h"
@@ -31,7 +31,7 @@ enum CmdType : uint8_t {
   CMD_HELP, CMD_VER, CMD_VAL, CMD_VAL2, CMD_ADC, CMD_ADC2,
   CMD_CAL, CMD_CAL2, CMD_RESET, CMD_RESET2, CMD_LUX, CMD_GAUGE,
   CMD_OSD_UP, CMD_OSD_DN, CMD_OSD_STOP, CMD_OSD_STATUS, CMD_OSD_TEST,
-  CMD_OSD_TIMING, CMD_OSD_PWR,
+  CMD_OSD_TIMING, CMD_OSD_PWR, CMD_OSD_HOLD_UP, CMD_OSD_HOLD_DN,
 };
 
 enum CmdError : uint8_t {
@@ -43,7 +43,8 @@ enum CmdError : uint8_t {
 struct Command {
   uint8_t  type;     // CmdType
   uint8_t  error;    // CmdError (gdy type == CMD_INVALID)
-  uint16_t a;        // OSD UP/DN: liczba naciśnięć; OSD T: press ms
+  uint16_t a;        // OSD UP/DN: liczba naciśnięć; OSD T: press ms;
+                     // OSD HOLD: czas przytrzymania ms
   uint16_t b;        // OSD T: gap ms
 };
 
@@ -138,16 +139,17 @@ inline bool cmdWordIs(const char *s, uint8_t n, const char *kw) {
   return kw[i] == '\0';
 }
 
-// Liczba: 1..4 cyfry, bez znaku i bez zer wiodących (poza samym „0”).
+// Liczba: 1..5 cyfr (do 65535), bez znaku i bez zer wiodących (poza samym „0”).
 inline bool cmdNumber(const char *s, uint8_t n, uint16_t &out) {
-  if (n < 1 || n > 4) return false;
+  if (n < 1 || n > 5) return false;
   if (n > 1 && s[0] == '0') return false;
-  uint16_t v = 0;
+  uint32_t v = 0;
   for (uint8_t i = 0; i < n; i++) {
     if (s[i] < '0' || s[i] > '9') return false;
-    v = (uint16_t)(v * 10 + (s[i] - '0'));
+    v = v * 10 + (uint32_t)(s[i] - '0');
   }
-  out = v;
+  if (v > 65535UL) return false;
+  out = (uint16_t)v;
   return true;
 }
 
@@ -214,6 +216,14 @@ inline bool cmdParse(const char *line, Command &c) {
   } else if (cmdWordIs(w[1], wl[1], "PWR")) {
     if (nw != 2) return false;
     c.type = CMD_OSD_PWR;
+  } else if (cmdWordIs(w[1], wl[1], "HOLD")) {
+    uint16_t ms = 0;                               // czas zawsze jawnie
+    if (nw != 4 || !cmdNumber(w[3], wl[3], ms)) return false;
+    if (ms < OSD_HOLD_MS_MIN || ms > OSD_HOLD_MS_MAX) return false;
+    if (cmdWordIs(w[2], wl[2], "UP")) c.type = CMD_OSD_HOLD_UP;
+    else if (cmdWordIs(w[2], wl[2], "DN")) c.type = CMD_OSD_HOLD_DN;
+    else return false;
+    c.a = ms;
   } else if (cmdWordIs(w[1], wl[1], "T")) {
     uint16_t pr = 0, gp = 0;
     if (nw != 4) return false;

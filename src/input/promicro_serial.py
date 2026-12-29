@@ -24,7 +24,7 @@ publishes NOTHING:
     LIGHT:<0-1023>           LDR (FEATURE_LIGHT) → ``arduino.light_level``
                              (the same topic as the Nano LDR — brightness.py
                              treats it as the "arduino" source)
-    OSD:ACK UP|DN|TEST|PWR <n>, OSD:ACK T <p> <g>, OSD:BUSY <n>,
+    OSD:ACK UP|DN|TEST|PWR <n>, OSD:ACK HUP|HDN <ms>, OSD:ACK T <p> <g>, OSD:BUSY <n>,
     OSD:IDLE 0, OSD:STOP <n>, OSD:ERR RANGE|OFF
                              → ``promicro.osd`` {state, key, n}
     CAL:START SWC|PANEL / CAL:END OK|ABORT
@@ -47,6 +47,7 @@ Commands to the board (:meth:`ProMicroSerialListener.send_command`) — a
 fixed whitelist, nothing else is ever written (:data:`_COMMAND_RE`):
 
     OSD UP <1-64>, OSD DN <1-64>, OSD STOP, OSD?, OSD T <30-500> <50-2000>,
+    OSD HOLD UP|DN <500-20000> (ms; only a board with OSD_HOLD in FEAT:),
     LUX?, GAUGE?, VER?
 
 Never ``CAL``/``CAL2``/``RESET``/``RESET2`` (EEPROM wear, the board blocks
@@ -142,10 +143,10 @@ RATIO_MAX = 1.05
 
 LUX_SENSORS = ("BH1750", "VEML7700")
 OSD_STATES = ("ack", "busy", "idle", "stop", "err")
-OSD_KEYS = ("UP", "DN", "TEST", "PWR", "T", "")
+OSD_KEYS = ("UP", "DN", "HUP", "HDN", "TEST", "PWR", "T", "")
 CMD_ERRORS = ("CMD", "ARG", "LONG", "CHAR", "RATE", "OFF")
 #: Feature names the firmware's printVersion() can print (FEAT: line).
-FEATURES = ("SWC", "PANEL", "STALK", "OSD", "OSD_POWER", "LUX", "GAUGES", "REVERSE", "LIGHT",
+FEATURES = ("SWC", "PANEL", "STALK", "OSD", "OSD_SWAP", "OSD_HOLD", "OSD_POWER", "LUX", "GAUGES", "REVERSE", "LIGHT",
             "ENCODER", "BUTTONS", "MUSIC")
 #: Key names of the knob panel (PANEL_NAMES in the firmware).
 PANEL_KEYS = ("VOL+", "VOL-", "PLAY", "NEXT", "PREV", "MUTE", "PICKUP", "HANGUP", "VOICE")
@@ -157,6 +158,7 @@ _ADC_RE = re.compile(r"(0|[1-9][0-9]{0,3})")
 _OSD_RE = re.compile(
     r"(?:ACK (UP|DN|TEST|PWR) (0|[1-9][0-9]?)"
     r"|ACK T ([1-9][0-9]{1,2}) ([1-9][0-9]{1,3})"
+    r"|ACK (HUP|HDN) ([1-9][0-9]{2,4})"
     r"|BUSY (0|[1-9][0-9]{0,2})"
     r"|IDLE (0)"
     r"|STOP (0|[1-9][0-9]{0,2})"
@@ -166,6 +168,7 @@ _CAL_RE = re.compile(r"(START (?:SWC|PANEL)|END (?:OK|ABORT))")
 #: Everything send_command() may write (upper case, exactly this form).
 _COMMAND_RE = re.compile(
     r"OSD (?:UP|DN) (?:[1-9]|[1-5][0-9]|6[0-4])"
+    r"|OSD HOLD (?:UP|DN) (?:[5-9][0-9]{2}|[1-9][0-9]{3}|1[0-9]{4}|20000)"
     r"|OSD STOP|OSD\?|LUX\?|GAUGE\?|VER\?"
     r"|OSD T (?:[3-9][0-9]|[1-4][0-9]{2}|500) (?:[5-9][0-9]|[1-9][0-9]{2}|1[0-9]{3}|2000)")
 
@@ -175,13 +178,14 @@ _COMMAND_RE = re.compile(
 
 def parse_features(payload: str) -> list[str]:
     """``FEAT:`` payload → the known feature names, in order, without
-    duplicates (``OSD(SWAP)`` counts as ``OSD``). Unknown words are
+    duplicates (``OSD(SWAP)`` → ``OSD`` and ``OSD_SWAP``). Unknown words are
     skipped; a payload with none of the known names raises ValueError."""
     out: list[str] = []
     for word in payload.split()[:32]:
-        name = word[:-len("(SWAP)")] if word.endswith("(SWAP)") else word
-        if name in FEATURES and name not in out:
-            out.append(name)
+        names = ("OSD", "OSD_SWAP") if word == "OSD(SWAP)" else (word,)
+        for name in names:
+            if name in FEATURES and name not in out:
+                out.append(name)
     if not out:
         raise ValueError("no known feature")
     return out
@@ -276,12 +280,17 @@ def parse_osd(payload: str) -> dict:
     if g[2] is not None:
         return {"state": "ack", "key": "T", "n": int(g[2])}
     if g[4] is not None:
-        return {"state": "busy", "key": "", "n": min(int(g[4]), 255)}
-    if g[5] is not None:
-        return {"state": "idle", "key": "", "n": 0}
+        n = int(g[5])
+        if n > 20000:
+            raise ValueError("OSD hold above 20000 ms")
+        return {"state": "ack", "key": g[4], "n": n}
     if g[6] is not None:
-        return {"state": "stop", "key": "", "n": min(int(g[6]), 255)}
-    return {"state": "err", "key": g[7], "n": 0}
+        return {"state": "busy", "key": "", "n": min(int(g[6]), 255)}
+    if g[7] is not None:
+        return {"state": "idle", "key": "", "n": 0}
+    if g[8] is not None:
+        return {"state": "stop", "key": "", "n": min(int(g[8]), 255)}
+    return {"state": "err", "key": g[9], "n": 0}
 
 
 def valid_command(line: Any) -> bool:

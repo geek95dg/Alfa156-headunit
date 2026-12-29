@@ -1760,12 +1760,12 @@ const Settings = {
         // OSD settings: steps counted by the owner (0 = not yet), which key
         // brightens, "Kalibruj (zeruj)". Shown only with the osd backend.
         const osd = (ab.osd && typeof ab.osd === "object") ? ab.osd : {};
-        const osdSteps = Number.isInteger(osd.steps) && osd.steps >= 0 && osd.steps <= 62 ? osd.steps : 0;
+        const osdSteps = Number.isInteger(osd.steps) && osd.steps >= 0 && osd.steps <= 120 ? osd.steps : 0;
         const osdHtml = ab.backend !== "osd" ? "" : `<span style="flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding-left:24px">`
             + `<span style="color:var(--text-dim);font-weight:700">${esc(t("bright_osd_steps", "Kroki OSD"))}:</span>`
-            + btn('data-bright-osd-steps="-5"', "−5", false) + btn('data-bright-osd-steps="-1"', "−1", false)
+            + btn('data-bright-osd-steps="-10"', "−10", false) + btn('data-bright-osd-steps="-5"', "−5", false) + btn('data-bright-osd-steps="-1"', "−1", false)
             + `<span data-bright-osd-steps-val style="min-width:32px;text-align:center;color:var(--text-primary);font-weight:700">${osdSteps}</span>`
-            + btn('data-bright-osd-steps="1"', "+1", false) + btn('data-bright-osd-steps="5"', "+5", false)
+            + btn('data-bright-osd-steps="1"', "+1", false) + btn('data-bright-osd-steps="5"', "+5", false) + btn('data-bright-osd-steps="10"', "+10", false)
             + `<span style="color:var(--text-dim);font-weight:700;margin-left:8px">${esc(t("bright_osd_brighter", "Jaśniej"))}:</span>`
             + btn('data-bright-osd-key="right"', t("bright_osd_right", "Prawy"), osd.brighter_key !== "left")
             + btn('data-bright-osd-key="left"', t("bright_osd_left", "Lewy"), osd.brighter_key === "left")
@@ -1833,14 +1833,14 @@ const Settings = {
         }
     },
 
-    /** Next ``osd_steps`` value: 0 (not counted) or 2..62 — 0 + 1 → 2,
-     *  2 − 1 → 0, clamped at 62. */
+    /** Next ``osd_steps`` value: 0 (not counted) or 2..120 — 0 + 1 → 2,
+     *  2 − 1 → 0, clamped at 120. */
     osdStepsNext(cur, delta) {
-        cur = Number.isInteger(cur) && cur >= 0 && cur <= 62 ? cur : 0;
+        cur = Number.isInteger(cur) && cur >= 0 && cur <= 120 ? cur : 0;
         let next = cur + delta;
         if (next <= 0 || (cur >= 2 && next < 2)) return 0;
         if (next < 2) next = 2;
-        return Math.min(62, next);
+        return Math.min(120, next);
     },
 
     /** "Kalibruj (zeruj)": POST /api/brightness/osd_home (kiosk only). */
@@ -2033,7 +2033,7 @@ const Settings = {
             if (mode === "auto" || mode === "manual") body = { brightness_mode: mode };
             else if (backend === "css" || backend === "ddc" || backend === "osd") body = { brightness_backend: backend };
             else if (osdKey === "right" || osdKey === "left") body = { brightness_osd_key: osdKey };
-            else if (osdStep === "1" || osdStep === "-1" || osdStep === "5" || osdStep === "-5") {
+            else if (["1", "-1", "5", "-5", "10", "-10"].includes(osdStep)) {
                 const ab = (typeof DataStore !== "undefined" && DataStore.getAll) ? (DataStore.getAll().auto_brightness || {}) : {};
                 const osd = (ab.osd && typeof ab.osd === "object") ? ab.osd : {};
                 body = { brightness_osd_steps: Settings.osdStepsNext(Number.isInteger(osd.steps) ? osd.steps : 0, Number(osdStep)) };
