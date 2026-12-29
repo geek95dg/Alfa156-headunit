@@ -23,12 +23,12 @@ SKETCH_DIR = REPO / "arduino" / "rotary_encoder"
 SKETCH = SKETCH_DIR / "rotary_encoder.ino"
 TEST_DIR = SKETCH_DIR / "test"
 HOST_TESTS = ("press_logic", "ladder_logic", "osd_logic", "cmd_parse", "lux_logic",
-              "gauge_logic", "telemetry_fmt")
+              "gauge_logic", "telemetry_fmt", "reverse_logic")
 #: Switches the sketch defines by default (this car) — the syntax test
 #: comments them all out and passes its own set with -D.
 SWITCH_RE = re.compile(r"^#define ((?:FEATURE_\w+)|STALK_F9|OSD_SWAP_KEYS)\b", re.M)
 DEFAULT_FEATURES = {"FEATURE_SWC", "FEATURE_PANEL", "FEATURE_STALK", "FEATURE_OSD",
-                    "FEATURE_LUX", "FEATURE_GAUGES"}
+                    "FEATURE_LUX", "FEATURE_GAUGES", "FEATURE_REVERSE"}
 
 
 def _code(text: str) -> str:
@@ -177,6 +177,7 @@ def test_default_switches_are_this_cars_set(ino):
     {"FEATURE_LUX"},
     {"FEATURE_GAUGES"},
     {"FEATURE_STALK"},
+    {"FEATURE_REVERSE"},
     # the legacy wiring (encoder, buttons, music panel, LDR) — without the
     # v8.7 groups it collides with
     {"FEATURE_SWC", "FEATURE_PANEL", "FEATURE_ENCODER", "FEATURE_BUTTONS",
@@ -192,6 +193,7 @@ def test_sketch_host_syntax(tmp_path, features):
     ({"FEATURE_MUSIC", "FEATURE_OSD"}, "FEATURE_MUSIC"),
     ({"FEATURE_MUSIC", "FEATURE_GAUGES"}, "FEATURE_MUSIC"),
     ({"FEATURE_BUTTONS", "FEATURE_GAUGES"}, "D9"),
+    ({"FEATURE_BUTTONS", "FEATURE_REVERSE"}, "D5"),
     ({"FEATURE_SWC", "FEATURE_OSD_POWER"}, "FEATURE_OSD_POWER wymaga"),
     ({"FEATURE_SWC", "FEATURE_FUEL"}, "A4"),
     (set(), "Wszystkie FEATURE_"),
@@ -208,7 +210,7 @@ class TestPins:
     def test_pin_map(self, ino):
         code = _code(ino)
         for line in ("#define SWC_PIN1  A0", "#define SWC_PIN2  A6",
-                     "#define STALK_BTN_PIN A2", "#define LDR_PIN       A1",
+                     "#define STALK_BTN_PIN A2", "#define LDR_PIN       A1", "#define REVERSE_PIN   5",
                      "#define OSD_PIN_LEFT  14", "#define OSD_PIN_RIGHT 15",
                      "#define OSD_PIN_POWER 16", "#define GAUGE_FUEL_PIN   A3",
                      "#define GAUGE_TEMP_PIN   A10", "#define GAUGE_SUPPLY_PIN A9"):

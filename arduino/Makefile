@@ -135,7 +135,7 @@ SEAT_FLAGS = $(if $(strip $(SEAT_VCC_MV)),--build-property \
 SEAT_TEST_BIN := $(VARIANTS_BUILD_DIR)/seat_controller-test/test_seat_logic
 ROTARY_PRESS_TEST_BIN := $(VARIANTS_BUILD_DIR)/rotary_encoder-test/test_press_logic
 # Testy hosta Pro Micro: rotary_encoder/test/test_<nazwa>.cpp
-ROTARY_HOST_TESTS := press_logic ladder_logic osd_logic cmd_parse lux_logic gauge_logic telemetry_fmt
+ROTARY_HOST_TESTS := press_logic ladder_logic osd_logic cmd_parse lux_logic gauge_logic telemetry_fmt reverse_logic
 
 .PHONY: all $(SKETCHES) $(addsuffix -upload,$(SKETCHES)) esp32_display-test \
         esp32_cluster-test esp32_cluster-preview test clean \

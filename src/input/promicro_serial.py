@@ -18,6 +18,9 @@ publishes NOTHING:
     GAUGE:F=<a>,T=<a>,V=<a>  raw ADC 0..1023 (fuel, coolant, gauge supply)
                              → ``promicro.gauge`` and, when the supply is
                              plausible, ``vehicle.gauge_ratio`` (F/V, T/V)
+    REV:0|1                  reverse gear (FEATURE_REVERSE, on change and
+                             every 2 s) → ``hal.reverse_gear`` (bool; False
+                             also when the link is lost while it was True)
     LIGHT:<0-1023>           LDR (FEATURE_LIGHT) → ``arduino.light_level``
                              (the same topic as the Nano LDR — brightness.py
                              treats it as the "arduino" source)
@@ -142,7 +145,7 @@ OSD_STATES = ("ack", "busy", "idle", "stop", "err")
 OSD_KEYS = ("UP", "DN", "TEST", "PWR", "T", "")
 CMD_ERRORS = ("CMD", "ARG", "LONG", "CHAR", "RATE", "OFF")
 #: Feature names the firmware's printVersion() can print (FEAT: line).
-FEATURES = ("SWC", "PANEL", "STALK", "OSD", "OSD_POWER", "LUX", "GAUGES", "LIGHT",
+FEATURES = ("SWC", "PANEL", "STALK", "OSD", "OSD_POWER", "LUX", "GAUGES", "REVERSE", "LIGHT",
             "ENCODER", "BUTTONS", "MUSIC")
 #: Key names of the knob panel (PANEL_NAMES in the firmware).
 PANEL_KEYS = ("VOL+", "VOL-", "PLAY", "NEXT", "PREV", "MUTE", "PICKUP", "HANGUP", "VOICE")
@@ -361,6 +364,7 @@ class ProMicroSerialListener:
         self._lux_sensor: Optional[str] = None
         self._features: Optional[list] = None
         self._panel_seen = False
+        self._reverse: Optional[bool] = None
         self._noise_log = _LogLimiter(clock, NOISE_LOG_S)
         self._lost_log = _LogLimiter(clock, LOST_LOG_S)
         self._connected_log = _LogLimiter(clock, LOST_LOG_S)
@@ -514,6 +518,11 @@ class ProMicroSerialListener:
                 # A board that vanished mid-calibration is not "busy" any
                 # more — after the reconnect it starts fresh.
                 self._set_busy(False)
+                # Nobody would report "out of reverse" any more: do not leave
+                # the camera on the screen for the rest of the drive.
+                if self._reverse:
+                    self._bus.publish("hal.reverse_gear", False)
+                self._reverse = None
             self._bus.publish("promicro.connected", connected)
 
     def _set_busy(self, busy: bool) -> None:
@@ -636,6 +645,15 @@ class ProMicroSerialListener:
                     log.info("Pro Micro light sensor: %s", sensor or "none")
                 self._lux_sensor = sensor
                 self._bus.publish("promicro.lux_sensor", sensor)
+            elif head == "REV":
+                if payload not in ("0", "1"):
+                    raise ValueError("not 0/1")
+                reverse = payload == "1"
+                if reverse != self._reverse:
+                    log.info("Pro Micro: reverse gear %s", "on" if reverse else "off")
+                self._reverse = reverse
+                # Repeats too: modules.power ignores it until it is ACTIVE.
+                self._bus.publish("hal.reverse_gear", reverse)
             elif head == "LIGHT":
                 if not _ADC_RE.fullmatch(payload) or int(payload) > ADC_MAX:
                     raise ValueError("not 0..1023")

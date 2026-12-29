@@ -268,62 +268,28 @@ class SmallDisplayServer:
 
         @app.route("/api/camera/stream")
         def camera_stream():
-            """MJPEG stream from a role-addressed USB camera.
+            """MJPEG stream of one camera role (src/camera/stream.py).
 
-            Query param ``cam`` selects which feed to stream
-            (front | rear | left | right). Defaults to rear for
-            back-compat with the old reverse-only behaviour.
-            Falls back to a static placeholder JPEG if opencv is
-            missing or the device is unreachable.
+            Query param ``cam``: front | rear (default) | left | right.
+            A static "no camera" JPEG when OpenCV or that camera is missing.
             """
+            jpeg_type = {"Content-Type": "image/jpeg"}
             try:
-                import cv2
+                import cv2  # noqa: F401 — the feed needs it
             except ImportError:
-                return _placeholder_jpeg("NO OPENCV"), 200, {
-                    "Content-Type": "image/jpeg"}
+                return _placeholder_jpeg("NO OPENCV"), 200, jpeg_type
+            from src.camera import stream as cam_stream
 
             role = (request.args.get("cam") or "rear").lower()
-            if role not in ("front", "rear", "left", "right"):
+            if role not in cam_stream.ROLES:
                 return "invalid cam role", 400
-
-            device_path = None
-            if server._config:
-                device_path = server._config.get(
-                    f"camera.{role}_device", None)
-
-            def _open():
-                if device_path:
-                    c = cv2.VideoCapture(device_path)
-                    if c.isOpened():
-                        return c
-                return cv2.VideoCapture(0)
-
-            def gen():
-                cap = _open()
-                if not cap.isOpened():
-                    # Return a single placeholder frame then stop
-                    yield (b'--frame\r\nContent-Type: image/jpeg\r\n\r\n' +
-                           _placeholder_jpeg(f"NO CAMERA: {role.upper()}") +
-                           b'\r\n')
-                    return
-                cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
-                cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
-                try:
-                    while server._running:
-                        ok, frame = cap.read()
-                        if not ok:
-                            break
-                        _, buf = cv2.imencode('.jpg', frame,
-                                              [cv2.IMWRITE_JPEG_QUALITY, 70])
-                        yield (b'--frame\r\nContent-Type: image/jpeg\r\n\r\n'
-                               + buf.tobytes() + b'\r\n')
-                finally:
-                    cap.release()
-
+            device = cam_stream.role_device(server._config, role)
+            if device is None:
+                return _placeholder_jpeg(f"NO CAMERA: {role.upper()}"), 200, jpeg_type
             return Response(
-                gen(),
-                mimetype='multipart/x-mixed-replace; boundary=frame',
-            )
+                cam_stream.mjpeg_parts(server._config, role, device,
+                                       lambda: server._running),
+                mimetype=cam_stream.BOUNDARY_MIME)
 
         @sock.route("/ws")
         def ws_handler(ws):

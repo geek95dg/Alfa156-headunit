@@ -819,8 +819,15 @@ camera:
   segment_minutes: 5
   max_storage_gb: 128
   recording_path: /media/dashcam
+  # Jedna kamerka cofania na przejściówce AHD→USB: w config/local.yaml
+  # front_device: "" i rear_device: /dev/v4l/by-id/…-video-index0
+  # (docs/URUCHAMIANIE_MODULOW_2026-12-27.md §10A).
   front_device: /dev/video0
   rear_device: /dev/video1
+  # Obraz na żywo (src/camera/stream.py), najbliższy tryb przejściówki
+  width: 1280
+  height: 720
+  rear_flip: ""            # "h" = lustro, "v" = góra-dół, "180" = oba
   left_device: /dev/video2
   right_device: /dev/video3
   controller: true
