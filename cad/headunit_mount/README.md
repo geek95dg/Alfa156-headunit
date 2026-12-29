@@ -540,7 +540,8 @@ po zamknięciu pokrywy 05 do wtyków ekranu nie ma dostępu.
    Przykręć 3× M3×8 **z góry** przez półkę 03 we wtopki 05 i 2× M3×10 od tyłu przez 05 w
    półkę 03 pod panelem.
 11. Ekran do pokrywy 05: 4× M2.5 przez fasolki 05 i tulejki 04 (11.85 mm) w słupki — **M2.5×20**
-   (pokrywa 4 + tulejka 11.85 → ~4 mm gwintu w słupku; sprawdź głębokość gwintu słupka).
+   z podkładką pod łbem
+   (podkładka 0.5 + pokrywa 4 + tulejka 11.85 → ~3.6 mm gwintu w słupku; sprawdź głębokość gwintu słupka).
 12. Sprawdź ustawienie gumowych nóżek odbojników (czoło gumy 15.0 mm za tyłem 05 — potem nie
    będzie do nich dostępu). Zespół 03+05 na szyny od góry w gniazda 01 (szyny schodzą przed
    daszkiem ramki, guma nóżek ociera o daszek na ostatnich mm), zjedź do oporu (kable luzem wchodzą w
@@ -563,6 +564,8 @@ po zamknięciu pokrywy 05 do wtyków ekranu nie ma dostępu.
 
 ## Lista zakupów (śruby i drobnica)
 
+Gdzie wchodzi każda pozycja, pokazują rysunki krok po kroku: [SRUBY.md](SRUBY.md).
+
 | Co | Ilość | Do czego (numery części) |
 |---|---|---|
 | Śruba M4×65 imbus (DIN 912) + nakrętka samokontrująca M4 (DIN 985) | 2 + 4 | łapacze: **01 → 02L/02P** (od czoła wkładki; DIN 985 w piaście — jej opór obraca ramię — i druga na końcu śruby, ~2 mm gwintu za nią) |
@@ -574,7 +577,7 @@ po zamknięciu pokrywy 05 do wtyków ekranu nie ma dostępu.
 | Wkręt do tworzyw 3.0×16 (PT/Delta, łeb walcowy/soczewkowy Ø ≤ 6) | 2 | **06 → 03 od spodu** (przez półkę 03 w stopki 06) |
 | Śruba M3×10 (łeb cylindryczny/grzybkowy) | 2 | **05 → 03** dół (od tyłu, we wtopki półki 03) |
 | Śruba M3×8 (łeb grzybkowy, czarna) | 3 | **03 → 05** góra (z góry przez półkę 03 we wtopki 05) |
-| Śruba M2.5×20 | 4 | **ekran → 05** przez tulejki **04** |
+| Śruba M2.5×20 + podkładka M2.5 (Ø6 × 0.5) | 4 + 4 | **ekran → 05** przez tulejki **04** (fasolka ma 3.6 mm szerokości, łeb ~4.7: bez podkładki prawie nie ma oparcia) |
 | Wtopki M4 × 8.1 | 5 | **05**: szyny (2), odbojniki (2); **01**: rozpórka (1) |
 | Wtopki M3 × 5.7 | 5 | **03**: półka ramy (2); **05**: górny pas pokrywy (3) |
 | Tulejka dystansowa M2.5, 11.85 mm (druk **04**) lub nylon 12 mm | 4 | słupki ekranu ↔ 05 |
