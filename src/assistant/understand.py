@@ -90,6 +90,92 @@ def place_after(words: list[str], preposition: str, towns: dict[str, str]) -> st
     return " ".join(rest)
 
 
+#: "do …" that is no place on a map.
+_NO_PLACE = ("dom", "prac", "cel", "koń", "setk", "peł", "bak", "rezerw", "serwis", "przegląd",
+             "wymian", "tankowan", "stacj", "tej", "tego", "miejsc", "zera", "auta", "samoch")
+_BURN = ("spal", "pali", "paliw", "kosztuj", "koszt", "litr", "ropy")
+_FAR = ("kilometr", "daleko", "odległ", "czasu", "jedzie", "zajmie", "dojazd", "dojad")
+#: A question about the odometer has no other words: "przebieg bitwy" has.
+_ODOMETER = frozenset(
+    "jaki jaką ile jest masz mam ma mamy aktualny aktualnie obecny obecnie teraz ten to twój nasz "
+    "mój auto auta aut samochód samochodu alfa alfo alfy licznik licznika liczniku przebieg "
+    "przebiegu całkowity łącznie razem powiedz podaj mi sprawdź pokaż proszę z ze w na sterownika "
+    "sterowniku silnika stan już kilometrów kilometry przejechane przejechanych przejechała "
+    "przejechałaś przejechało a i".split())
+_OWN = frozenset("masz mam mamy twój twoja twoje twoją mój moja moje moim nasz nasza nasze naszym "
+                 "tym ten tego to jesteś".split())
+_CAR = ("aut", "samoch", "silnik", "alf", "bak", "olej", "oleju", "litr", "kilometr", "spal",
+        "paliw", "przebieg", "koni", "turbo", "tank", "akumulator", "serwis")
+
+
+#: Somebody else's car, a price at the pump, burning calories: for the web.
+_NOT_OURS = ("toyot", "bmw", "audi", "volkswag", "golf", "passat", "skod", "octavi", "opel", "opla",
+             "astr", "ford", "focus", "fiat", "renault", "peugeot", "citro", "merced", "hond", "mazd",
+             "nissan", "hyunda", "kia", "volvo", "seat", "ferrari", "porsch", "tesl", "daci",
+             "kalori", "tłuszcz", "kosztuj", "cena", "ceny")
+
+
+def drive_question(words: list[str], has: Any) -> Optional[tuple[str, dict]]:
+    """"ile spalę do Chorzowa", "jak daleko z Katowic do Krakowa"."""
+    burn = has(*_BURN)
+    if "do" not in words or not (burn or has(*_FAR)) or has("bilet", "pociąg", "autobus", "samolot"):
+        return None
+    both = has("powrot", "powrót") or "strony" in words
+    rest = words[words.index("do") + 1:]
+    place = next((TO_TOWN[" ".join(rest[:n])] for n in (3, 2, 1) if " ".join(rest[:n]) in TO_TOWN), "")
+    origin = ""
+    for i, word in enumerate(words[:-1]):
+        if word in ("z", "ze") and not words[i + 1].startswith(("powr", "tego", "tej", "tąd")):
+            origin = next((TO_TOWN[" ".join(words[i + 1:i + 1 + n])] for n in (3, 2, 1)
+                           if " ".join(words[i + 1:i + 1 + n]) in TO_TOWN), "")
+            if not origin:
+                return None             # "z Ziemi do Księżyca": not our road
+    if not place:                       # a village: only a short, plain ending
+        end = next((i for i, w in enumerate(rest) if w in ("i", "w", "z", *_TAIL)), len(rest))
+        place = " ".join(rest[:end])
+        if not 1 <= end <= 2 or place.startswith(_NO_PLACE):
+            return None
+    topic = "distance" if not burn else \
+        "last" if has("spalił", "ostatni", "poprzedni") else "fuel"
+    args: dict = {"destination": place, "topic": topic}
+    if origin:
+        args["origin"] = origin
+    if both:
+        args["both_ways"] = True
+    return "drive_info", args
+
+
+def about_car(text: Any) -> bool:
+    """A question about THIS car ("jaki masz silnik"): answered from its own
+    data, because a web search would find somebody else's."""
+    words = text.lower().split() if isinstance(text, str) else []
+    return any(w in _OWN for w in words) and any(w.startswith(_CAR) for w in words) \
+        and not any(w.startswith(_NOT_OURS) for w in words)
+
+
+_OPEN = ("włącz", "łącz", "uruchom", "pokaż", "otwórz", "odpal", "przejdź", "przełącz", "wróć",
+         "wyświetl", "daj")
+_SCREENS = {"home": ("główn", "pulpit"), "android_auto": ("android", "auto", "nawigac", "map"),
+            "trip": ("tras", "podróż", "planowani", "planer", "spalani"),
+            "weather": ("pogod", "prognoz"), "service": ("serwis", "dane", "danymi", "diagnosty", "aut"),
+            "recordings": ("nagra", "rejestrator", "wideorejestrator"),
+            "performance": ("osiąg", "przyspiesze"), "phone": ("telefon",), "settings": ("ustawie",)}
+_SCREEN_FILLERS = frozenset("ekran ekranu ekranie na do z mi widok stronę moduł teraz proszę".split())
+
+
+def screen_order(words: list[str]) -> str:
+    """"włącz planowanie tras", "przejdź do ekranu z danymi auta" → the
+    screen, '' = something else. EVERY word must belong to it: "pokaż pogodę
+    na jutro" is a question and "włącz nawigację do Gdańska" a route."""
+    rest = [w for w in words if w not in _SCREEN_FILLERS]
+    if rest and rest[0].startswith(_OPEN):
+        rest = rest[1:]
+    elif not any(w.startswith("ekran") for w in words):
+        return ""
+    return next((name for name, stems in _SCREENS.items()
+                 if rest and all(w.startswith(stems) for w in rest)), "")
+
+
 def understand(text: Any) -> Optional[tuple[str, dict]]:
     """What was heard → ``(tool, args)`` for actions.py, or None."""
     words = text.lower().split() if isinstance(text, str) else []
@@ -101,6 +187,10 @@ def understand(text: Any) -> Optional[tuple[str, dict]]:
         return None
     question = has("czy", "jak", "ile", "kiedy", "któr", "co", "dlaczego", "czemu", "gdzie")
 
+    screen = screen_order(words)
+    if screen:
+        return "show_screen", {"screen": screen}
+
     # ── the route ──
     if has("tras", "nawigac") and has("anuluj", "usuń", "zakończ", "skasuj", "przerwij"):
         return "cancel_route", {}
@@ -108,6 +198,10 @@ def understand(text: Any) -> Optional[tuple[str, dict]]:
             (has("kiedy", "któr") and has("dojedziem", "dotrzem", "miejscu")) or \
             (has("daleko") and has("jeszcze")):
         return "route_status", {}
+    drive = drive_question(words, has) \
+        if question or has("spalani", "odległ", "koszt", "policz", "oblicz") else None
+    if drive:
+        return drive
 
     # ── weather, also "czy jest zimno na dworze" ──
     outside = has("dwor", "zewnątrz", "polu") or "jutro" in words
@@ -126,11 +220,25 @@ def understand(text: Any) -> Optional[tuple[str, dict]]:
         return "weather", args
 
     # ── the car ──
+    if question and has(*_NOT_OURS):
+        return None
+    if (has("przebieg", "liczni") or (has("ile") and has("kilometr") and has("masz", "przejecha")
+                                      and not has("przejechali", "przejechałem", "przejechałam"))) \
+            and all(w in _ODOMETER for w in words):
+        return "car_info", {"topic": "odometer"}
+    # The recognizer writes "tam kowałem" and "tu ładowanie".
+    if has("tankowa", "kował") and (question or has("spalani")):
+        return "car_info", {"topic": "refuel"}
+    if has("ile", "jak") and (has("przejechali", "przejechałem", "przejechałam", "spalił")
+                              or (has("spal", "trwa", "kilometr") and has("jazd", "jeździ"))):
+        return "car_info", {"topic": "trip"}
+    if (has("doładowan") or "tu ładowanie" in " ".join(words)) and not has("telefon", "kont", "kart"):
+        return "car_info", {"topic": "boost"}
     if has("siln") and has("temperatur", "rozgrzan", "ciepł", "nagrzan", "zimny", "stopni"):
         return "car_info", {"topic": "engine_temp"}
     if has("paliw", "zasięg", "benzyn", "ropy", "bak") and has("ile", "jak", "czy", "starcz", "zasięg"):
         return "car_info", {"topic": "range"}
-    if has("spalani", "spala") or (has("pali") and has("ile")):
+    if has("spalani", "spala") or (has("pali", "spal") and has("ile")):
         return "car_info", {"topic": "consumption"}
     if has("napięci"):
         return "car_info", {"topic": "voltage"}
@@ -147,7 +255,24 @@ def understand(text: Any) -> Optional[tuple[str, dict]]:
         return ("plan_route", {"destination": place}) \
             if place and not place.startswith(("dom", "prac")) else None
 
-    # ── music: before the seats, "głośniej, jest za cicho" ──
+    # ── seats ──
+    seat = "passenger" if has("pasaż", "żon", "mąż", "mężo", "dziewczyn", "córc", "synow") or "mama" in words \
+        else "both" if has("nam", "fotele", "foteli", "fotelach", "oba", "obu", "obydwa", "wszystki") \
+        else "driver"
+    level = next((_LEVELS[w] for w in words if w in _LEVELS), None)
+    heat = has("grzani", "grzej", "podgrz", "ogrzew", "nagrzej", "brzani", "wrzeni")
+    vent = has("chłodzen", "wentyl", "przewiew", "schłódź") or (has("klimatyz") and has("fotel"))
+    zone = "vent_back" if has("oparci", "plec") else "vent_cushion" if has("siedzisk") else "vent"
+    if (has("fotel") and (question or "stan" in words)) \
+            or (question and (heat or vent) and has("włączon", "ustawion")):
+        return "car_info", {"topic": "seats"}
+    step = 1 if has("zwiększ", "mocniej", "silniej", "podkręć", "podkręci", "podnieś", "więcej") else \
+        -1 if has("zmniejsz", "słabiej", "obniż", "przykręć", "mniej") else 0
+    # Before the music: "podkręć grzanie".
+    if step and (heat or vent) and level is None and not question and "nie" not in words:
+        return "seats", {"seat": seat, "function": "heat" if heat else zone, "step": step}
+
+    # ── music: before "zimno mi", "głośniej, jest za cicho" ──
     if has("głośniej", "podkręć", "podkręci", "podgłoś", "zgłoś") or ("nie" in words and has("słysz")) \
             or ("za" in words and has("cicho")):
         return "music", {"action": "louder"}
@@ -164,15 +289,8 @@ def understand(text: Any) -> Optional[tuple[str, dict]]:
         if has("puść", "włącz", "graj", "zagraj", "wznów"):
             return "music", {"action": "play"}
 
-    # ── seats ──
     if question or "nie" in words:
         return None
-    seat = "passenger" if has("pasaż", "żon", "mąż", "mężo", "dziewczyn", "córc", "synow") or "mama" in words \
-        else "both" if has("nam", "fotele", "foteli", "oba", "obu", "obydwa", "wszystki") else "driver"
-    level = next((_LEVELS[w] for w in words if w in _LEVELS), None)
-    heat = has("grzani", "podgrz", "ogrzew", "nagrzej", "brzani")
-    vent = has("chłodzen", "wentyl", "przewiew", "schłódź")
-    zone = "vent_back" if has("oparci", "plec") else "vent_cushion" if has("siedzisk") else "vent"
     if has("wyłącz", "zgaś", "skończ") and (heat or vent or has("fotel")):
         return "seats", {"seat": seat, "level": 0,
                          "function": "heat" if heat else zone if vent else "all"}

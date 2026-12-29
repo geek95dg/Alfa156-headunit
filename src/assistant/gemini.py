@@ -74,7 +74,8 @@ TOOLS = [
            "function": _enum(_actions.SEAT_FUNCTIONS, "heat grzanie; vent chłodzenie całego "
                              "fotela, vent_back oparcia, vent_cushion siedziska; all z level 0 "
                              "wyłącza wszystko"),
-           "level": {"type": "INTEGER", "description": "0 wyłączone, 1 do 3; pomiń, gdy nie podano"}},
+           "level": {"type": "INTEGER", "description": "0 wyłączone, 1 do 3; pomiń, gdy nie podano"},
+           "step": {"type": "INTEGER", "description": "1 mocniej, -1 słabiej niż teraz; bez level"}},
           ("seat", "function")),
     _tool("music", "Steruj muzyką i głośnością.", {"action": _enum(_actions.MUSIC_ACTIONS)},
           ("action",)),
@@ -93,7 +94,16 @@ TOOLS = [
     _tool("car_info", "Odczyt z auta.",
           {"topic": _enum(_actions.CAR_TOPICS, "engine_temp temperatura silnika, consumption "
                           "spalanie, range zasięg i paliwo, voltage napięcie, faults błędy "
-                          "silnika, service terminy serwisu, time godzina")}, ("topic",)),
+                          "silnika, service terminy serwisu, time godzina, odometer przebieg, "
+                          "refuel ostatnie tankowanie i spalanie od niego, trip bieżąca jazda, "
+                          "boost doładowanie, seats co włączone w fotelach")}, ("topic",)),
+    _tool("drive_info", "Ile kilometrów, czasu lub paliwa do miejscowości. Nie ustawia trasy.",
+          {"destination": {"type": "STRING", "description": "miejscowość lub adres"},
+           "origin": {"type": "STRING", "description": "skąd; pomiń dla miejsca, gdzie jest auto"},
+           "both_ways": {"type": "BOOLEAN", "description": "tam i z powrotem"},
+           "topic": _enum(_actions.DRIVE_TOPICS, "fuel ile spali i ile to kosztuje, distance ile "
+                          "kilometrów i czasu, last ile spaliło ostatnim razem")},
+          ("destination", "topic")),
 ]
 
 

@@ -56,7 +56,9 @@ _MUSIC = {
 }
 _SCREENS = {
     "home": ("ekran główny",), "android_auto": ("nawigację", "mapę"), "weather": ("pogodę",),
-    "trip": ("trasę", "spalanie"), "phone": ("telefon",), "service": ("serwis",),
+    "trip": ("trasę", "spalanie", "planowanie trasy", "planowanie tras"), "phone": ("telefon",),
+    "service": ("serwis", "dane auta"), "recordings": ("nagrania",), "performance": ("osiągi",),
+    "settings": ("ustawienia",),
 }
 _WEATHER = {
     ("weather", "now"): ("pogoda", "jaka pogoda", "jaka jest pogoda",
@@ -78,6 +80,7 @@ _CAR = {
                 "napięcie akumulatora"),
     "faults": ("czy są błędy", "czy są błędy silnika", "czy silnik ma błędy"),
     "service": ("kiedy serwis", "kiedy jest serwis", "kiedy przegląd", "kiedy wymiana oleju"),
+    "odometer": ("jaki jest przebieg", "jaki masz przebieg", "jaki mam przebieg", "jaki przebieg"),
     "time": ("która godzina", "która jest godzina"),
 }
 _ROUTE = {
@@ -108,6 +111,12 @@ def _seat_phrases() -> Iterable[tuple[str, Command]]:
             yield _join(verb, noun, target), ("seats", {"seat": seat, "function": "heat", "level": 0})
         for verb, noun in product(_OFF, vent):
             yield _join(verb, noun, target), ("seats", {"seat": seat, "function": "vent", "level": 0})
+    for (target, seat), (verb, step) in product(
+            _SEATS.items(), (("zwiększ", 1), ("podkręcić", 1), ("zmniejsz", -1))):
+        for noun, function in product((*heat, *vent), ("heat", "vent")):
+            if (noun in heat) == (function == "heat"):
+                yield _join(verb, noun, target), \
+                    ("seats", {"seat": seat, "function": function, "step": step})
     for (word, zone), noun, (suffix, level) in product(_ZONES.items(), vent, _LEVELS.items()):
         for verb in _ON:
             yield _join(verb, noun, word, suffix), \
@@ -123,7 +132,8 @@ def build_commands() -> dict[str, Command]:
     for action, phrases in _MUSIC.items():
         out.update((p, ("music", {"action": action})) for p in phrases)
     for name, words in _SCREENS.items():
-        out.update((f"pokaż {w}", ("show_screen", {"screen": name})) for w in words)
+        out.update((f"{verb} {w}", ("show_screen", {"screen": name}))
+                   for verb in ("pokaż", "włącz", "otwórz") for w in words)
     out["ekran główny"] = ("show_screen", {"screen": "home"})
     for (topic, day), phrases in _WEATHER.items():
         out.update((p, ("weather", {"day": day, "topic": topic})) for p in phrases)

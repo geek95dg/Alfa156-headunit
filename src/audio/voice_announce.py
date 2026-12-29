@@ -365,6 +365,9 @@ class AnnounceQueue:
                 now, PRIORITY_RANK[item.req["priority"]],
                 self._text_hash(item.req["text"]))
 
+    def drop(self, category: Any) -> None:
+        self._items = [it for it in self._items if it.req["category"] != category]
+
     def clear(self) -> None:
         self.dropped += len(self._items)
         self._items = []
@@ -530,11 +533,13 @@ class VoiceAnnouncer:
         self._call_bus = False
         self._parking = False
         self._speaking = False
+        self._current: Optional[Item] = None    # taken from the queue, not finished
         self._last_result = ""
         self._last_spoken_ts: Optional[float] = None
         self._no_engine_told = False
         self._subs = (
             (announce_api.TOPIC, self._on_request),
+            (announce_api.CANCEL_TOPIC, self._on_cancel),
             ("bt.call_state", self._on_call_state),
             ("audio.phone_call", self._on_phone_call),
             ("parking.active", self._on_parking),
@@ -545,6 +550,16 @@ class VoiceAnnouncer:
     # -- bus ---------------------------------------------------------------
     def _on_request(self, topic: str, value: Any, timestamp: float) -> None:
         self.offer(value)
+
+    def _on_cancel(self, topic: str, value: Any, timestamp: float) -> None:
+        """Drop one category, spoken or waiting. All under the lock: step()
+        takes the next item under it, so the player stopped here can only be
+        playing the cancelled one."""
+        with self._lock:
+            self.queue.drop(value)
+            if self._current is not None and self._current.req["category"] == value:
+                self._current = None
+                self.player.stop()
 
     def offer(self, value: Any) -> str:
         """Validate and queue one request; returns why it was (not) queued."""
@@ -739,6 +754,8 @@ class VoiceAnnouncer:
         """Speak at most one item; True if something was attempted."""
         with self._lock:
             item = self.queue.next(self._blocked())
+            if item is not None:
+                self._current = item
         if item is None:
             return False
         engine = self.synth.engine()
@@ -771,6 +788,8 @@ class VoiceAnnouncer:
             # begin() BEFORE the re-check (see _call_changed): a call that
             # starts from here on interrupts play(); one that started while
             # synthesising (or in chime()/_target()) is caught below.
+            if self._current is not item:       # cancelled while synthesising
+                return True
             self.player.begin()
             self._speaking = True
             if self._blocked():
@@ -793,9 +812,12 @@ class VoiceAnnouncer:
             if result == "ok":
                 self.queue.mark_spoken(item)
                 self._last_spoken_ts = self._wall()
-            elif result == "interrupted" and self._call_active() and self.settings.enabled:
+            elif result == "interrupted" and self._current is item \
+                    and self._call_active() and self.settings.enabled:
                 # Cut off by a call: try again after it (within call_defer_s).
                 self.queue.requeue(item)
+            if self._current is item:
+                self._current = None
         self._last_result = {"ok": "spoken", "no_player": "no_player",
                              "interrupted": "interrupted"}.get(result, "play_failed")
         if result not in ("ok", "interrupted"):

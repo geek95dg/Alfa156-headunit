@@ -567,6 +567,29 @@ class TripHistory:
             self._cache = (now, id(tracker), places, journeys, basis)
         return places, journeys, basis
 
+    def last_to(self, point: tuple[float, float], radius_km: float) -> Optional[dict]:
+        """The newest finished journey that ended within ``radius_km`` of
+        ``point`` and began outside it → ``{start_ts, distance_km, litres}``
+        (``litres`` None = unknown), or None."""
+        tracker = self._tracker_fn()
+        if tracker is None:
+            return None
+        _places, journeys, basis = self._index(tracker)
+        for j in reversed(journeys):
+            if not j["open"] and j["start"] and j["end"] and j["distance_km"] >= 1.0 \
+                    and haversine_km(j["end"], point) <= radius_km \
+                    < haversine_km(j["start"], point):
+                return {"start_ts": j["start_ts"], "distance_km": j["distance_km"],
+                        "litres": _fuel(j, basis)[0]}
+        return None
+
+    def last_position(self) -> Optional[tuple[float, float]]:
+        """Where the newest journey ended: the car's place without a GPS fix."""
+        tracker = self._tracker_fn()
+        if tracker is None:
+            return None
+        return next((j["end"] for j in reversed(self._index(tracker)[1]) if j["end"]), None)
+
     def day(self, day: date) -> Optional[dict]:
         """The day view, or None when the logger does not run."""
         tracker = self._tracker_fn()
