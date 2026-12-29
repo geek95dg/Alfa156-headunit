@@ -241,8 +241,8 @@ Wgrywasz ją z laptopa.
    `PANEL` i `GAUGES` bez przewodów czytałyby śmieci. Pozostałe mogą czekać włączone.
 6. Płytka: **Arduino Micro**. Port: ten, który pojawia się po wpięciu kabla
    (kabel z danymi, nie sam ładujący).
-7. **Verify**. Przy wszystkich funkcjach ma wyjść około 23 788 bajtów programu
-   (82 %) i 1150 bajtów zmiennych (44 %); tyle daje kompilacja na GitHubie.
+7. **Verify**. Przy wszystkich funkcjach ma wyjść około 24 290 bajtów programu
+   (84 %) i 1175 bajtów zmiennych (45 %); tyle daje kompilacja na GitHubie.
    Mniej funkcji = mniejsze liczby.
 8. **Upload**.
 

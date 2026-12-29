@@ -346,8 +346,8 @@ ma zera — firmware to zgłosi i panel zadziała dopiero po kalibracji `CAL2`
    (program musi się zmieścić w 28 672 B, zmienne globalne powinny zostać
    poniżej ~75 % z 2560 B). Ostrzeżenie „Low memory available” albo błąd
    „Sketch too big” — przepisz mi obie liczby, zanim cokolwiek wyłączysz.
-   Kompilacja na GitHubie (2026-12-26, wszystkie funkcje): program 23 788 B
-   (82 %), zmienne 1150 B (44 %). Zbliżone liczby = wszystko OK.
+   Kompilacja na GitHubie (2026-12-29, wszystkie funkcje): program 24 290 B
+   (84 %), zmienne 1175 B (45 %). Zbliżone liczby = wszystko OK.
 5. **→ Upload**. IDE resetuje płytkę i wgrywa w ~5 s.
 
 **Port znika albo „No device found on COMx” / „butterfly_recv(): programmer
