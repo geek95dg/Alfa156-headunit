@@ -32,7 +32,10 @@ AT=99,100; G=out/gcode_petg
 # wkładka 01A–01E: 4 obrysy/20 %, licem w dół, po przekątnej lustra (191 mm + brim się inaczej nie mieści);
 # bez krążków, bo zakryłyby rowki na styku części
 ROT=45
-for n in 01A_wkladka_czolo 01B_wkladka_kolnierz 01C_wkladka_tuleja_przod 01D_wkladka_lapacze 01E_wkladka_tyl; do
+# 01A ma przy górnej krawędzi czoła przerwy 12 mm nad stołem: podpory tylko tam (slicer/podpory_01a.py)
+"$PY" $S/podpory_01a.py $E/01A_wkladka_czolo.stl "$TMP/01A_wkladka_czolo.3mf" "$ROT"
+ROT=0; sl $G/01A_wkladka_czolo.gcode "$TMP/01A_wkladka_czolo.3mf" petg4 brim8 gcpetg szklo sup01a; ROT=45
+for n in 01B_wkladka_kolnierz 01C_wkladka_tuleja_przod 01D_wkladka_lapacze 01E_wkladka_tyl; do
   sl $G/$n.gcode $E/$n.stl petg4 brim8 gcpetg szklo; done
 ROT=0
 for n in 02L_lapacz_lewy 02P_lapacz_prawy; do sl $G/$n.gcode $E/$n.stl petg full brim3 gcpetg szklo; done

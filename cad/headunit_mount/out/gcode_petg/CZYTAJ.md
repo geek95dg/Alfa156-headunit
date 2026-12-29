@@ -4,6 +4,10 @@ Gotowe G-code na Creality Ender-3 z **lustrem 200 × 200 × 4 mm** w lewym przed
 Komplet z wkładką 01A–01E (uszy kołnierza wg pomiaru kieszeni 1DIN z 2026-12-20).
 Razem ok. 61 h i 775 g PETG.
 
+**Zmiana 2026-12-28 (01A):** poprzedni plik nie miał podpór pod przerwami w czole, a słupek na środku
+stał sam na małym brimie i się odrywał. Nowy plik ma tam podpory, które po druku trzeba wyłamać.
+Starej wersji 01A już nie drukuj.
+
 **Zmiana 2026-12-22 (gniazdo na wybrzuszenie panelu przy pokrętle):** nowe pliki mają 01A, 03A, 03B, 03C,
 05A, 05B i 05C, starych wersji już nie drukuj. Wydrukowana wcześniej 03A nie pasuje do nowej ramy,
 dlatego jest znów nieodhaczona. Wydrukowane 01E, 02L, 02P i 06 zostają dobre.
@@ -35,7 +39,7 @@ Jak odhaczać: na GitHubie otwórz ten plik, kliknij ołówek (Edit), zmień `[ 
 
 ## Wkładka 1DIN (01)
 
-- [ ] **01A_wkladka_czolo** · 5 h 45 min · 64 g · 4 obrysy / 20 %, brim 8 mm<br>
+- [ ] **01A_wkladka_czolo** · 6 h 5 min · 66 g · 4 obrysy / 20 %, brim 8 mm, podpory przy krawędzi z przerwami<br>
   <img src="01A_wkladka_czolo.png" width="600" alt="01A_wkladka_czolo">
 
 - [x] **01B_wkladka_kolnierz** · 6 h 30 min · 71 g · 4 obrysy / 20 %, brim 8 mm<br>
