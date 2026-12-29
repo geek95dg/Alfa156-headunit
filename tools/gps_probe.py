@@ -8,7 +8,7 @@ się go do ``hardware.gps`` w ``config/local.yaml``.
 Co robi:
 
 1. Próbuje kolejnych prędkości, aż trafi na zdania NMEA z poprawną sumą
-   kontrolną (:data:`BAUDS`).
+   kontrolną (``BAUDS`` w src/location/gps.py).
 2. Przez ``--seconds`` czyta dalej tym samym parserem, którego używa BCM
    (src/location/gps.py) — „fix” tutaj znaczy „fix” także w headunicie.
 3. Zgaduje układ z tekstów, które odbiornik wypisuje PO WŁĄCZENIU ZASILANIA
@@ -43,15 +43,9 @@ from typing import Any, Callable, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from src.location.gps import NMEAParser, _valid_serial_port  # noqa: E402
+from src.location.gps import (  # noqa: E402
+    BAUD_MIN_VALID, BAUD_WINDOW_S, BAUDS, NMEAParser, _valid_serial_port, valid_sentence)
 
-#: Najczęstsze prędkości odbiorników, od najbardziej prawdopodobnej.
-BAUDS = (9600, 38400, 115200, 57600, 19200, 4800)
-#: Odbiornik nadaje co sekundę; 2,5 s daje co najmniej dwie serie.
-BAUD_WINDOW_S = 2.5
-#: Tyle poprawnych sum kontrolnych rozstrzyga o prędkości (jedna mogłaby
-#: być przypadkiem: suma ma tylko 8 bitów).
-MIN_VALID = 2
 #: Bufor na niedokończoną linię; więcej bez znaku nowej linii to szum.
 MAX_PENDING = 4096
 
@@ -81,27 +75,6 @@ VERSION_QUERIES = (
     nmea_sentence("PCAS06,0"),
     bytes.fromhex("B5620A0400000E34"),
 )
-
-
-def valid_sentence(raw: bytes) -> Optional[str]:
-    """Zdanie ``$…*hh`` z poprawną sumą kontrolną jako tekst, inaczej None."""
-    start = raw.rfind(b"$")
-    if start < 0:
-        return None
-    text = raw[start:].strip()
-    if len(text) < 9 or text[-3:-2] != b"*":
-        return None
-    try:
-        expected = int(text[-2:], 16)
-        decoded = text.decode("ascii")
-    except ValueError:                  # także UnicodeDecodeError
-        return None
-    if not decoded.isprintable():
-        return None
-    computed = 0
-    for byte in text[1:-3]:
-        computed ^= byte
-    return decoded if computed == expected else None
 
 
 class Report:
@@ -190,8 +163,8 @@ def find_baud(ser: Any, bauds: tuple = BAUDS, window: float = BAUD_WINDOW_S,
         ser.baudrate = baud
         ser.reset_input_buffer()
         report = Report()
-        total += listen(ser, window, report, clock, stop_after=MIN_VALID)
-        if report.sentences >= MIN_VALID:
+        total += listen(ser, window, report, clock, stop_after=BAUD_MIN_VALID)
+        if report.sentences >= BAUD_MIN_VALID:
             return baud, total
     return None, total
 

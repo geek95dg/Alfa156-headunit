@@ -2512,12 +2512,23 @@ const Settings = {
             const ip = (pt && typeof pt === "object" && pt.state === "connected" && pt.ip)
                 ? String(pt.ip) : t("gps_hint_no_ip", "<IP bnep0 z „Internet z telefonu”>");
             const parts = [];
-            if (Number.isInteger(gs.udp_port)) {
+            // Moduł GPS na USB: czy w ogóle odpowiada, zanim złapie satelity.
+            const serial = (Array.isArray(gs.inputs) ? gs.inputs : [])
+                .find((i) => i && i.source === "serial");
+            const talking = !!serial && serial.state === "receiving";
+            if (talking) {
+                parts.push(t("gps_hint_serial_ok", "moduł GPS odpowiada, szuka satelitów"));
+            } else if (serial && serial.state === "waiting") {
+                parts.push(t("gps_hint_serial_none", "podłącz moduł GPS (CP2102)"));
+            } else if (serial && serial.state === "error") {
+                parts.push(t("gps_hint_serial_mute", "moduł GPS nie odpowiada, sprawdź przewody"));
+            }
+            if (!talking && Number.isInteger(gs.udp_port)) {
                 // Function replacements: "$&" in a value must stay literal.
                 parts.push(t("gps_hint_udp", "Wyślij NMEA na {addr}:{port} (UDP)")
                     .replace("{addr}", () => ip).replace("{port}", () => String(gs.udp_port)));
             }
-            if (Number.isInteger(gs.tcp_port)) {
+            if (!talking && Number.isInteger(gs.tcp_port)) {
                 parts.push(t("gps_hint_tcp", "uruchom serwer NMEA TCP na porcie {port}")
                     .replace("{port}", () => String(gs.tcp_port)));
             }
