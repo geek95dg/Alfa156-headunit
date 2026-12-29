@@ -606,16 +606,18 @@ wyłączone, jak prosiłeś; przy 3 °C i mniej kafel na A1 pisze „możliwa go
 > **USB na TTL** według opisu na płytce i używaj tylko pinów `RX`, `TX`, `GND`,
 > `3,3V`. Wyjścia RS232 mają napięcia, które zniszczą moduł GPS.
 
-1. Napięcie kamerki na białej wtyczce: ______ V. Bez pomiaru zacznij od 3,3 V.
+1. Napięcie z kamerki: **3,15 V** (pomiar z 29.12), więc moduł zasilaj z pinu
+   **3,3V**. Nie podłączaj 5 V.
 2. Połącz:
 
    | Moduł | Żyła | CP2102 |
    |---|---|---|
    | GND | czarna | GND |
    | TXD | biała | RX |
-   | VCC | czerwona | 3,3V (5 V tylko, gdy tyle dawała kamerka) |
+   | VCC | czerwona | **3,3V**, nigdy 5 V |
 
-   Przy 5 V zmierz najpierw napięcie na TXD: ma być około 3,3 V.
+   Kolory żył są odczytane ze zdjęcia. Zanim podłączysz moduł, zmierz
+   konwerter: między `3,3V` i `GND` ma być około 3,3 V.
 3. Moduł z widokiem na niebo. Zatrzymaj BCM i sprawdź:
 
    ```bash
@@ -624,8 +626,11 @@ wyłączone, jak prosiłeś; przy 3 °C i mniej kafel na A1 pisze „możliwa go
    ```
 
    ```bash
-   cd /opt/bcm && sudo .venv/bin/python tools/gps_probe.py --port /dev/ttyUSB0 --seconds 120
+   cd /opt/bcm && sudo .venv/bin/python tools/gps_probe.py --port /dev/serial/by-id/usb-Silicon_Labs* --seconds 120
    ```
+
+   Nie wpisuj `/dev/ttyUSB0`: w aucie był to kabel K-Line. Jeśli narzędzie zgłosi
+   zły port, weź z listy ten z nazwą `Silicon_Labs` albo `CP210`.
 
 4. Narzędzie wypisze gotowy blok. Dopisz go do `config/local.yaml` (§3.2),
    do istniejącego `hardware:`, jeśli już jest:

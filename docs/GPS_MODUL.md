@@ -8,8 +8,11 @@ Opis dotyczy modułu z kamerki iMAGEBON H9 (zielona płytka z anteną
 ceramiczną, gniazdo 4-pin, opisy VCC, TXD, RXD, GND), ale kroki są te same
 dla innych modułów.
 
-> **Niepotwierdzone, trzeba sprawdzić:** napięcie zasilania, prędkość i układ
-> GPS. Kolory żył niżej są odczytane ze zdjęcia, nie zmierzone.
+> **Zmierzone (29.12.2026):** kamerka zasila moduł napięciem 3,15 V, więc to
+> linia 3,3 V. **Nie podawaj 5 V.**
+>
+> **Niepotwierdzone:** prędkość i układ GPS. Kolory żył niżej są odczytane ze
+> zdjęcia, nie zmierzone.
 
 ## 1. Co jest potrzebne
 
@@ -25,8 +28,9 @@ dla innych modułów.
 
 1. **Napięcie z kamerki.** Włącz kamerkę z wpiętym przewodem, bez modułu.
    Zmierz napięcie między stykami białej wtyczki. Para ze stałym napięciem
-   (3,3 V albo 5 V) to VCC i GND. Zapisz wartość: tyle dostanie moduł. Linia
-   TX kamerki też może pokazać około 3 V, dlatego GND potwierdź krokiem 2.
+   to VCC i GND. W module z iMAGEBON H9 wyszło **3,15 V**; inny moduł zmierz
+   sam. Linia TX kamerki też może pokazać około 3 V, dlatego GND potwierdź
+   krokiem 2.
 2. **GND modułu.** Przy odłączonym zasilaniu znajdź pin gniazda, który ma
    przejście na blaszkę ekranu.
 3. **Żyły.** Sprawdź przejście: czarna do blaszki ekranu. Licząc od bateryjki,
@@ -44,13 +48,12 @@ wtyczce**. Uwaga: ucięty przewód nie wróci już do kamerki.
 | GND | czarna | GND | najpierw masa |
 | TXD | biała | RX (RXD) | jedyna linia danych |
 | RXD | brak | nie podłączaj | dlatego `--ask` tu nie zadziała |
-| VCC | czerwona | 3V3 albo 5V | tyle, ile zmierzone z kamerki |
+| VCC | czerwona | **3V3** | kamerka dawała 3,15 V; nigdy 5 V |
 
-- Bez pomiaru zacznij od **3,3 V**. 5 V tylko wtedy, gdy tyle dawała kamerka.
+- Zanim podłączysz moduł, zmierz przejściówkę: między 3V3 i GND ma być około
+  3,3 V. W modelach ze zworką 3,3/5 V ustaw 3,3 V.
 - Wyjście 3V3 w FT232RL daje do 50 mA. Jeśli moduł się restartuje albo milczy,
   może mu brakować prądu; potrzebny jest wtedy osobny stabilizator 3,3 V.
-- Przy zasilaniu 5 V zmierz napięcie na TXD, zanim połączysz je z RX: ma być
-  około 3,3 V.
 
 ### 3.1 Arduino zamiast przejściówki
 
@@ -61,7 +64,7 @@ działa jak sama przejściówka.
 |------|------------|
 | czarna (GND) | GND |
 | biała (TXD modułu) | **TX / D1**, nie RX |
-| czerwona (VCC) | 3V3 albo 5V, jak w §3 |
+| czerwona (VCC) | **3V3**, nie 5V |
 
 - Opisy na płytce są z punktu widzenia procesora, stąd biała żyła do TX: to
   wejście układu USB.
@@ -93,8 +96,7 @@ void loop() {
 }
 ```
 
-- Pro Micro 5 V nie ma pinu 3V3. Jeśli kamerka dawała 3,3 V, potrzebny jest
-  stabilizator.
+- Pro Micro 5 V nie ma pinu 3V3, więc potrzebny jest stabilizator 3,3 V.
 - Nie używaj Pro Micro, który obsługuje przyciski: ma własny firmware. Drugi
   w aucie ma tę samą nazwę USB, więc BCM może pomylić płytki. Trzeba wtedy
   ustawić `arduino.promicro.port` na ścieżkę `by-path` tego od przycisków.
@@ -110,9 +112,12 @@ sudo systemctl stop bcm-ignition-watcher bcm-headunit
 cd /opt/bcm
 PY=.venv/bin/python; [ -x "$PY" ] || PY=venv/bin/python
 sudo "$PY" tools/gps_probe.py                       # lista portów
-sudo "$PY" tools/gps_probe.py --port /dev/ttyUSB0 --seconds 120
+sudo "$PY" tools/gps_probe.py --port /dev/serial/by-id/usb-Silicon_Labs* --seconds 120
 sudo systemctl start bcm-ignition-watcher bcm-headunit
 ```
+
+Druga komenda wybiera przejściówkę CP2102 po nazwie. Dla innej wpisz port
+z listy, ale nie ten od kabla K-Line (FTDI), który w aucie był `/dev/ttyUSB0`.
 
 Narzędzie samo znajduje prędkość. Gdy napisze, że czyta, odłącz na chwilę
 i podłącz czerwoną żyłę (VCC): większość układów podaje swoją nazwę tylko
