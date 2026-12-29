@@ -622,42 +622,22 @@ wyłączone, jak prosiłeś; przy 3 °C i mniej kafel na A1 pisze „możliwa go
 
    Kolory żył są odczytane ze zdjęcia. Zanim podłączysz moduł, zmierz
    konwerter: między `3,3V` i `GND` ma być około 3,3 V.
-3. Moduł z widokiem na niebo. Zatrzymaj BCM i sprawdź:
-
-   ```bash
-   sudo systemctl stop bcm-ignition-watcher bcm-headunit
-   cd /opt/bcm && sudo .venv/bin/python tools/gps_probe.py
-   ```
-
-   ```bash
-   cd /opt/bcm && sudo .venv/bin/python tools/gps_probe.py --port /dev/serial/by-id/usb-Silicon_Labs* --seconds 120
-   ```
-
-   Nie wpisuj `/dev/ttyUSB0`: w aucie był to kabel K-Line. Jeśli narzędzie zgłosi
-   zły port, weź z listy ten z nazwą `Silicon_Labs` albo `CP210`.
-
-4. Narzędzie wypisze gotowy blok. Dopisz go do `config/local.yaml` (§3.2),
-   do istniejącego `hardware:`, jeśli już jest:
-
-   ```yaml
-   hardware:
-     gps:
-       source: [serial, tcp, udp]
-       priority: [serial, tcp, udp]
-       port: /dev/serial/by-path/...   # z wyniku narzędzia
-       baudrate: 9600                  # z wyniku narzędzia
-   ```
-
-5. Uruchom BCM. Ustawienia → „GPS”: „port szeregowy” i „jest pozycja”.
+3. Zaktualizuj i uruchom BCM ponownie (§3.1), potem wepnij CP2102. Konfiguracji
+   nie trzeba: BCM sam znajduje port i prędkość, a kabla K-Line nie rusza.
+   Wyjątek: stare wpisy `hardware.gps` w `config/local.yaml` wygrywają
+   z automatem, więc je usuń.
+4. Ustawienia → „GPS”: najpierw „moduł GPS odpowiada, szuka satelitów”, a pod
+   gołym niebem po kilku minutach „jest pozycja”.
+5. K-Line w `local.yaml` nie może mieć `port_x86: /dev/ttyUSB0`, bo po dołożeniu
+   CP2102 numery mogą się zamienić. Ustaw `/dev/ttyUSB_kline` (§11).
 6. Zamontuj jasnym kwadratem (anteną) do góry, bez blachy nad nim. Przedłużaj
    kabel USB, nie cienkie żyły.
 
 | Objaw | Przyczyna |
 |---|---|
-| „Cisza” | zasilanie, masa, biała żyła nie na RX, konwerter nie w trybie USB na TTL |
-| „Coś przychodzi, ale nie NMEA” | brak wspólnej masy |
-| dane są, pozycji nie ma | niebo nad anteną; po długim postoju poczekaj kilka minut |
-| po przełożeniu wtyczki nie działa | `by-path` to gniazdo USB; odczytaj ponownie |
+| „podłącz moduł GPS (CP2102)” | BCM nie widzi konwertera: `lsusb` ma pokazać `10c4:ea60` |
+| „moduł GPS nie odpowiada” | zasilanie, masa, biała żyła nie na RX, konwerter nie w trybie USB na TTL |
+| „szuka satelitów” i nic dalej | niebo nad anteną; po długim postoju poczekaj kilka minut |
 
 Czy stara reguła K-Line nie przechwytuje CP2102:
 

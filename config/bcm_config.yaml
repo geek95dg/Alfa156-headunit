@@ -474,17 +474,22 @@ hardware:
     # ustawiamy z NMEA (UDP da się podrobić) — od tego jest bcm-timesync.
     # Podgląd: wiersz „GPS” w Ustawieniach (źródło, stan, nadawca),
     # sudo tcpdump -ni any udp port 10110; dane gps_* i gps_state w /api/data.
-    source: [tcp, udp]
+    # serial = moduł GPS na przejściówce CP2102: wystarczy go wpiąć. Dopóki
+    # nie ma pozycji, dane daje telefon (tcp, udp).
+    source: [serial, tcp, udp]
     # Kolejność ważności wejść (najlepsze pierwsze). Gdy pozycję dają dwa
     # telefony naraz (telefon w aucie po USB/TCP i główny po PAN/UDP), dane
     # z gorszego wejścia są brane dopiero wtedy, gdy każde lepsze nie ma
     # ważnej pozycji od priority_hold_sec sekund — bez tego pozycje i
     # prędkości przeplatałyby się. Wejście, które nigdy nie miało pozycji, nie
     # blokuje innych, więc przy jednym działającym źródle nic się nie zmienia.
-    priority: [tcp, udp]
+    priority: [serial, tcp, udp]
     priority_hold_sec: 3
-    port: /dev/ttyUSB0       # tylko dla source: serial (też /dev/rfcomm0)
-    baudrate: 9600
+    # auto = szuka po nazwie USB (CP2102 albo u-blox) i sam sprawdza prędkość.
+    # Kabla K-Line (FTDI) i portów innych włączonych modułów nie rusza.
+    # Na stałe: /dev/serial/by-path/… (też /dev/rfcomm0) i np. 9600.
+    port: auto
+    baudrate: auto
     # Po tylu sekundach bez ważnej pozycji gps.fix = false.
     stale_sec: 5
     # Zdania bez sumy kontrolnej (*hh) są odrzucane.

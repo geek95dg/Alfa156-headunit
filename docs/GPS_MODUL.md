@@ -1,8 +1,9 @@
 # Moduł GPS zamiast telefonu
 
 Headunit czyta NMEA z portu szeregowego (`src/location/gps.py`), więc
-zwykły moduł GPS z wyjściem UART nie wymaga zmian w kodzie: wystarczy
-przejściówka USB-UART (albo wolne Arduino, §3.1) i kilka linii w `config/local.yaml`.
+zwykły moduł GPS z wyjściem UART wystarczy podłączyć przez przejściówkę
+**CP2102**. BCM sam znajdzie ją i prędkość modułu (§5). Inna przejściówka albo
+wolne Arduino (§3.1) wymaga dwóch linii w `config/local.yaml`.
 
 Opis dotyczy modułu z kamerki iMAGEBON H9 (zielona płytka z anteną
 ceramiczną, gniazdo 4-pin, opisy VCC, TXD, RXD, GND), ale kroki są te same
@@ -104,7 +105,7 @@ void loop() {
 
 Dalej wszystko jest takie samo: `tools/gps_probe.py` i `by-path` w konfiguracji.
 
-## 4. Rozpoznanie modułu
+## 4. Rozpoznanie modułu (tylko gdy coś nie działa)
 
 Moduł z widokiem na niebo, BCM zatrzymany (nie może trzymać portu):
 
@@ -131,23 +132,44 @@ przy starcie. Wynik nie zawiera współrzędnych, chyba że dodasz
 | „Coś przychodzi, ale nie NMEA” | wspólna masa, poziom logiki |
 | NMEA, ale pozycji nie ma | niebo nad anteną, kilka minut cierpliwości |
 
-## 5. Konfiguracja
+## 5. Uruchomienie w BCM
 
-Narzędzie wypisuje gotowy fragment. Dopisz go do `config/local.yaml`; jeśli jest
-tam już sekcja `hardware:`, dołącz do niej, nie twórz drugiej:
+1. Zaktualizuj i uruchom BCM ponownie (sam `git pull` nie zmienia działającego
+   programu):
+
+   ```bash
+   cd /opt/bcm && git pull --ff-only
+   sudo systemctl restart bcm-headunit
+   ```
+
+2. Wepnij CP2102 z modułem, przed startem albo w trakcie. Reguły udev nie są
+   potrzebne.
+3. Sprawdź Ustawienia → „GPS”:
+
+   | Napis | Znaczenie |
+   |-------|-----------|
+   | „podłącz moduł GPS (CP2102)” | BCM nie widzi przejściówki |
+   | „moduł GPS nie odpowiada” | przejściówka jest, NMEA nie ma: zasilanie, masa, biała żyła do RX |
+   | „moduł GPS odpowiada, szuka satelitów” | działa, potrzebuje nieba nad anteną |
+   | „jest pozycja” | gotowe |
+
+Moduł ma pierwszeństwo, a telefon daje pozycję tylko wtedy, gdy moduł jej nie ma.
+BCM szuka po nazwie USB (CP2102 albo u-blox), więc nie rusza kabla K-Line (FTDI).
+Pomija też port ustawiony dla innego włączonego modułu.
+
+**Jeśli w `config/local.yaml` jest już `hardware.gps`** (`source`, `priority`,
+`port`, `baudrate`), te wpisy wygrywają z automatem. Usuń je. Sprawdź też, czy
+K-Line nie ma tam `port_x86: /dev/ttyUSB0`: po dołożeniu CP2102 numery mogą się
+zamienić. Ustaw `/dev/ttyUSB_kline` z regułą udev `config/udev/99-bcm-kline.rules`.
+
+Inna przejściówka niż CP2102 wymaga wpisu na stałe:
 
 ```yaml
 hardware:
   gps:
-    source: [serial, tcp, udp]     # moduł, a telefon tylko w zapasie
-    priority: [serial, tcp, udp]
-    port: /dev/serial/by-path/...  # z wyniku narzędzia
-    baudrate: 9600                 # z wyniku narzędzia
+    port: /dev/serial/by-path/...  # ls -l /dev/serial/by-path/
+    baudrate: auto
 ```
-
-Bez telefonu: `source: [serial]`. Potem
-`sudo systemctl restart bcm-headunit`. W Ustawieniach wiersz „GPS” ma
-pokazać „port szeregowy” i „jest pozycja”.
 
 - Nazwa `by-path` oznacza **gniazdo USB**: po przełożeniu wtyczki do innego
   gniazda trzeba ją odczytać ponownie. Nie wpisuj `/dev/ttyUSB0`, bo numer

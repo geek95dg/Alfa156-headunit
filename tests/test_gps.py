@@ -4,6 +4,7 @@ Network tests use real sockets on 127.0.0.1 with port 0 only; ``ip`` and
 ``/proc/net/route`` are scripted fakes, the serial port is a fake factory.
 """
 
+import fnmatch
 import random
 import socket
 import sys
@@ -1247,3 +1248,139 @@ class TestTCPEmptySessionLog:
         debugs = [r.getMessage() for r in caplog.records
                   if r.name == "bcm.location.gps" and r.levelno == logging.DEBUG]
         assert any("without sending NMEA" in m for m in debugs)
+
+
+# ── port: auto / baudrate: auto ──────────────────────────────────────────
+
+CP2102 = ("/dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001"
+          "-if00-port0")
+FTDI = "/dev/serial/by-id/usb-FTDI_FT232R_USB_UART_A1B2C3D4-if00-port0"
+NO_FIX = nmea("GNRMC,101112.00,V,,,,,,,231226,,,N")
+
+
+class Adapter:
+    """USB ports by name; the GPS on ``port`` talks at ``baud`` only."""
+
+    def __init__(self, port=CP2102, baud=38400, lines=(RMC, GGA)):
+        self.plugged = [port]
+        self.port, self.baud, self.lines = port, baud, lines
+        self.opened, self.closed = [], 0
+        self.mute = False
+
+    def glob(self, pattern):
+        return [p for p in self.plugged if fnmatch.fnmatch(p, pattern)]
+
+    def open(self, port, baud):
+        if port not in self.plugged:
+            raise OSError("no such port")
+        self.opened.append((port, baud))
+        adapter = self
+
+        class Port:
+            n = 0
+
+            def readline(self, size=-1):
+                time.sleep(0.002)
+                if port not in adapter.plugged:
+                    raise OSError("unplugged")
+                if adapter.mute:
+                    return b""
+                if (port, baud) != (adapter.port, adapter.baud):
+                    return b"\xf3\x00$\x81\xfe\n"
+                self.n += 1
+                return (adapter.lines[self.n % len(adapter.lines)] + "\r\n").encode()
+
+            def close(self):
+                adapter.closed += 1
+
+        return Port()
+
+
+@pytest.fixture
+def auto_gps(monkeypatch):
+    """start(adapter, **gps config) → running manager, bus; stopped after."""
+    managers = []
+    for name, value in (("BAUD_WINDOW_S", 0.05), ("AUTO_POLL_S", 0.02), ("AUTO_SILENCE_S", 0.1)):
+        monkeypatch.setattr(gps_mod, name, value)
+
+    def start(adapter, config=None, **gps):
+        monkeypatch.setattr(gps_mod.auto_serial_ports, "__defaults__", ((), adapter.glob))
+        bus = EventBus()
+        cfg = {"hardware": {"gps": {"source": "serial", "port": "auto", "baudrate": "auto",
+                                    **gps}}, **(config or {})}
+        mgr = GPSManager(bus, cfg, "x86", serial_factory=adapter.open)
+        managers.append(mgr)
+        mgr.start()
+        return mgr, bus
+
+    yield start
+    for mgr in managers:
+        mgr.stop()
+
+
+class TestAutoSerial:
+    def test_finds_the_adapter_and_its_speed(self, auto_gps):
+        adapter = Adapter()
+        adapter.plugged.insert(0, FTDI)
+        mgr, bus = auto_gps(adapter)
+        assert wait_until(lambda: bus.get_last("gps.position") is not None)
+        assert mgr.inputs["serial"].state == "receiving"
+        assert mgr.inputs["serial"].peer == CP2102
+        assert adapter.opened == [(CP2102, 9600), (CP2102, 38400)]      # K-Line untouched
+        assert adapter.closed == 1
+
+    def test_plugged_in_later_and_unplugged(self, auto_gps):
+        adapter = Adapter()
+        adapter.plugged = []
+        mgr, bus = auto_gps(adapter)
+        serial = mgr.inputs["serial"]
+        assert wait_until(lambda: serial.state == "waiting")
+        adapter.plugged = [CP2102]
+        assert wait_until(lambda: serial.state == "receiving")
+        adapter.plugged = []
+        assert wait_until(lambda: serial.state == "waiting")
+        assert adapter.closed == len(adapter.opened)
+
+    def test_a_receiver_without_a_fix_counts_as_found(self, auto_gps):
+        mgr, bus = auto_gps(Adapter(lines=(NO_FIX,)))
+        assert wait_until(lambda: mgr.inputs["serial"].state == "receiving")
+        assert bus.get_last("gps.position") is None
+
+    def test_silence_starts_a_new_search_at_the_known_speed(self, auto_gps):
+        adapter = Adapter()
+        mgr, _bus = auto_gps(adapter)
+        serial = mgr.inputs["serial"]
+        assert wait_until(lambda: serial.state == "receiving")
+        adapter.mute = True
+        assert wait_until(lambda: serial.state == "error")
+        adapter.mute = False
+        assert wait_until(lambda: serial.state == "receiving")
+        assert adapter.opened[2] == (CP2102, 38400)
+
+    def test_the_port_of_another_enabled_module_is_left_alone(self, auto_gps):
+        adapter = Adapter()
+        mgr, _bus = auto_gps(adapter, {"modules": {"obd": True},
+                                       "serial": {"kline": {"port_x86": CP2102}}})
+        assert wait_until(lambda: mgr.inputs["serial"].state == "waiting")
+        assert adapter.opened == []
+
+    def test_a_fixed_port_with_auto_speed(self, auto_gps):
+        adapter = Adapter("/dev/ttyUSB3", 115200)
+        mgr, _bus = auto_gps(adapter, port="/dev/ttyUSB3")
+        assert wait_until(lambda: mgr.inputs["serial"].state == "receiving")
+        assert adapter.opened[-1] == ("/dev/ttyUSB3", 115200)
+
+    def test_the_arduino_probe_avoids_every_gps_candidate(self, monkeypatch):
+        from src.input.arduino_serial import owned_serial_ports
+        monkeypatch.setattr(gps_mod.auto_serial_ports, "__defaults__", ((), Adapter().glob))
+        cfg = {"modules": {"location": True},
+               "hardware": {"gps": {"source": ["serial", "tcp"], "port": "auto"}}}
+        assert owned_serial_ports(cfg) == [CP2102]
+        assert owned_serial_ports(cfg, gps=False) == []
+
+    def test_the_car_config_needs_no_setup(self):
+        import yaml
+        with open("config/bcm_config.yaml", encoding="utf-8") as fh:
+            gps = yaml.safe_load(fh)["hardware"]["gps"]
+        assert gps["source"][0] == gps["priority"][0] == "serial"
+        assert gps["port"] == gps["baudrate"] == "auto"

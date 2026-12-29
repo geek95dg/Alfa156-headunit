@@ -1406,6 +1406,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "gps_hint_udp": "Wyślij NMEA na {addr}:{port} (UDP)",
         "gps_hint_tcp": "uruchom serwer NMEA TCP na porcie {port}",
         "gps_hint_or": "albo",
+        "gps_hint_serial_ok": "moduł GPS odpowiada, szuka satelitów",
+        "gps_hint_serial_none": "podłącz moduł GPS (CP2102)",
+        "gps_hint_serial_mute": "moduł GPS nie odpowiada, sprawdź przewody",
         "gps_hint_no_ip": "<IP bnep0 z „Internet z telefonu”>",
         # Phone
         "phone": "Telefon",
@@ -2827,6 +2830,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "gps_hint_udp": "Send NMEA to {addr}:{port} (UDP)",
         "gps_hint_tcp": "run an NMEA TCP server on port {port}",
         "gps_hint_or": "or",
+        "gps_hint_serial_ok": "GPS module is talking, looking for satellites",
+        "gps_hint_serial_none": "plug in the GPS module (CP2102)",
+        "gps_hint_serial_mute": "GPS module is silent, check the wires",
         "gps_hint_no_ip": "<bnep0 IP from \"Phone internet\">",
         # Phone
         "phone": "Phone",

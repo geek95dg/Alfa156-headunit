@@ -278,21 +278,28 @@ def _gps_opens_serial(config: Any) -> bool:
     return "serial" in items
 
 
-def owned_serial_ports(config: Any) -> list[str]:
+def owned_serial_ports(config: Any, gps: bool = True) -> list[str]:
     """Ports that enabled modules use, for the probe to keep away from.
 
     Only ENABLED modules count: a port in a disabled module's block is a
     config default nobody opens, and skipping it would change which port
     the production config (all those modules off) finds. The GPS port counts
-    only when the GPS really reads it (:func:`_gps_opens_serial`).
+    only when the GPS really reads it (:func:`_gps_opens_serial`); with
+    ``port: auto`` that is every adapter it may pick. ``gps=False`` leaves
+    the GPS out (gps.py asks which ports are the others').
     """
     ports: list[str] = []
     for module, key in _OWNED_PORT_KEYS:
         port = _cfg_get(config, key)
         if not (isinstance(port, str) and port and _module_enabled(config, module)):
             continue
-        if module == "location" and not _gps_opens_serial(config):
-            continue
+        if module == "location":
+            if not gps or not _gps_opens_serial(config):
+                continue
+            if port.strip().lower() == "auto":
+                from src.location.gps import auto_serial_ports
+                ports.extend(auto_serial_ports())
+                continue
         ports.append(port)
     return ports
 

@@ -80,6 +80,13 @@ html = Settings.gpsRowHtml(Object.assign({}, NOFIX, { source: "tcp", udp_port: n
 assert.ok(!html.includes("(UDP)") && html.includes("uruchom serwer NMEA TCP na porcie 50000"), html);
 assert.ok(!html.includes(" albo "), html);
 
+// A GPS module on USB: what it needs; the phone hints go once it talks.
+const withSerial = (state) => Settings.gpsRowHtml(Object.assign({}, NOFIX,
+    { inputs: [{ source: "serial", state }] }), PAN, t);
+assert.ok(withSerial("waiting").includes("CP2102") && withSerial("waiting").includes("10110"));
+assert.ok(withSerial("error").includes("sprawdź przewody"));
+assert.ok(withSerial("receiving").includes("szuka satelitów") && !withSerial("receiving").includes("10110"));
+
 // A fix: source, state and sender, no hint.
 html = Settings.gpsRowHtml({ source: "udp", state: "fix", peer: "192.168.44.1", udp_port: 10110,
                              tcp_port: null, inputs: [] }, PAN, t);

@@ -23,6 +23,16 @@ every listed input concurrently, all feeding ONE parser under one lock.
 An explicit ``serial`` never falls back to demo — it reconnects with backoff
 instead (a fake position is worse than none).
 
+``port: auto`` / ``baudrate: auto`` (the shipped config) — plug and play:
+the receiver sits on a CP2102 USB adapter (or is a u-blox USB stick), found
+by its name in ``/dev/serial/by-id`` (:data:`AUTO_PORT_GLOBS`). An FTDI cable
+is never a candidate — in this car that is K-Line, and one stray open there
+disturbs the engine ECU session — and neither is a port configured for
+another enabled module. A candidate counts only once checksummed NMEA arrived
+at one of :data:`BAUDS`; nothing is ever written to it. No adapter = state
+``waiting`` and another look every :data:`AUTO_POLL_S`, so it may be plugged
+in at any time; NMEA that stops for :data:`AUTO_SILENCE_S` starts a new search.
+
 Other keys (code defaults in :data:`DEFAULTS`): ``port`` / ``baudrate``
 (serial), ``stale_sec`` (no valid fix for that long ⇒ ``gps.fix`` False),
 ``require_checksum``, ``udp.{bind, port, allowed_sources, max_datagram}``,
@@ -98,8 +108,10 @@ a CPU bound). The publish rate is bounded too
 
 from __future__ import annotations
 
+import glob
 import ipaddress
 import math
+import os
 import re
 import socket
 import subprocess
@@ -112,6 +124,19 @@ from typing import Any, Callable, Optional
 from src.core.logger import get_logger
 
 log = get_logger("location.gps")
+
+#: USB names that may be a GPS receiver for ``port: auto``.
+AUTO_PORT_GLOBS = ("/dev/serial/by-id/usb-Silicon_Labs_CP210*",
+                   "/dev/serial/by-id/usb-u-blox*")
+#: UART speeds of common receivers, most likely first.
+BAUDS = (9600, 38400, 115200, 57600, 19200, 4800)
+#: Receivers send every second: this long shows at least two epochs.
+BAUD_WINDOW_S = 2.5
+#: Checksummed sentences that settle the speed (one could be chance: the
+#: checksum has 8 bits).
+BAUD_MIN_VALID = 2
+AUTO_POLL_S = 5.0
+AUTO_SILENCE_S = 15.0
 
 #: Input names accepted in ``hardware.gps.source``.
 SOURCES = ("demo", "serial", "udp", "tcp")
@@ -326,6 +351,48 @@ def _valid_serial_port(port: Any) -> bool:
     # fullmatch: re's "$" also matches before a trailing newline.
     return (isinstance(port, str) and bool(_SERIAL_PORT_RE.fullmatch(port))
             and ".." not in port.split("/"))
+
+
+def valid_sentence(raw: bytes) -> Optional[str]:
+    """``$…*hh`` of ANY type with a correct checksum as text, else None."""
+    start = raw.rfind(b"$")
+    if start < 0:
+        return None
+    text = raw[start:].strip()
+    if len(text) < 9 or text[-3:-2] != b"*" or not set(text[-2:].decode("latin-1")) <= _HEX:
+        return None
+    try:
+        decoded = text.decode("ascii")
+    except UnicodeDecodeError:
+        return None
+    if not decoded.isprintable():
+        return None
+    computed = 0
+    for byte in text[1:-3]:
+        computed ^= byte
+    return decoded if computed == int(text[-2:], 16) else None
+
+
+def auto_serial_ports(exclude: Any = (), glob_fn: Callable[[str], list] = glob.glob) -> list[str]:
+    """Candidate GPS ports by USB name (nothing is opened).
+
+    ``exclude``: ports of other modules, compared by real path.
+    """
+    taken = {os.path.realpath(p) for p in exclude if isinstance(p, str) and p.startswith("/")}
+    found = []
+    for pattern in AUTO_PORT_GLOBS:
+        for path in sorted(glob_fn(pattern)):
+            if not _valid_serial_port(path):
+                continue
+            if os.path.realpath(path) in taken:
+                log.debug("GPS: %s is configured for another module — skipped", path)
+            else:
+                found.append(path)
+    return found
+
+
+def _is_auto(value: Any) -> bool:
+    return isinstance(value, str) and value.strip().lower() == "auto"
 
 
 def _wanted(line: bytes) -> bool:
@@ -865,7 +932,7 @@ class _SerialInput(_Input):
 
     name = "serial"
 
-    def __init__(self, manager: "GPSManager", port: Any, baudrate: int,
+    def __init__(self, manager: "GPSManager", port: Any, baudrate: Optional[int],
                  fallback_demo: bool) -> None:
         super().__init__(manager)
         self._port = port
@@ -874,6 +941,9 @@ class _SerialInput(_Input):
 
     def run(self) -> None:
         port = self._port
+        if _is_auto(port) or self._baudrate is None:
+            self._run_auto()
+            return
         if not _valid_serial_port(port):
             log.error("hardware.gps.port=%r is not a /dev/… path", port)
             if self._fallback_demo:
@@ -922,6 +992,116 @@ class _SerialInput(_Input):
             self.state = "error"
             if self._wait(backoff.failure()):
                 break
+
+    # ── port: auto / baudrate: auto ───────────────────────────────────────
+
+    def _candidates(self) -> list[str]:
+        if _is_auto(self._port):
+            return self._mgr.auto_ports()
+        return [self._port] if _valid_serial_port(self._port) else []
+
+    def _run_auto(self) -> None:
+        """Look for the receiver, read it, look again when it goes away."""
+        bauds = BAUDS if self._baudrate is None else (self._baudrate,)
+        backoff = _Backoff(AUTO_POLL_S, 60.0)
+        announced = ""          # what the log already says about the search
+        while not self._stopping():
+            ports = self._candidates()
+            if not ports and self._fallback_demo:
+                self._run_fallback("no GPS adapter found")
+                return
+            found = None
+            for port in ports:
+                found = self._open_talking(port, bauds)
+                if found or self._stopping():
+                    break
+            if found:
+                ser, port, baud = found
+                bauds = (baud, *(b for b in bauds if b != baud))    # try it first next time
+                backoff.reset()
+                announced = ""
+                log.info("GPS receiver found: %s @ %d", port, baud)
+                self._read_until_silent(ser, port)
+                continue
+            if self._stopping():
+                break
+            self.peer = ""
+            if ports:
+                self.state = "error"
+                message = f"no NMEA from {', '.join(ports)} at {bauds}"
+                delay = backoff.failure()
+            else:
+                self.state = "waiting"
+                message = "no GPS adapter (CP2102 / u-blox) plugged in"
+                delay = AUTO_POLL_S
+                backoff.reset()
+            if message != announced:
+                announced = message
+                log.info("GPS serial: %s — looking again", message)
+            if self._wait(delay):
+                break
+
+    def _open_talking(self, port: str, bauds: tuple) -> Optional[tuple]:
+        """``(serial, port, baud)`` once ``port`` sends NMEA, else None."""
+        for baud in bauds:
+            if self._stopping():
+                return None
+            try:
+                ser = self._mgr._serial_factory(port, baud)
+            except Exception as e:
+                log.debug("GPS serial %s unavailable: %s", port, e)
+                return None
+            talking = False
+            try:
+                talking = self._hears_nmea(ser)
+            except Exception as e:
+                log.debug("GPS serial %s @ %d: %s", port, baud, e)
+            finally:
+                if not talking:
+                    self._close(ser)
+            if talking:
+                return ser, port, baud
+        return None
+
+    def _hears_nmea(self, ser: Any) -> bool:
+        clock = self._mgr._clock
+        end = clock() + BAUD_WINDOW_S
+        valid = 0
+        while clock() < end and not self._stopping():
+            if valid_sentence(ser.readline(MAX_LINE * 2) or b""):
+                valid += 1
+                if valid >= BAUD_MIN_VALID:
+                    return True
+        return False
+
+    def _read_until_silent(self, ser: Any, port: str) -> None:
+        clock = self._mgr._clock
+        self.state = "connected"
+        self.peer = port
+        heard = clock()
+        try:
+            while not self._stopping():
+                raw = ser.readline(MAX_LINE * 2)
+                if raw and self._mgr.feed(raw, self.name):
+                    heard = clock()
+                    self.state = "receiving"
+                    self._accepted(port)
+                elif clock() - heard > AUTO_SILENCE_S:
+                    log.warning("GPS serial %s went silent — looking again", port)
+                    break
+        except Exception as e:          # unplugged
+            log.warning("GPS serial %s read error: %s — looking again", port, e)
+            self._wait(1.0)
+        finally:
+            self._announced = False
+            self._close(ser)
+
+    @staticmethod
+    def _close(ser: Any) -> None:
+        try:
+            ser.close()
+        except Exception:
+            pass
 
     def _run_fallback(self, reason: str) -> None:
         log.warning("GPS serial %s unavailable (%s) — hardware.gps.source is auto: "
@@ -1498,14 +1678,21 @@ class GPSManager:
                 return True
         return False
 
+    def auto_ports(self) -> list[str]:
+        """Candidates for ``port: auto`` without the other modules' ports."""
+        # Lazy: src/input imports nothing from here at module level either.
+        from src.input.arduino_serial import owned_serial_ports
+        return auto_serial_ports(owned_serial_ports(self._config, gps=False))
+
     def _build_inputs(self) -> None:
         section = self._section
         for name in self.sources:
             if name == "demo":
                 inp: _Input = _DemoInput(self)
             elif name == "serial":
-                baud = int(_number(section.get("baudrate", DEFAULTS["baudrate"]),
-                                   DEFAULTS["baudrate"], 300, 921600, "baudrate"))
+                value = section.get("baudrate", DEFAULTS["baudrate"])
+                baud = None if _is_auto(value) else int(_number(
+                    value, DEFAULTS["baudrate"], 300, 921600, "baudrate"))
                 inp = _SerialInput(self, section.get("port", DEFAULTS["port"]), baud,
                                    fallback_demo=self.auto)
             elif name == "udp":
