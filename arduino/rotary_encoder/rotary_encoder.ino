@@ -176,7 +176,7 @@
  * **1 kΩ do 5 V**, masa kostki wspólna z GND Pro Micro.
  * Przyciski panelu (FEATURE_PANEL; progi z tabeli PANEL_R_OHM — rezystancje
  * zmierzone multimetrem na stole; zapasowo kalibracja CAL2):
- *   VOL+ / VOL- (pokrętło), PLAY (wciśnięcie pokrętła), NEXT, PREV, MUTE,
+ *   VOL+ / VOL- (pokrętło), PLAY (wciśnięcie pokrętła), NEXT, PREV, HOME,
  *   PICKUP, HANGUP, VOICE (mikrofon).
  * PLAY: krótko → MEDIA_PLAY_PAUSE; trzymane ≥ PLAY_LONG_MS → F13
  *   (BCM: input.system_sleep → bcm-power-toggle.sh: stop BCM, S3).
@@ -407,10 +407,10 @@ uint16_t swcValues[SWC_BUTTON_COUNT];       // wypełnia podFromOhms()
 // --- Pod 2: panel z pokrętłem (A6, KEY1 kostki odbiornika) — 9 przycisków ---
 #define PANEL_BUTTON_COUNT 9
 const char* const PANEL_NAMES[PANEL_BUTTON_COUNT] = {
-  "VOL+", "VOL-", "PLAY", "NEXT", "PREV", "MUTE", "PICKUP", "HANGUP", "VOICE"
+  "VOL+", "VOL-", "PLAY", "NEXT", "PREV", "HOME", "PICKUP", "HANGUP", "VOICE"
 };
 const Action PANEL_ACTIONS[PANEL_BUTTON_COUNT] = {
-  ACT_VOLUP, ACT_VOLDN, ACT_PLAY, ACT_NEXT, ACT_PREV, ACT_MUTE,
+  ACT_VOLUP, ACT_VOLDN, ACT_PLAY, ACT_NEXT, ACT_PREV, ACT_HOME,
   ACT_PICKUP, ACT_HANGUP, ACT_VOICE,
 };
 // ZMIERZONE NA STOLE rezystancje kostki (Ω) — biały KEY1 ↔ czarny GND przy
@@ -420,19 +420,21 @@ const Action PANEL_ACTIONS[PANEL_BUTTON_COUNT] = {
 //   ADC = 1023 * R / (R + PANEL_PULLUP_OHM)
 // Mierzysz napięcie zamiast rezystancji? Z odczytu `ADC2` (albo z U na A6
 // przy 5 V: ADC = U / 5 V * 1023) rezystancja to R = 1000 * ADC / (1023 − ADC).
-// DOPÓKI TABELA MA ZERA: zrób kalibrację CAL2 (zapis w EEPROM) — ma ona
-// pierwszeństwo przed tą tabelą; RESET2 kasuje ją i wraca do wartości stąd.
+// Wartości z pomiarów właściciela (29.12.2026, zakres 20 kΩ, więc co 10 Ω).
+// Progi ADC: 435, 163, 667, 566, 332, 824, 260, 958, 1 — najbliższe dzieli 72.
+// Tylko korekta: CAL2 (zapis w EEPROM) ma pierwszeństwo przed tą tabelą;
+// RESET2 kasuje ją i wraca do wartości stąd.
 #define PANEL_PULLUP_OHM 1000UL     // rezystor z A6 do 5 V
 const uint32_t PANEL_R_OHM[PANEL_BUTTON_COUNT] = {
-  0,   // VOL+   (pokrętło w prawo)
-  0,   // VOL-   (pokrętło w lewo)
-  0,   // PLAY   (wciśnięcie pokrętła; trzymane 2 s = uśpienie)
-  0,   // NEXT
-  0,   // PREV
-  0,   // MUTE
-  0,   // PICKUP (odbierz)
-  0,   // HANGUP (odrzuć)
-  0,   // VOICE  (mikrofon)
+  740,     // VOL+   (pokrętło w prawo)
+  190,     // VOL-   (pokrętło w lewo)
+  1870,    // PLAY   (wciśnięcie pokrętła; trzymane 2 s = uśpienie)
+  1240,    // NEXT   (dalej)
+  480,     // PREV   (wstecz)
+  4130,    // HOME
+  340,     // PICKUP (odbierz)
+  14670,   // HANGUP (odrzuć)
+  1,       // VOICE  (mikrofon; zmierzone 1,3 Ω — zwiera prawie do masy)
 };
 uint16_t panelValues[PANEL_BUTTON_COUNT];   // wypełnia podFromOhms()
 
@@ -444,7 +446,7 @@ uint16_t panelValues[PANEL_BUTTON_COUNT];   // wypełnia podFromOhms()
 #define EEPROM_MAGIC_VALUE 0xBF   // wstępne nastawy z pomiarów (pull-up 1k)
 #define EEPROM_SWC_ADDR 1         // 10 x 2 bytes = 20 bytes (1..20)
 #define EEPROM_PANEL_MAGIC_ADDR 32
-#define EEPROM_PANEL_MAGIC_VALUE 0xC1
+#define EEPROM_PANEL_MAGIC_VALUE 0xC2   // 0xC1: stary układ (MUTE zamiast HOME)
 #define EEPROM_PANEL_ADDR 33      // 9 x 2 bytes = 18 bytes (33..50)
 
 // Opis jednego poda drabinki: pin, nazwy / akcje / progi ADC, tabela Ω,

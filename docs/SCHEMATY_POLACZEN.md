@@ -636,7 +636,7 @@ a te z bufora, którego minus idzie do punktu masy — §2).
 
 #### 4.4.1 Panel z pokrętłem (drabinka rezystorowa) → Pro Micro A6
 
-Panel (bezprzewodowy pasek z pokrętłem: VOL+/VOL−, PLAY, NEXT, PREV, MUTE,
+Panel (bezprzewodowy pasek z pokrętłem: VOL+/VOL−, PLAY, NEXT, PREV, HOME,
 odbierz, odrzuć, mikrofon) ma odbiornik w czarnej kostce z trzema
 przewodami. Kostka działa jak klasyczny adapter kierownicy do radia: przy
 każdym przycisku **zwiera przewód KEY1 do masy przez inną rezystancję**.
@@ -682,7 +682,8 @@ Razem z rezystancją przycisku tworzy dzielnik napięcia:
   (KEY1) a czarnym (GND)** przy trzymanym każdym przycisku (pokrętło w prawo
   i w lewo to VOL+ i VOL−) i wpisz liczby w tabelę `PANEL_R_OHM` w
   `arduino/rotary_encoder/rotary_encoder.ino` — w tej kolejności:
-  VOL+, VOL−, PLAY, NEXT, PREV, MUTE, PICKUP, HANGUP, VOICE. `0` = nie
+  VOL+, VOL−, PLAY, NEXT, PREV, HOME, PICKUP, HANGUP, VOICE. **Zrobione
+  29.12.2026**, tabela jest wypełniona. `0` = nie
   zmierzono (przycisk ignorowany); przycisk zwierający całkiem do masy
   wpisz jako `1`. Firmware przelicza je sam: ADC = 1023 · R / (R + 1 kΩ).
   Wgraj (`make -C arduino rotary_encoder-upload PORT=/dev/ttyACM0`) i na
@@ -1045,7 +1046,7 @@ który nie obciąża zegarów. Trzy identyczne obwody, **100 kΩ / 33 kΩ**:
 Obie drabinki działają **jednocześnie i niezależnie**: każda ma własny
 pull-up 1 kΩ do 5 V (przy Pro Micro), własną tabelę zmierzonych
 rezystancji (`SWC_R_OHM` dla A0 — już wypełniona, `PANEL_R_OHM` dla A6 —
-do wpisania), własną kalibrację w EEPROM (`CAL` / `CAL2`, kasowanie `RESET`
+też wypełniona), własną kalibrację w EEPROM (`CAL` / `CAL2`, kasowanie `RESET`
 / `RESET2`) i własny stan wciśnięć — przytrzymany przycisk na kierownicy
 nie blokuje pokrętła i odwrotnie. Przesłuch multipleksera ADC między A0 i A6
 usuwa firmware (dwie konwersje „na rozruch” i mediana z pięciu).
@@ -1060,15 +1061,12 @@ usuwa firmware (dwie konwersje „na rozruch” i mediana z pięciu).
   GND ●─────── masa obu kostek (wspólna z Arduino)
 ```
 
-**Kolejność dla panelu (A6), dopóki w tabeli są zera:**
-1. Wgraj firmware. Przy starcie port pokaże `PANEL UWAGA: 9 z 9 przyciskow
-   bez progu` — to normalne, przyciski panelu jeszcze nic nie robią.
-2. Wpisz `CAL2` i naciskaj po kolei przyciski, o które pyta (30 s na krok;
-   bez reakcji = przerwane bez zmian). Od teraz panel działa z progów
-   z EEPROM.
-3. Gdy zmierzysz rezystancje (§4.4.1), wpisz je w `PANEL_R_OHM`, wgraj
-   i wpisz `RESET2` — progi z tabeli (EEPROM skasowany). `VAL2` pokazuje
-   aktualne progi, `ADC2` — 5 s surowego odczytu.
+**Kolejność dla panelu (A6):**
+1. Wgraj firmware. Panel działa od razu z tabeli `PANEL_R_OHM`.
+2. Któryś przycisk się myli? Wpisz `CAL2` i naciskaj po kolei przyciski,
+   o które pyta (30 s na krok; bez reakcji = przerwane bez zmian). Progi
+   z EEPROM mają wtedy pierwszeństwo, `RESET2` wraca do tabeli.
+3. `VAL2` pokazuje aktualne progi, `ADC2` — 5 s surowego odczytu.
 
 ---
 

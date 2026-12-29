@@ -148,8 +148,10 @@ CMD_ERRORS = ("CMD", "ARG", "LONG", "CHAR", "RATE", "OFF")
 #: Feature names the firmware's printVersion() can print (FEAT: line).
 FEATURES = ("SWC", "PANEL", "STALK", "OSD", "OSD_SWAP", "OSD_HOLD", "OSD_POWER", "LUX", "GAUGES", "REVERSE", "LIGHT",
             "ENCODER", "BUTTONS", "MUSIC")
-#: Key names of the knob panel (PANEL_NAMES in the firmware).
-PANEL_KEYS = ("VOL+", "VOL-", "PLAY", "NEXT", "PREV", "MUTE", "PICKUP", "HANGUP", "VOICE")
+#: Key names of the knob panel (PANEL_NAMES in the firmware; MUTE only in
+#: builds from before HOME took its place).
+PANEL_KEYS = ("VOL+", "VOL-", "PLAY", "NEXT", "PREV", "HOME", "MUTE", "PICKUP",
+              "HANGUP", "VOICE")
 
 _LUX_RE = re.compile(r"(0|[1-9][0-9]{0,5})\.([0-9])")
 _LUXSENS_RE = re.compile(r"(?:(BH1750)@0x(23|5C)|(VEML7700)@0x(10)|(NONE))")

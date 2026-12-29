@@ -64,7 +64,7 @@ kasowanie błędów: co jeszcze sprawdzić, jest w §11.3.
 |---|---|---|---|
 | Czujnik światła | podłączyć, zamontować pod szybą | są | §5 |
 | Przycisk w manetce: ekranik i główny ekran | znaleźć przewód, podłączyć | są | §6 |
-| Panel z pokrętłem | podłączyć kostkę, skalibrować | są | §7 |
+| Panel z pokrętłem | podłączyć kostkę i 1 kΩ, wgrać nowy firmware (pomiary już są w programie) | są | §7 |
 | Jasność przyciskami OSD | przylutować do płytki ekranu, wgrać nowy firmware (pomiary i kroki już są) | są | §8 |
 | Poziom paliwa ze wskaźnika | dzielniki, trzy przewody za wskaźnikami, kalibracja | są | §9 |
 | Temperatura na zewnątrz | Nano z czujnikiem, przewód do zderzaka | DS18B20 i Nano: do sprawdzenia | §9A |
@@ -238,7 +238,8 @@ Wgrywasz ją z laptopa.
    #define FEATURE_REVERSE
    ```
 
-   `PANEL` i `GAUGES` bez przewodów czytałyby śmieci. Pozostałe mogą czekać włączone.
+   `PANEL` włącz dopiero z kostką i rezystorem 1 kΩ, bo bez rezystora myliłby
+   przyciski. `GAUGES` bez przewodów czytałyby śmieci. Pozostałe mogą czekać włączone.
 6. Płytka: **Arduino Micro**. Port: ten, który pojawia się po wpięciu kabla
    (kabel z danymi, nie sam ładujący).
 7. **Verify**. Przy wszystkich funkcjach ma wyjść około 24 290 bajtów programu
@@ -375,11 +376,25 @@ i aktualnego BCM; ze starszym każde wciśnięcie zmienia główny ekran.
 
 2. **1 kΩ między `4` a `VCC`**, przylutowany przy Pro Micro. Bez niego nic nie
    zadziała. 100 nF między `4` a `GND` tłumi zakłócenia.
-3. Włącz `FEATURE_PANEL`, wgraj.
-4. Serial Monitor → `CAL2`. Naciskaj po kolei to, o co pyta: VOL+ (pokrętło
-   w prawo), VOL− (w lewo), PLAY, NEXT, PREV, MUTE, ODBIERZ, ODRZUĆ, MIKROFON.
-   Na każdy masz 30 s. Koniec: `CAL:END OK`.
-5. `VAL2` pokazuje zapisane progi. Przyciski wypisują `PANEL: VOL+` itd.
+3. Włącz `FEATURE_PANEL`, wgraj firmware z aktualnego repo. Twoje pomiary są już
+   w programie, więc **kalibracja nie jest potrzebna**.
+4. Serial Monitor → `VAL2`. Pierwsza linia ma mówić `progi z tabeli R_OHM`.
+   Mówi `kalibracji EEPROM`? Wpisz `RESET2`.
+5. Naciskaj po kolei. Każdy przycisk wypisuje swoją nazwę:
+
+   | Przycisk | Pomiar 29.12 | Napis | Co robi w BCM |
+   |---|---|---|---|
+   | głośniej / ciszej (pokrętło) | 740 / 190 Ω | `PANEL: VOL+` / `VOL-` | głośność |
+   | play/pauza | 1870 Ω | `PANEL: PLAY` | odtwarzaj / pauza |
+   | dalej / wstecz | 1240 / 480 Ω | `PANEL: NEXT` / `PREV` | następny / poprzedni utwór |
+   | home | 4130 Ω | `PANEL: HOME` | główny ekran |
+   | odbierz / odrzuć | 340 Ω / 14,67 kΩ | `PANEL: PICKUP` / `HANGUP` | rozmowa |
+   | mikrofon | 1,3 Ω | `PANEL: VOICE` | asystent |
+
+6. Zły napis albo cisza przy którymś: `CAL2` i naciskaj po kolei to, o co pyta:
+   VOL+, VOL−, PLAY, NEXT, PREV, HOME, ODBIERZ, ODRZUĆ, MIKROFON. Na każdy masz
+   30 s, koniec to `CAL:END OK`. Ta kalibracja ma pierwszeństwo przed pomiarami,
+   a `RESET2` ją kasuje.
 
 Długie wciśnięcie pokrętła (2 s) **usypia BCM**. Tak ma być.
 
