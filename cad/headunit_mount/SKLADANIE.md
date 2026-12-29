@@ -174,6 +174,8 @@ Wtop je po sklejeniu, a przed fornirem ([jak to zrobić](DRUK_KROK_PO_KROKU.md#1
 
 ## 3. Składanie całości
 
+**Gdzie wchodzi która śruba: rysunki krok po kroku w [SRUBY.md](SRUBY.md).**
+
 To skrót, żeby się nie zgubić. Dokładny opis śrub i ustawień jest w
 [README → „Montaż w aucie”](README.md#montaż-w-aucie), a zakupy w
 [README → „Lista zakupów”](README.md#lista-zakupów-śruby-i-drobnica).
@@ -184,7 +186,7 @@ To skrót, żeby się nie zgubić. Dokładny opis śrub i ustawień jest w
    Przeciągnij kable, także kabel USB-C do ładowania panelu.
 3. **Ekran do ramy:** pianka na rant ramy 03, szyba od tyłu, podłącz kable ekranu.
 4. **Pokrywa 05 na ramę** od tyłu: 3 śruby M3 z góry (po to są otwory na górze ramy,
-   [rysunek](out/skladanie/6_otwory_gora.png)) i 2 z tyłu. Potem 4 śruby M2,5 przez pokrywę
+   [rysunek](out/skladanie/6_otwory_gora.png)) i 2 z tyłu. Potem 4 śruby M2,5 z podkładkami przez pokrywę
    i **tulejki 04** w słupki ekranu.
 5. **Zespół ekranu na kieszeń:** szyny 05 z góry w gniazda „T” 01A, od dołu 2 śruby M4×16.
 6. **Panel przycisków:** uchwyt przykręć do nośnika 06, nasuń panel z góry, wepnij wtyk USB-C
