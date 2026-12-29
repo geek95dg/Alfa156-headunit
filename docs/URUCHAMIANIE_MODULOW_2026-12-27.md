@@ -606,18 +606,21 @@ wyłączone, jak prosiłeś; przy 3 °C i mniej kafel na A1 pisze „możliwa go
 > **USB na TTL** według opisu na płytce i używaj tylko pinów `RX`, `TX`, `GND`,
 > `3,3V`. Wyjścia RS232 mają napięcia, które zniszczą moduł GPS.
 
-1. Napięcie z kamerki: **3,15 V** (pomiar z 29.12), więc moduł zasilaj z pinu
-   **3,3V**. Nie podłączaj 5 V.
+1. Zacznij od pinu **3,3V**. Pomiary z 29.12 się różnią: 3,15 V przy wpiętym
+   module i 5,3 V na lewym gnieździe jack kamerki. O 5 V rozstrzyga pomiar na
+   module wpiętym do działającej kamerki, między `VCC` i `GND` (czerwona i czarna
+   żyła): ______ V.
 2. Połącz:
 
    | Moduł | Żyła | CP2102 |
    |---|---|---|
    | GND | czarna | GND |
    | TXD | biała | RX |
-   | VCC | czerwona | **3,3V**, nigdy 5 V |
+   | VCC | czerwona | **3,3V**; 5 V tylko, gdy krok 1 dał ok. 5 V |
 
    Kolory żył są odczytane ze zdjęcia. Zanim podłączysz moduł, zmierz
-   konwerter: między `3,3V` i `GND` ma być około 3,3 V.
+   konwerter: między `3,3V` i `GND` ma być około 3,3 V. Przed użyciem 5 V
+   zmierz też `TXD` modułu względem `GND`: najwyżej około 3,3 V.
 3. Moduł z widokiem na niebo. Zatrzymaj BCM i sprawdź:
 
    ```bash

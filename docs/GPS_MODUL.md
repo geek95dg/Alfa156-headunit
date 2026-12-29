@@ -8,8 +8,10 @@ Opis dotyczy modułu z kamerki iMAGEBON H9 (zielona płytka z anteną
 ceramiczną, gniazdo 4-pin, opisy VCC, TXD, RXD, GND), ale kroki są te same
 dla innych modułów.
 
-> **Zmierzone (29.12.2026):** kamerka zasila moduł napięciem 3,15 V, więc to
-> linia 3,3 V. **Nie podawaj 5 V.**
+> **Napięcie nierozstrzygnięte.** Pomiary z 29.12.2026: 3,15 V przy module
+> wpiętym do kamerki (nie wiadomo, między którymi punktami) i 5,3 V na lewym
+> gnieździe jack płyty kamerki (nie wiadomo, czy to gniazdo GPS). Zacznij od
+> **3,3 V**. 5 V dopiero po pomiarze z §2.
 >
 > **Niepotwierdzone:** prędkość i układ GPS. Kolory żył niżej są odczytane ze
 > zdjęcia, nie zmierzone.
@@ -26,13 +28,14 @@ dla innych modułów.
 
 ## 2. Pomiary przed cięciem przewodu
 
-1. **Napięcie z kamerki.** Włącz kamerkę z wpiętym przewodem, bez modułu.
-   Zmierz napięcie między stykami białej wtyczki. Para ze stałym napięciem
-   to VCC i GND. W module z iMAGEBON H9 wyszło **3,15 V**; inny moduł zmierz
-   sam. Linia TX kamerki też może pokazać około 3 V, dlatego GND potwierdź
-   krokiem 2.
-2. **GND modułu.** Przy odłączonym zasilaniu znajdź pin gniazda, który ma
+1. **GND modułu.** Przy odłączonym zasilaniu znajdź pin gniazda, który ma
    przejście na blaszkę ekranu.
+2. **Napięcie VCC.** Wepnij moduł do kamerki, włącz ją i zmierz na module
+   napięcie między VCC (czerwona) i GND (czarna albo blaszka). Ten pomiar
+   rozstrzyga: około 3,3 V oznacza zasilanie tylko z 3V3, około 5 V pozwala
+   użyć 5V. Potem zmierz TXD (biała) względem GND: ma być najwyżej
+   około 3,3 V. Sam pomiar na gnieździe jack nie wystarcza, bo kamerka ma dwa
+   podobne gniazda, a 3 V można też zobaczyć na TXD lub za stabilizatorem modułu.
 3. **Żyły.** Sprawdź przejście: czarna do blaszki ekranu. Licząc od bateryjki,
    opis na płytce to VCC, TXD, RXD, GND, a w wtyczce siedzą kolejno: czerwona,
    biała, puste miejsce, czarna. RXD nie ma żyły, więc moduł przez ten kabel
@@ -48,7 +51,7 @@ wtyczce**. Uwaga: ucięty przewód nie wróci już do kamerki.
 | GND | czarna | GND | najpierw masa |
 | TXD | biała | RX (RXD) | jedyna linia danych |
 | RXD | brak | nie podłączaj | dlatego `--ask` tu nie zadziała |
-| VCC | czerwona | **3V3** | kamerka dawała 3,15 V; nigdy 5 V |
+| VCC | czerwona | **3V3** | 5V tylko, gdy w §2 wyszło około 5 V na VCC |
 
 - Zanim podłączysz moduł, zmierz przejściówkę: między 3V3 i GND ma być około
   3,3 V. W modelach ze zworką 3,3/5 V ustaw 3,3 V.
@@ -64,7 +67,7 @@ działa jak sama przejściówka.
 |------|------------|
 | czarna (GND) | GND |
 | biała (TXD modułu) | **TX / D1**, nie RX |
-| czerwona (VCC) | **3V3**, nie 5V |
+| czerwona (VCC) | **3V3**; 5V jak w §3 |
 
 - Opisy na płytce są z punktu widzenia procesora, stąd biała żyła do TX: to
   wejście układu USB.
@@ -96,7 +99,8 @@ void loop() {
 }
 ```
 
-- Pro Micro 5 V nie ma pinu 3V3, więc potrzebny jest stabilizator 3,3 V.
+- Pro Micro 5 V nie ma pinu 3V3. Jeśli moduł nie jest na 5 V (§2), potrzebny
+  jest stabilizator 3,3 V.
 - Nie używaj Pro Micro, który obsługuje przyciski: ma własny firmware. Drugi
   w aucie ma tę samą nazwę USB, więc BCM może pomylić płytki. Trzeba wtedy
   ustawić `arduino.promicro.port` na ścieżkę `by-path` tego od przycisków.
