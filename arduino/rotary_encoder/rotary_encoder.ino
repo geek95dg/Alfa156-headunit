@@ -347,6 +347,14 @@
 // 60 ms to kompromis: krócej łapie zakłócenia, dłużej daje wrażenie opóźnienia.
 #define SWC_CONFIRM_MS   60
 
+// --- Pokrętło panelu (VOL+ / VOL- na A6) ---
+// Szybkie kręcenie = ciągła wartość rezystancji, więc krok głośności powtarza
+// się, dopóki wartość trwa. Kręcisz i jest za wolno / za szybko: zmień EVERY.
+// Przyciski kierownicy (A0) działają bez zmian: jedno wciśnięcie = jeden krok.
+#define KNOB_CONFIRM_MS       30   // krótsze niż przy guzikach: ząbek to krótki impuls
+#define KNOB_REPEAT_DELAY_MS  300  // od pierwszego kroku do drugiego
+#define KNOB_REPEAT_EVERY_MS  150  // potem co tyle (150 ms = ok. 7 kroków na sekundę)
+
 // --- Długie naciśnięcie (PLAY na panelu) ---
 // 2 s: dość, żeby zwykłe „pauza” nigdy go nie wyzwoliło, i nie tak długo,
 // żeby kierowca zwątpił, czy działa.
@@ -465,6 +473,8 @@ struct LadderPod {
   const char*      tag;
   const char*      calCmd;     // nazwa polecenia kalibracji (komunikaty)
   PressState       st;
+  bool             knob;       // VOL+/VOL- to pokrętło: powtarzaj krok
+  RepeatState      rep;
 };
 
 #ifdef FEATURE_ENCODER
@@ -504,13 +514,13 @@ ReverseState reverseSt;
 LadderPod swcPod = {SWC_PIN1, SWC_BUTTON_COUNT, SWC_NAMES, SWC_ACTIONS, swcValues,
                     SWC_R_OHM, SWC_PULLUP_OHM,
                     EEPROM_MAGIC_ADDR, EEPROM_MAGIC_VALUE, EEPROM_SWC_ADDR,
-                    "SWC", "CAL", {-1, -1, 0, 0, false}};
+                    "SWC", "CAL", {-1, -1, 0, 0, false}, false, {0, 0, false}};
 #endif
 #ifdef FEATURE_PANEL
 LadderPod panelPod = {SWC_PIN2, PANEL_BUTTON_COUNT, PANEL_NAMES, PANEL_ACTIONS, panelValues,
                       PANEL_R_OHM, PANEL_PULLUP_OHM,
                       EEPROM_PANEL_MAGIC_ADDR, EEPROM_PANEL_MAGIC_VALUE, EEPROM_PANEL_ADDR,
-                      "PANEL", "CAL2", {-1, -1, 0, 0, false}};
+                      "PANEL", "CAL2", {-1, -1, 0, 0, false}, true, {0, 0, false}};
 #endif
 
 #ifdef FEATURE_LIGHT
@@ -804,6 +814,12 @@ static bool isHoldable(const LadderPod &p, int8_t b) {
   return b >= 0 && b < (int8_t)p.count && p.actions[b] == ACT_PLAY;
 }
 
+// Pokrętło: głośniej / ciszej na podzie, który je ma.
+static bool isKnob(const LadderPod &p, int8_t b) {
+  return p.knob && b >= 0 && b < (int8_t)p.count
+      && (p.actions[b] == ACT_VOLUP || p.actions[b] == ACT_VOLDN);
+}
+
 // Jeden pod, jeden przebieg: odczyt → press_logic.h → ewentualny HID.
 // Zasady potwierdzania (SWC_CONFIRM_MS, powrót do spoczynku między
 // przyciskami) i długie naciśnięcie są w press_logic.h. Każdy pod ma własny
@@ -811,8 +827,20 @@ static bool isHoldable(const LadderPod &p, int8_t b) {
 void handlePod(LadderPod &p, unsigned long now) {
   int8_t btn = readLadder(p);
   int8_t which;
-  PressEvent ev = pressStep(p.st, btn, now, SWC_CONFIRM_MS, PLAY_LONG_MS,
-                            [&p](int8_t b) { return isHoldable(p, b); }, which);
+  // Pokrętło: krótsze potwierdzenie (także puszczenia, żeby kolejne ząbki się
+  // nie zlewały) i dozwolona zmiana kierunku bez spoczynku.
+  bool turning = isKnob(p, p.st.reported);
+  bool knobNow = isKnob(p, btn) || (btn < 0 && turning);
+  PressEvent ev = pressStep(p.st, btn, now, knobNow ? KNOB_CONFIRM_MS : SWC_CONFIRM_MS,
+                            PLAY_LONG_MS, [&p](int8_t b) { return isHoldable(p, b); },
+                            which, turning && isKnob(p, btn));
+  if (ev == PRESS_DOWN && isKnob(p, which)) {
+    repeatStart(p.rep, now, KNOB_REPEAT_DELAY_MS);
+  } else if (repeatStep(p.rep, btn >= 0 && btn == p.st.reported, p.st.reported < 0, now,
+                        KNOB_REPEAT_EVERY_MS)) {
+    doAction(p.actions[btn]);        // dalszy ciąg obrotu (bez wydruku)
+    return;
+  }
   if (ev == PRESS_NONE || which < 0) return;
 
   // Diagnostyka tylko, gdy port ją przyjmie od razu — HID nie może czekać

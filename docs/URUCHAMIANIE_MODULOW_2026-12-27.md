@@ -242,8 +242,8 @@ Wgrywasz ją z laptopa.
    przyciski. `GAUGES` bez przewodów czytałyby śmieci. Pozostałe mogą czekać włączone.
 6. Płytka: **Arduino Micro**. Port: ten, który pojawia się po wpięciu kabla
    (kabel z danymi, nie sam ładujący).
-7. **Verify**. Przy wszystkich funkcjach ma wyjść około 24 290 bajtów programu
-   (84 %) i 1175 bajtów zmiennych (45 %); tyle daje kompilacja na GitHubie.
+7. **Verify**. Przy wszystkich funkcjach ma wyjść około 24 700 bajtów programu
+   (86 %) i 1180 bajtów zmiennych (46 %); tyle daje kompilacja na GitHubie.
    Mniej funkcji = mniejsze liczby.
 8. **Upload**.
 
@@ -391,10 +391,16 @@ i aktualnego BCM; ze starszym każde wciśnięcie zmienia główny ekran.
    | odbierz / odrzuć | 340 Ω / 14,67 kΩ | `PANEL: PICKUP` / `HANGUP` | rozmowa |
    | mikrofon | 1,3 Ω | `PANEL: VOICE` | asystent |
 
+   Pokrętło: jeden ząbek to jeden krok głośności. Przy szybkim kręceniu krok
+   powtarza się co 150 ms, dopóki kręcisz. Za wolno albo za szybko? Zmień
+   `KNOB_REPEAT_EVERY_MS` w programie i wgraj ponownie. W Serial Monitorze widać
+   wtedy tylko pierwszy krok.
 6. Zły napis albo cisza przy którymś: `CAL2` i naciskaj po kolei to, o co pyta:
    VOL+, VOL−, PLAY, NEXT, PREV, HOME, ODBIERZ, ODRZUĆ, MIKROFON. Na każdy masz
    30 s, koniec to `CAL:END OK`. Ta kalibracja ma pierwszeństwo przed pomiarami,
    a `RESET2` ją kasuje.
+
+Panel nie ma wyciszenia. MUTE na kierownicy działa jak dotąd.
 
 Długie wciśnięcie pokrętła (2 s) **usypia BCM**. Tak ma być.
 

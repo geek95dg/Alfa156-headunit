@@ -110,7 +110,57 @@ static void test_millis_rollover() {
   CHECK(r.shorts[PLAY] == 0);
 }
 
+// Knob: a fast spin keeps one resistance, a single detent is a short pulse.
+static int knobSteps(const int8_t *script, const unsigned long *ms, int n, int8_t want) {
+  PressState s;
+  RepeatState r;
+  pressInit(s, 0);
+  repeatInit(r);
+  int steps = 0;
+  unsigned long now = 0;
+  for (int i = 0; i < n; i++) {
+    for (unsigned long e = 0; e < ms[i]; e += 5, now += 5) {
+      int8_t b = script[i], w;
+      PressEvent ev = pressStep(s, b, now, 30, 2000, [](int8_t) { return false; }, w,
+                                b >= 0 && s.reported >= 0);
+      if (ev == PRESS_DOWN) {
+        repeatStart(r, now, 300);
+        if (w == want) steps++;
+      } else if (repeatStep(r, b >= 0 && b == s.reported, s.reported < 0, now, 150)) {
+        if (b == want) steps++;
+      }
+    }
+  }
+  return steps;
+}
+
+static void test_knob_repeat() {
+  const int8_t one[] = {0, -1};
+  const unsigned long tOne[] = {60, 2000};
+  CHECK(knobSteps(one, tOne, 2, 0) == 1);            // one detent = one step
+  const unsigned long tLong[] = {250, 2000};
+  CHECK(knobSteps(one, tLong, 2, 0) == 1);           // even a slow one
+  const int8_t three[] = {0, -1, 0, -1, 0, -1};
+  const unsigned long tThree[] = {50, 50, 50, 50, 50, 500};
+  CHECK(knobSteps(three, tThree, 6, 0) == 3);
+  const unsigned long tSpin[] = {1700, 2000};
+  CHECK(knobSteps(one, tSpin, 2, 0) == 11);          // 30, 330, then every 150 ms
+  // direction reversed without a pause: both count
+  const int8_t rev[] = {0, 1, -1};
+  const unsigned long tRev[] = {100, 100, 500};
+  CHECK(knobSteps(rev, tRev, 3, 0) == 1);
+  CHECK(knobSteps(rev, tRev, 3, 1) == 1);
+  // a stalled loop sends one step, not the backlog
+  RepeatState r;
+  repeatStart(r, 0, 300);
+  CHECK(repeatStep(r, true, false, 5000, 150));
+  CHECK(!repeatStep(r, true, false, 5001, 150));
+  CHECK(!repeatStep(r, false, true, 6000, 150));     // released
+  CHECK(!repeatStep(r, true, false, 9000, 150));     // needs a new press
+}
+
 int main() {
+  test_knob_repeat();
   test_plain_button_fires_once_on_press();
   test_glitch_shorter_than_confirm_is_ignored();
   test_play_short_press();
