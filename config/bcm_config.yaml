@@ -187,6 +187,8 @@ modules:
   obd: false               # włącz w Ustawieniach, gdy kabel K-Line jest w OBD
   engine_watch: true       # ostrzeżenia o parametrach silnika (popup i głos);
                            # bez obd milczy; blok engine_watch niżej
+  driver_hints: true       # podpowiedź biegu, próg prędkości, przerwa, kompas;
+                           # blok driver_hints niżej
   service_plan: true       # przypomnienie o serwisie (ekran Serwis); przebieg
                            # z dziennika tankowań, wymaga fuel_log
   parking: false           # brak HC-SR04
@@ -196,7 +198,7 @@ modules:
                            # sim.* — zapłon obsługuje bcm-ignition-watcher
   rain_sensor: false
   central_lock: false      # brak Nano #1 i modułu przekaźników
-  esp32_display: false     # brak płytki ESP32-S3 z panelem 1,8"
+  esp32_display: false     # brak płytki ESP32-S3 z panelem (2" albo 1,8")
   lighting: false
   alarm: false
   battery: false           # monitor banku 12 V — wymaga sensor huba
@@ -403,7 +405,7 @@ gpio:
 vehicle:
   blinker_active_low: true
   blinker_hold_sec: 0.8
-# Płytka ESP32-S3 z panelem 1,8" (modules.esp32_display — w aucie jej nie ma).
+# Płytka ESP32-S3 z panelem w zegarach (modules.esp32_display — w aucie jej nie ma).
 esp32_display:
   port: /dev/ttyACM_display
   baudrate: 115200
@@ -1595,6 +1597,29 @@ engine_watch:
   # (EGR); ekran Serwis dalej je pokazuje.
   ignore_codes: [P0400, P0401, P0402, P0403, P0404]
   state_path: data/engine_watch.json
+driver_hints:
+  gear:
+    enabled: true
+    # km/h na 1000 obr./min na kolejnych biegach. null = policz ze skrzyni
+    # 5-biegowej 1.9 JTD 8V i z opon niżej. Inna skrzynia: odczytaj prędkość
+    # przy równych 2000 obr./min i podziel przez 2,
+    # np. [9.2, 15.6, 25.7, 36.1, 46.0].
+    kmh_per_1000: null
+  tyres:
+    set: winter            # winter albo summer; zmieniasz w Ustawieniach
+    summer: 205/55 R16
+    winter: 195/65 R15
+    remind: true           # przypomnij o zmianie, gdy prognoza na 3 dni minie 7 °C
+  speed:
+    limit_kmh: 140         # 0 = wyłączone, 30-250; też w Ustawieniach
+    voice: false           # komunikat głosowy oprócz dymka
+  break:
+    enabled: true          # też w Ustawieniach
+    voice: true
+    after_min: 120         # tyle jazdy bez dłuższego postoju
+    repeat_min: 30         # potem przypomina co tyle
+    stop_min: 15           # postój, po którym licznik rusza od zera
+  state_path: data/driver_hints.json
 service_plan:
   # Ostatni serwis i terminy, wpisywane na ekranie Serwis („Do serwisu”)
   path: data/service_plan.json

@@ -736,13 +736,20 @@ mieszaj):
   moc). Zawsze bezpiecznik **1 A** przy odczepie +12 V.
 - Pull-up po stronie Arduino daje `INPUT_PULLUP` w firmware — zewnętrzny
   nie jest potrzebny (wyjście PC817 to tylko „zwieracz do masy”).
-- Firmware: `FEATURE_STALK` → klawisz F14 → BCM przechodzi na **następny
-  ekran** (A1 → A2 → A3 → A4 → A1, jak gest z górnej krawędzi). Stare
-  zachowanie (cykl jasności, F9): odkomentuj `STALK_F9`.
+- Firmware: `FEATURE_STALK`, dwa działania:
+  - **krótko** → klawisz F15 → następny widok ekraniku ESP32 w zegarach.
+    Gdy ekranik nie jest podłączony, BCM zmienia zamiast tego główny ekran;
+  - **przytrzymanie 0,7 s** (`STALK_LONG_MS`) → klawisz F14 → **następny
+    główny ekran** (A1 → A2 → A3 → A4 → A1, jak gest z górnej krawędzi),
+    jeszcze w trakcie trzymania.
+
+  Stare zachowanie (cykl jasności, F9): odkomentuj `STALK_F9`.
 - `FEATURE_STALK` jest **włączone domyślnie** (v8.7). Stan na A2 musi trwać
   40 ms, a kolejne przełączenie wymaga puszczenia przycisku — impuls
   zakłóceń z instalacji 12 V nie zmieni ekranu. Sprawdzenie: Serial Monitor
-  pokazuje `STALK: Next screen` przy każdym wciśnięciu.
+  pokazuje `STALK: Next view` albo `STALK: Next screen`.
+- Przycisk idzie **tylko** do Pro Micro, nie równolegle do ESP32: `INPUT_PULLUP`
+  na A2 ciągnie do 5 V, a piny ESP32 wytrzymują 3,3 V.
 
 #### 4.4.3 Czujnik paliwa → Nano #2 A7
 

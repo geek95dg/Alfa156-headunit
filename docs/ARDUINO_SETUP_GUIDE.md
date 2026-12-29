@@ -315,7 +315,7 @@ włączone jest wszystko, co planujemy w tym aucie:
 |---|---|---|
 | `#define FEATURE_SWC` | drabinka nr 1, A0 (adapter SWC kierownicy) | zawsze |
 | `#define FEATURE_PANEL` | drabinka nr 2, A6 = pad `4` (panel z pokrętłem) | kostka panelu podłączona |
-| `#define FEATURE_STALK` | przycisk manetki, A2 przez PC817 → następny ekran | PC817 manetki podłączony |
+| `#define FEATURE_STALK` | przycisk manetki, A2 przez PC817: krótko → widok ekraniku w zegarach, 0,7 s → następny główny ekran | PC817 manetki podłączony |
 | `#define FEATURE_OSD` | jasność: PC817 na Left/Up (D14) i Right/Down (D15) | transoptory na płytce ekranu |
 | `#define FEATURE_LUX` | czujnik światła BH1750 / VEML7700, D2 SDA / D3 SCL | czujnik podłączony (bez niego też nie szkodzi — raz `LUXSENS:NONE`, wykrywanie co 10 s po cichu) |
 | `#define FEATURE_GAUGES` | podgląd wskaźników: A3 paliwo, A10 temp., A9 zasilanie | dzielniki wlutowane i podpięte |
@@ -380,7 +380,7 @@ Potem po kolei (wpisujesz polecenie i Enter; wielkość liter dowolna):
 | `HELP` | lista poleceń |
 | *(naciśnij przyciski na kierownicy)* | `SWC: VOL+`, `SWC: NEXT`… — i klawisze idą do komputera |
 | *(pokrętło / przyciski panelu)* | `PANEL: VOL+`… (po `CAL2` albo wpisaniu `PANEL_R_OHM`) |
-| *(przycisk manetki)* | `STALK: Next screen` |
+| *(przycisk manetki, krótko / 0,7 s)* | `STALK: Next view` / `STALK: Next screen` |
 | `VAL` / `VAL2` | progi ADC drabinki nr 1 / nr 2 (`brak` = przycisk bez progu) |
 | `ADC` / `ADC2` | przez 5 s odczyt A0 / A6; spoczynek > 1000, przycisk — liczba jak w `VAL` |
 | `RESET` / `RESET2` | kasuje kalibrację (gdy już skasowana: `… juz z tabeli R_OHM`, bez zapisu EEPROM) |

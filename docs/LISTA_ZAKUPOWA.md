@@ -243,7 +243,7 @@ Dwa kosze stalowe wg [`mechanika/kosze_HR1221W_4+3.pdf`](mechanika/kosze_HR1221W
 
 | Funkcja | Jak | Co kupić |
 |---------|-----|----------|
-| **Przełączanie ekranów** przyciskiem w manetce | styk manetki (12 V) → transoptor PC817 → Pro Micro **A2** → następny ekran | D1 |
+| **Przełączanie ekranów** przyciskiem w manetce | styk manetki (12 V) → transoptor PC817 → Pro Micro **A2** → krótko widok ekraniku w zegarach, przytrzymanie główny ekran | D1 |
 | **Panel z pokrętłem** (głośność, dalej, wstecz, mikrofon, wyciszenie, odbierz, odrzuć, play/pause) | kostka odbiornika to drabinka rezystorowa: biały **KEY1 → Pro Micro A6** z **pull-upem 1 kΩ do 5 V**, czerwony → +12 V z bufora przez 1 A, czarny → masa wspólna z Arduino | D2, D3 |
 | **Play/pause: krótko = odtwarzaj/pauza, trzymane 2 s = uśpienie BCM (S3)** | w firmware Pro Micro (v8.6) — nic więcej do kupienia | — |
 | **Jasność ekranu** przyciskami OSD płytki (Left/Up, Right/Down) | Pro Micro **D14 / D15** → 1 kΩ → dioda PC817; tranzystor PC817 równolegle do switcha (§4.4.4) | D1 (2 kanały) |

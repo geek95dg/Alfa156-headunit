@@ -1,5 +1,9 @@
 # Wyświetlacz pomocniczy 1,8" na ESP32 — projekt ekranów
 
+> Nowszy wariant to ekranik 2" z sześcioma widokami (`arduino/esp32_cluster/`):
+> [`URUCHAMIANIE_MODULOW_2026-12-27.md`](URUCHAMIANIE_MODULOW_2026-12-27.md) §18.
+> Piny i okablowanie z tego dokumentu są dla obu takie same.
+
 Mały panel ST7735 **128×160 px, pionowo** (dłuższa krawędź w pionie),
 sterowany z ESP32 po SPI, pokazujący dwa ekrany: metadane odtwarzanej
 muzyki z kontrolkami oraz ostrzeżenie o otwartym nadwoziu.
@@ -322,6 +326,12 @@ CRUISE:1
 SETSPD:130
 PING
 ```
+
+**Przełączanie widoków guzikiem manetki.** Krótkie naciśnięcie przychodzi
+przez Pro Micro i BCM jako jednorazowa linia `VIEW:NEXT`. BCM wysyła ją
+tylko płytce, która po `READY` zgłosiła `VIEWS:<n>` z `n` > 1; dla
+pozostałych (także dla obecnego firmware'u z jednym widokiem) krótkie
+naciśnięcie zmienia główny ekran. Przytrzymanie 0,7 s zawsze zmienia główny.
 
 Kolejność w pełnym zrzucie jest taka jak wyżej (`KEY_ORDER`
 w `esp32_link.py`): najpierw źródło i metadane, potem `DUR` przed `POS`,

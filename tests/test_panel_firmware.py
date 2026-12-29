@@ -107,11 +107,17 @@ class TestSketch:
         # the integer expression from panelFromOhms(), rounded
         assert (1023 * ohm + (ohm + 1000) // 2) // (ohm + 1000) == adc
 
-    def test_long_play_sends_f13_and_stalk_f14(self, ino):
+    def test_stalk_short_is_f15_and_held_is_f14(self, ino):
+        code = _code(ino)
+        assert "#define STALK_LONG_MS 700" in code
+        stalk = code[code.index("digitalRead(STALK_BTN_PIN)"):]
+        assert re.search(r"ev == PRESS_SHORT\)\s*\{\s*tapKey\(KEY_F15\)", stalk)
+        assert re.search(r"ev == PRESS_LONG\)\s*\{\s*tapKey\(KEY_F14\)", stalk)
+
+    def test_long_play_sends_f13(self, ino):
         code = _code(ino)
         assert "#define PLAY_LONG_MS 2000" in code
         assert re.search(r"ev == PRESS_LONG\)\s*\{.*?tapKey\(KEY_F13\)", code, re.S)
-        assert "tapKey(KEY_F14)" in code
         # F10 (old power toggle) is not sent by anything any more
         assert "KEY_F10" not in code
 
@@ -135,6 +141,35 @@ def test_f13_f14_mapping():
     assert ad.KEYCODE_MAP[183] == "input.system_sleep"
     assert ad.KEYCODE_MAP[184] == "input.screen_next"
     assert ad.KEYBOARD_MAP["f13"] == 183 and ad.KEYBOARD_MAP["f14"] == 184
+
+
+@pytest.mark.parametrize("views, topic", [
+    (None, "input.screen_next"),        # no cluster display at all
+    (0, "input.screen_next"),           # unplugged
+    (1, "input.screen_next"),           # nothing to switch to
+    (6, "input.esp_view_next"),
+])
+def test_short_stalk_press_goes_where_there_are_views(views, topic):
+    bus = EventBus()
+    seen = []
+    for name in ("input.screen_next", "input.esp_view_next"):
+        bus.subscribe(name, lambda t, v, ts: seen.append(t))
+    dispatcher = ad.ActionDispatcher(bus)
+    if views is not None:
+        bus.publish(ad.TOPIC_ESP_VIEWS, views)
+    assert dispatcher.dispatch_keycode(185, "evdev")
+    dispatcher.dispatch_keyname("f15", "browser")       # the kiosk's echo
+    assert seen == [topic]
+
+
+def test_held_stalk_always_changes_the_main_screen():
+    bus = EventBus()
+    seen = []
+    bus.subscribe("input.screen_next", lambda t, v, ts: seen.append(t))
+    dispatcher = ad.ActionDispatcher(bus)
+    bus.publish(ad.TOPIC_ESP_VIEWS, 6)
+    assert dispatcher.dispatch_keycode(184, "evdev")
+    assert seen == ["input.screen_next"]
 
 
 class FakeClock:

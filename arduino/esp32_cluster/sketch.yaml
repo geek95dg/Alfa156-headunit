@@ -1,0 +1,16 @@
+# arduino-cli build profile — kompilacja: make -C arduino esp32_cluster
+#
+# ESP32-S3 N16R8: 16 MB flash, 8 MB PSRAM (OPI). USBMode=hwcdc + CDCOnBoot=cdc:
+# `Serial` to natywny port USB płytki (303a:1001), wpięty wprost w M910q.
+# Na płytkach z dwoma gniazdami USB-C trzeba to podpisane „USB”, nie „COM/UART”.
+#
+# Bibliotek zewnętrznych nie ma: sterownik ST7789 to kilka poleceń po SPI
+# w esp32_cluster.ino, więc nie trzeba żadnej konfiguracji panelu poza repo.
+profiles:
+  default:
+    fqbn: esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc,PSRAM=opi,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB
+    platforms:
+      - platform: esp32:esp32 (3.1.1)
+        platform_index_url: https://espressif.github.io/arduino-esp32/package_esp32_index.json
+
+default_profile: default

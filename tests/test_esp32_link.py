@@ -92,7 +92,7 @@ def _sent_map(port):
 class TestLineFormatting:
     def test_first_flush_sends_full_snapshot(self, link):
         lines = link.pending_lines()
-        assert lines == [
+        assert lines[:len(esp32_link.MEDIA_KEYS)] == [
             "SRC:---\n", "TITLE:\n", "ARTIST:\n", "PLAY:0\n",
             "DUR:0\n", "POS:0\n", "CRUISE:0\n", "SETSPD:\n",
         ]
@@ -438,6 +438,41 @@ class TestReconnect:
         link._reconnect()
         assert link._serial is port
         assert link._port == esp32_link.DEFAULT_PORT
+
+
+class TestStalkButtonViews:
+    """Krótkie naciśnięcie manetki → VIEW:NEXT, tylko gdy jest co przełączać."""
+
+    def test_press_is_sent_once_and_not_replayed(self, wired):
+        lnk, port = wired
+        lnk._feed_rx(b"READY\nVIEWS:6\n")
+        assert lnk.bus.get_last("esp32.views")[0] == 6
+        lnk.tick()
+        port.written.clear()
+        lnk.bus.publish("input.esp_view_next", True)
+        lnk.tick()
+        lnk.tick()
+        lnk._feed_rx(b"READY\n")           # pełny zrzut nie powtarza naciśnięć
+        lnk.tick()
+        assert port.lines.count("VIEW:NEXT") == 1
+
+    def test_old_firmware_gets_no_view_events(self, wired):
+        lnk, port = wired
+        lnk.bus.publish("input.esp_view_next", True)
+        lnk.tick()
+        assert not any(ln.startswith("VIEW:") for ln in port.lines)
+
+    def test_lost_port_withdraws_the_views(self, wired):
+        lnk, _ = wired
+        lnk._feed_rx(b"VIEWS:6\n")
+        lnk._drop_port()
+        assert lnk.bus.get_last("esp32.views")[0] == 0
+
+    @pytest.mark.parametrize("line", [b"VIEWS:\n", b"VIEWS:-3\n", b"VIEWS:999\n", b"VIEWS:x\n"])
+    def test_garbage_count_means_no_views(self, wired, line):
+        lnk, _ = wired
+        lnk._feed_rx(b"VIEWS:6\n" + line)
+        assert lnk.bus.get_last("esp32.views")[0] == 0
 
 
 class TestKeepalive:

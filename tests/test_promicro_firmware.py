@@ -113,7 +113,7 @@ int digitalPinToInterrupt(int); void attachInterrupt(int, void(*)(), int);
 #pragma once
 #include <stdint.h>
 enum KeyboardKeycode : uint8_t { KEY_HOME, KEY_F5, KEY_F6, KEY_F7, KEY_F8, KEY_F9, KEY_F13,
-  KEY_F14, KEY_RETURN, KEY_BACKSPACE, KEY_UP_ARROW, KEY_DOWN_ARROW };
+  KEY_F14, KEY_F15, KEY_RETURN, KEY_BACKSPACE, KEY_UP_ARROW, KEY_DOWN_ARROW };
 enum ConsumerKeycode : uint16_t { MEDIA_VOLUME_UP, MEDIA_VOLUME_DOWN, MEDIA_VOLUME_MUTE,
   MEDIA_NEXT, MEDIA_PREVIOUS, MEDIA_PLAY_PAUSE };
 struct KB { void begin() {} void press(KeyboardKeycode) {} void release(KeyboardKeycode) {} };
