@@ -1,22 +1,20 @@
-"""Obudowa wzmacniacza TDA7850 (czerwona płytka 65 x 53 mm) z okrągłym radiatorem 90 x 27 mm.
+"""Obudowa płytki wzmacniacza TDA7850 i maskownica wentylatora Cooler Master FA09025L12LPB.
 
-Radiator leży poziomo, żebra pionowo: powietrze wchodzi od dołu między nóżkami, przechodzi przez
-żebra i wychodzi górą. Płytka stoi na radiatorze, układ leży plecami na jego środku.
+Radiator (okrągły, 90 x 27 mm) z oryginalnym wentylatorem zostaje odkryty. Wentylator dmucha w żebra
+od spodu, a obudowa zakrywa samą płytkę i jest przykręcona do radiatora od strony układu.
 
-* 10 podstawa       — rama wokół radiatora; radiator stoi na 4 języczkach, przykręcony od spodu,
-* 11 nóżki          — 40 mm prześwitu na powietrze i miejsce na wentylator 80 x 80 x 25 (opcja),
-* 12 płyta          — pionowa płyta w rowkach podstawy, trzyma płytkę wzmacniacza,
-* 13 pokrywa        — nasuwana z góry, z wycięciami na kable i oknem na wtyki audio,
-* 14 podkładki      — dystanse 1 i 2 mm do ustawienia płytki.
+* 15 rama          — leży na radiatorze, przykręcona 4 wkrętami do kanałów w grubych ramionach,
+* 16 płyta         — pionowa, wsuwana w rowki ramy; trzyma górę płytki wzmacniacza,
+* 17 pokrywa       — nasuwana z góry, z wycięciami na kable i oknem na wtyki audio,
+* 18 maskownica    — kratka na wentylator, zatrzaskiwana za uskok 1 mm na jego obwodzie.
 
-Układ współrzędnych: środek radiatora = X0 Y0, wierzch radiatora = Z0, +Y to strona elementów
-płytki (przód), -X to strona zacisków zasilania. Wszystkie części drukuje się bez podpór.
+Układ współrzędnych: środek radiatora = X0 Y0, wierzch radiatora (strona układu) = Z0, +Y to strona
+elementów płytki (przód), -X to strona zacisków zasilania. Wszystkie części drukuje się bez podpór.
 
-UWAGA: wymiary płytki i radiatora są odczytane ze zdjęć z linijką (ok. +-1 mm). Otwory są
-podłużne, żeby ten błąd dało się wyregulować przy składaniu.
+UWAGA: wymiary są odczytane ze zdjęć (ok. +-1 mm). Zmierz obrzeże wentylatora przed drukiem 18.
 
-    python obudowa.py                       # STL, STEP i podglądy do out/
-    python obudowa.py --set standoff=10     # przeliczenie na inny wymiar
+    python obudowa.py                                   # STL, STEP i podglądy do out/
+    python obudowa.py --set fan_rim_d=92.5 --set fan_rim_h=4
 """
 
 from __future__ import annotations
@@ -26,7 +24,7 @@ import sys
 from dataclasses import dataclass, fields, replace
 from pathlib import Path
 
-from build123d import (Align, Axis, Box, Cylinder, Part, Pos, RectangleRounded, Rot,
+from build123d import (Align, Axis, Box, Cone, Cylinder, Part, Pos, RectangleRounded, Rot,
                        SlotOverall, export_step, export_stl, extrude)
 
 HERE = Path(__file__).resolve().parent
@@ -41,7 +39,7 @@ class Params:
     hs_r: float = 45.0          # promień żeber z zapasem (na zdjęciu ok. 43)
     hs_boss_r: float = 41.0     # kanały wkrętów na 4 grubych ramionach, co 90 stopni
     hs_low_r: float = 45.5      # niższe, zewnętrzne kanały tych samych ramion
-    hs_low_h: float = 14.0      # ich wysokość od spodu
+    hs_low_h: float = 14.0      # ich wysokość od strony wentylatora
     # --- płytka (ze zdjęć) ---
     pcb_w: float = 65.0
     pcb_h: float = 53.0
@@ -50,56 +48,51 @@ class Params:
     hole_dz: float = 47.0       # rozstaw otworów w pionie
     pcb_z: float = 1.0          # dolna krawędź płytki nad radiatorem
     pcb_y: float = -12.8        # lico płytki; środek układu wypada wtedy na środku radiatora
-    standoff: float = 8.0       # od płytki do płyty 12 (dystans mosiężny + podkładki 14)
+    standoff: float = 6.0       # długość mosiężnych dystansów
+    # --- wentylator (ze zdjęć) ---
+    fan_rim_d: float = 93.0     # średnica zewnętrzna obrzeża od strony napisu AMD
+    fan_rim_h: float = 4.3      # szerokość obrzeża do uskoku 1 mm
+    fan_step: float = 1.0       # głębokość uskoku
+    fan_h: float = 25.0
     # --- obudowa ---
-    inner: float = 50.0         # połowa wnętrza
+    in_x: float = 42.0          # połowa wnętrza
+    in_y: float = 34.0
     wall: float = 2.4
-    corner_r: float = 8.0
-    shelf_t: float = 5.5        # dno podstawy
+    corner_r: float = 6.0
+    frame_t: float = 4.0
     hood_h: float = 60.0        # wnętrze pokrywy nad radiatorem
     roof_t: float = 2.4
-    plate_t: float = 4.0        # płyta 12
+    plate_t: float = 4.0        # płyta 16
     gap: float = 0.3            # luz pasowania na stronę
-    leg_h: float = 40.0
-    ring_t: float = 3.0
-    fan: float = 80.0
-    fan_t: float = 25.0
-    fan_pitch: float = 71.5
     pilot_d: float = 2.6        # otwór pod wkręt M3 wkręcany w PETG
-    pillar_top: float = 9.0     # słupki podstawy wchodzą tyle w pokrywę
-    hood_screw_z: float = 4.5
-
-    @property
-    def outer(self) -> float:
-        return self.inner + self.wall
-
-    @property
-    def z_shelf(self) -> float:
-        """Wierzch dna podstawy = spód radiatora."""
-        return -self.hs_h
-
-    @property
-    def z_base(self) -> float:
-        return self.z_shelf - self.shelf_t
+    pillar_top: float = 14.0    # słupki ramy wchodzą tyle w pokrywę
+    hood_screw_z: float = 9.0
+    # --- maskownica ---
+    guard_t: float = 2.4        # grubość kratki
+    guard_gap: float = 3.0      # odstęp kratki od obrzeża (łopatki i piasta)
+    guard_wall: float = 1.6     # grubość ścianki i palców
+    guard_fit: float = 0.3      # luz na promieniu
+    guard_hook: float = 0.8     # wejście zaczepu za uskok
 
     @property
     def plate_y(self) -> float:
-        """Przednia ściana płyty 12."""
+        """Przednia ściana płyty 16."""
         return self.pcb_y - self.pcb_t - self.standoff
 
 
-PILLAR_X = 43.5            # wewnętrzna ściana słupków (musi ominąć żebra radiatora)
-PILLAR_FRONT = (24.0, 36.0)
+PILLAR_X = 36.0
+PILLAR_FRONT = (22.0, 34.0)
 SLOT_CABLE_Y = (-13.0, 9.0)
-SLOT_CABLE_H = 18.0
-LEG_SCREW = 45.5
-FAN_CLEAR = 0.6
+SLOT_CABLE_TOP = 20.0
+EAR_Y = 53.0               # otwory montażowe poza obrysem radiatora
+N_FINGERS = 6
+FINGER_DEG = 12.0          # szerokość palca ok. 10 mm
 
 
-def _outline(p: Params, half: float, z0: float, z1: float) -> Part:
-    """Kwadrat z zaokrąglonymi rogami, od z0 do z1."""
-    r = max(p.corner_r - (p.outer - half), 0.5)
-    return Pos(0, 0, z0) * extrude(RectangleRounded(2 * half, 2 * half, r), z1 - z0)
+def _outline(p: Params, grow: float, z0: float, z1: float) -> Part:
+    """Prostokąt z zaokrąglonymi rogami: wnętrze powiększone o ``grow``."""
+    r = max(p.corner_r - p.wall + grow, 0.5)
+    return Pos(0, 0, z0) * extrude(RectangleRounded(2 * (p.in_x + grow), 2 * (p.in_y + grow), r), z1 - z0)
 
 
 def _box(x0, x1, y0, y1, z0, z1) -> Part:
@@ -111,116 +104,126 @@ def _cyl(x, y, z0, z1, d) -> Part:
 
 
 def pillars(p: Params) -> list[tuple[float, float]]:
-    """Zakresy Y słupków podstawy: tylny (z rowkiem płyty 12) i przedni."""
-    return [(p.plate_y - p.plate_t - 5.0, p.plate_y + 8.0), PILLAR_FRONT]
+    """Zakresy Y słupków ramy: tylny (z rowkiem płyty 16) i przedni."""
+    return [(p.plate_y - p.plate_t - 4.0, p.plate_y + 6.0), PILLAR_FRONT]
 
 
 def hood_screws(p: Params) -> list[tuple[int, float]]:
-    """(strona X, y) wkrętów pokrywy; tylne omijają rowek płyty 12."""
-    return [(s, y) for s in (-1, 1) for y in (p.plate_y + 4.3, sum(PILLAR_FRONT) / 2)]
+    """(strona X, y) wkrętów pokrywy; tylne omijają rowek płyty 16."""
+    return [(s, y) for s in (-1, 1) for y in (p.plate_y + 3.2, sum(PILLAR_FRONT) / 2)]
 
 
 # ----------------------------------------------------------------------
-def build_base(p: Params) -> Part:
-    s = _outline(p, p.outer, p.z_base, 0) - _outline(p, p.inner, p.z_shelf, 1)
-    opening = _cyl(0, 0, p.z_base - 1, p.z_shelf + 1, 2 * p.hs_r)
-    for k in range(4):     # języczki pod grubymi ramionami radiatora
-        opening -= Rot(0, 0, 45 + 90 * k) * _box(p.hs_boss_r - 5, 60, -7, 7, p.z_base - 1, p.z_shelf + 1)
-    s -= opening
-    inside = _outline(p, p.inner + 0.5, p.z_shelf - 0.5, p.pillar_top)
+def build_frame(p: Params) -> Part:
+    t = p.frame_t
+    s = _outline(p, p.wall, 0, t) - _outline(p, 0, -1, t + 1)
+    inside = _outline(p, 0.5, 0, p.pillar_top)
+    clear = _outline(p, -p.gap, t, p.pillar_top + 1)      # luz słupków względem pokrywy
     for side in (-1, 1):
+        # pas pod kablami, na opaskę zaciskową
+        s += _box(*sorted((side * PILLAR_X, side * (p.in_x + 0.5))), p.plate_y - 9, PILLAR_FRONT[1], 0, t) & inside
         for y0, y1 in pillars(p):
-            x = sorted((side * PILLAR_X, side * 60))
-            s += _box(*x, y0, y1, p.z_shelf - 0.5, p.pillar_top) & inside
-    # słupki wystają ponad ścianę podstawy: luz na pokrywę
-    s -= _outline(p, 60, 0, 20) - _outline(p, p.inner - p.gap, 0, 20)
-    # rowki na nogi płyty 12
+            s += _box(*sorted((side * PILLAR_X, side * 60)), y0, y1, t - 0.5, p.pillar_top) & (
+                clear + _outline(p, 0, 0, t))
+        for sy in (-1, 1):       # narożne języczki pod wkręty radiatora
+            c = p.hs_boss_r * 0.7071
+            s += _box(*sorted((side * (c - 5.5), side * 43)), *sorted((sy * (c - 4.5), sy * 35)), 0, t) & inside
+        ear = _box(-10, 10, *sorted((side * 35, side * (EAR_Y - 0.5))), 0, t) + _cyl(0, side * (EAR_Y - 0.5), 0, t, 20)
+        s += ear - _outline(p, 0.5, -1, t + 1)
+        s -= _cyl(0, side * EAR_Y, -1, t + 1, 5.3)
+        for y in (-7.0, 3.0):    # otwory na opaskę i rowek pod spodem, żeby nie opierała się o żebra
+            s -= _box(*sorted((side * 37.5, side * 40)), y - 2.5, y + 2.5, -1, t + 1)
+        s -= _box(*sorted((side * 37.5, side * 40)), -7, 3, -1, 2.0)
     g = p.gap
-    s -= _box(-p.inner, p.inner, p.plate_y - p.plate_t - g, p.plate_y + g, p.z_shelf + 6, 20)
-    for k in range(4):     # wkręty radiatora od spodu: otwór podłużny i gniazdo na łeb z podkładką
-        r = Rot(0, 0, 45 + 90 * k) * Pos(p.hs_boss_r, 0, p.z_base)
-        s -= r * Pos(0, 0, -1) * extrude(SlotOverall(8.0, 4.2), 20)
-        s -= r * Pos(0, 0, -1) * extrude(SlotOverall(11.5, 7.8), 4.0)
-    f = p.fan_pitch / 2
-    for sx in (-1, 1):
-        for sy in (-1, 1):
-            s -= _cyl(sx * LEG_SCREW, sy * LEG_SCREW, p.z_base - 1, p.z_shelf + 1, 3.4)
-            s -= _cyl(sx * f, sy * f, p.z_base - 1, p.z_shelf + 1, p.pilot_d)
-        for y in (-9.0, 3.0):     # opaska zaciskowa na kable przy każdym wycięciu
-            s -= _box(*sorted((sx * 49, sx * 60)), y - 2.5, y + 2.5, -8, -5.5)
+    s -= _box(-p.in_x, p.in_x, p.plate_y - p.plate_t - g, p.plate_y + g, t, 40)
+    for k in range(4):
+        s -= Rot(0, 0, 45 + 90 * k) * Pos(p.hs_boss_r, 0, -1) * extrude(SlotOverall(6.6, 3.6), 20)
     for side, y in hood_screws(p):
-        s -= Pos(side * (p.inner + 1), y, p.hood_screw_z) * Rot(0, -90 * side, 0) * Cylinder(
-            p.pilot_d / 2, 8.5, align=CC)
-    return s
-
-
-def build_legs(p: Params) -> Part:
-    z0, z1 = p.z_base - p.leg_h, p.z_base
-    half = p.fan / 2 + FAN_CLEAR
-    s = _outline(p, p.outer, z0, z0 + p.ring_t) - _outline(p, 38, z0 - 1, z1)
-    block = _outline(p, p.outer, z0, z1)
-    for sx in (-1, 1):
-        for sy in (-1, 1):
-            leg = block & _box(*sorted((sx * half, sx * 60)), *sorted((sy * half, sy * 60)), z0, z1)
-            s += leg
-            s -= _cyl(sx * LEG_SCREW, sy * LEG_SCREW, z1 - 16, z1 + 1, p.pilot_d)
-        ear = _box(*sorted((sx * 45, sx * 57)), -10, 10, z0, z0 + p.ring_t) + _cyl(sx * 57, 0, z0, z0 + p.ring_t, 20)
-        s += ear - _outline(p, 38, z0 - 1, z1)
-        s -= _cyl(sx * 59.5, 0, z0 - 1, z1, 5.3)
+        s -= Pos(side * (p.in_x + 1), y, p.hood_screw_z) * Rot(0, -90 * side, 0) * Cylinder(
+            p.pilot_d / 2, 9, align=CC)
     return s
 
 
 def build_plate(p: Params) -> Part:
     y1 = p.plate_y
     y0 = y1 - p.plate_t
-    w = p.inner - p.gap - 0.2
-    s = _box(-w, w, y0, y1, 1.0, p.hood_h - 1.0)
-    for sx in (-1, 1):
-        s += _box(*sorted((sx * (PILLAR_X + 0.6), sx * w)), y0, y1, p.z_shelf + 6.5, 1.0)
+    w = p.in_x - p.gap - 0.2
+    s = _box(-w, w, y0, y1, p.frame_t + 0.2, p.hood_h - 0.6)
     s -= _box(-24, 24, y0 - 1, y1 + 1, 12, 44)      # okno: powietrze i luty płytki
-    zl, zh = p.pcb_z + 3, p.pcb_z + 3 + p.hole_dz
-    for sx in (-1, 1):
-        x = sx * p.hole_dx / 2
-        # dolne: widełki otwarte od dołu; górne: otwór podłużny
-        s -= _box(x - 2.3, x + 2.3, y0 - 1, y1 + 1, -1, zl + 2.5)
-        s -= Pos(x, y1 + 1, zl + 2.5) * Rot(90, 0, 0) * Cylinder(2.3, p.plate_t + 2, align=CC)
-        s -= Pos(x, y1 + 1, zh) * Rot(90, 0, 0) * extrude(Rot(0, 0, 90) * SlotOverall(10.6, 4.6), p.plate_t + 2)
+    for sx in (-1, 1):      # tylko górne otwory; dół płytki trzyma układ przykręcony do radiatora
+        s -= Pos(sx * p.hole_dx / 2, y1 + 1, p.pcb_z + 3 + p.hole_dz) * Rot(90, 0, 0) * extrude(
+            Rot(0, 0, 90) * SlotOverall(10.6, 4.6), p.plate_t + 2)
     return s
 
 
 def build_hood(p: Params) -> Part:
-    H = p.hood_h
-    s = _outline(p, p.outer, 0, H + p.roof_t) - _outline(p, p.inner, -1, H)
-    # prowadnice płyty 12 na ścianach bocznych
+    H, z0 = p.hood_h, p.frame_t
+    s = _outline(p, p.wall, z0, H + p.roof_t) - _outline(p, 0, z0 - 1, H)
     for sx in (-1, 1):
-        for y in (p.plate_y + p.gap + 0.8, p.plate_y - p.plate_t - p.gap - 0.8):
-            s += _box(*sorted((sx * (p.inner - 3), sx * (p.inner + 0.5))), y - 0.8, y + 0.8, p.pillar_top + 1.5, H + 0.5)
-        # kable: wycięcie otwarte od dołu
-        s -= _box(*sorted((sx * 45, sx * 60)), *SLOT_CABLE_Y, -1, SLOT_CABLE_H)
-        for y in range(-10, 41, 10):     # szczeliny boczne
-            s -= _box(*sorted((sx * 45, sx * 60)), y - 3, y + 3, 24, 52)
-    for x in range(-30, 31, 10):         # przód i tył
-        s -= _box(x - 3, x + 3, -60, -45, 12, 52)
-        s -= _box(x - 3, x + 3, 45, 60, 12, 52)
+        for y in (p.plate_y + p.gap + 0.8, p.plate_y - p.plate_t - p.gap - 0.8):     # prowadnice płyty 16
+            s += _box(*sorted((sx * (p.in_x - 3), sx * (p.in_x + 0.5))), y - 0.8, y + 0.8, p.pillar_top + 1.5, H + 0.5)
+        s -= _box(*sorted((sx * 38, sx * 60)), *SLOT_CABLE_Y, z0 - 1, SLOT_CABLE_TOP)
+        for y in (-10, 0, 10, 20):
+            s -= _box(*sorted((sx * 41, sx * 60)), y - 3, y + 3, 26, 52)
+    for x in range(-30, 31, 10):
+        s -= _box(x - 3, x + 3, -60, -p.in_y + 1, 14, 52)
+        s -= _box(x - 3, x + 3, p.in_y - 1, 60, 14, 52)
+        for y0, y1 in ((4, 15.5), (18.5, 30)):
+            s -= _box(x - 3, x + 3, y0, y1, H - 1, H + 10)
     # okno audio: dwa gniazda jack i dwa białe złącza
     s -= Pos(7, p.pcb_y + 5, H - 1) * extrude(RectangleRounded(50, 15, 3), 10)
-    # kratka w dachu: przed płytką i za nią
-    for y0, y1 in ((4, 21), (25, 42), (-42, -28)):
-        for x in range(-40, 41, 10):
-            s -= _box(x - 3, x + 3, y0, y1, H - 1, H + 10)
     for side, y in hood_screws(p):
-        s -= Pos(side * 45, y, p.hood_screw_z) * Rot(0, 90 * side, 0) * Cylinder(1.7, 15, align=CC)
+        s -= Pos(side * 38, y, p.hood_screw_z) * Rot(0, 90 * side, 0) * Cylinder(1.7, 15, align=CC)
     return s
 
 
-def build_shims(p: Params) -> Part:
-    """4 podkładki po 2 mm i 4 po 1 mm, na jednym wydruku."""
-    out = []
-    for i in range(8):
-        h = 2.0 if i < 4 else 1.0
-        x, y = (i % 4) * 14 - 21, (i // 4) * 14 - 7
-        out.append(_cyl(x, y, 0, h, 8.0) - _cyl(x, y, -1, 5, 3.4))
-    return Part(children=out)
+def _wedge(deg: float, r: float, z0: float, z1: float) -> Part:
+    """Wycinek koła o kącie ``deg`` (poniżej 90) wokół osi +X."""
+    w = _box(0, r, -r, r, z0, z1)
+    w -= Rot(0, 0, deg / 2) * _box(-r, 2 * r, 0, 2 * r, z0 - 1, z1 + 1)
+    w -= Rot(0, 0, -deg / 2) * _box(-r, 2 * r, -2 * r, 0, z0 - 1, z1 + 1)
+    return w
+
+
+def build_guard(p: Params) -> Part:
+    """Maskownica w pozycji druku: kratka na stole, sprężyste palce z zaczepami do góry.
+
+    Palec zaczyna się już nad kratką (nie przy gnieździe obrzeża). Jest przez to długi i ugina się
+    o fan_step bez pęknięcia: odkształcenie ok. 3 %, PETG wytrzymuje ok. 4 %.
+    """
+    seat = p.guard_t + p.guard_gap
+    r = p.fan_rim_d / 2 + p.guard_fit
+    ro = r + p.guard_wall
+    ri = r - 3.0
+    zh = seat + p.fan_rim_h            # tu zaczyna się uskok wentylatora
+    tip = p.fan_rim_d / 2 - p.guard_hook     # promień wierzchołka zaczepu
+    h = r - tip
+    top = zh - 0.3 + 2 * h + 0.6
+    s = _cyl(0, 0, 0, top, 2 * ro) - _cyl(0, 0, -1, top + 1, 2 * ri) - _cyl(0, 0, seat, top + 1, 2 * r)
+    # zaczep: dolny skos 45 stopni dociska obrzeże (wyrównuje drobny błąd fan_rim_h), górny ułatwia wciskanie
+    hook = _cyl(0, 0, zh - 0.3, top, 2 * r + 0.4)
+    hook -= Pos(0, 0, zh - 0.3) * Cone(r, tip, h, align=CC)
+    hook -= _cyl(0, 0, zh - 0.3 + h, top, 2 * tip)
+    hook -= Pos(0, 0, top - h) * Cone(tip, r, h, align=CC)
+    for k in range(N_FINGERS):
+        a = Rot(0, 0, 30 + k * 360 / N_FINGERS)     # między ramionami kratki
+        s -= a * _wedge(FINGER_DEG, 60, p.guard_t, top + 1) & _cyl(0, 0, 0, top + 2, 2 * r)
+        s += a * _wedge(FINGER_DEG, 60, 0, top + 1) & hook
+        for sy in (-1, 1):
+            s -= a * Rot(0, 0, sy * (FINGER_DEG / 2 + 0.6)) * _box(ri - 1, ro + 1, -0.6, 0.6, p.guard_t, top + 1)
+    bars = _cyl(0, 0, 0, p.guard_t, 24)
+    pitch = (ri - 12) / 4
+    for k in range(1, 4):
+        rk = 12 + k * pitch
+        bars += _cyl(0, 0, 0, p.guard_t, 2 * (rk + 1)) - _cyl(0, 0, -1, 9, 2 * (rk - 1))
+    for k in range(6):
+        bars += Rot(0, 0, 60 * k) * _box(10, ri + 1, -1.2, 1.2, 0, p.guard_t)
+    return s + bars
+
+
+def guard_in_place(p: Params, s: Part) -> Part:
+    """Z pozycji druku na wentylator pod radiatorem (napis AMD do dołu)."""
+    return Pos(0, 0, -p.hs_h - p.fan_h - p.guard_t - p.guard_gap) * s
 
 
 # ----------------------------------------------------------------------
@@ -264,37 +267,37 @@ def mock_amp(p: Params) -> dict[str, Part]:
 
 
 def mock_fan(p: Params) -> Part:
-    z1 = p.z_base
-    f = p.fan / 2
-    s = _box(-f, f, -f, f, z1 - p.fan_t, z1) - _cyl(0, 0, z1 - p.fan_t - 1, z1 + 1, 76)
-    s += _cyl(0, 0, z1 - p.fan_t + 1, z1 - 2, 32)
+    """Wentylator z uskokiem 1 mm na obwodzie; łopatki tylko orientacyjnie."""
+    z1 = -p.hs_h
+    z0 = z1 - p.fan_h
+    r = p.fan_rim_d / 2
+    s = _cyl(0, 0, z0, z0 + p.fan_rim_h, 2 * r) + _cyl(0, 0, z0, z1, 2 * (r - p.fan_step))
+    s -= _cyl(0, 0, z0 - 1, z1 + 1, 2 * (r - 3))
+    s += _cyl(0, 0, z0, z1 - 2, 34)
     for k in range(7):
-        s += Rot(0, 0, k * 360 / 7) * Pos(25, 0, z1 - p.fan_t / 2) * Rot(35, 0, 0) * Box(24, 18, 1.5)
-    for sx in (-1, 1):
-        for sy in (-1, 1):
-            s -= _cyl(sx * p.fan_pitch / 2, sy * p.fan_pitch / 2, z1 - 40, z1 + 1, 4.3)
+        s += Rot(0, 0, k * 360 / 7) * Pos(28, 0, z1 - p.fan_h / 2) * Rot(35, 0, 0) * Box(28, 20, 1.5)
+    for k in range(4):
+        s += Rot(0, 0, 45 + 90 * k) * (_box(r - 3, r + 1.5, -5, 5, z1 - 4, z1) - _cyl(r - 0.5, 0, z1 - 5, z1 + 1, 3))
     return s
 
 
 def build_all(p: Params) -> dict[str, Part]:
-    return {"10_podstawa": build_base(p), "11_nozki": build_legs(p), "12_plyta_wzmacniacza": build_plate(p),
-            "13_pokrywa": build_hood(p), "14_podkladki": build_shims(p)}
+    """Części 15-17 w złożeniu, 18 w pozycji druku."""
+    return {"15_rama": build_frame(p), "16_plyta": build_plate(p), "17_pokrywa": build_hood(p),
+            "18_maskownica": build_guard(p)}
 
 
 def print_pose(name: str, s: Part) -> Part:
-    """Ustawienie na stole: 11 uszami w przód i w tył (z dala od klipsów), 12 płasko, 13 dachem w dół."""
-    if name.startswith("11"):
-        s = s.rotate(Axis.Z, 90)
-    elif name.startswith("12"):
+    """Ustawienie na stole: 16 płasko, 17 dachem w dół."""
+    if name.startswith("16"):
         s = s.rotate(Axis.X, 90)
-    elif name.startswith("13"):
+    elif name.startswith("17"):
         s = s.rotate(Axis.X, 180)
     return Pos(0, 0, -s.bounding_box().min.Z) * s
 
 
 # ----------------------------------------------------------------------
-COL = {"10": (0.30, 0.32, 0.36), "11": (0.35, 0.50, 0.70), "12": (0.88, 0.55, 0.20), "13": (0.25, 0.62, 0.35),
-       "14": (0.9, 0.85, 0.3)}
+COL = {"15": (0.30, 0.32, 0.36), "16": (0.88, 0.55, 0.20), "17": (0.25, 0.62, 0.35), "18": (0.35, 0.50, 0.70)}
 MOCK = {"plytka": (0.78, 0.12, 0.12), "czarne": (0.14, 0.14, 0.16), "zaciski": (0.10, 0.45, 0.28),
         "zlacza": (0.92, 0.92, 0.88), "dystanse": (0.80, 0.62, 0.20)}
 ALU, FAN = (0.74, 0.75, 0.78), (0.22, 0.22, 0.25)
@@ -305,32 +308,32 @@ def previews(p: Params, parts: dict) -> list[Path]:
     from cad.headunit_mount import preview as V
     pv = OUT / "preview"
     pv.mkdir(parents=True, exist_ok=True)
-    amp, hs, fan = mock_amp(p), mock_heatsink(p), mock_fan(p)
 
     def m(s, rgb, *lab):
         return (*V.mesh_of(s, 0.1), rgb, *lab)
 
-    def up(d, s):
-        return Pos(0, 0, d) * s
+    def up(d, mesh):
+        return (mesh[0] + [0, 0, d], *mesh[1:])
 
-    base, legs, plate, hood = (parts[k] for k in ("10_podstawa", "11_nozki", "12_plyta_wzmacniacza", "13_pokrywa"))
-    iso = (0.55, -1.0, -0.6)
-    out = [V.shot([m(up(-75, legs), COL["11"], "11"), m(up(-45, fan), FAN, "wentylator (opcja)"), m(base, COL["10"], "10"),
-                   m(up(42, hs), ALU, "radiator"), *[m(up(68, s), MOCK[k]) for k, s in amp.items()],
-                   m(up(68, plate), COL["12"], "12"), m(up(125, hood), COL["13"], "13")],
-                  pv / "01_rozstrzelona.png", "Kolejność składania", view_dir=iso, px_per_mm=5),
-           V.shot([m(legs, COL["11"], "11"), m(fan, FAN), m(base, COL["10"], "10"), m(hs, ALU), m(plate, COL["12"], "12"),
-                   *[m(s, MOCK[k]) for k, s in amp.items()]], pv / "02_bez_pokrywy.png",
-                  "Bez pokrywy: dostęp śrubokrętem do zacisków od przodu", view_dir=(0.45, -1.0, -0.5), px_per_mm=8),
-           V.shot([m(legs, COL["11"], "11"), m(fan, FAN), m(base, COL["10"], "10"), m(hood, COL["13"], "13"),
-                   *[m(s, MOCK[k]) for k, s in amp.items()]], pv / "03_zlozona.png",
-                  "Złożona obudowa", view_dir=(0.6, -1.0, -0.65), px_per_mm=8)]
-    keep = Box(300, 300, 400, align=(Align.MAX, Align.CENTER, Align.CENTER))
-    cut = [(legs, COL["11"], "11"), (fan, FAN, "wentylator"), (base, COL["10"], "10"), (hs, ALU, "radiator"),
-           (plate, COL["12"], "12"), (hood, COL["13"], "13"), *[(s, MOCK[k]) for k, s in amp.items()]]
-    out.append(V.shot([m(s & keep, *r) for s, *r in cut], pv / "04_przekroj.png",
-                      "Przekrój przez środek: powietrze idzie od dołu przez żebra do góry", "Y [mm]", "Z [mm]",
-                      view_dir=(-1, 0, 0), px_per_mm=8, cut=(0, 0.0)))
+    frame, plate, hood = m(parts["15_rama"], COL["15"], "15"), m(parts["16_plyta"], COL["16"], "16"), m(
+        parts["17_pokrywa"], COL["17"], "17")
+    guard = m(guard_in_place(p, parts["18_maskownica"]), COL["18"], "18")
+    hs, fan = m(mock_heatsink(p), ALU, "radiator"), m(mock_fan(p), FAN, "wentylator")
+    amp = [m(s, MOCK[k]) for k, s in mock_amp(p).items()]
+    out = [V.shot([up(-60, guard), up(-30, fan), hs, up(25, frame), *[up(55, a) for a in amp], up(55, plate), up(115, hood)],
+                  pv / "01_rozstrzelona.png", "Kolejność składania", view_dir=(0.55, -1.0, -0.6), px_per_mm=5),
+           V.shot([guard, fan, hs, frame, plate, *amp], pv / "02_bez_pokrywy.png", "Bez pokrywy",
+                  view_dir=(0.45, -1.0, -0.5), px_per_mm=7),
+           V.shot([guard, fan, hs, frame, hood, *amp], pv / "03_zlozona.png", "Złożona całość",
+                  view_dir=(0.6, -1.0, -0.65), px_per_mm=7),
+           V.shot([guard, fan, hs, frame, hood], pv / "04_od_dolu.png", "Maskownica na wentylatorze, widok od dołu",
+                  view_dir=(0.45, -0.8, 1.0), px_per_mm=7)]
+    # maskownica obrócona o 30 stopni, żeby przekrój przeszedł przez środek palca
+    guard_s, fan_s = Rot(0, 0, 30) * guard_in_place(p, parts["18_maskownica"]), mock_fan(p)
+    detail = Pos(p.fan_rim_d / 2, 0, -p.hs_h - p.fan_h) * Box(24, 24, 26, align=(Align.CENTER, Align.MAX, Align.CENTER))
+    out.append(V.shot([m(guard_s & detail, COL["18"], "18"), m(fan_s & detail, FAN, "wentylator")],
+                      pv / "05_zatrzask.png", "Przekrój zatrzasku: zaczep wchodzi za uskok 1 mm", "X [mm]", "Z [mm]",
+                      view_dir=(0, -1, 0), px_per_mm=40, margin=2, cut=(1, 0.0)))
     return out
 
 

@@ -18,7 +18,7 @@ from sprawdz_szklo import check  # noqa: E402
 
 
 def main() -> int:
-    files = sorted((HERE / "out/gcode_petg").glob("1[0-4]_*.gcode"))
+    files = sorted((HERE / "out/gcode_petg").glob("1[5-8]_*.gcode"))
     ok = all([check(g) for g in files])
     stl = [HERE / "out" / f"{g.stem}.stl" for g in files]
     with ProcessPoolExecutor(4) as ex:
