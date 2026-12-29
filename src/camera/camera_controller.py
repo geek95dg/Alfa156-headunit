@@ -4,7 +4,8 @@ Manages 4 cameras (front, rear, left, right) and decides which feed
 the 4.3" small display should show based on driver inputs:
 
     Priority (highest → lowest):
-        1. power.reverse_gear  → rear camera
+        1. power.reverse_gear  → rear camera (also hal.reverse_gear, the
+           raw signal from the Pro Micro: modules.power is off in the car)
         2. vehicle.left_blinker  → left camera
         3. vehicle.right_blinker → right camera
         otherwise                → no overlay (grid view)
@@ -59,6 +60,7 @@ class CameraController:
 
         # Subscribe to the three input events
         self._bus.subscribe("power.reverse_gear", self._on_reverse)
+        self._bus.subscribe("hal.reverse_gear", self._on_reverse)
         self._bus.subscribe("vehicle.left_blinker", self._on_left)
         self._bus.subscribe("vehicle.right_blinker", self._on_right)
 

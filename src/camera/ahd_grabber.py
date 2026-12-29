@@ -11,6 +11,7 @@ Cameras (default mapping, config-overridable):
     video3 = right   (right wing, activated by right blinker)
 """
 
+import os
 import subprocess
 from pathlib import Path
 from typing import Any, Optional
@@ -119,7 +120,8 @@ class AHDGrabber:
 
         for role, default_dev in defaults.items():
             cfg_dev = self._config.get(f"camera.{role}_device", default_dev)
-            if cfg_dev in devices:
+            # realpath: stable names (/dev/v4l/by-id/…) are links to videoN
+            if cfg_dev and os.path.realpath(cfg_dev) in devices:
                 info = _probe_v4l2_device(cfg_dev)
                 if info:
                     self._devices[role] = cfg_dev
@@ -129,9 +131,15 @@ class AHDGrabber:
                         role.capitalize(), cfg_dev, info.get("card", "unknown"),
                     )
 
-        # Fallback: if no front camera but some device exists, use the first.
-        if not self._devices["front"] and devices:
-            first = devices[0]
+        # Fallback: if no front camera but some device exists, use the first
+        # one that no other role has (a lone reverse camera is not the front
+        # one: the dashcam would record it and block the reverse view).
+        taken = {os.path.realpath(d) for d in self._devices.values() if d}
+        free = [d for d in devices if d not in taken]
+        # camera.front_device: "" = there is no front camera
+        if self._config.get("camera.front_device", DEFAULT_FRONT_DEVICE) \
+                and not self._devices["front"] and free:
+            first = free[0]
             info = _probe_v4l2_device(first)
             if info:
                 self._devices["front"] = first

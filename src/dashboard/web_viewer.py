@@ -7043,84 +7043,40 @@ class WebViewer:
 
         @app.route("/api/camera/stream")
         def camera_stream():
-            """MJPEG stream from a role-addressed USB camera.
+            """MJPEG stream of one camera role (src/camera/stream.py).
 
-            Query param ``cam`` selects the camera role
-            (``front`` | ``rear`` | ``left`` | ``right``). The role is
-            resolved to a /dev/videoN device via the master config.
-            Defaults to ``rear`` for backwards compatibility with the
-            original reverse-camera-only endpoint.
+            Query param ``cam``: ``front`` | ``rear`` (default) | ``left`` |
+            ``right``, resolved through ``camera.<role>_device``. 503 when
+            that camera is not there: the page then shows its placeholder,
+            never the picture of another camera.
             """
             try:
-                import cv2
+                import cv2  # noqa: F401 — the feed needs it
             except ImportError:
                 return "opencv not available", 503
+            from src.camera import stream as cam_stream
 
             role = (request.args.get("cam") or "rear").lower()
-            if role not in ("front", "rear", "left", "right"):
+            if role not in cam_stream.ROLES:
                 return "invalid cam role", 400
-
-            device_path = viewer._config.get(
-                f"camera.{role}_device", None
-            ) if viewer._config else None
-
-            def _open_capture():
-                # Prefer config-supplied /dev/videoN; fall back to 0 for legacy.
-                if device_path:
-                    c = cv2.VideoCapture(device_path)
-                    if c.isOpened():
-                        return c
-                return cv2.VideoCapture(0)
-
-            def gen_frames():
-                cap = _open_capture()
-                if not cap.isOpened():
-                    return
-                cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
-                cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
-                try:
-                    while viewer._running:
-                        ok, frame = cap.read()
-                        if not ok:
-                            break
-                        _, buf = cv2.imencode('.jpg', frame,
-                                              [cv2.IMWRITE_JPEG_QUALITY, 70])
-                        yield (b'--frame\r\n'
-                               b'Content-Type: image/jpeg\r\n\r\n' +
-                               buf.tobytes() + b'\r\n')
-                finally:
-                    cap.release()
-
-            return Response(gen_frames(),
-                            mimetype='multipart/x-mixed-replace; boundary=frame')
+            device = cam_stream.role_device(viewer._config, role)
+            if device is None:
+                return "camera not connected", 503
+            return Response(
+                cam_stream.mjpeg_parts(viewer._config, role, device,
+                                       lambda: viewer._running),
+                mimetype=cam_stream.BOUNDARY_MIME)
 
         @app.route("/api/camera/available")
         def camera_available():
-            """Check which cameras are available.
-
-            Returns a dict keyed by role (front/rear/left/right) with
-            bool values. Legacy callers that ignore keys still see
-            ``available`` set to True iff any camera is reachable.
-            """
+            """Role → bool, plus ``available`` = any of them."""
             try:
-                import cv2
+                import cv2  # noqa: F401
             except ImportError:
                 return jsonify({"available": False})
+            from src.camera import stream as cam_stream
 
-            result: dict[str, bool] = {}
-            for role in ("front", "rear", "left", "right"):
-                dev = viewer._config.get(
-                    f"camera.{role}_device", None
-                ) if viewer._config else None
-                if not dev:
-                    result[role] = False
-                    continue
-                try:
-                    c = cv2.VideoCapture(dev)
-                    result[role] = bool(c.isOpened())
-                    c.release()
-                except Exception:
-                    result[role] = False
+            result = cam_stream.available(viewer._config)
             result["available"] = any(result.values())
             return jsonify(result)
 

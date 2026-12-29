@@ -26,6 +26,7 @@ kasowanie błędów: co jeszcze sprawdzić, jest w §11.3.
 - [9. Paliwo i temperatura ze wskaźników](#9-paliwo-i-temperatura-ze-wskaźników)
 - [9A. Temperatura na zewnątrz (DS18B20)](#9a-temperatura-na-zewnątrz-ds18b20)
 - [10. Moduł GPS](#10-moduł-gps)
+- [10A. Kamerka cofania AHD](#10a-kamerka-cofania-ahd)
 - [11. K-Line: komputer silnika](#11-k-line-komputer-silnika)
 - [12. Wzmacniacz TDA7850](#12-wzmacniacz-tda7850)
 - [13. Ekran 10,1"](#13-ekran-101)
@@ -68,6 +69,7 @@ kasowanie błędów: co jeszcze sprawdzić, jest w §11.3.
 | Poziom paliwa ze wskaźnika | dzielniki, trzy przewody za wskaźnikami, kalibracja | są | §9 |
 | Temperatura na zewnątrz | Nano z czujnikiem, przewód do zderzaka | DS18B20 i Nano: do sprawdzenia | §9A |
 | Moduł GPS z kamerki | połączyć trzy żyły z Twoim CP2102 | są | §10 |
+| Kamerka cofania | przejściówka AHD na USB, żyła wstecznego przez PC817, firmware | przejściówka: **do kupienia** | §10A |
 | Asystent głosowy „Hej Alfa” | włączyć moduł, sprawdzić mikrofon w aucie; Bielik osobno | są | §15A |
 | K-Line: spalanie, dystans, kasowanie błędów | zaktualizować BCM (§3.1), sprawdzić w aucie | są | §11.3 |
 | K-Line: tempomat na ekraniku | ekranik 2" | **do kupienia** | §18 |
@@ -82,7 +84,7 @@ kasowanie błędów: co jeszcze sprawdzić, jest w §11.3.
 
 ### Czeka na kod ode mnie, nie podłączaj na zapas
 
-Bieg wsteczny, kamery, czujniki parkowania, kierunkowskazy, czujnik deszczu,
+Kamery boczne i widok 360°, czujniki parkowania, kierunkowskazy, czujnik deszczu,
 drzwi i ręczny na dużym ekranie, syrena alarmu. Szczegóły: §19.
 
 ### Odłożone przez Ciebie
@@ -197,7 +199,7 @@ dobre, w ustawieniach używaj nazw stałych (`/dev/ttyBCM_PROMICRO`,
 
 ## 4. Pro Micro: firmware v8.7
 
-Jedna płytka obsługuje §5–§9 i przyciski na kierownicy, które już działają.
+Jedna płytka obsługuje §5–§9, §10A i przyciski na kierownicy, które już działają.
 Wgrywasz ją z laptopa.
 
 **Wszystkie piny naraz** (nazwa = napis na płytce):
@@ -207,6 +209,7 @@ Wgrywasz ją z laptopa.
 | `A0` | przyciski na kierownicy (działa) | `FEATURE_SWC` |
 | `4` | panel z pokrętłem, KEY1 | `FEATURE_PANEL` |
 | `A2` | przycisk w manetce przez PC817 | `FEATURE_STALK` |
+| `5` | bieg wsteczny przez PC817 (§10A) | `FEATURE_REVERSE` |
 | `14` / `15` | OSD Left/Up i Right/Down przez PC817 | `FEATURE_OSD` |
 | `2` / `3` | czujnik światła SDA / SCL | `FEATURE_LUX` |
 | `A3` | paliwo | `FEATURE_GAUGES` |
@@ -232,6 +235,7 @@ Wgrywasz ją z laptopa.
    #define FEATURE_OSD
    #define FEATURE_LUX
    // #define FEATURE_GAUGES
+   #define FEATURE_REVERSE
    ```
 
    `PANEL` i `GAUGES` bez przewodów czytałyby śmieci. Pozostałe mogą czekać włączone.
@@ -657,6 +661,141 @@ grep -rn 'ttyUSB_kline' /etc/udev/rules.d/
 ```
 
 Jeśli jest tam wiersz z `10c4`, usuń go. Więcej: [`GPS_MODUL.md`](GPS_MODUL.md).
+
+---
+
+## 10A. Kamerka cofania AHD
+
+**Dopisane 2026-12-29.**
+**Co da:** po wrzuceniu wstecznego obraz z tyłu na głównym ekranie, po
+wyrzuceniu znika.
+**Masz:** kamerkę AHD po Imagebon H9 na kablu 5 m z wtykiem microjack 2,5 mm.
+**Do kupienia albo sprawdzenia:**
+
+| Co | Na co patrzeć |
+|---|---|
+| **Przejściówka AHD na USB** | w opisie muszą być: `AHD` 720p i 1080p (25/30 kl./s), `UVC`, `MJPEG`, Linux |
+| Przedłużacz microjack **2,5 mm, 4 styki** (3 czarne paski) | do przecięcia, dzięki niemu nie tniesz kabla kamerki |
+| PC817, rezystor 2,2 kΩ, bezpiecznik 1 A z oprawką | jak w §6 |
+
+> **Nie kupuj „EasyCap”** ani innych przejściówek tylko na CVBS/AV. Nie pokażą
+> AHD. Przejściówka z HDMI też nie pasuje. M910q nie ma wejścia AHD, więc bez
+> przejściówki się nie obejdzie.
+
+Tych kroków nie sprawdziłem na Twojej kamerce. Opis styków w tym jacku jest
+nieznany, dlatego krok 1 to pomiar, a nie gotowa tabela.
+
+### 10A.1 Znajdź cztery żyły
+
+Przetnij przedłużacz w połowie. Obie połówki mają te same kolory, więc co
+zmierzysz na jednej, obowiązuje na drugiej. Sprawdź to miernikiem na ciągłość,
+zanim przetniesz.
+
+1. Połówkę z **wtykiem** włóż do lewego gniazda H9, bez kamerki. Włącz H9.
+2. Czarna sonda na **metalową obudowę gniazda USB-C** H9 (to pewna masa).
+   Czerwoną dotknij po kolei czterech żył i zapisz:
+
+   | Wynik względem masy | Co to jest |
+   |---|---|
+   | 0 V i ciągłość z obudową USB-C przy wyłączonym H9 | **masa** |
+   | ok. 5,3 V | **zasilanie kamerki** |
+   | ok. 0,8 V | najpewniej **obraz** |
+   | czwarta żyła | najpewniej **bieg wsteczny** |
+
+   Twój pomiar (5,3 V między prawym dolnym stykiem a dwoma lewymi, 0,84 V
+   między prawymi) nie mówi, który z tych styków jest masą. Pomiar względem
+   USB-C to rozstrzyga. Dwie żyły pokazują 5,3 V? Zasilaniem jest ta, która
+   trzyma napięcie po obciążeniu rezystorem 1 kΩ do masy.
+3. Zapisz kolory: masa ______, 5 V ______, obraz ______, wsteczny ______.
+
+### 10A.2 Sprawdź żyłę biegu wstecznego
+
+Czerwony przewód przy kamerce ma zostać podłączony do **+12 V lampy cofania**,
+tak jak przy H9.
+
+1. Połówkę z **gniazdem** połącz z kamerką. Pozostałe żyły zostaw w powietrzu,
+   osobno zaizolowane.
+2. Zapłon ON, silnik zgaszony, ręczny zaciągnięty, wrzuć wsteczny. Zmierz żyłę
+   „wsteczny” względem masy auta:
+
+   | Wynik | Co zrobić |
+   |---|---|
+   | 4–14 V na wstecznym, 0 V bez niego | użyj tej żyły |
+   | nic się nie zmienia albo mniej niż 4 V | weź sygnał osobnym przewodem z **+12 V lampy cofania** |
+
+### 10A.3 Połącz
+
+**Obraz i zasilanie** (połówka z gniazdem, H9 już niepodłączony):
+
+| Żyła | Dokąd |
+|---|---|
+| obraz | środkowy styk wejścia AHD przejściówki |
+| masa | ekran wejścia AHD przejściówki i minus 5 V |
+| 5 V | wyjście 5 V przejściówki, a jeśli go nie ma: +5 V z kabla USB przez bezpiecznik 0,5 A |
+
+Zanim wepniesz kamerkę, zmierz: na żyle 5 V ma być 4,8–5,3 V, **nigdy 12 V**.
+Przewód obrazu od gniazda do przejściówki zrób możliwie krótki.
+
+**Bieg wsteczny** (PC817, kropka = nóżka 1):
+
+| Nóżka | Dokąd |
+|---|---|
+| 1 | przez 2,2 kΩ i bezpiecznik 1 A do żyły „wsteczny” |
+| 2 | masa auta |
+| 3 | `GND` Pro Micro |
+| 4 | pad **`5`** Pro Micro |
+
+Wgraj do Pro Micro firmware z `FEATURE_REVERSE` (§4). Bez podłączonego przewodu
+wejście samo trzyma „nie wsteczny”.
+
+Przejściówkę wepnij **prosto w M910q**, nie przez hub.
+
+### 10A.4 Uruchom w BCM
+
+1. Zaktualizuj BCM (§3.1), potem znajdź przejściówkę:
+
+   ```bash
+   v4l2-ctl --list-devices; ls -l /dev/v4l/by-id/
+   ```
+
+   Zapisz nazwę kończącą się na **`-video-index0`** (`index1` to dane
+   pomocnicze, bez obrazu). Folderu `by-id` nie ma? Użyj `/dev/v4l/by-path/`.
+2. Sprawdź tryby:
+
+   ```bash
+   v4l2-ctl -d /dev/video0 --list-formats-ext
+   ```
+
+   Ma być `MJPG` z 1280x720 albo 1920x1080 i 25 lub 30 fps.
+3. Dopisz do `config/local.yaml` (§3.2):
+
+   ```yaml
+   camera:
+     front_device: ""       # nie ma przedniej kamery
+     rear_device: /dev/v4l/by-id/usb-...-video-index0
+     # width: 1920          # tylko gdy kamerka jest 1080p i 720p nie działa
+     # height: 1080
+     # rear_flip: "h"       # lustrzane odbicie; "180" gdy obraz jest do góry nogami
+   ```
+
+4. Ustawienia → Moduły → włącz **`camera`**, zrestartuj BCM.
+5. **Próba bez auta:** zewrzyj pad `5` z `GND` w Pro Micro. Na ekranie ma się
+   pojawić obraz, a po rozwarciu zniknąć.
+6. **Próba w aucie:** ręczny, wsteczny. Podejdź z tyłu z lewej strony: na
+   ekranie masz być **po lewej**. Jeśli jesteś po prawej, ustaw `rear_flip: "h"`.
+
+Kolorowe linie na obrazie są orientacyjne, nie są dopasowane do Twojego auta.
+Pasek czujników pod obrazem pokazuje `--`, bo czujników parkowania nie ma.
+
+| Objaw | Przyczyna |
+|---|---|
+| „BRAK KAMERY COFANIA” | zła nazwa w `rear_device` albo przejściówka wypięta |
+| „BRAK OBRAZU Z KAMERY” | urządzenie jest, ale nie daje klatek; wypnij i wepnij przejściówkę |
+| czarny albo niebieski obraz | przejściówka nie widzi sygnału: zamienione żyły, brak 5 V na kamerce albo inny standard niż AHD |
+| obraz pływa, paski | brak masy razem z żyłą obrazu albo za długi, nieekranowany odcinek |
+| rwie, ok. 5 kl./s | przejściówka nie ma `MJPG` (krok 2) |
+| zwarcie padu `5` działa, wsteczny nie | żyła „wsteczny” (§10A.2) albo dioda PC817 odwrotnie |
+| zwarcie padu `5` nic nie daje | Serial Monitor ma pokazać `REV:1`; nie pokazuje: stary firmware. Pokazuje: moduł `camera` wyłączony albo port czyta inny program |
 
 ---
 
@@ -1401,7 +1540,7 @@ z tych rzeczy, a dorobię resztę.
 | **Moduł `parking`** | na M910q pokazuje **zmyślone** odległości. Nie włączaj go w aucie |
 | Czujniki parkowania na Nano #2 | Nano #2 je wysyła, ale BCM nic z nimi nie robi |
 | Drzwi, maska, ręczny, deszcz na Nano #2 | BCM je odbiera, ale żaden ekran ich nie pokazuje. Wyjątek: §18 |
-| Bieg wsteczny i kamery | jest podgląd z kamer, ale nic nie mówi BCM, że wrzuciłeś wsteczny |
+| Kamery boczne, widok 360° | działa tylko jedna kamera, cofania (§10A) |
 | Kierunkowskazy, wycieraczki od deszczu | kod czyta piny, których M910q nie ma. Włączony `blinker_monitor` nic nie robi i nie szkodzi |
 | Alarm z syreną, światła „odprowadź do domu” | brak czujników i wyjść |
 | Martwa strefa | pomysł, bez kodu |

@@ -589,6 +589,7 @@ Firmware v8.7 (`arduino/rotary_encoder/rotary_encoder.ino`), konfiguracja
 | A0 | `A0` | drabinka nr 1 — adapter SWC kierownicy (biały KEY) | 1 kΩ do 5 V | `SWC` |
 | A6 | **`4`** | drabinka nr 2 — panel z pokrętłem (biały KEY1), §4.4.1, §4.4.7 | 1 kΩ do 5 V | `PANEL` |
 | A2 | `A2` | przycisk manetki — wyjście PC817 (kolektor), §4.4.2 | PC817 osobny (strona auta 12 V: 2,2 kΩ + bezp. 1 A) | `STALK` |
+| D5 | `5` | bieg wsteczny — wyjście PC817 (kolektor), §10.4 | PC817 osobny (strona auta 12 V: 2,2 kΩ + bezp. 1 A) | `REVERSE` |
 | D14 | `14` | PC817 równolegle do switcha OSD **Left/Up** (domyślnie „ciemniej”), §4.4.4 | goła kostka PC817 DIP-4 + 1 kΩ w szereg z diodą | `OSD` |
 | D15 | `15` | PC817 równolegle do switcha OSD **Right/Down** (domyślnie „jaśniej”), §4.4.4 | goła kostka PC817 DIP-4 + 1 kΩ w szereg z diodą | `OSD` |
 | D16 | `16` | *(opcja)* PC817 na switchu **Power** płytki ekranu | 1 kΩ | `OSD_POWER` (wył.) |
@@ -1176,7 +1177,8 @@ ok. 80 Hz na wszystkich kanałach.
 | CH3 | prawe lusterko / błotnik | prawy kierunkowskaz |
 
 Priorytet: **bieg wsteczny > lewy kierunkowskaz > prawy kierunkowskaz >
-brak**. Sygnały wyzwalające wchodzą przez PC817 na Nano #2.
+brak**. Bieg wsteczny wchodzi przez PC817 na Pro Micro D5; kierunkowskazów
+BCM jeszcze nie czyta.
 
 ---
 
@@ -1502,16 +1504,15 @@ z firmware'u.
 | 20 | Nano **D9** | **C3** 100 nF → Nano **GND** | 0,5 mm² |
 | 15a | Światło cofania **12 V** | **R3** 2,2 kΩ / 0,25 W → **U2 (PC817)** pin **1** | 0,5 mm² |
 | 16a | **U2** pin **2** | **Masa instalacji auta** — wspólnie z przewodem 16 | 0,5 mm² |
-| 17a | **U2** pin **4** | Nano **D10** | 0,5 mm² |
-| 18a | **U2** pin **3** | Nano **GND** | 0,5 mm² |
-| 20a | Nano **D10** | **C4** 100 nF → Nano **GND** | 0,5 mm² |
+| 17a | **U2** pin **4** | Pro Micro **D5** (pad `5`) | 0,5 mm² |
+| 18a | **U2** pin **3** | Pro Micro **GND** | 0,5 mm² |
+| 20a | Pro Micro **D5** | **C4** 100 nF → Pro Micro **GND** | 0,5 mm² |
 
 Rezystory podciągające są zbędne — oba wejścia pracują jako `INPUT_PULLUP`.
 
-> **Wejście biegu wstecznego wymaga jeszcze zmiany w firmwarze.** Sketch ma
-> dziś `FEATURE_IGN` i `FEATURE_PWRBTN`, nie ma `FEATURE_REV`. Sam układ
-> wejściowy jest kopią zapłonu, więc okablowanie możesz zrobić od razu.
-> Sygnał bierz z obwodu świateł cofania — czujnik na skrzyni podaje 12 V,
+> **Bieg wsteczny czyta Pro Micro (`FEATURE_REVERSE`), nie Nano.** Na Nano
+> D10 to czujnik deszczu, a `sensor_hub` nie ma obsługi wstecznego. Krok po
+> kroku: `URUCHAMIANIE_MODULOW_2026-12-27.md` §10A. Sygnał bierz z obwodu świateł cofania — czujnik na skrzyni podaje 12 V,
 > a lampa jest w tej samej kloszy, obok której i tak biegnie kabel kamery.
 
 > **Przewody 16/16a i 18/18a celowo idą do różnych mas.** Na tym polega

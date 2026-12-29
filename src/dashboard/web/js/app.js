@@ -376,11 +376,11 @@ const App = (() => {
         // what the L/R cameras catch while backing out.
         const sideInsets = isRear ? `
             <div class="absolute top-3 left-3 w-[22%] aspect-video rounded-lg overflow-hidden border border-zinc-700 bg-zinc-900 z-10">
-                <img src="/api/camera/stream?cam=left" class="w-full h-full object-cover" onerror="this.style.display='none'">
+                <img src="/api/camera/stream?cam=left" class="w-full h-full object-cover" onerror="this.parentElement.style.display='none'">
                 <span class="absolute bottom-1 left-1 text-[9px] font-bold text-amber-400">L</span>
             </div>
             <div class="absolute top-3 right-16 w-[22%] aspect-video rounded-lg overflow-hidden border border-zinc-700 bg-zinc-900 z-10">
-                <img src="/api/camera/stream?cam=right" class="w-full h-full object-cover" onerror="this.style.display='none'">
+                <img src="/api/camera/stream?cam=right" class="w-full h-full object-cover" onerror="this.parentElement.style.display='none'">
                 <span class="absolute bottom-1 left-1 text-[9px] font-bold text-emerald-400">P</span>
             </div>` : "";
 
@@ -401,8 +401,8 @@ const App = (() => {
                 ${sideInsets}
                 <!-- Parking guidelines overlay -->
                 <div class="absolute bottom-0 left-1/2 -translate-x-1/2 w-[55%] h-[65%] border-l-2 border-r-2 border-b-2 border-green-500/40 rounded-b-xl z-[2]"></div>
-                <div class="absolute bottom-[18%] left-1/2 -translate-x-1/2 w-[45%] border-t-2 border-dashed border-yellow-500/40 z-[2]"></div>
-                <div class="absolute bottom-[36%] left-1/2 -translate-x-1/2 w-[35%] border-t-2 border-dashed border-red-500/40 z-[2]"></div>
+                <div class="absolute bottom-[18%] left-1/2 -translate-x-1/2 w-[45%] border-t-2 border-dashed border-red-500/40 z-[2]"></div>
+                <div class="absolute bottom-[36%] left-1/2 -translate-x-1/2 w-[35%] border-t-2 border-dashed border-yellow-500/40 z-[2]"></div>
             </div>
             <!-- Parking sensors: 4 sensors aligned to 1/4 screen width each + closest readout -->
             <div class="h-[110px] bg-zinc-950 border-t border-zinc-800 flex items-center px-4 shrink-0">

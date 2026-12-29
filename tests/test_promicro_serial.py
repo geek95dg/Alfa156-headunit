@@ -347,3 +347,36 @@ def test_start_respects_enabled_flag(monkeypatch):
         assert lst is not None and not lst.available and pm.get_promicro() is lst
     finally:
         lst.stop()
+
+
+class TestReverseGear:
+    def _listener(self):
+        lst, _, _, _ = _listener()
+        seen = []
+        lst._bus.subscribe("hal.reverse_gear", lambda t, v, ts: seen.append(v))
+        lst._set_connected(True)
+        return lst, seen
+
+    def test_line_publishes_and_repeats(self):
+        lst, seen = self._listener()
+        for line in ("REV:0", "REV:1", "REV:1", "REV:0"):
+            lst.parse_line(line)
+        assert seen == [False, True, True, False]
+
+    @pytest.mark.parametrize("line", ["REV:", "REV:2", "REV:01", "REV: 1", "REV", "rev:1"])
+    def test_garbage_publishes_nothing(self, line):
+        lst, seen = self._listener()
+        lst.parse_line(line)
+        assert seen == []
+
+    def test_lost_link_ends_reverse(self):
+        lst, seen = self._listener()
+        lst.parse_line("REV:1")
+        lst._set_connected(False)
+        assert seen == [True, False]
+
+    def test_lost_link_out_of_reverse_is_silent(self):
+        lst, seen = self._listener()
+        lst.parse_line("REV:0")
+        lst._set_connected(False)
+        assert seen == [False]

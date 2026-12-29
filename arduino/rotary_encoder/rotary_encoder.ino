@@ -17,6 +17,8 @@
  *               + pull-up 1 kΩ do 5 V                         FEATURE_PANEL
  *   A2        ← przycisk manetki przez PC817 (kolektor → A2, emiter → GND,
  *               INPUT_PULLUP)                                 FEATURE_STALK
+ *   D5        ← bieg wsteczny przez PC817 (kolektor → D5, emiter → GND,
+ *               INPUT_PULLUP)                                 FEATURE_REVERSE
  *   D14       → PC817 (przez 1 kΩ) równolegle do switcha OSD Left/Up
  *   D15       → PC817 (przez 1 kΩ) równolegle do switcha OSD Right/Down
  *               (domyślnie D15 = jaśniej; odwrotnie → OSD_SWAP_KEYS) FEATURE_OSD
@@ -54,6 +56,8 @@
  *                         wskaźników — surowe ADC 0..1023 (mediana);
  *                         host liczy stosunek F/V i T/V (niezależny od
  *                         napięcia instalacji i od 5 V z USB)
+ *   REV:1 / REV:0         bieg wsteczny włączony / wyłączony — przy zmianie
+ *                         i co 2 s (FEATURE_REVERSE, reverse_logic.h)
  *   LIGHT:<0-1023>        LDR co 2 s (FEATURE_LIGHT)
  *   OSD:ACK UP|DN|TEST|PWR <n>   polecenie przyjęte
  *   OSD:BUSY <zostało>    kolejka pracuje (odpowiedź na OSD? i ODMOWA
@@ -214,6 +218,7 @@
 #include "osd_logic.h"
 #include "gauge_logic.h"
 #include "telemetry_fmt.h"
+#include "reverse_logic.h"
 
 // --- Przełączniki funkcji -------------------------------------------------
 // Zakomentuj to, czego nie masz podłączonego. Niepodłączone wejścia cyfrowe
@@ -231,6 +236,7 @@
 // #define FEATURE_OSD_POWER // trzeci PC817 na przycisku Power płytki (D16)
 #define FEATURE_LUX        // czujnik światła I2C BH1750 / VEML7700 (D2, D3)
 #define FEATURE_GAUGES     // podgląd wskaźników: A3 paliwo, A10 temp., A9 zasil.
+#define FEATURE_REVERSE    // bieg wsteczny (D5, PC817) → kamera cofania w BCM
 // #define FEATURE_LIGHT   // fotorezystor LDR (A1) — zapas dla FEATURE_LUX
 // #define FEATURE_ENCODER // enkoder obrotowy + przycisk (D2, D3, D1)
 // #define FEATURE_BUTTONS // HOME / BACK / MEDIA / VOL+ / VOL− (D5–D9)
@@ -248,6 +254,9 @@
 #if defined(FEATURE_BUTTONS) && defined(FEATURE_GAUGES)
 #error "FEATURE_BUTTONS (VOL- na D9) koliduje z FEATURE_GAUGES (A9 = D9 — zasilanie wskaznikow)."
 #endif
+#if defined(FEATURE_BUTTONS) && defined(FEATURE_REVERSE)
+#error "FEATURE_BUTTONS (HOME na D5) koliduje z FEATURE_REVERSE (D5 — bieg wsteczny)."
+#endif
 #if defined(FEATURE_OSD_POWER) && !defined(FEATURE_OSD)
 #error "FEATURE_OSD_POWER wymaga FEATURE_OSD."
 #endif
@@ -255,7 +264,7 @@
 #if !defined(FEATURE_SWC) && !defined(FEATURE_PANEL) && !defined(FEATURE_ENCODER) \
     && !defined(FEATURE_BUTTONS) && !defined(FEATURE_MUSIC) && !defined(FEATURE_STALK) \
     && !defined(FEATURE_LIGHT) && !defined(FEATURE_OSD) && !defined(FEATURE_LUX) \
-    && !defined(FEATURE_GAUGES)
+    && !defined(FEATURE_GAUGES) && !defined(FEATURE_REVERSE)
 #error "Wszystkie FEATURE_* sa zakomentowane — plytka nie robilaby nic. Odkomentuj przynajmniej FEATURE_SWC."
 #endif
 
@@ -288,6 +297,7 @@
 // Brightness
 #define LDR_PIN       A1   // Light sensor analog input (LDR fallback)
 #define STALK_BTN_PIN A2   // Stalk button via PC817 (collector → A2)
+#define REVERSE_PIN   5    // Reverse lamp via PC817 (collector → D5)
 
 // OSD keys of the main panel board, each through 1 kΩ to a PC817 LED.
 // HIGH = LED on = transistor shorts the panel switch = key "pressed".
@@ -477,6 +487,11 @@ const int musicPins[MUSIC_BTN_COUNT] = {MUS_PREV, MUS_NEXT, MUS_VOLUP, MUS_VOLDN
 PressState stalkSt;
 #endif
 
+#ifdef FEATURE_REVERSE
+// --- State: reverse gear (reverse_logic.h) ---
+ReverseState reverseSt;
+#endif
+
 #ifdef FEATURE_SWC
 LadderPod swcPod = {SWC_PIN1, SWC_BUTTON_COUNT, SWC_NAMES, SWC_ACTIONS, swcValues,
                     SWC_R_OHM, SWC_PULLUP_OHM,
@@ -637,6 +652,12 @@ void setup() {
   // Wyjście PC817 (kolektor) tylko zwiera do masy — pull-up daje pin.
   pinMode(STALK_BTN_PIN, INPUT_PULLUP);
   pressInit(stalkSt, millis());
+#endif
+
+#ifdef FEATURE_REVERSE
+  // Bez przewodu pull-up trzyma HIGH = „nie wsteczny”.
+  pinMode(REVERSE_PIN, INPUT_PULLUP);
+  reverseInit(reverseSt, millis());
 #endif
 
 #ifdef FEATURE_SWC
@@ -904,6 +925,14 @@ void loop() {
       if (txRoom(24)) Serial.println(F("STALK: Next screen"));
     }
 #endif
+  }
+#endif
+
+#ifdef FEATURE_REVERSE
+  // --- Bieg wsteczny (PC817 → D5, LOW = świeci lampa cofania) ---
+  if (reverseStep(reverseSt, digitalRead(REVERSE_PIN) == LOW, now)
+      && txLine(reverseSt.on ? "REV:1\r\n" : "REV:0\r\n", 7)) {
+    reverseSent(reverseSt, now);
   }
 #endif
 
@@ -1721,6 +1750,9 @@ void printVersion() {
 #endif
 #ifdef FEATURE_GAUGES
   Serial.print(F(" GAUGES"));
+#endif
+#ifdef FEATURE_REVERSE
+  Serial.print(F(" REVERSE"));
 #endif
 #ifdef FEATURE_LIGHT
   Serial.print(F(" LIGHT"));
