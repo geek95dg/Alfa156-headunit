@@ -162,8 +162,8 @@ modules:
                            # do tego czasu nie wysyła też nic do agenta
                            # (starszy agent < 1.6.0 dalej przyjmuje config)
   auto_brightness: true    # jasność ekranu z czujnika światła: BH1750 na
-                           # Pro Micro (input) > telefon (phone_sensors) >
-                           # LDR; blok display.auto_brightness niżej
+                           # Nano #2 albo Pro Micro (input) > telefon
+                           # (phone_sensors) > LDR; blok display.auto_brightness niżej
 
   # --- bezpieczeństwo (wymagają sprawdzeń na stole — docs) ---
   crash_detect: false      # wykrywanie stłuczki (blok crash_detection niżej);
@@ -1295,7 +1295,7 @@ power:
     ir_address: 0x7A15
     ir_command: 0x56
 arduino:
-  # Port sensor huba (Nano z arduino/sensor_hub: drzwi, zapłon, PWR:, BATT:).
+  # Port sensor huba (Nano z arduino/sensor_hub: TEMP:, LUX:, drzwi, zapłon, PWR:, BATT:).
   # '' = brak stałej ścieżki. Docelowo /dev/ttyBCM_SENSOR z reguły
   # config/udev/99-bcm-sensor-hub.rules (szablon — wpisz w nią ID_PATH
   # gniazda) albo /dev/serial/by-path/…; tu bez sensor huba w aucie.

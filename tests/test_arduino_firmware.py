@@ -380,6 +380,7 @@ void wdt_disable(); void wdt_enable(int); void wdt_reset();
 #include <stddef.h>
 struct TwoWire {
   void begin() {}
+  void setClock(uint32_t) {}
   void setWireTimeout(uint32_t, bool) {}
   void beginTransmission(uint8_t) {}
   size_t write(uint8_t) { return 1; }
@@ -433,7 +434,9 @@ def _syntax(host_tree, *defines):
 @pytest.mark.parametrize("defines", [(), ("-DFEATURE_BATT_ADC",), ("-DFEATURE_BATT_INA226",),
                                      ("-DFEATURE_FUEL_ADC", "-DFEATURE_BATT_ADC"),
                                      ("-DFEATURE_FUEL_ADC", "-DFEATURE_FUEL_DRIVE"),
-                                     ("-DFEATURE_ONLY_TEMP",)])
+                                     ("-DFEATURE_ONLY_TEMP",), ("-DFEATURE_LUX",),
+                                     ("-DFEATURE_ONLY_SENSORS",),
+                                     ("-DFEATURE_LUX", "-DFEATURE_BATT_INA226")])
 def test_host_syntax_of_each_variant(host_tree, defines):
     res = _syntax(host_tree, *defines)
     assert res.returncode == 0, res.stderr
@@ -443,6 +446,8 @@ def test_host_syntax_of_each_variant(host_tree, defines):
     (("-DFEATURE_BATT_ADC", "-DFEATURE_BATT_INA226"), "Wybierz jedno zrodlo"),
     (("-DFEATURE_BATT_INA226", "-DFEATURE_CRUISE"), "FEATURE_BATT_INA226 uzywa A4/A5"),
     (("-DFEATURE_BATT_INA226", "-DFEATURE_IMMO"), "FEATURE_BATT_INA226 uzywa A4/A5"),
+    (("-DFEATURE_LUX", "-DFEATURE_CRUISE"), "FEATURE_LUX uzywa A4/A5"),
+    (("-DFEATURE_LUX", "-DFEATURE_IMMO"), "FEATURE_LUX uzywa A4/A5"),
     (("-DFEATURE_FUEL_DRIVE",), "FEATURE_FUEL_DRIVE wymaga FEATURE_FUEL_ADC"),
     (("-DFEATURE_FUEL_ADC", "-DFEATURE_FUEL_DRIVE", "-DFEATURE_AIRBAG"), "FEATURE_FUEL_DRIVE zasila"),
 ])
@@ -460,6 +465,144 @@ def test_only_temp_leaves_just_the_thermometer(host_tree):
                           "-DFEATURE_ONLY_TEMP", str(src)],
                          capture_output=True, text=True, timeout=60).stdout
     assert set(re.findall(r"#define FEATURE_(\w+)", out)) == {"ONLY_TEMP", "TEMP"}
+
+
+def test_only_sensors_leaves_the_thermometer_and_the_light_sensor(host_tree):
+    gxx, root, src = host_tree
+    out = subprocess.run([gxx, "-E", "-dM", f"-I{root}", f"-I{SKETCH.parent}",
+                          "-DFEATURE_ONLY_SENSORS", str(src)],
+                         capture_output=True, text=True, timeout=60).stdout
+    assert set(re.findall(r"#define FEATURE_(\w+)", out)) == {
+        "ONLY_SENSORS", "ONLY_TEMP", "TEMP", "LUX"}
+
+
+def test_lux_logic_is_the_pro_micro_file():
+    """The Arduino IDE cannot include from another sketch's folder, so the
+    Nano has a copy. test_lux_logic.cpp covers the original."""
+    assert (ARDUINO / "sensor_hub" / "lux_logic.h").read_bytes() == \
+        (ARDUINO / "rotary_encoder" / "lux_logic.h").read_bytes()
+
+
+# ── the light sensor, sketch running on the host with a simulated BH1750 ───
+
+_SIM = r"""
+#include <stdio.h>
+#include <string.h>
+#include <string>
+unsigned long g_ms = 0;
+double g_lux = 0; bool g_present = true; uint8_t g_addr = 0x23;
+unsigned long millis() { return g_ms; }
+unsigned long micros() { return g_ms * 1000UL; }
+void delay(unsigned long n) { g_ms += n; }
+void delayMicroseconds(unsigned int) {}
+void pinMode(uint8_t, uint8_t) {}
+void digitalWrite(uint8_t, uint8_t) {}
+int digitalRead(uint8_t) { return HIGH; }
+int analogRead(uint8_t) { return 0; }
+void wdt_disable() {} void wdt_enable(int) {} void wdt_reset() {}
+SerialSim Serial; TwoWire Wire;
+int main() {
+  setup();
+  auto run = [](unsigned long ms) { unsigned long e = g_ms + ms; while (g_ms < e) loop(); };
+  auto mark = [](const char* m) { printf("# %s\n", m); };
+  mark("dzien"); g_lux = 500; run(12000);
+  mark("noc"); g_lux = 1.0; run(8000);
+  mark("slonce"); g_lux = 90000; run(8000);
+  mark("odlaczony"); g_present = false; run(12000);
+  mark("inny_adres"); g_present = true; g_addr = 0x5C; g_lux = 200; run(14000);
+}
+"""
+
+_SIM_SERIAL = """
+#include <stdio.h>
+struct SerialSim {
+  void begin(long) {}
+  int available() { return 0; }
+  int read() { return -1; }
+  void print(const __FlashStringHelper* s) { printf("%s", (const char*)s); }
+  void println(const __FlashStringHelper* s) { printf("%s\\n", (const char*)s); }
+  void println(char c) { printf("%c\\n", c); }
+  void println(double v, int d) { printf("%.*f\\n", d, v); }
+};
+extern SerialSim Serial;
+"""
+
+_SIM_WIRE = """
+#pragma once
+#include <stdint.h>
+extern unsigned long g_ms; extern double g_lux; extern bool g_present; extern uint8_t g_addr;
+// BH1750: MTreg from the two commands, a result only after a full measurement.
+struct TwoWire {
+  uint8_t to = 0, cmd = 0, mt = 69, buf[2] = {0, 0}; int pos = 0;
+  unsigned long startedAt = 0; uint16_t latched = 0;
+  void begin() {}
+  void setClock(uint32_t) {}
+  void beginTransmission(uint8_t a) { to = a; }
+  size_t write(uint8_t b) { cmd = b; return 1; }
+  uint8_t endTransmission(bool = true) {
+    if (!g_present || to != g_addr) return 2;
+    if ((cmd & 0xF8) == 0x40) mt = (uint8_t)((mt & 0x1F) | (cmd << 5));
+    else if ((cmd & 0xE0) == 0x60) mt = (uint8_t)((mt & 0xE0) | (cmd & 0x1F));
+    else if (cmd == 0x10) startedAt = g_ms;
+    return 0;
+  }
+  uint8_t requestFrom(uint8_t a, uint8_t) {
+    if (!g_present || a != g_addr) return 0;
+    if (g_ms - startedAt >= 180UL * mt / 69) {
+      double raw = g_lux * 1.2 * mt / 69.0;
+      latched = raw > 65535 ? 65535 : (uint16_t)raw;
+    }
+    buf[0] = latched >> 8; buf[1] = latched & 0xFF; pos = 0;
+    return 2;
+  }
+  int read() { return buf[pos++]; }
+};
+extern TwoWire Wire;
+"""
+
+
+def test_only_sensors_firmware_with_a_simulated_bh1750(tmp_path):
+    gxx = shutil.which("g++")
+    if not gxx:
+        pytest.skip("g++ not available")
+    stubs = dict(_STUBS)
+    head, rest = stubs["Arduino.h"].split("struct SerialStub {", 1)
+    stubs["Arduino.h"] = head + _SIM_SERIAL + rest.split("extern SerialStub Serial;", 1)[1]
+    stubs["Wire.h"] = _SIM_WIRE
+    stubs["DallasTemperature.h"] = stubs["DallasTemperature.h"].replace("return 0;", "return 21.4f;")
+    for name, body in stubs.items():
+        p = tmp_path / name
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(body, encoding="utf-8")
+    src = tmp_path / "sim.cpp"
+    src.write_text("#include <Arduino.h>\n" + SKETCH.read_text(encoding="utf-8") + _SIM,
+                   encoding="utf-8")
+    exe = tmp_path / "sim"
+    build = subprocess.run([gxx, "-std=gnu++11", "-DFEATURE_ONLY_SENSORS", f"-I{tmp_path}",
+                            f"-I{SKETCH.parent}", "-o", str(exe), str(src)],
+                           capture_output=True, text=True, timeout=120)
+    assert build.returncode == 0, build.stderr
+    out = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60).stdout
+    boot, *parts = re.split(r"^# ", out, flags=re.M)
+    phase = {p.split("\n", 1)[0]: p.split("\n")[1:] for p in parts}
+
+    def lux(name):
+        return [float(ln[4:]) for ln in phase[name] if ln.startswith("LUX:")]
+
+    assert "LUXSENS:BH1750@0x23" in boot
+    # Nothing but the two sensors: no doors, ignition or power button.
+    assert {ln.split(":")[0] for p in phase.values() for ln in p if ln} == {
+        "LUX", "LUXSENS", "TEMP"}
+    assert "TEMP:21.4" in phase["dzien"]
+    assert 5 <= len(lux("dzien")) <= 24 and lux("dzien")[-1] == pytest.approx(500, rel=0.01)
+    # Every range change: only old or new light, never a value in between.
+    assert lux("noc")[-1] == pytest.approx(1.0, abs=0.3)
+    assert all(v < 2 or v == pytest.approx(500, rel=0.01) for v in lux("noc"))
+    assert lux("slonce")[-1] == pytest.approx(90000, rel=0.01)
+    assert all(v < 2 or v == pytest.approx(90000, rel=0.01) for v in lux("slonce"))
+    assert "LUXSENS:NONE" in phase["odlaczony"] and not lux("odlaczony")
+    assert "LUXSENS:BH1750@0x5C" in phase["inny_adres"]
+    assert lux("inny_adres")[-1] == pytest.approx(200, rel=0.01)
 
 
 # ── power_logic.h on the host ──────────────────────────────────────────────

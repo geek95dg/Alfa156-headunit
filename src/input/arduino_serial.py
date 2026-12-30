@@ -25,6 +25,9 @@ but also sends plain-text serial data for sensors and vehicle status:
         RAIN:1             — rain sensor triggered
         TEMP:23.5          — DS18B20 external temperature (TEMP:NONE = the
                              sensor does not answer)
+        LUX:123.4          — BH1750 light sensor in lux (FEATURE_LUX)
+        LUXSENS:BH1750@0x23 — which light sensor answers (NONE = none),
+                             every 10 s and on a change
         PARK:FL=123,FR=45,RL=200,RR=180  — parking sensor distances (cm)
         CRUISE:1           — cruise control active
         IMMO:1             — immobilizer recognized key
@@ -380,6 +383,9 @@ class ArduinoSerialListener:
 
     Publishes:
         arduino.light_level  — int (0-1023 ADC)
+        arduino.lux          — float, lx (LUX:, same strict format as the
+                               Pro Micro's promicro.lux)
+        arduino.lux_sensor   — str, "BH1750@0x23" style, "" = none; on change
         arduino.battery_voltage — float, V (BATT:, plausible values only)
         arduino.battery_current — float, A (+ charging), only when BATT:
                                   carries it (INA226 variant)
@@ -428,6 +434,7 @@ class ArduinoSerialListener:
         self._clock = clock
         self._serial_factory = serial_factory
         self._connected: Optional[bool] = None
+        self._lux_sensor: Optional[str] = None
         self._batt_log = _LogLimiter(clock, BATT_REJECT_LOG_S)
         self._noise_log = _LogLimiter(clock, NOISE_LOG_S)
         self._lost_log = _LogLimiter(clock, LOST_LOG_S)
@@ -701,6 +708,9 @@ class ArduinoSerialListener:
             elif line.startswith("TEMP:"):
                 self._bus.publish("vehicle.ext_temp_raw", float(line[5:]))
 
+            elif line.startswith(("LUX:", "LUXSENS:")):
+                self._parse_light_sensor(line)
+
             elif line.startswith("PARK:"):
                 self._parse_parking(line[5:])
 
@@ -745,6 +755,27 @@ class ArduinoSerialListener:
             # type name is enough next to our own cut repr.
             self._noise_log(log.debug, "Arduino parse error (%s): %r",
                             type(e).__name__, line[:LOG_TEXT_MAX])
+
+    def _parse_light_sensor(self, line: str) -> None:
+        """``LUX:`` / ``LUXSENS:`` (sensor_hub FEATURE_LUX), the Pro Micro's
+        format and therefore its strict parsers; ValueError on anything else.
+
+        Own topics, not ``promicro.*``: a Pro Micro without a light sensor
+        says ``LUXSENS:NONE``, which must not switch off the one on the Nano
+        (src/power/brightness.py tells the two boards apart).
+        """
+        # Imported here: promicro_serial imports this module at its top.
+        from src.input.promicro_serial import parse_lux, parse_luxsens
+
+        head, _, payload = line.partition(":")
+        if head == "LUX":
+            self._bus.publish("arduino.lux", parse_lux(payload))
+            return
+        sensor = parse_luxsens(payload)
+        if sensor != self._lux_sensor:          # repeated every 10 s
+            self._lux_sensor = sensor
+            log.info("Arduino: light sensor %s", sensor or "not found")
+            self._bus.publish("arduino.lux_sensor", sensor)
 
     def _parse_wake(self, line: str) -> None:
         """Plan E lines (sensor_hub FEATURE_WAKE_*), strictly whitelisted.

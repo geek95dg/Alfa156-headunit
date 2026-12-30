@@ -612,10 +612,33 @@ class TestLightSources:
         m.bus.publish("promicro.lux_sensor", "")
         assert m.ctrl.state["source"] == "phone" and m.ctrl.state["sensor_name"] == ""
 
+    def test_sensor_on_the_nano(self):
+        m = _ctrl()
+        m.bus.publish("arduino.lux_sensor", "BH1750@0x23")
+        m.bus.publish("arduino.lux", 8000.0)
+        st = m.ctrl.state
+        assert (st["source"], st["lux"], st["sensor_name"]) == ("sensor", 8000.0, "BH1750@0x23")
+        # A Pro Micro without a sensor has no say in this.
+        m.bus.publish("promicro.lux_sensor", "BH1750@0x23")
+        m.bus.publish("promicro.lux_sensor", "")
+        assert m.ctrl.state["source"] == "sensor"
+        m.bus.publish("arduino.lux_sensor", "")
+        assert m.ctrl.state["source"] == "" and m.ctrl.state["sensor_name"] == ""
+
+    def test_two_sensors_do_not_take_turns(self):
+        m = _ctrl()
+        m.bus.publish("arduino.lux", 8000.0)
+        m.bus.publish("promicro.lux", 5.0)
+        assert m.ctrl.state["sensor_lux"] == 8000.0
+        m.clock.advance(11)                         # the Nano went silent
+        m.bus.publish("promicro.lux", 5.0)
+        assert m.ctrl.state["sensor_lux"] == 5.0
+
     def test_sensor_sample_validation(self):
         m = _ctrl()
         for bad in (-1, 300000, float("nan"), "5", True):
             m.bus.publish("promicro.lux", bad)
+            m.bus.publish("arduino.lux", bad)
         assert m.ctrl.state["source"] == ""
 
 

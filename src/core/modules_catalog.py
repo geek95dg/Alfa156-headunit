@@ -268,8 +268,9 @@ MODULES: dict[str, dict] = {
                      "entry": ("src.power.brightness", "start_auto_brightness"),
                      "default": False, "group": "zasilanie",
                      "requires_any": (("phone_sensors", "input"),),
-                     "hardware": "czujnik światła: BH1750 na Pro Micro (input), telefon "
-                                 "w aucie (phone_sensors) albo LDR Arduino (input); "
+                     "hardware": "czujnik światła: BH1750 na Nano #2 albo Pro Micro "
+                                 "(input), telefon w aucie (phone_sensors) albo LDR "
+                                 "Arduino (input); "
                                  "ściemnianie programowe (nakładka), przyciski OSD ekranu "
                                  "(Pro Micro + PC817) albo DDC/CI (ddcutil)"},
     # Pro Micro gauge tap (GAUGE: → vehicle.gauge_ratio, read by the input

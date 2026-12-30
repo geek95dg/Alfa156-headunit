@@ -16,6 +16,10 @@ Sources (``requires_any`` phone_sensors | input in the module catalog)
 ----------------------------------------------------------------------
 * ``phone.light_lux`` ``{lux, ts}`` — the car phone's light sensor
   (src/sensors/phone_sensors.py: median of 5, <= 2 Hz, 2 s heartbeat).
+* ``promicro.lux`` / ``arduino.lux`` — the dedicated I2C light sensor
+  (BH1750) on the Pro Micro or on the sensor_hub Nano, both the source
+  ``sensor``. With a sensor on each board the first one heard is kept while
+  it is fresh, so two places in the car never take turns.
 * ``arduino.light_level`` — ADC 0..1023 of the LDR (``LIGHT:`` lines read by
   arduino_serial, which the ``input`` module starts; every 2 s). Low ADC =
   bright; mapped with the old step table (:data:`LIGHT_SENSOR_MAP`).
@@ -193,9 +197,12 @@ TOPIC_STATE = "display.brightness_state"
 TOPIC_DIM = "display.dim"
 TOPIC_LUX = "phone.light_lux"
 TOPIC_ADC = "arduino.light_level"
-#: Pro Micro light sensor (BH1750 / VEML7700, LUX: lines → promicro_serial).
+#: I2C light sensor (BH1750 / VEML7700, LUX: lines) on the Pro Micro
+#: (promicro_serial) or on the sensor_hub Nano (arduino_serial).
 TOPIC_SENSOR_LUX = "promicro.lux"
 TOPIC_SENSOR_NAME = "promicro.lux_sensor"
+TOPIC_HUB_LUX = "arduino.lux"
+TOPIC_HUB_NAME = "arduino.lux_sensor"
 TOPIC_OSD = "promicro.osd"
 TOPIC_PM_LINK = "promicro.connected"
 TOPIC_PM_BUSY = "promicro.busy"
@@ -228,7 +235,7 @@ ACTIVE_BACKENDS = ("css", "ddc", "xrandr", "osd")
 UI_BACKENDS = ("css", "ddc", "osd")
 MODES = ("auto", "manual")
 EFFECTIVE = ("auto", "hold", "manual", "no_source", "stale")
-#: Light sources: ``sensor`` = the Pro Micro's I2C lux sensor, ``phone`` =
+#: Light sources: ``sensor`` = the I2C lux sensor (Pro Micro or Nano), ``phone`` =
 #: the car phone's light sensor, ``arduino`` = an LDR (ADC).
 LIGHT_SOURCES = ("sensor", "phone", "arduino")
 SOURCES = ("",) + LIGHT_SOURCES
@@ -610,7 +617,10 @@ class BrightnessController:
         # Automatic path
         self._samples: dict[str, Optional[tuple[float, float]]] = {
             name: None for name in LIGHT_SOURCES}
-        self._sensor_name = ""
+        # Two boards may carry the I2C sensor: name per board ("" = none) and
+        # the board whose reading is in _samples["sensor"].
+        self._sensor_names = {"promicro": "", "hub": ""}
+        self._sensor_board = ""
         self._ever_sample = False
         #: The DDC monitor's own level was adopted at boot (no sample yet).
         self._ddc_adopted = False
@@ -658,9 +668,10 @@ class BrightnessController:
             self._osd.on_link(True)
         if _bus_last(event_bus, TOPIC_PM_BUSY) is True:
             self._osd.on_busy(True)
-        name = _bus_last(event_bus, TOPIC_SENSOR_NAME)
-        if isinstance(name, str) and _SENSOR_NAME_RE.match(name):
-            self._sensor_name = name
+        for board, topic in (("promicro", TOPIC_SENSOR_NAME), ("hub", TOPIC_HUB_NAME)):
+            name = _bus_last(event_bus, topic)
+            if isinstance(name, str) and _SENSOR_NAME_RE.match(name):
+                self._sensor_names[board] = name
 
         with self._lock:
             self._select_backend_locked(s.backend, initial=True)
@@ -678,6 +689,8 @@ class BrightnessController:
                 (TOPIC_LUX, self._on_lux),
                 (TOPIC_SENSOR_LUX, self._on_sensor_lux),
                 (TOPIC_SENSOR_NAME, self._on_sensor_name),
+                (TOPIC_HUB_LUX, self._on_sensor_lux),
+                (TOPIC_HUB_NAME, self._on_sensor_name),
                 (TOPIC_OSD, self._on_osd_status),
                 (TOPIC_PM_LINK, self._on_pm_link),
                 (TOPIC_PM_BUSY, self._on_pm_busy),
@@ -814,7 +827,7 @@ class BrightnessController:
         return applied
 
     def update_from_lux(self, lux: Any, source: str = "phone") -> Optional[int]:
-        """Lux reading from the phone (default) or the Pro Micro's light
+        """Lux reading from the phone (default) or the I2C light
         sensor (``source="sensor"``). Same return as
         :meth:`update_from_sensor`."""
         if source not in ("phone", "sensor"):
@@ -890,7 +903,7 @@ class BrightnessController:
     # ── evaluation (under _lock) ──────────────────────────────────────────
 
     def _fresh_source(self, now: float) -> str:
-        # source_priority (default: Pro Micro sensor > phone > LDR)
+        # source_priority (default: I2C sensor > phone > LDR)
         for name in self.settings.source_priority:
             sample = self._samples[name]
             if sample is not None and 0 <= now - sample[1] <= self.settings.stale_s:
@@ -931,7 +944,7 @@ class BrightnessController:
         if source != self._source:
             if source:
                 log.info("Brightness: light from %s", {
-                    "sensor": "the Pro Micro light sensor", "phone": "the car phone",
+                    "sensor": "the light sensor", "phone": "the car phone",
                     "arduino": "the Arduino LDR"}[source])
             elif self._source:
                 log.info("Brightness: no fresh light reading — holding %d%%",
@@ -1104,7 +1117,7 @@ class BrightnessController:
             "lux": _round_lux(lux_smp[0]) if lux_smp is not None else None,
             "phone_lux": _round_lux(phone[0]) if fresh(phone) else None,
             "sensor_lux": _round_lux(sensor[0]) if fresh(sensor) else None,
-            "sensor_name": self._sensor_name,
+            "sensor_name": self._sensor_name_locked(),
             "source_priority": list(s.source_priority),
             "adc": int(ard[0]) if fresh(ard) else None,
             "pct": self._current_brightness,
@@ -1515,18 +1528,36 @@ class BrightnessController:
             self.update_from_lux(value.get("lux"))
 
     def _on_sensor_lux(self, topic: str, value: Any, timestamp: float) -> None:
+        board = "hub" if topic == TOPIC_HUB_LUX else "promicro"
+        if not _finite(value) or not 0 <= value <= LUX_MAX:
+            return
+        with self._lock:
+            sample = self._samples["sensor"]
+            if sample is not None and self._sensor_board not in ("", board) \
+                    and 0 <= self._clock() - sample[1] <= self.settings.stale_s:
+                return              # the other board's sensor is in use
+            self._sensor_board = board
         self.update_from_lux(value, source="sensor")
+
+    def _sensor_name_locked(self) -> str:
+        """The sensor in use; before the first reading any that was found."""
+        if self._sensor_board:
+            return self._sensor_names[self._sensor_board]
+        return self._sensor_names["promicro"] or self._sensor_names["hub"]
 
     def _on_sensor_name(self, topic: str, value: Any, timestamp: float) -> None:
         name = value if isinstance(value, str) and _SENSOR_NAME_RE.match(value) else ""
+        board = "hub" if topic == TOPIC_HUB_NAME else "promicro"
         with self._lock:
-            if name == self._sensor_name:
+            if name == self._sensor_names[board]:
                 return
-            self._sensor_name = name
-            if not name:
+            self._sensor_names[board] = name
+            if not name and self._sensor_board == board:
                 # LUXSENS:NONE — the sensor is gone: stop trusting its last
-                # reading at once instead of after stale_s.
+                # reading at once instead of after stale_s. Only the board
+                # that reading came from may say so.
                 self._samples["sensor"] = None
+                self._sensor_board = ""
             out, _ = self._evaluate_locked(self._clock())
             self._emit(out)
 

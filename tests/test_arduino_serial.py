@@ -19,6 +19,8 @@ def listener(monkeypatch):
     events: list[tuple[str, object]] = []
     for topic in (
         "arduino.light_level",
+        "arduino.lux",
+        "arduino.lux_sensor",
         "vehicle.doors",
         "vehicle.handbrake",
         "vehicle.ignition_raw",
@@ -121,6 +123,22 @@ class TestParseLine:
         topic, value = _only_event(listener)
         assert topic == "vehicle.ext_temp_raw"
         assert value == pytest.approx(-7.25)
+
+    def test_lux(self, listener):
+        listener._parse_line("LUX:123.4")
+        assert _only_event(listener) == ("arduino.lux", 123.4)
+
+    def test_lux_sensor_published_on_change_only(self, listener):
+        for line in ("LUXSENS:BH1750@0x23", "LUXSENS:BH1750@0x23", "LUXSENS:NONE"):
+            listener._parse_line(line)
+        assert listener._events == [
+            ("arduino.lux_sensor", "BH1750@0x23"), ("arduino.lux_sensor", "")]
+
+    @pytest.mark.parametrize("line", ["LUX:1e9", "LUX:-1.0", "LUX:nan", "LUX:300000.0",
+                                      "LUX:", "LUXSENS:EVIL@0x66"])
+    def test_bad_lux_publishes_nothing(self, listener, line):
+        listener._parse_line(line)
+        assert listener._events == []
 
     def test_park(self, listener):
         listener._parse_line("PARK:FL=123,FR=45,RL=200,RR=180")
