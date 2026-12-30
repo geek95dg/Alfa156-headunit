@@ -111,6 +111,13 @@ def test_strength_and_air(p):
     assert 200 < N.outlet_area(p) < 500
 
 
+def test_fan_delivers_air_through_the_line(p):
+    """Wentylator Nidec pokonuje opór toru z zapasem ciśnienia na piankę i skórę."""
+    q, pa = N.operating_point(p)
+    assert pa == pytest.approx(sum(N.pressure_loss(p, q).values()), abs=1)
+    assert q > 1.0
+
+
 def test_bad_dimensions_are_rejected():
     for bad in ({"hose_od": 50.0}, {"hose_id": 26.0}, {"tube_len": 190.0}, {"fan_holes": 50.0}, {"w": 60.0}):
         with pytest.raises(ValueError):

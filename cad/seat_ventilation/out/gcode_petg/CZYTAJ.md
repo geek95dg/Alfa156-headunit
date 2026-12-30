@@ -6,8 +6,8 @@ co pozostałe obudowy (dysza 240 °C, stół 85 °C, 10 min grzania lustra, klip
 
 Jeden komplet (jeden wentylator) to ok. **12 h i 127 g**. Na fotel wydrukuj wszystko **2 razy**, na oba fotele 4 razy.
 
-**Zacznij od próbki 46.** Wymiary wentylatora, rurki i fotela są założone. Resztę drukuj dopiero, gdy
-rurka pasuje do próbki, otwory wentylatora mają rozstaw 32 mm, a rura (36 × 13 mm) zmieści się w piance.
+**Zacznij od próbki 46.** Wentylator Nidec V40S12BS4A5 pasuje według katalogu, ale wymiary rurki i fotela
+są założone. Resztę drukuj dopiero, gdy rurka pasuje do próbki, a rura (36 × 13 mm) zmieści się w piance.
 
 - [ ] **46_probka_rurki** · 40 min · 5 g · tylko raz<br>
   <img src="46_probka_rurki.png" width="600" alt="46_probka_rurki">

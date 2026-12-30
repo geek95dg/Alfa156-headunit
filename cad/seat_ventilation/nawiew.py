@@ -4,7 +4,8 @@ Na fotel są dwa takie same komplety: jeden wentylator na siedzisko, drugi na op
 kratka (41) -> wentylator -> kierownica (40) -> rurka karbowana -> wlot (42) -> rury (43) i koniec (44),
 złączone mufami (45) -> otwory w górnej ściance -> siatka 3D -> perforowana skóra.
 
-WYMIARY WENTYLATORA, RURKI I FOTELA SĄ ZAŁOŻONE, nie zmierzone (patrz README.md). Zmiana:
+Wentylator: Nidec V40S12BS4A5-57T09, wymiary z katalogu bliźniaczego W40S12BS4A5.
+WYMIARY RURKI I FOTELA SĄ ZAŁOŻONE, nie zmierzone (patrz README.md). Zmiana:
 
     python nawiew.py --set hose_od=32 --set hose_id=25
 
@@ -31,11 +32,11 @@ CC = (Align.CENTER, Align.CENTER, Align.MIN)
 
 @dataclass(frozen=True)
 class Params:
-    # --- wentylator (założony typowy 1U) ---
+    # --- wentylator (katalog Nidec UltraFlo, W40S12BS4A5) ---
     fan_size: float = 40.0      # bok ramki
-    fan_t: float = 28.0         # grubość; wpływa tylko na makietę i długość śrub (bywa też 56)
+    fan_t: float = 28.0         # grubość; wpływa tylko na makietę i długość śrub
     fan_holes: float = 32.0     # rozstaw otworów
-    fan_bore: float = 38.0      # średnica wylotu
+    fan_bore: float = 38.0      # wylot: w katalogu kwadrat 38,55 ze ściętymi rogami
     fan_screw_d: float = 3.6    # przelot na M3
     # --- rurka karbowana (założona 25/19) ---
     hose_od: float = 25.0
@@ -407,6 +408,25 @@ def pressure_loss(p: Params, q_ls: float, hose_m: float = 0.8) -> dict[str, floa
     }
 
 
+# krzywa wentylatora W40S12BS4A5-5x przy 12 V, odczytana z wykresu w katalogu: (l/s, Pa)
+FAN_CURVE = ((0.0, 465), (1.67, 375), (2.5, 320), (3.33, 283), (5.0, 235), (6.67, 218), (8.33, 206),
+             (10.0, 152), (12.7, 0))
+
+
+def operating_point(p: Params, hose_m: float = 0.8) -> tuple[float, float]:
+    """Przepływ [l/s] i ciśnienie [Pa], przy których wentylator pokonuje opór toru (bez pianki i skóry)."""
+    def fan(q):
+        for (q0, p0), (q1, p1) in zip(FAN_CURVE, FAN_CURVE[1:]):
+            if q <= q1:
+                return p0 + (p1 - p0) * (q - q0) / (q1 - q0)
+        return 0.0
+    lo, hi = 0.0, FAN_CURVE[-1][0]
+    for _ in range(40):
+        q = (lo + hi) / 2
+        lo, hi = (q, hi) if fan(q) > sum(pressure_loss(p, q, hose_m).values()) else (lo, q)
+    return lo, fan(lo)
+
+
 def outflow_spread(p: Params, q_ls: float = 2.0) -> float:
     """Ile razy więcej powietrza daje najsilniejszy otwór niż najsłabszy (bilans wzdłuż rury)."""
     n = len(channel_ys(p))
@@ -600,6 +620,7 @@ def main() -> None:
     for q in (1.0, 2.0, 3.0):
         d = pressure_loss(p, q)
         print(f"{q} l/s: {sum(d.values()):.0f} Pa  " + ", ".join(f"{k} {v:.0f}" for k, v in d.items()))
+    print("pełne obroty: {:.1f} l/s przy {:.0f} Pa".format(*operating_point(p)))
     print("naprężenia [MPa]: " + ", ".join(f"{k} {v:.1f}" for k, v in stress(p).items()))
     print(f"najsilniejszy otwór daje {outflow_spread(p):.2f} raza tyle co najsłabszy")
     for f in previews(p):

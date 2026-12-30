@@ -22,13 +22,10 @@ miałaby ponad 20 mm i wymagałaby głębszego rowka. Mufy pozwalają lekko ugi�
 
 ## Zmierz przed drukiem
 
-Żaden z tych wymiarów nie był mierzony.
+Wymiary wentylatora są z katalogu, reszta jest założona.
 
 | Co zmierzyć | Parametr | Przyjęte |
 |---|---|---|
-| Rozstaw otworów wentylatora | `fan_holes` | 32 mm |
-| Średnica wylotu wentylatora | `fan_bore` | 38 mm |
-| Grubość wentylatora (tylko długość śrub) | `fan_t` | 28 mm, bywa 56 mm |
 | Średnica rurki, zewnętrzna i wewnętrzna | `hose_od`, `hose_id` | 25 i 19 mm |
 | Pianka: grubość w osi siedziska i oparcia | `h`, `w` | co najmniej 50 mm |
 | Długość perforowanego pola skóry | `tubes`, `tube_len` | co najmniej 280 mm |
@@ -43,7 +40,7 @@ Gotowe G-code z renderami i listą do odhaczania: [out/gcode_petg/CZYTAJ.md](out
 
 ## Co dokupić na jeden komplet
 
-- 4 × M3 z nakrętką: 45 mm przy wentylatorze 28 mm, 75 mm przy 56 mm
+- 4 × M3 z nakrętką: 45 mm
 - ok. 0,8 m **giętkiej** rurki karbowanej 25/19 i 2 opaski zaciskowe do 4,8 mm
 - gąbka filtra, gruba, 40 × 40 × 5 mm
 - siatka dystansowa 3D albo pianka otwartokomórkowa: pas 150 × 280 × 8 mm i pasek 36 × 280 × 7 mm
@@ -55,8 +52,8 @@ Rurka od wentylatora do fotela musi być pełna, bez perforacji. Inaczej powietr
 
 ![adapter](out/preview/01_adapter_rozstrzelony.png)
 
-1. Skręć kratkę (41), wentylator i kierownicę (40) czterema śrubami, nakrętki od strony kierownicy. Strzałka na
-   wentylatorze ma wskazywać kierownicę. Włóż gąbkę filtra w kratkę.
+1. Skręć kratkę (41), wentylator i kierownicę (40) czterema śrubami, nakrętki od strony kierownicy. Wentylator
+   dmucha w stronę naklejki, więc naklejką do kierownicy. Włóż gąbkę filtra w kratkę.
 2. Wsuń rurkę w gniazdo do oporu i ściśnij opaską w rowku. Nacięcia gniazda oklej taśmą.
 3. Złóż rurę na mufach: 42, 43, 43, 44. Otwory wszystkich części w tę samą stronę. Styki oklej taśmą.
 4. **Zanim cokolwiek wytniesz w fotelu, podłącz wentylator i sprawdź dłonią, czy wieje z każdego otworu.**
@@ -78,19 +75,32 @@ Rurka od wentylatora do fotela musi być pełna, bez perforacji. Inaczej powietr
 - **Poduszka boczna:** w oparciu może być airbag. Przed zdjęciem tapicerki odłącz akumulator i odczekaj co
   najmniej 20 minut. Nie prowadź rurki ani nie wycinaj pianki od strony drzwi i nie rozcinaj szwu nad poduszką.
 
-## Jaki wentylator
+## Wentylator
 
-Szacunek oporu jednego toru, bez pianki i skóry (rurka 25/19, 0,8 m):
+**Nidec UltraFlo V40S12BS4A5-57T09.** Dokładnie tego wariantu nie ma w katalogu, więc dane niżej są od bliźniaczego
+W40S12BS4A5 ([katalog Nidec UltraFlo](https://opis.cz/nidec/pdf/ultraflo.pdf), s. 13). Sprzedawcy podają dla V40S
+ten sam rozmiar, prąd i liczbę przewodów.
 
-| Przepływ | Opór |
+| | Katalog | W modelu |
+|---|---|---|
+| Rozmiar | 40 × 40 × 28 mm | tak samo |
+| Otwory | Ø3,5 mm co 32 mm | Ø3,6 mm co 32 mm |
+| Największe ciśnienie i przepływ | 465 Pa (47 mmH₂O), 12,5 l/s | |
+| Zasilanie | 12 V (7,0–13,8 V), 0,73 A | |
+| Obroty i hałas | 18 000 obr/min, 55 dB(A) | |
+
+**Nie podłączaj go wprost do instalacji auta:** przy pracującym silniku jest w niej zwykle ok. 14,4 V, a wentylator
+znosi najwyżej 13,8 V. Podłączenie i sterowanie: [docs/FOTELE.md](../../docs/FOTELE.md).
+
+Szacunek przepływu na pełnych obrotach, dla rurki 0,8 m, bez oporu pianki i skóry:
+
+| Rurka | Przepływ |
 |---|---|
-| 1 l/s | ok. 55 Pa (6 mmH₂O) |
-| 2 l/s | ok. 220 Pa (22 mmH₂O) |
-| 3 l/s | ok. 490 Pa (50 mmH₂O) |
+| 20/15 | ok. 1,7 l/s |
+| 25/19 | ok. 2,4 l/s |
+| 32/25 | ok. 3,1 l/s |
 
-Ponad połowę oporu daje sama rurka, więc prowadź ją jak najkrócej. Celuj w wentylator o ciśnieniu
-**co najmniej 50 mmH₂O**; zwykły cichy 40 mm z komputera ma kilka mmH₂O i tu nie wystarczy.
-Serwerowe są głośne na pełnych obrotach, dlatego przyda się regulacja.
+Największy opór daje rurka, więc prowadź ją jak najkrócej.
 
 ## Wytrzymałość
 
