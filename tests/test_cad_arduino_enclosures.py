@@ -1,4 +1,4 @@
-"""Testy obudów Pro Micro (32U4) i Nano (328PB) (cad/arduino_enclosures/obudowy.py)."""
+"""Testy obudowy Pro Micro (32U4) (cad/arduino_enclosures/obudowy.py)."""
 
 from itertools import combinations
 
