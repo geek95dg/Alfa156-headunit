@@ -2,9 +2,9 @@
 
 G-code PETG na Endera 3 z **lustrem 200 × 200 × 4 mm** w lewym przednim rogu stołu, z tymi samymi ustawieniami
 co obudowa wzmacniacza (dysza 240 °C, stół 85 °C, 10 min grzania lustra, klipsy tylko na lewej krawędzi
-10–14 cm od przodu). Warstwa 0,2, brim 5 mm, **bez podpór**. Razem ok. **9 h i 85 g**.
+10–14 cm od przodu). Warstwa 0,2, brim 5 mm, **bez podpór**. Razem ok. **5 h 30 min i 50 g**.
 
-Zacznij od pokrywy z dociskiem: to krótki wydruk, a dociskiem od razu sprawdzisz szerokość płytki.
+Przy Pro Micro zacznij od pokrywy z dociskiem: to krótki wydruk, a dociskiem od razu sprawdzisz szerokość płytki.
 
 **Pro Micro (ATmega32U4)**
 
@@ -16,10 +16,7 @@ Zacznij od pokrywy z dociskiem: to krótki wydruk, a dociskiem od razu sprawdzis
 
 **Nano V3 (ATmega328PB)**
 
-- [ ] **31_328pb_pokrywa_docisk** · 1 h 15 min · 12 g<br>
-  <img src="31_328pb_pokrywa_docisk.png" width="600" alt="31_328pb_pokrywa_docisk">
-
-- [ ] **30_328pb_podstawa** · 3 h 20 min · 32 g<br>
-  <img src="30_328pb_podstawa.png" width="600" alt="30_328pb_podstawa">
+- [ ] **30_328pb_obudowa** (góra i dół razem) · 1 h 5 min · 9 g<br>
+  <img src="30_328pb_obudowa.png" width="600" alt="30_328pb_obudowa">
 
 Składanie i lista śrub: [README](../../README.md).

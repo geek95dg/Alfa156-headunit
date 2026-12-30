@@ -1,6 +1,5 @@
-"""Obudowy na płytki Arduino: Pro Micro (ATmega32U4) i Nano V3 (ATmega328PB).
+"""Obudowa na Pro Micro (ATmega32U4). Mała obudowa na Nano jest w nano.py.
 
-Obie obudowy powstają z tego samego modelu, różnią się wymiarami płytki i miejscem chwytu:
 
 * podstawa — płytka leży 12 mm nad dnem (luz na lutowane przewody), przodem wsunięta pod dwa
   zaczepy przy gnieździe USB; z tyłu otwór na przewody i mostek na opaskę zaciskową,
@@ -107,11 +106,9 @@ class Params:
 
 
 # Pro Micro: pola przy samej tylnej krawędzi, więc docisk trzyma środek płytki.
-# Nano: z tyłu pośrodku jest złącze ICSP, więc docisk trzyma wolne rogi z otworami.
 BOARDS = (
     # Długość 35,6 mm odczytana ze zdjęcia z oferty: 12 pól co 2,54 mm to 27,94 mm.
     Params("32u4", 20, "32U4", 32.5, 38.5, 35.6, 12, 1.3, (0.0, 5.0)),
-    Params("328pb", 30, "328PB", 42.5, 46.5, 43.2, 15, 3.8, (5.4, 9.0)),
 )
 
 
@@ -230,9 +227,6 @@ def mock_board(p: Params, pcb_len: float | None = None) -> dict[str, Part]:
     pcb = _box(0, n, -w, w, z, zt)
     usb = _box(-2.0, 6, -4.4, 4.4, zt, zt + 3.9)
     chip = _box(15, 22, -3.5, 3.5, zt, zt + 1.2)
-    if p.key == "328pb":         # złącze ICSP z tyłu i układ USB od spodu
-        chip += _box(n - 6.3, n - 1.3, -3.8, 3.8, zt, zt + 8.8)
-        chip += _box(8, 18, -3, 3, z - 1.9, z)
     joints, wires, pins = [], [], []
     for i in range(p.pins):
         x = n - p.pin_rear - 2.54 * i
@@ -262,7 +256,7 @@ def print_parts(p: Params) -> dict[str, Part]:
 
 
 # ----------------------------------------------------------------------
-COL = {"20": (0.30, 0.45, 0.68), "21": (0.45, 0.62, 0.85), "30": (0.24, 0.52, 0.36), "31": (0.45, 0.72, 0.52)}
+COL = {"20": (0.30, 0.45, 0.68), "21": (0.45, 0.62, 0.85), "30": (0.24, 0.52, 0.36)}
 STOP_COL = (0.90, 0.55, 0.20)
 MOCK = {"plytka": (0.10, 0.22, 0.50), "usb": (0.78, 0.79, 0.82), "uklad": (0.13, 0.13, 0.15),
         "luty": (0.82, 0.82, 0.78), "przewody": (0.80, 0.15, 0.12)}
