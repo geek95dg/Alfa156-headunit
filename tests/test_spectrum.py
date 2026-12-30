@@ -291,7 +291,8 @@ class TestLifecycle:
         assert p.kw["env"]["MARK"] == "pwenv"             # reaches the user session
         assert p.argv[0] == "pw-record"
         assert p.argv[p.argv.index("--target") + 1] == "bcm_eq_sink"
-        assert bus.get_last("audio.spectrum_state")[0]["mode"] == "real"
+        # the child is spawned just before the state is published, so wait for it
+        assert _wait(lambda: (bus.get_last("audio.spectrum_state") or ({},))[0].get("mode") == "real")
         band = 10
         p.write(_pcm(_centres()[band], 0.3))
         assert _wait(lambda: (bus.get_last("audio.spectrum") or ([0] * 16, 0))[0][band] > 0.5)
@@ -580,7 +581,7 @@ class TestSimulated:
         assert _wait(lambda: (bus.get_last("audio.spectrum_state") or ({},))[0].get("mode") == "simulated")
         pw.available = True
         assert _wait(lambda: procs)
-        assert bus.get_last("audio.spectrum_state")[0]["mode"] == "real"
+        assert _wait(lambda: (bus.get_last("audio.spectrum_state") or ({},))[0].get("mode") == "real")
 
 
 # ── controller hook ──────────────────────────────────────────────────────
