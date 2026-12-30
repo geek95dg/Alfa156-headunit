@@ -7,6 +7,7 @@ import pytest
 
 from src.core.event_bus import EventBus
 from src.dashboard.web_viewer import _fuel_log_summary, _live_metrics, a1_fuel_range
+from src.obd.ecu_odometer import EcuOdometer
 from src.obd.edc15c7 import EDC15C7Reader, FuelMeter, fuel_rate_lph, load_live_pids
 from src.performance import timer
 from src.trip import fuel_log as fl
@@ -257,7 +258,7 @@ def test_log_pairs_the_fuel_with_the_road(tmp_path):
     go.km = 1000.0
     try:
         go(31)
-        go(1, seconds=600)          # cable out: that stretch is thrown away
+        go(1, seconds=600)          # cable out: nothing is known of that stretch
         go(10)
         log._on_ecu_fuel("", 0.0)   # the reader started anew
         litres = 0.0
@@ -268,6 +269,123 @@ def test_log_pairs_the_fuel_with_the_road(tmp_path):
         assert all(used == pytest.approx(0.06) for _, _, used in rows)
     finally:
         log.stop()
+
+
+# ── the ECU's odometer is a sawtooth (src/obd/ecu_odometer.py) ───────────
+
+class CarOdometer:
+    """What EDC15C7 answers: below 4 km it counts on, the rest of the number
+    is the one from the last ignition."""
+
+    def __init__(self, km):
+        self.km = km
+        self.ignition()
+
+    def ignition(self):
+        self.base = self.km // 4 * 4
+
+    def read(self, km):
+        self.km += km
+        return int(round((self.base + self.km % 4) * 10, 6)) / 10
+
+
+def test_the_recorded_step_back_is_a_hundred_metres():
+    road = EcuOdometer()
+    recorded = (262206.3, 262207.9, 262204.0, 262204.1, 262204.3, 262205.0)    # MES, 2026-12-27
+    assert [round(road.step(km), 1) for km in recorded] == [0, 1.6, 0.1, 0.1, 0.2, 0.7]
+
+
+def test_long_drives_restarts_and_broken_readings():
+    car, road = CarOdometer(262_206.3), EcuOdometer()
+    driven = road.step(car.read(0))
+    for _ in range(3):
+        for _ in range(1500):
+            driven += road.step(car.read(0.1))
+        car.ignition()                      # the number catches up: no new road
+        car.read(1.5)                       # the BCM is still booting
+    driven += road.step(car.read(0))
+    assert driven == pytest.approx(454.5, abs=0.2)
+    assert road.step(900_000.0) == 0 and road.step(car.read(0)) == 0
+    assert road.step(car.read(0.5)) == pytest.approx(0.5, abs=0.11)
+
+
+def test_current_trip_does_not_lose_the_steps(trip):
+    car = CarOdometer(262_206.3)
+    trip(1, 60)
+    trip.bus.unsubscribe("obd.odometer", trip.feed._on_odometer)
+    for _ in range(3600):
+        trip(1, 60)
+        trip.feed._on_odometer("", car.read(1 / 60))
+    assert trip.feed.distance_km == pytest.approx(60, abs=0.3)
+
+
+@pytest.fixture
+def daily(tmp_path):
+    """A week of a car whose dashboard shows 3 % more than the ECU counts."""
+    bus, clock, wall = EventBus(), Clock(), Clock(T0)
+    config = type("C", (), {"get": lambda _, k, d=None: str(tmp_path / "f.db")
+                            if k == "fuel_log.db_path" else d})()
+    car = CarOdometer(262_206.3)
+
+    class Daily:
+        dash, litres, used, log = 258_000.0, 0.0, 0.0, None
+
+        def boot(self):
+            if self.log is not None:
+                self.log._db.close()            # the power is simply gone
+            self.log, self.used = fl.FuelLog(bus, config, wall_clock=wall, clock=clock), 0.0
+            car.ignition()
+
+        def drive(self, km, l100=6.0, step=0.1, seconds=6):
+            for i in range(round(km / step) if step else 60):
+                clock.now += seconds
+                wall.now += seconds
+                self.dash += step * 1.03
+                burnt = step * l100 / 100 if step else 0.7 / 3600 * seconds
+                self.used += burnt
+                self.litres += burnt
+                self.log._on_ecu_fuel("", self.used)
+                self.log._on_ecu_odometer("", car.read(step))
+                if i % 10 == 9:
+                    self.log._store_ecu()
+
+        def idle(self, minutes):
+            for _ in range(minutes // 6):
+                self.drive(0, step=0)
+
+        def park(self, hours):
+            clock.now += hours * 3600
+            wall.now += hours * 3600
+    d = Daily()
+    d.boot()
+    yield d
+    d.log.stop()
+
+
+def test_odometer_and_tank_stay_right_for_a_week(daily):
+    daily.drive(3)
+    assert daily.log.add({"litres": 40, "odometer_km": int(daily.dash)})["ok"]
+    start = daily.litres
+    for day in range(14):
+        daily.drive(11.7)
+        daily.idle(12)
+        daily.park(8)
+        daily.boot()
+        if day == 6:
+            assert daily.log.add_odometer({"odometer_km": int(daily.dash)})["ok"]
+    stats = daily.log.stats()
+    assert stats["ecu_factor"] == pytest.approx(1.03, abs=0.02)
+    assert stats["odometer_now_est"] == pytest.approx(daily.dash, abs=2)
+    assert stats["litres_used_est"] == pytest.approx(daily.litres - start, abs=0.3)
+    assert daily.litres - start > 11
+
+
+def test_records_from_before_the_fix_are_read_right():
+    car, points = CarOdometer(262_206.3), []
+    for i in range(200):
+        points.append((T0 + i * 60.0, car.read(1.0)))
+    ecu = fl.EcuDistance(points, [(T0, 258_000.0), (T0 + 199 * 60.0, 258_205.0)])
+    assert ecu.factor == pytest.approx(205 / 199, abs=0.002)
 
 
 def test_journey_fuel_from_the_ecu():

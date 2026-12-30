@@ -562,15 +562,15 @@ class Actions:
                f"{plural(round(left), 'litr', 'litry', 'litrów')}." if left is not None else f"{text}."
 
     def _car_odometer(self) -> str:
-        """The ECU counts a little differently than the dashboard: both, by name."""
+        """The dashboard's number; the ECU's own falls behind by whole 4 km
+        (src/obd/ecu_odometer.py), so it is said only when nothing else is known."""
         ecu = _finite(self._last("obd.odometer"))
         dash = _finite(self._fuel().get("odometer_now_est"))
         if ecu is None and dash is None:
             return "Nie mam odczytu przebiegu. Włącz zapłon albo wpisz licznik na ekranie trasy."
-        parts = [f"Według sterownika {kilometres(ecu)}"] if ecu is not None else []
         if dash is not None:
-            parts.append(f"{'na' if parts else 'Na'} liczniku około {kilometres(dash)}")
-        return ", ".join(parts) + "."
+            return f"Na liczniku około {kilometres(dash)}."
+        return f"Według sterownika {kilometres(ecu)}."
 
     def _car_refuel(self) -> str:
         stats = self._fuel()

@@ -1079,14 +1079,18 @@ z zegarami. Pełna lista nazw i jednostek: [`KLINE_SNIFFING.md`](KLINE_SNIFFING.
 
 #### E. Przebieg ze sterownika
 
-Licznik w sterowniku pokazuje trochę inną liczbę niż zegary, ale rośnie
-poprawnie. Dlatego BCM nie wyświetla tej liczby, tylko dodaje jej **przyrost** do
-stanu, który wpisałeś:
+Licznik w sterowniku pokazuje trochę inną liczbę niż zegary, a w czasie jazdy
+**co 4 km cofa się o 4 km** (nagranie z 27.12: po 262207,9 przychodzi 262204,0).
+Dogania prawdziwy stan później, najpewniej po ponownym włączeniu zapłonu. Do
+30.12.2026 BCM gubił przez to kilometry; teraz to prostuje, także we wcześniejszych
+zapisach. BCM nie wyświetla tej liczby, tylko dodaje jej **przyrost** do stanu,
+który wpisałeś:
 
 1. Wpis `obd.odometer` w `pids:`, moduł `fuel_log` włączony (jest domyślnie).
 2. Ekran podróży (A3) → **Licznik** → wpisz stan z zegarów.
 3. Po co najmniej 50 km wpisz stan jeszcze raz. BCM policzy z tego poprawkę
-   (np. przez rozmiar kół) i odtąd ją stosuje.
+   (np. przez rozmiar kół) i odtąd ją stosuje. Im więcej km między wpisami,
+   tym dokładniejsza: przy 50 km sam zaokrąglony licznik to do 2% błędu.
 
 Przyrost ze sterownika zastępuje GPS w spalaniu, w kilometrach od tankowania
 i w szacowanym stanie licznika. Działa też bez sygnału GPS. Gdy kabel jest
@@ -1116,6 +1120,11 @@ wystarczy działający moduł `obd`.
     tylko ciepły silnik (od 70 °C) i potrzebuje co najmniej 20 km z klimą i 20 km
     bez niej przy podobnych prędkościach. Wcześniej pokazuje, ile już ma.
 - **Historia jazd**: litry każdej jazdy, którą sterownik widział.
+
+- **Paliwo w baku**: pojemność baku minus litry ze sterownika od ostatniego
+  tankowania **do pełna**, plus tankowania częściowe. Liczy też postój
+  z włączonym silnikiem. Średnie spalanie zastępuje sterownik tylko na odcinkach,
+  których nie widział. Bez wpisu „do pełna” BCM nie wie, od czego liczyć.
 
 Dawka to wyliczenie sterownika, nie przepływomierz, więc może się
 od prawdy trochę różnić. Poprawia ją dystrybutor: po **dwóch tankowaniach do
@@ -1319,8 +1328,9 @@ Spalanie i droga do miejscowości, bez ustawiania trasy: „ile spalę do Chorzo
 spalanie i cenę z dziennika tankowań, a ostatni przejazd z zapisanych jazd GPS
 (koniec do 7 km od środka miasta).
 
-Przebieg podaje osobno ze sterownika i z licznika, bo te dwa trochę się różnią.
-Stan licznika liczy od ostatniego, który wpisałeś przy tankowaniu.
+Przebieg podaje taki jak na zegarach: ostatni wpisany stan licznika plus
+kilometry ze sterownika (§11.5 E). Bez żadnego wpisu mówi liczbę ze sterownika,
+która może odstawać o kilka lub więcej kilometrów.
 
 Na inne pytania o Twoje auto („jaki masz silnik”) odpowiada Bielik, tylko
 z danych auta. Takie pytania nie idą do internetu.
