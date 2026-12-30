@@ -62,12 +62,12 @@ kasowanie błędów: co jeszcze sprawdzić, jest w §11.3.
 
 | Funkcja | Czego brakuje | Części | Opis |
 |---|---|---|---|
-| Czujnik światła | podłączyć, zamontować pod szybą | są | §5 |
+| Czujnik światła | podłączyć do Nano razem z DS18B20, zamontować pod szybą | są | §5, §9A |
 | Przycisk w manetce: ekranik i główny ekran | znaleźć przewód, podłączyć | są | §6 |
 | Panel z pokrętłem | podłączyć kostkę, skalibrować | są | §7 |
 | Jasność przyciskami OSD | zmierzyć, przylutować do płytki ekranu, policzyć kroki | są | §8 |
 | Poziom paliwa ze wskaźnika | dzielniki, trzy przewody za wskaźnikami, kalibracja | są | §9 |
-| Temperatura na zewnątrz | Nano z czujnikiem, przewód do zderzaka | DS18B20 i Nano: do sprawdzenia | §9A |
+| Temperatura na zewnątrz | wgrać Nano z oboma czujnikami, przewód do zderzaka | Nano jest | §9A |
 | Moduł GPS z kamerki | połączyć trzy żyły z Twoim CP2102 | są | §10 |
 | Kamerka cofania | przejściówka AHD na USB, żyła wstecznego przez PC817, firmware | przejściówka: **do kupienia** | §10A |
 | Asystent głosowy „Hej Alfa” | włączyć moduł, sprawdzić mikrofon w aucie; Bielik osobno | są | §15A |
@@ -97,15 +97,15 @@ Bufor zasilania, otwieranie po BLE z bagażnikiem, grzanie i wentylacja foteli (
 
 1. **§3.1 i §11.3**: aktualizacja BCM i sprawdzenie nowych danych z K-Line.
    Samo połączenie już działa.
-2. **§4 i §5**: firmware i czujnik światła. Cztery przewody, efekt od razu.
+2. **§9A z §5**: czujnik światła i temperatura na jednym Nano. Całość wgrasz
+   i sprawdzisz na stole, Pro Micro zostaje w aucie bez zmian.
 3. **§6**: manetka.
 4. **§7 i §8**: panel i jasność OSD, najlepiej razem z ekranem 10,1" (§13),
    gdy obudowa i tak jest otwarta.
 5. **§9**: wskaźnik paliwa. Najwięcej lutowania, a kalibracja trwa kilka dni.
    Temperaturę silnika masz już z K-Line.
-6. **§9A**: temperatura na zewnątrz.
-7. **§10**: GPS na CP2102.
-8. Reszta, gdy będą części.
+6. **§10**: GPS na CP2102.
+7. Reszta, gdy będą części.
 
 Po każdym punkcie sprawdź działanie, zanim zaczniesz następny.
 
@@ -285,20 +285,31 @@ Ma być `Pro Micro serial … connected`.
 **Co da:** ekran sam się ściemnia i rozjaśnia, bez telefonu.
 **Części:** moduł GY-302, skrętka 4-żyłowa do 1 m, ewentualnie konwerter BSS138.
 
+Czujnik może wisieć na jednej z dwóch płytek:
+
+- **Nano, razem z DS18B20 (zalecane, dodane 30 grudnia).** Pro Micro zostaje
+  w aucie ze swoim programem.
+- **Pro Micro.** Wymaga nowego firmware (§4).
+
+Podłącz do jednej z nich. Gdyby czujniki były na obu, BCM trzyma się tego, który
+odezwał się pierwszy.
+
 1. Płytka odłączona od USB. Połącz:
 
-   | GY-302 | Pro Micro | Skręć z |
-   |---|---|---|
-   | VCC | `VCC` | SCL |
-   | GND | `GND` | SDA |
-   | SDA | `2` | GND |
-   | SCL | `3` | VCC |
-   | ADDR | nie podłączaj | — |
+   | GY-302 | Nano | Pro Micro | Skręć z |
+   |---|---|---|---|
+   | VCC | `5V` | `VCC` | SCL |
+   | GND | `GND` | `GND` | SDA |
+   | SDA | `A4` | `2` | GND |
+   | SCL | `A5` | `3` | VCC |
+   | ADDR | nie podłączaj | nie podłączaj | — |
 
-2. Wgraj firmware z `FEATURE_LUX` (§4).
-3. Serial Monitor → `LUX?`. Ma być `LUXSENS:BH1750@0x23` i liczba lx. Zasłoń
-   czujnik ręką: spada. Poświeć latarką: rośnie.
-4. Zmierz napięcie `2` → GND i `3` → GND w spoczynku:
+2. Wgraj program: Nano według §9A, Pro Micro z `FEATURE_LUX` według §4.
+3. Serial Monitor, **115200**. Nano samo pisze `LUXSENS:BH1750@0x23` i `LUX:…`,
+   w Pro Micro wpisz `LUX?`. Zasłoń czujnik ręką: liczba spada. Poświeć latarką:
+   rośnie.
+4. Zmierz napięcie SDA → GND i SCL → GND w spoczynku (Nano: `A4` i `A5`,
+   Pro Micro: `2` i `3`):
 
    | Wynik | Co zrobić |
    |---|---|
@@ -306,10 +317,11 @@ Ma być `Pro Micro serial … connected`.
    | ok. 3,3 V lub mniej | wstaw konwerter BSS138 |
    | pełne 5 V | wstaw konwerter BSS138 (czujnik dostaje za dużo) |
 
-   Konwerter: strona HV do Pro Micro i 5 V, strona LV do czujnika i 3,3 V.
+   Konwerter: strona HV do płytki i 5 V, strona LV do czujnika i 3,3 V.
 5. Zamontuj na desce pod szybą, **okienkiem do góry**, poza cieniem słupka
    i poświatą ekranu. Płytka nie może dotykać metalu.
-6. W aucie: Ustawienia → **Jasność ekranu** ma pokazać źródło **„czujnik
+6. W aucie: przy Nano ustaw port (§9A, „W aucie”). Moduł `auto_brightness` jest
+   w konfiguracji auta włączony. Ustawienia → **Jasność ekranu** ma pokazać źródło **„czujnik
    światła”**.
 7. Wieczorem popraw **Korekta auto** (−5/+5). Dotychczasowe +20 było dobrane do
    telefonu pod podsufitką, więc teraz ekran może być za jasny.
@@ -317,7 +329,7 @@ Ma być `Pro Micro serial … connected`.
 | Objaw | Przyczyna |
 |---|---|
 | `LUXSENS:NONE` | zamienione SDA/SCL, za długi przewód, poziomy z kroku 4 |
-| Ustawienia dalej pokazują „telefon” | otwarty Serial Monitor albo brak wiersza `connected` w logu (§4) |
+| Ustawienia dalej pokazują „telefon” | Nano: zły albo pusty `sensor_hub_port` (§9A); Pro Micro: otwarty Serial Monitor albo brak wiersza `connected` w logu (§4) |
 | ekran za ciemny lub za jasny | „Korekta auto” |
 
 ---
@@ -501,6 +513,8 @@ wskaźnika jest zapasem na czas, gdy kabel K-Line jest wypięty.
 
 ## 9A. Temperatura na zewnątrz (DS18B20)
 
+To samo Nano obsługuje też czujnik światła z §5. Zrób oba naraz.
+
 **Co da:** temperaturę z czujnika na aucie zamiast tej z pogody: na górnym
 pasku, na kaflu ekranu A1 i do kalibracji „Zimny silnik” (§9). Działa bez internetu.
 **Części:** wodoodporna sonda DS18B20 na kablu, rezystor 4,7 kΩ, Arduino Nano,
@@ -511,13 +525,14 @@ kabel USB, przewód 3-żyłowy do zderzaka (ok. 3–5 m).
 1. Arduino IDE → Library Manager → zainstaluj **OneWire** (Paul Stoffregen)
    i **DallasTemperature** (Miles Burton).
 2. Otwórz `arduino/sensor_hub/sensor_hub.ino`. Do tego Nano podłączasz **tylko
-   czujnik temperatury**, więc na górze usuń `// ` z początku tej linii:
+   temperaturę i światło**, więc na górze usuń `// ` z początku tej linii:
 
    ```cpp
-   #define FEATURE_ONLY_TEMP
+   #define FEATURE_ONLY_SENSORS
    ```
 
    Wyłącza to resztę funkcji, w tym sterowanie przyciskiem zasilania M910q.
+   Bez czujnika światła użyj zamiast niej `FEATURE_ONLY_TEMP`.
 3. Płytka **Arduino Nano**, właściwy port, **Upload**.
    - Nie wgrywa się: spróbuj Tools → Processor → **ATmega328P (Old Bootloader)**.
    - `Expected signature for ATmega328P`: masz układ 328PB, zrób
@@ -537,6 +552,8 @@ Do tego **4,7 kΩ między `D11` a `5V`**, przylutowany przy Nano. Kolory sprawd�
 w opisie swojej sondy, bo bywają inne. Zamiana VDD z GND może zniszczyć czujnik.
 Nie podłączaj tu 12 V.
 
+Czujnik światła: SDA → `A4`, SCL → `A5`, VCC → `5V`, GND → `GND` (§5).
+
 ### Sprawdzenie na biurku
 
 Serial Monitor, **115200**:
@@ -545,6 +562,9 @@ Serial Monitor, **115200**:
 |---|---|
 | `TEMP:21.4` co 5 s | działa; złap sondę w dłoń, ma rosnąć |
 | `TEMP:NONE` | Nano działa, czujnik nie odpowiada: rezystor, żółty przewód, kolory |
+| `LUXSENS:BH1750@0x23` co 10 s | czujnik światła znaleziony |
+| `LUX:312.5` co 0,5–2 s | działa; pod dłonią spada, pod latarką rośnie |
+| `LUXSENS:NONE` | czujnik światła nie odpowiada: zamienione SDA/SCL, VCC, GND; po poprawce sam wróci do 10 s |
 | nic | zła prędkość w Serial Monitorze albo stary program |
 
 ### Montaż
@@ -554,7 +574,8 @@ Serial Monitor, **115200**:
   Inaczej pokaże ciepło silnika.
 - Przewód przez istniejącą gumową przelotkę w grodzi, z dala od kabli
   zapłonowych i alternatora. Złącza w komorze silnika: lut i koszulka z klejem.
-- Nano zostaje w kabinie, zasilane z USB M910q.
+- Nano zostaje w kabinie, zasilane z USB M910q, najwyżej ok. 1 m od czujnika
+  światła. Przewód do DS18B20 może być długi.
 
 Na postoju z ciepłym silnikiem wskazanie rośnie. Po ruszeniu wraca do normy.
 
@@ -585,6 +606,7 @@ Na postoju z ciepłym silnikiem wskazanie rośnie. Po ruszeniu wraca do normy.
    ```
 
    Ma być `czujnik działa, 4.2 °C`. Z kafla na A1 znika dopisek „z pogody”.
+5. Światło: Ustawienia → **Jasność ekranu** pokazuje „czujnik światła BH1750”.
 
 | Objaw | Przyczyna |
 |---|---|
@@ -596,7 +618,7 @@ Na postoju z ciepłym silnikiem wskazanie rośnie. Po ruszeniu wraca do normy.
 Pojedyncze błędne odczyty BCM odrzuca. Wyskakujące okno o oblodzeniu zostaje
 wyłączone, jak prosiłeś; przy 3 °C i mniej kafel na A1 pisze „możliwa gołoledź”.
 
-**Nie sprawdzone na prawdziwym czujniku**, tylko testami na komputerze.
+**Nie sprawdzone na prawdziwych czujnikach**, tylko testami na komputerze.
 
 ---
 

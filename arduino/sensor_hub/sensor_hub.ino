@@ -12,6 +12,10 @@
  *   RAIN:1                                       1 = deszcz wykryty
  *   TEMP:23.5                                    DS18B20 [°C]
  *   TEMP:NONE                                    DS18B20 nie odpowiada
+ *   LUX:123.4                                    czujnik światła BH1750 [lx]
+ *                                                (FEATURE_LUX), co 0,5-2 s
+ *   LUXSENS:BH1750@0x23 | LUXSENS:NONE           czy czujnik światła odpowiada,
+ *                                                co 10 s i przy zmianie
  *   PARK:FL=123,FR=45,RL=200,RR=180              dystanse [cm]
  *   CRUISE:1 / IMMO:1 / AIRBAG:1                 opcjonalne
  *   PWR:RUNNING|SLEEP|OFF|UNKNOWN                stan M910q
@@ -47,6 +51,18 @@
                                // domyślne funkcje oprócz FEATURE_TEMP. Dla
                                // Nano, do którego podpięty jest tylko DS18B20
                                // (wolne wejścia nie udają zapłonu ani drzwi).
+// #define FEATURE_ONLY_SENSORS // tylko dwa czujniki: temperatura DS18B20 (D11)
+                               // i światło BH1750 (A4/A5), reszta wyłączona,
+                               // także przycisk zasilania M910q. Jedna linia
+                               // do odkomentowania dla takiego Nano.
+#ifdef FEATURE_ONLY_SENSORS
+#ifndef FEATURE_ONLY_TEMP
+#define FEATURE_ONLY_TEMP
+#endif
+#ifndef FEATURE_LUX
+#define FEATURE_LUX
+#endif
+#endif
 #ifndef FEATURE_ONLY_TEMP
 #define FEATURE_DOORS      // 6x krańcówki drzwi/maski/klapy (D2-D7)
 #define FEATURE_HBRAKE     // ręczny (D8)
@@ -61,6 +77,10 @@
 #endif
 #define FEATURE_TEMP       // DS18B20 1-Wire (D11) — wymaga bibliotek
                            // OneWire + DallasTemperature
+// #define FEATURE_LUX     // czujnik światła BH1750 / GY-302 na I2C
+                           // (A4 = SDA, A5 = SCL): jasność ekranu bez
+                           // Pro Micro. Może dzielić magistralę z INA226,
+                           // wyklucza się z FEATURE_CRUISE/IMMO.
 // #define FEATURE_PARK    // 4x HC-SR04 (TRIG D12, ECHO A0-A3).
                            // DOMYŚLNIE WYŁĄCZONE — czujniki parkowania
                            // obsługuje moduł parking na GPIO (Part 4).
@@ -125,6 +145,7 @@
  *       LOW = nośna 38 kHz)                 (FEATURE_WAKE_IR)
  *   A4  Tempomat, A5 Immo (opcje), D13 Airbag (opcja)
  *   A4/A5 I2C SDA/SCL do INA226        (FEATURE_BATT_INA226)
+ *         i/lub do BH1750 (GY-302)     (FEATURE_LUX)
  *   A6  Dzielnik napięcia banku        (FEATURE_BATT_ADC; wejście tylko
  *       analogowe: +BANK─100k─┬─A6, ┴─27k─GND, 100 nF A6─GND)
  *   A7  Czujnik paliwa                 (FEATURE_FUEL_ADC; wejście tylko
@@ -197,6 +218,11 @@
 #include <Wire.h>
 #endif
 
+#ifdef FEATURE_LUX
+#include <Wire.h>
+#include "lux_logic.h"                  // kopia z rotary_encoder/ (test pilnuje)
+#endif
+
 #ifdef FEATURE_PWRBTN
 #include "power_logic.h"
 #endif
@@ -239,6 +265,9 @@
 #endif
 #if defined(FEATURE_BATT_INA226) && (defined(FEATURE_CRUISE) || defined(FEATURE_IMMO))
 #error "Konflikt pinow: FEATURE_BATT_INA226 uzywa A4/A5 (I2C), tak jak CRUISE/IMMO"
+#endif
+#if defined(FEATURE_LUX) && (defined(FEATURE_CRUISE) || defined(FEATURE_IMMO))
+#error "Konflikt pinow: FEATURE_LUX uzywa A4/A5 (I2C), tak jak CRUISE/IMMO"
 #endif
 #if defined(FEATURE_BATT_INA226) && defined(FEATURE_BATT_ADC)
 #error "Wybierz jedno zrodlo pomiaru banku: FEATURE_BATT_INA226 albo FEATURE_BATT_ADC"
@@ -580,6 +609,138 @@ void battReport() {
 }
 #endif
 
+// =============================================================================
+// Czujnik światła BH1750 (moduł GY-302) na I2C, bez zewnętrznych bibliotek.
+// Przeliczenia i dobór zakresu: lux_logic.h, ten sam plik co w Pro Micro.
+// Po stronie BCM: src/input/arduino_serial.py → arduino.lux / arduino.lux_sensor
+// → src/power/brightness.py.
+// =============================================================================
+#ifdef FEATURE_LUX
+#define LUX_READ_MS        500    // odczyt co tyle
+#define LUX_ANNOUNCE_MS  10000    // LUXSENS: (i ponowne szukanie) co tyle
+#define LUX_REFRESH_MS   60000    // ponowny zapis konfiguracji (czujnik mógł
+                                  // stracić zasilanie na luźnej wtyczce)
+#define LUX_MAX_FAILS        3    // tyle błędów z rzędu → LUXSENS:NONE
+#define LUX_I2C_HZ       50000    // wolniej niż 100 kHz: przewód do 1 m w aucie
+
+uint8_t       luxAddr = 0;        // 0 = czujnika nie ma
+uint8_t       luxMt = BH1750_MT_DEFAULT;
+uint8_t       luxFails = 0;
+uint8_t       luxSkip = 0;        // tyle odczytów odrzucić po zmianie zakresu
+LuxReporter   luxRep;
+unsigned long luxReadAt = 0;
+unsigned long luxRefreshAt = 0;
+unsigned long luxAnnounceAt = 0;
+
+bool bhCommand(uint8_t addr, uint8_t cmd) {
+  Wire.beginTransmission(addr);
+  Wire.write(cmd);
+  return Wire.endTransmission() == 0;
+}
+
+// Włącz, ustaw czas pomiaru, tryb ciągły. Każdy bajt musi dostać ACK.
+bool bhConfigure(uint8_t addr, uint8_t mt) {
+  return bhCommand(addr, BH1750_CMD_POWER_ON)
+      && bhCommand(addr, bh1750MtHighCmd(mt))
+      && bhCommand(addr, bh1750MtLowCmd(mt))
+      && bhCommand(addr, BH1750_CMD_CONT_HRES);
+}
+
+bool bhRead(uint8_t addr, uint16_t& v) {
+  if (Wire.requestFrom(addr, (uint8_t)2) != 2) return false;
+  // Dwa osobne odczyty: kolejność wywołań w jednym wyrażeniu nie jest określona.
+  uint8_t hi = Wire.read();
+  uint8_t lo = Wire.read();
+  v = ((uint16_t)hi << 8) | lo;
+  return true;
+}
+
+void luxAnnounce(unsigned long now) {
+  luxAnnounceAt = now;
+  Serial.print(F("LUXSENS:"));
+  if (luxAddr == 0) {
+    Serial.println(F("NONE"));
+  } else {
+    Serial.println(luxAddr == BH1750_ADDR_LOW ? F("BH1750@0x23") : F("BH1750@0x5C"));
+  }
+}
+
+void luxDetect(unsigned long now) {
+  luxAddr = 0;
+  luxMt = BH1750_MT_DEFAULT;
+  if (bhConfigure(BH1750_ADDR_LOW, luxMt)) luxAddr = BH1750_ADDR_LOW;
+  else if (bhConfigure(BH1750_ADDR_HIGH, luxMt)) luxAddr = BH1750_ADDR_HIGH;
+  luxFails = 0;
+  luxSkip = 0;                         // pierwszy odczyt i tak dopiero za 500 ms
+  luxReadAt = now;
+  luxRefreshAt = now;
+}
+
+void luxInit() {
+  Wire.begin();
+  Wire.setClock(LUX_I2C_HZ);
+#ifdef WIRE_HAS_TIMEOUT
+  // Zwarta albo wisząca magistrala nie zatrzyma loop() (watchdog ma 2 s).
+  Wire.setWireTimeout(3000, true);
+#endif
+  luxReporterInit(luxRep);
+  luxDetect(millis());
+  luxAnnounce(millis());
+}
+
+void luxFail(unsigned long now) {
+  if (++luxFails < LUX_MAX_FAILS) return;
+  luxAddr = 0;
+  luxAnnounce(now);                    // BCM od razu przestaje ufać LUX:
+}
+
+void handleLux(unsigned long now) {
+  if (now - luxAnnounceAt >= LUX_ANNOUNCE_MS) {
+    if (luxAddr == 0) luxDetect(now);  // podłączony później też się znajdzie
+    luxAnnounce(now);
+  }
+  if (luxAddr == 0 || now - luxReadAt < LUX_READ_MS) return;
+  luxReadAt = now;
+
+  if (now - luxRefreshAt >= LUX_REFRESH_MS) {
+    luxRefreshAt = now;
+    if (!bhConfigure(luxAddr, luxMt)) luxFail(now);
+    else luxSkip = 1;                  // czujnik zaczął pomiar od nowa
+    return;
+  }
+
+  uint16_t raw = 0;
+  if (!bhRead(luxAddr, raw)) {
+    luxFail(now);
+    return;
+  }
+  luxFails = 0;
+  if (luxSkip > 0) {                   // odczyt jeszcze ze starego zakresu
+    luxSkip--;
+    return;
+  }
+
+  const uint8_t mt = luxMt;            // zakres, w którym powstał ten odczyt
+  luxMt = bh1750NextMt(raw, mt);
+  if (luxMt != mt) {
+    if (!bhConfigure(luxAddr, luxMt)) {
+      luxFail(now);
+      luxMt = mt;
+      return;
+    }
+    luxSkip = 2;                       // przy MT 254 pomiar trwa do ~660 ms
+  }
+  if (bh1750Clipped(raw, mt)) return;  // natężenie nieznane, nie zgadujemy
+
+  const float lux = luxClamp(bh1750Lux(raw, mt));
+  if (luxShouldReport(luxRep, lux, now)) {
+    Serial.print(F("LUX:"));
+    Serial.println(lux, 1);
+    luxMarkReported(luxRep, lux, now);
+  }
+}
+#endif
+
 // -----------------------------------------------------------------------------
 void setup() {
   wdt_disable();  // czysty stan po resecie watchdogiem
@@ -657,6 +818,9 @@ void setup() {
 #endif
 
   Serial.println(F("BCM v8.5 Sensor Hub ready"));
+#ifdef FEATURE_LUX
+  luxInit();
+#endif
   wdt_enable(WDTO_2S);
 }
 
@@ -1020,6 +1184,9 @@ void loop() {
 
 #ifdef FEATURE_TEMP
   handleTemp(now);
+#endif
+#ifdef FEATURE_LUX
+  handleLux(now);
 #endif
 #ifdef FEATURE_PARK
   handlePark(now);

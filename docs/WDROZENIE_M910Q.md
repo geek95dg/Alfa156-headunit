@@ -860,6 +860,8 @@ Na górze `sensor_hub.ino` każda grupa wejść ma `#define FEATURE_*`:
 - domyślnie wyłączone: `FEATURE_PARK`, `FEATURE_CRUISE`, `FEATURE_IMMO`,
   `FEATURE_AIRBAG`
 - `FEATURE_ONLY_TEMP`: Nano tylko z czujnikiem temperatury, reszta wyłączona
+- `FEATURE_LUX`: czujnik światła BH1750 na A4 (SDA) i A5 (SCL)
+- `FEATURE_ONLY_SENSORS`: Nano tylko z DS18B20 i BH1750, reszta wyłączona
 
 Zakomentowanie `#define` usuwa funkcję z firmware i zwalnia pin. Po zmianie
 wgraj sketch ponownie.

@@ -20,6 +20,8 @@
 #   make sensor_hub-upload PORT=/dev/ttyUSB0 \
 #        SENSOR_HUB_FEATURES="BATT_INA226 WAKE_IR WAKE_DOOR"
 #                             # wersja z buforem: pobudka IR i drzwiami
+#   make sensor_hub-upload PORT=/dev/ttyUSB0 SENSOR_HUB_FEATURES=ONLY_SENSORS
+#                             # Nano tylko z DS18B20 i czujnikiem światła
 #   make output_controller-upload PORT=/dev/ttyUSB1
 #   make seat_controller-upload PORT=/dev/ttyUSB2 SEAT_VCC_MV=4650
 #                             # fotele; SEAT_VCC_MV = zmierzone 5V Nano w mV
@@ -82,7 +84,8 @@ CLUSTER_SANITIZE ?= -O1 -fsanitize=address,undefined -fno-sanitize-recover
 # plików) i pod regułą `build/` z .gitignore.
 SENSOR_HUB_VARIANTS ?= BATT_ADC BATT_INA226 WAKE_DOOR WAKE_EXT WAKE_IR \
                        WAKE_DOOR+WAKE_EXT+WAKE_IR+BATT_ADC WAKE_IR+WAKE_DOOR+BATT_INA226 \
-                       FUEL_ADC+BATT_ADC FUEL_ADC+FUEL_DRIVE+BATT_ADC ONLY_TEMP
+                       FUEL_ADC+BATT_ADC FUEL_ADC+FUEL_DRIVE+BATT_ADC ONLY_TEMP \
+                       ONLY_SENSORS LUX+BATT_INA226
 VARIANTS_BUILD_DIR := $(CURDIR)/build
 
 # Funkcje sensor_hub do włączenia w ZWYKŁEJ kompilacji i wgraniu, np.

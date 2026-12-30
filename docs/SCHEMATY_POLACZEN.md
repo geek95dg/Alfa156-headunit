@@ -926,6 +926,9 @@ zmianie.
                                                                   podłączaj (0x23)
 ```
 
+- **Na Nano #2 zamiast Pro Micro** (`FEATURE_LUX` albo `FEATURE_ONLY_SENSORS`
+  w `sensor_hub`): SDA → `A4`, SCL → `A5`, VCC → `5V`, GND → `GND`. Reszta uwag
+  niżej, także pomiar poziomów, jest taka sama.
 - **Zasilanie 5 V z pinu VCC Pro Micro** — GY-302 ma własny stabilizator
   3,3 V i rezystory podciągające SDA/SCL na module. Nie dokładaj własnych
   pull-upów; firmware włącza też słabe wewnętrzne (Wire), magistrala chodzi
