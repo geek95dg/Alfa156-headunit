@@ -905,7 +905,7 @@ def test_the_car_tells_its_mileage_and_this_drive():
     bus.publish("fuel.stats", {
         "odometer_now_est": 258001, "last_refuel": {"ts": time.time(), "litres": 41.2},
         "ecu_since_refuel": {"km": 122.0, "litres": 7.9, "l100": 6.5}})
-    assert say_("odometer") == "Według sterownika 262206 kilometrów, na liczniku około 258001 kilometrów."
+    assert say_("odometer") == "Na liczniku około 258001 kilometrów."
     assert say_("refuel") == "Ostatnie tankowanie: dzisiaj, 41 litrów. " \
                              "Od tamtej pory 122 kilometry, średnio 6,5 litra na sto."
     for key, value in (("distance", 24.0), ("avg_speed", 48.0), ("avg_consumption", 6.6)):

@@ -6,7 +6,8 @@ w trybie frontend publikuje je tylko ten moduł.
 
 Źródła, najlepsze pierwsze:
 * sterownik silnika po K-Line (src/obd/): dystans to PRZYROST
-  ``obd.odometer`` (sam stan różni się od zegarów), prędkość ``obd.speed``,
+  ``obd.odometer`` (sam stan różni się od zegarów i cofa się co 4 km,
+  src/obd/ecu_odometer.py), prędkość ``obd.speed``,
   paliwo ``obd.fuel_used`` / ``obd.fuel_rate`` (z dawki wtrysku), poprawione
   o ``ecu_fuel_factor`` i ``ecu_factor`` z dziennika tankowań. Działa bez GPS;
 * GPS (``gps.position``), gdy sterownik milczy dłużej niż :data:`ECU_FRESH_S`.
@@ -41,6 +42,7 @@ import time
 from typing import Any, Callable, Optional
 
 from src.core.logger import get_logger
+from src.obd.ecu_odometer import EcuOdometer
 
 log = get_logger("trip.gps_feed")
 
@@ -116,6 +118,7 @@ class GpsTripFeed:
         self._speed: Optional[tuple[float, float]] = None       # km/h, time
         self._rate: Optional[tuple[float, float]] = None        # l/h, time
         self._odo: Optional[tuple[float, float]] = None         # km, time
+        self._road = EcuOdometer()
         self._gps_since_odo = 0.0       # km GPS added after that reading
         self._used: Optional[float] = None                      # last obd.fuel_used
         self._fuel_l = 0.0              # burnt on this trip
@@ -175,15 +178,16 @@ class GpsTripFeed:
         now = self._clock()
         with self._lock:
             before, self._odo = self._odo, (km, now)
+            step = self._road.step(km)
             gps_km, self._gps_since_odo = self._gps_since_odo, 0.0
             if before is None:
                 self._fuel_new = 0.0
                 return
-            step, dt = km - before[0], now - before[1]
+            dt = now - before[1]
             if step == 0 and dt <= ECU_FRESH_S:
                 self._gps_since_odo = gps_km
                 return
-            if not 0 <= step <= ODO_SLACK_KM + MAX_JUMP_KMH * dt / 3600.0:
+            if step > ODO_SLACK_KM + MAX_JUMP_KMH * dt / 3600.0:
                 self._fuel_new = 0.0
                 return
             step *= self._km_factor

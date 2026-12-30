@@ -76,7 +76,10 @@ Przebieg z komputera silnika (``obd.odometer``, K-Line)
 Licznik w sterowniku pokazuje trochę inną liczbę niż zegary, ale rośnie
 razem z nimi. Dlatego stanu ze sterownika nigdy nie pokazujemy jako
 licznika: bierzemy z niego tylko PRZYROST od wpisanego stanu („Licznik”
-albo tankowanie). Każdy nowy kilometr trafia do tabeli ``ecu_odometer``.
+albo tankowanie). Każdy nowy kilometr trafia do tabeli ``ecu_odometer``,
+tak jak podał go sterownik. Jego stan co 4 km cofa się o 4 km; prostuje to
+dopiero :class:`EcuDistance` (src/obd/ecu_odometer.py), więc także zapisy sprzed
+tej poprawki. Wpisanie licznika zapisuje też dokładny stan sterownika z tej chwili.
 Gdy sterownik ma dane z odcinka, zastępuje GPS (działa też bez fixa); GPS
 liczy wtedy tylko to, co przed pierwszym i po ostatnim jego kilometrze
 (moduł ``obd`` wyłączony albo kabel wyjęty nie zatrzymuje licznika). Dwa wpisy licznika odległe o co najmniej :data:`ECU_CALIB_KM` km
@@ -85,8 +88,9 @@ dają poprawkę ``Σ zegary / Σ sterownik`` (0,9–1,1).
 Paliwo z komputera silnika (``obd.fuel_used``, z dawki wtrysku)
 ---------------------------------------------------------------
 Na każdy kilometr licznika sterownika przypadają litry, które w tym czasie
-wtrysnął (tabela ``ecu_fuel``). Odcinki z przerwą w odczycie odpadają, więc
-kilometry i litry zawsze dotyczą tej samej drogi. Od :data:`ECU_FUEL_MIN_KM`
+wtrysnął (tabela ``ecu_fuel``). Przerwa w odczycie zamyka odcinek, więc
+kilometry i litry zawsze dotyczą tej samej drogi. Odcinek w toku (także postój
+z włączonym silnikiem) czeka w ``ecu_fuel_open``: zgaszenie auta odcina BCM. Od :data:`ECU_FUEL_MIN_KM`
 km jest z tego spalanie („ecu”): używane, dopóki nie ma mierzonego z dwóch
 tankowań, przed ręcznym. „Od pełna” liczy litry ze sterownika tam, gdzie je
 zna, a średnie spalanie tylko dla reszty drogi. A3 pokazuje też osobno
@@ -120,6 +124,7 @@ from typing import Any, Callable, Optional
 from src.audio import announce_api
 from src.core.logger import get_logger
 from src.core.notifications import publish_notification
+from src.obd.ecu_odometer import EcuOdometer
 
 log = get_logger("fuel_log")
 
@@ -468,10 +473,11 @@ class EcuDistance:
 
     def __init__(self, points: list, dash: list) -> None:
         self._times = [ts for ts, _ in points]
-        # Sum of the growth: a replaced ECU that starts lower adds nothing
-        self._driven = [0.0]
-        for (_, a), (_, b) in zip(points, points[1:]):
-            self._driven.append(self._driven[-1] + max(0.0, b - a))
+        self._driven: list = []
+        road, total = EcuOdometer(), 0.0
+        for _, reading in points:
+            total += road.step(reading)
+            self._driven.append(total)
         self.factor = 1.0
         known = [(ts, km) for ts, km in dash if self._at(ts) is not None]
         if len(known) >= 2:
@@ -932,11 +938,15 @@ class FuelLog:
         self._thread: Optional[threading.Thread] = None
         self._warned_no_tracker = False
         self._ecu_lock = threading.Lock()
-        self._ecu_last: Optional[float] = None
-        self._ecu_new: list = []        # (ts, km) not stored yet
+        self._ecu_last: Optional[float] = None          # newest reading to store
+        self._ecu_seen: Optional[tuple] = None          # newest reading, clock
+        self._ecu_road = EcuOdometer()
+        self._ecu_driven = 0.0          # km since the start, for the fuel stretches
+        self._ecu_new: list = []        # (ts, km, exact moment wanted) not stored yet
         self._fuel_used: Optional[float] = None         # newest obd.fuel_used
         self._fuel_from: Optional[tuple] = None         # km, litres, clock where the stretch began
-        self._fuel_seen: Optional[tuple] = None         # clock, km, litres of the last reading
+        self._fuel_seen: Optional[tuple] = None         # clock, km, litres, wall of the last reading
+        self._fuel_open: Optional[tuple] = None         # the stored unfinished stretch
         self._fuel_new: list = []       # (ts, km, litres) not stored yet
         self._ac_read: Optional[float] = None           # clock of the last vehicle.ac
         self._ac_on: Optional[float] = None             # ... that was on
@@ -995,6 +1005,12 @@ class FuelLog:
         self._db.execute("CREATE TABLE IF NOT EXISTS ecu_climate ("
                          "ts REAL PRIMARY KEY, km REAL NOT NULL, litres REAL NOT NULL, "
                          "seconds REAL NOT NULL, ac INTEGER NOT NULL)")
+        # The stretch still under way, one row; what the last run left there
+        # (the engine off cuts the power) is finished now.
+        self._db.execute("CREATE TABLE IF NOT EXISTS ecu_fuel_open ("
+                         "ts REAL PRIMARY KEY, km REAL NOT NULL, litres REAL NOT NULL)")
+        self._db.execute("INSERT OR IGNORE INTO ecu_fuel SELECT ts, km, litres FROM ecu_fuel_open")
+        self._db.execute("DELETE FROM ecu_fuel_open")
         if version is None:
             self._db.execute("INSERT INTO schema_version (version) VALUES (?)",
                              (SCHEMA_VERSION,))
@@ -1053,9 +1069,10 @@ class FuelLog:
         if self._db is None:
             return []
         try:
-            return self._db.execute("SELECT ts, km, litres FROM ecu_fuel ORDER BY ts").fetchall()
+            rows = self._db.execute("SELECT ts, km, litres FROM ecu_fuel ORDER BY ts").fetchall()
         except sqlite3.Error:
             return []
+        return rows + [self._fuel_open] if self._fuel_open is not None else rows
 
     def _climate_rows(self) -> list:
         """The newest road with and without A/C (caller holds the lock)."""
@@ -1092,19 +1109,21 @@ class FuelLog:
 
     def _fuel_stretch(self, km: float) -> None:
         """Pair the injected litres with the road (caller holds _ecu_lock).
-        A gap in the readings starts a new stretch: road without its fuel, or
+        A gap in the readings ends the stretch: road without its fuel, or
         fuel without its road, would bend the consumption."""
         now, litres, seen = self._clock(), self._fuel_used, self._fuel_seen
-        self._fuel_seen = (now, km, litres) if litres is not None else None
+        wall = float(self._wall())
         if litres is None or seen is None or self._fuel_from is None \
-                or now - seen[0] > ECU_FUEL_GAP_S or km < seen[1] or litres < seen[2]:
+                or now - seen[0] > ECU_FUEL_GAP_S or litres < seen[2]:
+            self._close_stretch()
+            self._fuel_seen = (now, km, litres, wall) if litres is not None else None
             self._fuel_from = (km, litres, now) if litres is not None else None
             self._ac_stretch = {self._climate_now(now)}
             return
+        self._fuel_seen = (now, km, litres, wall)
         km0, litres0, began = self._fuel_from
         self._ac_stretch.add(self._climate_now(now))
-        if km - km0 >= 1.0:
-            wall = float(self._wall())
+        if km - km0 >= 1.0 - 1e-6:
             self._fuel_new.append((wall, km - km0, litres - litres0))
             if self._ac_stretch in ({True}, {False}):       # the whole stretch alike
                 self._ac_new.append((wall, km - km0, litres - litres0, now - began,
@@ -1112,17 +1131,48 @@ class FuelLog:
             self._fuel_from = (km, litres, now)
             self._ac_stretch = {self._climate_now(now)}
 
+    def _open_stretch(self) -> Optional[tuple]:
+        """(ts, km, litres) of the stretch under way (caller holds _ecu_lock)."""
+        if self._fuel_from is None or self._fuel_seen is None:
+            return None
+        _, km, litres, wall = self._fuel_seen
+        burnt = litres - self._fuel_from[1]
+        return (wall, km - self._fuel_from[0], burnt) if burnt > 0 else None
+
+    def _close_stretch(self, ts: Optional[float] = None) -> None:
+        """Keep the stretch under way as it is, dated ``ts`` (caller holds
+        _ecu_lock); the next one starts at the last reading."""
+        stretch = self._open_stretch()
+        if stretch is None:
+            return
+        self._fuel_new.append(stretch if ts is None else (ts, *stretch[1:]))
+        seen, _, litres, _ = self._fuel_seen
+        self._fuel_from = (self._fuel_seen[1], litres, seen)
+        self._ac_stretch = {self._climate_now(seen)}
+
+    def _mark_ecu(self, ts: float) -> None:
+        """A refuel or a typed odometer at ``ts``: note what the ECU showed at
+        that very moment, not at its last full kilometre."""
+        with self._ecu_lock:
+            self._close_stretch(ts)
+            if self._ecu_seen is not None and self._clock() - self._ecu_seen[1] <= ECU_FUEL_GAP_S:
+                self._ecu_last = self._ecu_seen[0]
+                self._ecu_new.append((ts, self._ecu_last, True))
+        self._store_ecu()
+
     def _on_ecu_odometer(self, topic, value, ts=None) -> None:
         """Only remember it: SQLite is written by the tick thread."""
         km = _finite(value)
         if km is None or not 0 < km <= ODOMETER_MAX:
             return
         with self._ecu_lock:
-            self._fuel_stretch(km)
+            self._ecu_driven += self._ecu_road.step(km)
+            self._ecu_seen = (km, self._clock())
+            self._fuel_stretch(self._ecu_driven)
             if self._ecu_last is not None and abs(km - self._ecu_last) < 1.0:
                 return
             self._ecu_last = km
-            self._ecu_new.append((float(self._wall()), km))
+            self._ecu_new.append((float(self._wall()), km, False))
         self._dirty.set()
 
     def _store_ecu(self) -> None:
@@ -1130,7 +1180,8 @@ class FuelLog:
             new, self._ecu_new = self._ecu_new, []
             fuel, self._fuel_new = self._fuel_new, []
             climate, self._ac_new = self._ac_new, []
-        if not new and not fuel:
+            under_way = self._open_stretch()
+        if not new and not fuel and under_way == self._fuel_open:
             return
         with self._lock:
             if self._db is None or self._readonly:
@@ -1138,15 +1189,20 @@ class FuelLog:
             try:
                 row = self._db.execute("SELECT ts, km FROM ecu_odometer"
                                        " ORDER BY ts DESC LIMIT 1").fetchone()
-                for ts, km in new:
-                    if row is None or (ts > row[0] and abs(km - row[1]) >= 1.0):
+                for ts, km, exact in new:
+                    if row is None or (ts > row[0] and (exact or abs(km - row[1]) >= 1.0)):
                         self._db.execute("INSERT INTO ecu_odometer (ts, km) VALUES (?,?)", (ts, km))
                         row = (ts, km)
                 self._db.executemany("INSERT OR IGNORE INTO ecu_fuel (ts, km, litres)"
                                      " VALUES (?,?,?)", fuel)
                 self._db.executemany("INSERT OR IGNORE INTO ecu_climate"
                                      " (ts, km, litres, seconds, ac) VALUES (?,?,?,?,?)", climate)
+                self._db.execute("DELETE FROM ecu_fuel_open")
+                if under_way is not None:
+                    self._db.execute("INSERT INTO ecu_fuel_open (ts, km, litres)"
+                                     " VALUES (?,?,?)", under_way)
                 self._db.commit()
+                self._fuel_open = under_way
             except sqlite3.Error as e:
                 self._db.rollback()
                 log.warning("Dziennik tankowań: dane ze sterownika niezapisane: %s", e)
@@ -1224,6 +1280,7 @@ class FuelLog:
         log.info("Tankowanie: %.2f l%s%s", clean["litres"],
                  " do pełna" if clean["full"] else " (częściowe)",
                  f", {clean['price_per_l']:.2f} zł/l" if clean["price_per_l"] else "")
+        self._mark_ecu(ts)
         stats = self.publish_stats()
         self._announce(refuel, stats)
         return {"ok": True, "refuel": refuel, "warnings": warnings}
@@ -1291,6 +1348,7 @@ class FuelLog:
             reading = {"id": cur.lastrowid, "ts": ts, "odometer_km": clean["odometer_km"],
                        "source": "manual"}
         log.info("Stan licznika zapisany%s", " (z ostrzeżeniem)" if warnings else "")
+        self._mark_ecu(ts)
         self.publish_stats()
         return {"ok": True, "reading": reading, "warnings": warnings}
 
