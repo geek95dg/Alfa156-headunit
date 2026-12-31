@@ -75,7 +75,7 @@ kasowanie błędów: co jeszcze sprawdzić, jest w §11.3.
 | K-Line: tempomat na ekraniku | ekranik 2" | **do kupienia** | §18 |
 | Wzmacniacz TDA7850 | zasilanie, głośniki, przełączenie trybu | do sprawdzenia | §12 |
 | Ekran 10,1" | podłączyć, raz puścić skrypt | jest | §13 |
-| Modem LTE | karta SIM bez PIN-u, jeden skrypt | modem jest (E3372h-153) | §14 |
+| Modem LTE | włożyć kartę Orange (bez PIN-u), uruchomić jeden skrypt | modem jest (E3372h-153) | §14 |
 | Traccar | serwer i dwa wpisy | — | §16 |
 | Stłuczka, SMS, 112, alarm | świadome włączenie i testy | telefon w aucie | §17 |
 | Ekranik 2" | ESP32-S3, panel, 10 wejść | **do kupienia** | §18 |
@@ -1341,18 +1341,19 @@ przełącza się w modem (`12d1:1506`). Tak ma być. Simlocka nie ma (sprawdzone
 
 ### Uruchomienie
 
-1. Włóż kartę SIM do zwykłego telefonu i **wyłącz jej PIN**. Sprawdź tam też,
-   czy działa internet.
+1. Karta do BCM jest z **Orange** i nie ma PIN-u, więc nic z nią nie rób. Inną
+   kartę włóż najpierw do telefonu i wyłącz jej PIN, inaczej modem się nie połączy.
 2. Karta do modemu, modem do M910q. Na czas instalacji BCM musi mieć internet
    (Wi-Fi albo telefon).
-3. Zaktualizuj BCM (§3.1) i uruchom skrypt ze swoją siecią: `orange`, `play`,
-   `plus` albo `t-mobile`:
+3. Zaktualizuj BCM (§3.1) i uruchom skrypt:
 
    ```bash
-   sudo bash /opt/bcm/config/scripts/bcm-lte-setup.sh --operator t-mobile
+   sudo bash /opt/bcm/config/scripts/bcm-lte-setup.sh --operator orange
    ```
 
-   Inny operator: `--apn NAZWA`, a gdy wymaga, także `--user` i `--pass`.
+   Wpisze to w `/etc/bcm/lte.conf`: APN, użytkownik i hasło `internet`,
+   logowanie PAP. Inna sieć: `play`, `plus`, `t-mobile` albo `--apn NAZWA`,
+   a gdy wymaga, także `--user` i `--pass`.
 4. Skrypt na końcu sam sprawdza całość. Ma być `internet działa`.
 5. Zrestartuj M910q, odczekaj dwie minuty i sprawdź jeszcze raz:
 

@@ -147,6 +147,19 @@ def test_setup_installs_and_keeps_custom_kline_rule(env, tmp_path):
     assert (tmp_path / "etc" / "lte.conf").read_text() == conf
 
 
+def test_orange_preset_equals_the_shipped_default(env, tmp_path):
+    # The car's SIM is Orange; lte.conf.example is what a fresh install gets.
+    def settings(text):
+        return dict(x.split("=", 1) for x in text.splitlines() if x and x[0] != "#")
+    _run(SETUP, dict(env, FAKE_GSM=""), "--operator", "orange")
+    saved = settings((tmp_path / "etc" / "lte.conf").read_text())
+    assert saved == settings((REPO / "config" / "lte.conf.example").read_text())
+    assert (saved["APN"], saved["LTE_USER"], saved["AUTH"]) == ("internet", "internet", "1")
+    _run(DIAL, dict(env, FAKE_GSM=""))      # systemd is a fake here
+    p = _profile(tmp_path)
+    assert (p["gsm.apn"], p["gsm.username"], p["ppp.refuse-chap"]) == ("internet", "internet", "yes")
+
+
 def test_setup_without_modem_is_not_an_error(env):
     res = _run(SETUP, dict(env, FAKE_GSM=""))
     assert res.returncode == 0 and "połączy się sam" in res.stdout

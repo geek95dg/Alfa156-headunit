@@ -12,7 +12,7 @@
 # Nie rusza Ethernetu, Wi-Fi ani sieci dla Android Auto.
 #
 # Użycie (na M910q):
-#   sudo bash config/scripts/bcm-lte-setup.sh --operator t-mobile
+#   sudo bash config/scripts/bcm-lte-setup.sh --operator orange
 #   sudo bash config/scripts/bcm-lte-setup.sh --apn NAZWA [--user U --pass H]
 #   sudo bash config/scripts/bcm-lte-setup.sh            # dane operatora bez zmian
 #   sudo bash config/scripts/bcm-lte-setup.sh --check    # tylko sprawdź

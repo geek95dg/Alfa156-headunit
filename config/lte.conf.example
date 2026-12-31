@@ -15,7 +15,7 @@
 # here: the profile retries forever, so a wrong PIN would lock the card (PUK).
 #
 # Easiest way to change the operator:
-#   sudo bash /opt/bcm/config/scripts/bcm-lte-setup.sh --operator t-mobile
+#   sudo bash /opt/bcm/config/scripts/bcm-lte-setup.sh --operator play
 
 APN=internet
 LTE_USER=internet
