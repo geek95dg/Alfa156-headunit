@@ -1452,7 +1452,8 @@ crash_detection:
   # allow_gps: true = bez telefonu nie ma akcelerometru, więc okno
   # z odliczaniem otwiera samo gwałtowne wyhamowanie według GPS (≥ 0,6 g przez
   # 2 s, od ok. 45 km/h). Tak samo wygląda awaryjne hamowanie do zera: wtedy
-  # ANULUJ na ekranie albo jazda dalej (> 25 km/h przez 10 s) odwołuje SMS.
+  # ANULUJ na ekranie. Samo odwołuje tylko jazda dalej BEZ zatrzymania
+  # (> 25 km/h przez 10 s); po zatrzymaniu ruszenie nie odwołuje SMS-a.
   sms:
     allow_gps: true
     # ZOSTAJE true (tryb próbny, jak w teście). Uzbrojenie: po sprawdzeniach

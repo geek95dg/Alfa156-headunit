@@ -83,8 +83,9 @@ the 2 s floor it sees impacts from roughly 45 km/h up (45 km/h in 2 s is
 why by default this path only logs, keeps a record and protects the DVR
 recording. ``crash_detection.sms.allow_gps: true`` (a car without the phone's
 accelerometer) makes its events SMS-eligible too: the countdown window with
-ANULUJ, and the automatic cancel when the car drives on, then stand between
-an emergency stop and a false alarm.
+ANULUJ then stands between an emergency stop and a false alarm. The automatic
+cancel helps only a car that never stopped: ``stopped`` ends the watch, so
+driving off after a standstill does not cancel the SMS.
 
 After an event (both paths)
 ---------------------------

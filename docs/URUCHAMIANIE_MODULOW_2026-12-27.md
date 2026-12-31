@@ -1590,7 +1590,10 @@ dotykiem. Bez reakcji SMS z pozycją wychodzi sam.
 - Stłuczkę widać tylko po GPS, mniej więcej od 45 km/h. Słabszych uderzeń BCM
   nie zauważy.
 - Ostre hamowanie do zera wygląda dla GPS tak samo, więc okno czasem pokaże się
-  bez powodu. Wtedy ANULUJ. Gdy po prostu pojedziesz dalej, odwoła się samo.
+  bez powodu. Wtedy ANULUJ. Samo odwoła się
+  tylko wtedy, gdy auto się nie zatrzymało i jedzie ponad 25 km/h przez 10 s. Po
+  zatrzymaniu ruszenie niczego nie odwołuje: masz 45 s na ANULUJ
+  (`crash_detection.sms.countdown_sec`, 15–120).
   Jeśli wolisz same zapisy, bez SMS-ów: `crash_detection.sms.allow_gps: false`.
 - SMS wysyła BCM. Jeśli uderzenie odetnie mu prąd, SMS nie wyjdzie.
 
