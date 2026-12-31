@@ -39,6 +39,8 @@ static void test_osd_commands() {
   CHECK(parse("osd dn 64", c) && c.type == CMD_OSD_DN && c.a == 64);
   CHECK(parse("OSD UP", c) && c.type == CMD_OSD_UP && c.a == 1);
   CHECK(parse("OSD  DN   3", c) && c.type == CMD_OSD_DN && c.a == 3);
+  CHECK(parse("OSD HOLD UP 500", c) && c.type == CMD_OSD_HOLD_UP && c.a == 500);
+  CHECK(parse("osd hold dn 20000", c) && c.type == CMD_OSD_HOLD_DN && c.a == 20000);
   CHECK(parse("OSD STOP", c) && c.type == CMD_OSD_STOP);
   CHECK(parse("OSD TEST", c) && c.type == CMD_OSD_TEST);
   CHECK(parse("OSD PWR", c) && c.type == CMD_OSD_PWR);
@@ -58,6 +60,8 @@ static void test_rejects_garbage_and_out_of_range() {
     CHECK(c.type == CMD_INVALID);
   }
   const char *badArgs[] = {
+    "OSD HOLD", "OSD HOLD UP", "OSD HOLD UP 499", "OSD HOLD DN 20001",
+    "OSD HOLD PWR 1000", "OSD HOLD UP 65999", "OSD HOLD UP 900 1",
     "OSD UP 0", "OSD UP 65", "OSD DN 1000", "OSD UP -1", "OSD UP +1",
     "OSD UP 01", "OSD UP 1x", "OSD UP 99999", "OSD UP 1 2", "OSD STOP 1",
     "OSD TEST 2", "OSD PWR 1", "OSD T 80", "OSD T 29 120", "OSD T 501 120",

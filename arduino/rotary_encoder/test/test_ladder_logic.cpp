@@ -30,6 +30,24 @@ static void test_ohm_formula_edges() {
   CHECK(ladderOhmToAdc(100, 0) == LADDER_ADC_UNSET);
 }
 
+// Knob panel (PANEL_R_OHM), measured with a 20 k range (steps of 10 Ω).
+static void test_measured_panel() {
+  const uint32_t ohm[9] = {740, 190, 1870, 1240, 480, 4130, 340, 14670, 1};
+  uint16_t v[9];
+  ladderFromOhms(ohm, v, 9, 1000);
+  uint8_t i = 0, j = 0;
+  CHECK(!ladderNextTooClose(v, 9, TOL, i, j));
+  for (int8_t k = 0; k < 9; k++) {
+    CHECK(!ladderNearIdle(v[k], TOL, IDLE));
+    // the meter's rounding, 5 % resistors and the internal pull-up (20..50 k)
+    // in parallel to the 1 k still give the same button
+    const uint32_t pull[3] = {950, 1000, 1050};
+    for (uint32_t pu : pull) {
+      CHECK(ladderMatch(ladderOhmToAdc(ohm[k] + 5, pu), v, 9, TOL, IDLE) == k);
+    }
+  }
+}
+
 static void test_two_pods_are_independent() {
   uint16_t pod1[10], pod2[9];
   ladderFromOhms(SWC_R, pod1, 10, 1000);
@@ -96,6 +114,7 @@ static void test_too_close_and_near_idle_reports() {
 int main() {
   test_ohms_reproduce_the_old_pod1_table();
   test_ohm_formula_edges();
+  test_measured_panel();
   test_two_pods_are_independent();
   test_all_zero_table_matches_nothing();
   test_match_nearest_within_tolerance();

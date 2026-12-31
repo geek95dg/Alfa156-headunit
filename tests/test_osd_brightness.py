@@ -325,6 +325,238 @@ class TestDriver:
         d.step()
         assert len(board.sent) == n
 
+    # ── 100-step panel (the owner's): long sweeps, holding a key ──────────
+
+    def test_100_steps_home_goes_out_in_two_commands(self):
+        d, board, clock = _driver(steps=100, home="up")
+        d.set_target(15, force=True)
+        d.step()
+        assert board.sent == ["OSD UP 64"]
+        _finish(d, "OSD UP 64")
+        assert d.snapshot()["state"] == "homing" and d.snapshot()["level"] is None
+        assert d.overlay_needed() and d.has_work()
+        d.step()
+        assert board.sent[-1] == "OSD UP 38"          # 64 + 38 = steps + 2
+        _finish(d, "OSD UP 38")
+        assert d.snapshot()["level"] == 100
+        # 99 presses down: both parts at once, no 15 s pause between them
+        d.step()
+        _finish(d, board.sent[-1])
+        d.step()
+        _finish(d, board.sent[-1])
+        assert board.sent[-2:] == ["OSD DN 64", "OSD DN 35"]
+        assert d.snapshot()["level"] == 1 and d.snapshot()["state"] == "ready"
+
+    def test_long_home_restarts_after_new_settings_and_on_lost_part(self):
+        from dataclasses import replace
+        d, board, clock = _driver(steps=100, home="up")
+        d.set_target(50, force=True)
+        d.step()
+        _finish(d, "OSD UP 64")
+        d.update_settings(replace(d.settings, steps=90))
+        clock.advance(osd.SETTINGS_SETTLE_S)
+        d.step()
+        assert board.sent[-1] == "OSD UP 64" and len(board.sent) == 2   # from the start
+        _finish(d, "OSD UP 64")
+        d.step()
+        assert board.sent[-1] == "OSD UP 28"
+        clock.advance(60)
+        d.step()
+        clock.advance(osd.QUERY_WAIT_S + 0.1)
+        d.step()
+        assert d.snapshot()["state"] == "error"
+
+    def test_leaving_mid_home_releases_in_parts(self):
+        d, board, clock = _driver(steps=100, home="down")
+        d.set_target(50, force=True)
+        d.step()
+        _finish(d, "OSD DN 64")
+        d.set_active(False)
+        d.step()
+        assert board.sent[-1] == "OSD UP 64"           # not the rest of the way down
+        _finish(d, "OSD UP 64")
+        assert d.has_work()
+        d.step()
+        assert board.sent[-1] == "OSD UP 38"
+        _finish(d, "OSD UP 38")
+        assert not d.has_work()
+
+    def test_hold_homes_with_one_command(self):
+        d, board, clock = _driver(steps=100, home="up", hold_full_s=6.0)
+        d.on_features(["OSD", "OSD_HOLD"])
+        d.set_target(90, force=True)
+        d.step()
+        assert board.sent == ["OSD HOLD UP 7100"]      # 6 s + 10 % + 0.5 s
+        assert d.step() == pytest.approx(7.1 + osd.DEADLINE_MARGIN_S)
+        d.on_status({"state": "ack", "key": "HUP", "n": 7100})
+        d.on_status({"state": "idle", "key": "", "n": 0})
+        assert d.snapshot()["level"] == 100
+        d.step()
+        assert board.sent[-1] == "OSD DN 12"           # targets are always counted presses
+
+    def test_hold_uses_the_swapped_key(self):
+        d, board, _ = _driver(steps=100, home="up", hold_full_s=6.0, brighter_key="left")
+        d.on_features(["OSD_HOLD"])
+        d.set_target(90, force=True)
+        d.step()
+        assert board.sent == ["OSD HOLD DN 7100"]
+        d.on_status({"state": "ack", "key": "HDN", "n": 7100})
+        d.on_status({"state": "idle", "key": "", "n": 0})
+        assert d.snapshot()["level"] == 100
+
+    @pytest.mark.parametrize("features,hold", [(None, 6.0), (["OSD"], 6.0), (["OSD_HOLD"], 0.0)])
+    def test_no_hold_with_old_firmware_or_unmeasured(self, features, hold):
+        d, board, _ = _driver(steps=100, home="up", hold_full_s=hold)
+        d.on_features(features)
+        d.set_target(90, force=True)
+        d.step()
+        assert board.sent == ["OSD UP 64"]
+
+    def test_hold_support_is_forgotten_with_the_link(self):
+        d, board, clock = _driver(steps=100, home="up", hold_full_s=6.0)
+        d.on_features(["OSD_HOLD"])
+        d.on_link(False)
+        d.on_link(True)                                # maybe another firmware now
+        clock.advance(osd.SETTLE_S)
+        d.set_target(90, force=True)
+        d.step()
+        assert board.sent == ["OSD UP 64"]
+
+    def test_long_way_up_goes_over_the_top_only_when_faster_and_close(self):
+        d, board, _ = _driver(steps=100, home="down", hold_full_s=6.0)
+        d.on_features(["OSD_HOLD"])
+        d.set_target(20, force=True)
+        d.step()
+        d.on_status({"state": "ack", "key": "HDN", "n": 7100})
+        d.on_status({"state": "idle", "key": "", "n": 0})
+        d.step()
+        _finish(d, board.sent[-1])
+        low = d.snapshot()["level"]
+        d.set_target(50, force=True)                   # far from the top: presses
+        d.step()
+        assert board.sent[-1].startswith("OSD UP ")
+        _finish(d, board.sent[-1])
+        d.set_target(20, force=True)
+        d.step()
+        _finish(d, board.sent[-1])
+        assert d.snapshot()["level"] == low
+        d.set_target(95, force=True)                   # near the top: hold, then back
+        d.step()
+        assert board.sent[-1] == "OSD HOLD UP 7100"
+        d.on_status({"state": "ack", "key": "HUP", "n": 7100})
+        d.on_status({"state": "idle", "key": "", "n": 0})
+        d.step()
+        assert board.sent[-1] == "OSD DN 6"            # at once, no min interval
+        _finish(d, "OSD DN 6")
+        assert d.snapshot()["state"] == "ready"
+
+    # ── the panel's brightness menu (opened by an uncounted Right/Down) ───
+
+    def _ready(self, **kw):
+        d, board, clock = _driver(steps=100, home="up", menu_s=10.0, **kw)
+        d.set_target(60, force=True)
+        for _ in range(4):
+            d.step()
+            _finish(d, board.sent[-1])
+        assert board.sent[:3] == ["OSD UP 1", "OSD UP 64", "OSD UP 38"]    # wake, home
+        assert board.sent[3].startswith("OSD DN ")                         # still open
+        assert d.snapshot()["state"] == "ready"
+        return d, board, clock
+
+    def test_menu_is_opened_before_the_home_and_not_counted(self):
+        d, board, clock = _driver(steps=100, home="up", menu_s=10.0)
+        d.set_target(90, force=True)
+        d.step()
+        assert board.sent == ["OSD UP 1"]
+        assert d.snapshot()["state"] == "homing" and d.overlay_needed()
+        _finish(d, "OSD UP 1")
+        assert d.snapshot()["level"] is None
+        d.step()
+        assert board.sent[-1] == "OSD UP 64"
+
+    def test_menu_closed_wakes_without_changing_the_level(self):
+        d, board, clock = self._ready()
+        level = d.snapshot()["level"]
+        clock.advance(30)
+        d.set_target(50, force=True)
+        d.step()
+        assert board.sent[-1] == "OSD UP 1"
+        _finish(d, "OSD UP 1")
+        assert d.snapshot()["level"] == level
+        assert d.step() == 0.0                     # at once: the wake is not a "move"
+        assert board.sent[-1] == f"OSD DN {level - d.snapshot()['target']}"
+
+    def test_automatic_move_is_not_delayed_by_its_own_wake(self):
+        d, board, clock = self._ready()
+        clock.advance(16)
+        assert d.set_target(80)
+        d.step()
+        assert board.sent[-1] == "OSD UP 1"
+        _finish(d, "OSD UP 1")
+        assert d.step() == 0.0 and board.sent[-1].startswith("OSD UP ") \
+            and board.sent[-1] != "OSD UP 1"
+
+    def test_menu_surely_open_needs_no_wake(self):
+        d, board, clock = self._ready()
+        clock.advance(5)
+        d.set_target(50, force=True)
+        d.step()
+        assert board.sent[-1].startswith("OSD DN ")
+
+    @pytest.mark.parametrize("age", [8.5, 10.0, 11.5])
+    def test_around_the_closing_time_a_move_waits(self, age):
+        d, board, clock = self._ready()
+        clock.advance(age)
+        n = len(board.sent)
+        d.set_target(50, force=True)
+        wait = d.step()
+        assert len(board.sent) == n and wait == pytest.approx(12.0 - age)
+        clock.advance(wait)
+        d.step()
+        assert board.sent[-1] == "OSD UP 1"
+
+    def test_hold_home_opens_the_menu_first(self):
+        d, board, clock = _driver(steps=100, home="up", menu_s=10.0, hold_full_s=10.1)
+        d.on_features(["OSD", "OSD_HOLD"])
+        d.set_target(90, force=True)
+        d.step()
+        _finish(d, "OSD UP 1")
+        d.step()
+        assert board.sent == ["OSD UP 1", "OSD HOLD UP 11610"]
+
+    def test_wake_is_always_the_right_key(self):
+        d, board, _ = _driver(steps=100, home="up", menu_s=10.0, brighter_key="left")
+        d.set_target(90, force=True)
+        d.step()
+        assert board.sent == ["OSD UP 1"]          # Right/Down opens, Left brightens
+        d, board, _ = _driver(steps=100, home="up", menu_s=10.0)
+        d.on_features(["OSD", "OSD_SWAP"])
+        d.set_target(90, force=True)
+        d.step()
+        assert board.sent == ["OSD DN 1"]          # swapped in the firmware
+
+    def test_release_and_failure_open_the_menu(self):
+        d, board, clock = self._ready()
+        clock.advance(60)
+        d.set_active(False)
+        d.step()
+        assert board.sent[-1] == "OSD UP 1"
+        clock.advance(60)                          # no answer
+        d.step()
+        clock.advance(osd.QUERY_WAIT_S + 0.1)
+        d.step()
+        assert d.snapshot()["state"] == "error"
+        clock.advance(osd.BACKOFF_MIN_S)
+        d.step()
+        assert board.sent[-1] == "OSD UP 1"
+        _finish(d, "OSD UP 1")
+        d.step()
+        assert board.sent[-1] == "OSD UP 64"
+
+    def test_hold_ms_limits(self):
+        assert osd.hold_ms(OsdSettings()) == 0
+        assert osd.hold_ms(OsdSettings(hold_full_s=15.0)) == 17000
+
     def test_timing_sent_once_after_connect(self):
         d, board, clock = _driver(press_ms=150, gap_ms=200)
         d.set_target(20, force=True)
@@ -552,7 +784,7 @@ class TestControllerOsd:
         assert st["active"] == "osd" and st["osd"]["steps"] == 24
         m.bus.publish("config.changed", {"brightness_osd_key": "left"})
         assert m.ctrl.state["osd"]["brighter_key"] == "left"
-        m.bus.publish("config.changed", {"brightness_osd_steps": 99})    # invalid: ignored
+        m.bus.publish("config.changed", {"brightness_osd_steps": 121})   # invalid: ignored
         assert m.ctrl.state["osd"]["steps"] == 24
 
     def test_home_request(self):
@@ -654,7 +886,7 @@ class TestSettings:
         assert (o.steps, o.brighter_key, o.min_step, o.home) == (24, "left", 2, "up")
         assert o.press_ms == 150 and o.gap_ms == 0 and o.rehome_s == 0 and o.css_below_pct == 30
 
-    @pytest.mark.parametrize("raw", [1, 63, -1, True, "20", 20.5])
+    @pytest.mark.parametrize("raw", [1, 121, -1, True, "20", 20.5])
     def test_bad_steps_stay_off(self, raw):
         s = br.load_settings({"display": {"auto_brightness": {"osd_steps": raw}}})
         assert s.osd.steps == 0
@@ -671,14 +903,14 @@ class TestSettings:
         assert err is None
         assert ("brightness_osd_steps", "display.auto_brightness.osd_steps", 24) in ok
         for bad in ({"brightness_osd_steps": 1}, {"brightness_osd_steps": "24"},
-                    {"brightness_osd_steps": True}, {"brightness_osd_steps": 70},
+                    {"brightness_osd_steps": True}, {"brightness_osd_steps": 121},
                     {"brightness_osd_key": "up"}, {"brightness_backend": "xrandr"}):
             assert wv._validate_config_update(bad)[1] is not None, bad
         assert wv._validate_config_update({"brightness_osd_steps": 0})[1] is None
 
     def test_payload_whitelists_osd(self):
         out = wv._auto_brightness_summary({
-            "osd": {"state": "<x>", "level": 99, "steps": "20", "target": -1,
+            "osd": {"state": "<x>", "level": 121, "steps": "20", "target": -1,
                     "brighter_key": "up"},
             "sensor_name": "<img>", "sensor_lux": 1e9, "source_priority": ["sensor", "<b>"],
             "reason": "osd_offline", "active": "osd", "backend": "osd"})

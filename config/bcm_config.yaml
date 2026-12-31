@@ -362,9 +362,14 @@ display:
     source_priority: [sensor, phone, arduino]
     # Backend „osd” (Ustawienia: „Przyciski ekranu (OSD)”): Pro Micro naciska
     # przez PC817 przyciski Left/Up i Right/Down płytki ekranu, które zmieniają
-    # podświetlenie bez menu. Zostaje css, dopóki nie policzysz kroków:
+    # podświetlenie. Zostaje css, dopóki nie policzysz kroków:
+    # Wartości zmierzone na ekranie 10,1" w aucie (2026-12-29): 100 kroków,
+    # menu jasności, 10,07 s przytrzymania od 100 do 0.
     # osd_steps: 0 = niepoliczone → backend osd NIC nie wysyła (docs/TODO_2026-12-09.md §2).
-    osd_steps: 0
+    osd_steps: 100
+    osd_menu_s: 10         # po tylu sekundach bez naciskania znika okienko jasności;
+                           # przy zamkniętym BCM najpierw naciska Right/Down (tylko
+                           # otwiera, krok się nie liczy). 0 = ekran bez takiego okienka
     osd_brighter_key: right   # right = Right/Down rozjaśnia (domyślnie w firmware);
                               # left = odwrotnie. Albo to, albo OSD_SWAP_KEYS w firmware — nie oba
     osd_min_step: 1        # najniższy poziom używany przez jasność (0 = minimum panelu — nigdy)
@@ -380,6 +385,9 @@ display:
     osd_css_below_pct: 0   # poniżej tylu % dodatkowo nakładka css (panel na osd_min_step); 0 = wyłączone
     osd_press_ms: 0        # czas naciśnięcia / przerwy wysyłany do płytki (OSD T);
     osd_gap_ms: 0          # 0 = domyślne firmware 80 / 120 ms
+    osd_hold_full_s: 10.1  # ile sekund jasność jedzie od końca do końca przy TRZYMANYM
+                           # przycisku (1–15). > 0 = zerowanie jednym przytrzymaniem
+                           # zamiast ok. 100 naciśnięć (Pro Micro z OSD_HOLD w VER?); 0 = nie
 units:
   speed: km/h
   temperature: C

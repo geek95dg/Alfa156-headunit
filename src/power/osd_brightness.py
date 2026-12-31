@@ -7,7 +7,7 @@ opens; verified by the owner). The Pro Micro "presses" them through PC817
 optocouplers (firmware v8.7, ``OSD UP|DN <n>``; docs/SCHEMATY_POLACZEN.md
 §4.4.4). The board cannot tell BCM the backlight level, so this driver
 COUNTS: it knows the level only after "homing" (more presses towards one
-end than the panel has steps — the panel stops at its end), and from then
+end than the panel has steps, or holding the key — the panel stops at its end), and from then
 on adds up every press the board confirmed.
 
 Rules (pure logic on an injected clock — tests/test_osd_brightness.py):
@@ -24,6 +24,25 @@ Rules (pure logic on an injected clock — tests/test_osd_brightness.py):
   the css overlay on (:meth:`OsdDriver.overlay_needed`), so a night start
   does not glare. ``auto`` (towards the end nearer the target) and
   ``down`` are for a panel whose minimum is known to keep the backlight on.
+* The firmware takes at most :data:`MAX_PRESSES` presses per command, so a
+  longer home / release / move goes out in several commands (the owner's
+  panel has 100 steps: 102 presses = 64 + 38). A home counts as done only
+  after the last one.
+* Holding a key makes the panel repeat the step by itself (checked by the
+  owner). With ``osd_hold_full_s`` (measured: seconds from one end to the
+  other while holding) and a board that reports ``OSD_HOLD``, homes and
+  releases are one ``OSD HOLD`` of that time plus a margin instead of ~100
+  presses. The repeat rate is not exact, so a hold is only ever used to
+  reach an END of the range, where the panel stops; a move up to a target
+  close to the top may go through the top the same way.
+* The panel's brightness menu must be open first: with it closed, the first
+  Right/Down press only opens it and changes nothing (measured by the
+  owner; it closes by itself about 10 s after the last press). So with
+  ``osd_menu_s`` > 0 every run starts with one uncounted Right/Down press
+  ("wake") unless the menu is surely still open. Around the closing time
+  (± :data:`MENU_MARGIN_S`) nobody knows whether it is open, and the press
+  could count as a step — a move then waits until the menu is surely
+  closed; a run to an end does not care.
 * Floor: the target never goes below ``osd_min_step`` (>= 1) — the
   backlight is never driven to the panel's minimum by a brightness value.
 * One command at a time: the next one only after ``OSD:IDLE`` for the
@@ -65,13 +84,26 @@ from typing import Any, Callable, Optional
 
 #: Most presses one firmware command takes (OSD_MAX_COUNT).
 MAX_PRESSES = 64
-#: Largest ``osd_steps``: homing needs steps + 2 presses in ONE command.
-STEPS_MAX = MAX_PRESSES - 2
+#: Largest ``osd_steps`` (homing sends steps + 2 presses, split into
+#: commands of at most MAX_PRESSES).
+STEPS_MAX = 120
 STEPS_MIN = 2
 #: Firmware defaults (osd_logic.h): press 80 ms, gap 120 ms.
 PRESS_MS_DEFAULT, GAP_MS_DEFAULT = 80, 120
 PRESS_MS_RANGE = (30, 500)
 GAP_MS_RANGE = (50, 2000)
+#: ``osd_hold_full_s`` when set, and the firmware's OSD HOLD limits (ms).
+HOLD_FULL_S_RANGE = (1.0, 15.0)
+HOLD_MS_RANGE = (500, 20000)
+#: ``osd_menu_s`` limits, and how inexact the measured value may be.
+MENU_S_RANGE = (4.0, 120.0)
+MENU_MARGIN_S = 2.0
+#: Feature name of a firmware that knows ``OSD HOLD`` (FEAT: line).
+HOLD_FEATURE = "OSD_HOLD"
+#: … and of one built with OSD_SWAP_KEYS (its UP = the Left/Up key).
+SWAP_FEATURE = "OSD_SWAP"
+#: A move may overshoot to the top end by at most this part of the range.
+HOLD_OVERSHOOT_MAX = 0.2
 #: Extra wait for OSD:IDLE after the presses should be done (USB, loop).
 DEADLINE_MARGIN_S = 3.0
 #: After the deadline: one ``OSD?`` and this long for its answer.
@@ -114,6 +146,8 @@ class OsdSettings:
     home: str = "up"
     press_ms: int = 0               # 0 = leave the firmware default (80)
     gap_ms: int = 0                 # 0 = firmware default (120)
+    hold_full_s: float = 0.0        # end to end while holding a key; 0 = never hold
+    menu_s: float = 0.0             # brightness menu closes after this; 0 = no menu
     min_interval_s: float = 15.0
     hysteresis_pp: int = 10
     rehome_s: float = 3600.0        # 0 = never periodically
@@ -142,6 +176,15 @@ def step_time_s(s: OsdSettings) -> float:
     return (press + gap) / 1000.0
 
 
+def hold_ms(s: OsdSettings) -> int:
+    """``OSD HOLD`` time that surely reaches the end from anywhere: the
+    measured full sweep + 10 % + 0.5 s. 0 = holding is not configured."""
+    if s.hold_full_s <= 0:
+        return 0
+    ms = int(math.ceil(round(s.hold_full_s * 1100.0 + 500.0, 3)))
+    return max(HOLD_MS_RANGE[0], min(HOLD_MS_RANGE[1], ms))
+
+
 class OsdDriver:
     """Counts the panel's backlight level and moves it with whitelisted
     ``OSD UP/DN <n>`` commands (see the module docstring).
@@ -162,6 +205,9 @@ class OsdDriver:
         self._connected = False
         self._busy = False
         self._no_osd = False
+        self._can_hold = False         # the board reported OSD_HOLD
+        self._swapped = False
+        self._last_key_at: Optional[float] = None   # last confirmed press (menu open)
         self._level: Optional[int] = None
         self._want: Optional[int] = None
         self._want_pct: Optional[float] = None
@@ -315,9 +361,19 @@ class OsdDriver:
             self._pending = None
             self._timing_sent = False
             self._no_osd = False
+            self._can_hold = False
+            self._swapped = False
+            self._last_key_at = None
             self._backoff_until = None
             self._backoff_s = BACKOFF_MIN_S
             self._forced = True
+
+    def on_features(self, features: Any) -> None:
+        """``promicro.features`` (list of str): may ``OSD HOLD`` be sent?"""
+        if isinstance(features, (list, tuple)):
+            with self._lock:
+                self._can_hold = HOLD_FEATURE in features
+                self._swapped = SWAP_FEATURE in features
 
     def on_busy(self, busy: bool) -> None:
         """``promicro.busy`` (ladder calibration on the board: it released
@@ -354,6 +410,12 @@ class OsdDriver:
                     return
                 if p["acked"]:
                     self._pending = None
+                    self._last_key_at = now
+                    if p["kind"] == "wake":
+                        # Only opened the menu: no level change, no move.
+                        if p["stale"]:
+                            self._level = None
+                        return
                     self._last_move_at = now
                     self._failures = 0
                     self._backoff_s = BACKOFF_MIN_S
@@ -362,7 +424,15 @@ class OsdDriver:
                         # freed the board's queue, the level is not known.
                         self._level = None
                         return
+                    if p["left"] > 0:
+                        # One part of a long home / release: the rest is
+                        # sent on the next step, the level stays unknown.
+                        p["next"] = True
+                        self._pending = p
+                        return
                     self._level = p["result"]
+                    if p["hold"]:
+                        self._last_home_at = now     # stands at the end: as good as a home
                     if p["kind"] == "home":
                         self._last_home_at = now
                         self._settling = True
@@ -439,6 +509,17 @@ class OsdDriver:
         if not self._connected or self._busy or self._no_osd:
             return None, None
         p = self._pending
+        if p is not None and p["next"]:
+            if not p["stale"] and (p["kind"] == "release") != self._active:
+                wake = self._wake_locked(now, exact=False)
+                if wake is not None:
+                    # Menu gone between two parts (a stalled worker): start over.
+                    self._level = None
+                    return wake
+                return self._sweep_locked(p["kind"], p["up"], p["left"], p["result"], now), None
+            # New settings / backend left or chosen in between: start over.
+            self._pending = p = None
+            self._level = None
         if p is not None:
             if now < p["deadline"]:
                 return None, p["deadline"] - now
@@ -475,13 +556,11 @@ class OsdDriver:
         if not self._timing_sent:
             self._timing_sent = True
         if self._release and not self._active:
-            full = min(MAX_PRESSES, self._release + 2)
-            cmd = self._press_cmd(True, full)
-            self._pending = self._pend(cmd, "release", cmd.split()[1],
-                                       s.steps if s.steps > 0 else None,
-                                       now + full * step_time_s(s) + DEADLINE_MARGIN_S)
-            return cmd, None
-        full = min(MAX_PRESSES, s.steps + 2)
+            wake = self._wake_locked(now, exact=False)
+            if wake is not None:
+                return wake
+            return self._sweep_locked("release", True, self._release + 2,
+                                      s.steps if s.steps > 0 else None, now), None
         if not self._active or self._want is None or s.steps <= 0:
             return None, None
         want = max(s.min_step, min(s.steps, self._want))
@@ -496,11 +575,11 @@ class OsdDriver:
                 rehome_wait = REHOME_POLL_S
         if self._level is None:
             up = s.home == "up" or (s.home == "auto" and want * 2 >= s.steps)
-            cmd = self._press_cmd(up, full)
-            self._pending = self._pend(cmd, "home", cmd.split()[1], s.steps if up else 0,
-                                       now + full * step_time_s(s) + DEADLINE_MARGIN_S)
+            wake = self._wake_locked(now, exact=False)
+            if wake is not None:
+                return wake
             self._forced = True         # straight on to the target afterwards
-            return cmd, None
+            return self._sweep_locked("home", up, s.steps + 2, s.steps if up else 0, now), None
         if want == self._level:
             self._forced = False
             self._settling = False
@@ -513,14 +592,69 @@ class OsdDriver:
             left = s.min_interval_s - (now - self._last_move_at)
             if left > 0:
                 return None, left
+        wake = self._wake_locked(now, exact=True)
+        if wake is not None:
+            return wake
         delta = want - self._level
+        over = s.steps - want
+        if delta > 0 and self._can_hold and s.hold_full_s > 0 \
+                and over <= s.steps * HOLD_OVERSHOOT_MAX \
+                and hold_ms(s) / 1000.0 + over * step_time_s(s) < delta * step_time_s(s):
+            # A long way up, ending near the top: hold to the top end, then
+            # the few presses back.
+            self._forced = over > 0
+            return self._sweep_locked("move", True, delta, s.steps, now), None
         n = min(MAX_PRESSES, abs(delta))
         cmd = self._press_cmd(delta > 0, n)
         result = self._level + (n if delta > 0 else -n)
         self._pending = self._pend(cmd, "move", cmd.split()[1], result,
                                    now + n * step_time_s(s) + DEADLINE_MARGIN_S)
-        self._forced = False
+        self._forced = n < abs(delta)      # the rest follows without min_interval_s
         return cmd, None
+
+    def _wake_locked(self, now: float,
+                     exact: bool) -> Optional[tuple[Optional[str], Optional[float]]]:
+        """What has to happen before the keys change the brightness: the
+        ``(command, wait)`` that opens the panel's menu, or None when it is
+        open (or the panel needs none). ``exact``: the level is counted, so
+        do not press while the menu may be open or closed — wait it out."""
+        s = self._s
+        if s.menu_s <= 0:
+            return None
+        if self._last_key_at is not None:
+            age = now - self._last_key_at
+            if age < s.menu_s - MENU_MARGIN_S:
+                return None
+            closed_in = s.menu_s + MENU_MARGIN_S - age
+            if exact and closed_in > 0:
+                return None, closed_in
+        # Always the physical Right/Down key, whichever one brightens.
+        key = "DN" if self._swapped else "UP"
+        cmd = f"OSD {key} 1"
+        self._pending = self._pend(cmd, "wake", key, None,
+                                   now + step_time_s(s) + DEADLINE_MARGIN_S)
+        return cmd, None
+
+    def _sweep_locked(self, kind: str, up: bool, n: int, result: Optional[int],
+                      now: float) -> str:
+        """Command for a run to one end of the range (``up`` = brighter):
+        one ``OSD HOLD`` when it can be used, else ``n`` presses — at most
+        MAX_PRESSES now, the rest (``left``) after the next IDLE."""
+        s = self._s
+        ms = hold_ms(s) if self._can_hold else 0
+        if ms:
+            words = self._press_cmd(up, 1).split()
+            cmd = f"OSD HOLD {words[1]} {ms}"
+            self._pending = self._pend(cmd, kind, "H" + words[1], result,
+                                       now + ms / 1000.0 + DEADLINE_MARGIN_S)
+            self._pending["hold"] = True
+            return cmd
+        part = min(MAX_PRESSES, n)
+        cmd = self._press_cmd(up, part)
+        self._pending = self._pend(cmd, kind, cmd.split()[1], result,
+                                   now + part * step_time_s(s) + DEADLINE_MARGIN_S)
+        self._pending.update(up=up, left=n - part)
+        return cmd
 
     def _press_cmd(self, brighter: bool, n: int) -> str:
         """``OSD UP``/``OSD DN`` for brighter/darker. The firmware's UP is
@@ -533,10 +667,12 @@ class OsdDriver:
     @staticmethod
     def _pend(cmd: str, kind: str, key: str, result: Optional[int], deadline: float) -> dict:
         return {"cmd": cmd, "kind": kind, "key": key, "result": result, "deadline": deadline,
-                "acked": False, "queried": False, "queries": 0, "stale": False}
+                "acked": False, "queried": False, "queries": 0, "stale": False,
+                "up": False, "left": 0, "next": False, "hold": False}
 
     def _fail_locked(self, now: float) -> None:
         self._pending = None
+        self._last_key_at = None
         self._level = None
         self._settling = False
         self._failures += 1
@@ -560,7 +696,9 @@ class OsdDriver:
                 state = "offline"
             elif self._busy:
                 state = "busy"
-            elif self._pending is not None and self._pending["kind"] in ("home", "release"):
+            elif self._pending is not None and (
+                    self._pending["kind"] in ("home", "release")
+                    or (self._pending["kind"] == "wake" and self._level is None)):
                 state = "homing"
             elif self._pending is not None:
                 state = "moving"

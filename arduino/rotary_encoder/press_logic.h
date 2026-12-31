@@ -10,6 +10,7 @@
 // - odczyt musi być taki sam przez `confirmMs`, zanim cokolwiek się stanie
 //   (zakłócenia i przejścia drabinki nie wysyłają klawiszy);
 // - między dwoma RÓŻNYMI przyciskami wymagany jest powrót do spoczynku;
+//   (wyjątek: `direct` — pokrętło, które od razu kręci w drugą stronę);
 // - przycisk zwykły: zdarzenie PRESS od razu po potwierdzeniu wciśnięcia;
 // - przycisk z długim naciśnięciem (`holdable`): nic przy wciśnięciu;
 //   trzymany `longMs` → LONG (raz), puszczony wcześniej → SHORT. Po LONG
@@ -49,7 +50,7 @@ inline void pressInit(PressState &s, unsigned long now) {
 template <typename HoldFn>
 inline PressEvent pressStep(PressState &s, int8_t btn, unsigned long now,
                             unsigned long confirmMs, unsigned long longMs,
-                            HoldFn holdable, int8_t &which) {
+                            HoldFn holdable, int8_t &which, bool direct = false) {
   which = -1;
 
   // Trzymany przycisk „holdable”: LONG mija niezależnie od debounce'u
@@ -69,7 +70,7 @@ inline PressEvent pressStep(PressState &s, int8_t btn, unsigned long now,
   if ((now - s.candAt) < confirmMs) return PRESS_NONE;   // jeszcze niestabilny
   if (btn == s.reported) return PRESS_NONE;              // nic nowego
 
-  if (btn >= 0 && s.reported >= 0) {
+  if (btn >= 0 && s.reported >= 0 && !direct) {
     // Przycisk → inny przycisk bez spoczynku: artefakt drabinki. Czekamy
     // na rozwarcie (reported zostaje, więc blokada trwa do -1).
     return PRESS_NONE;
@@ -94,4 +95,38 @@ inline PressEvent pressStep(PressState &s, int8_t btn, unsigned long now,
     return PRESS_SHORT;
   }
   return PRESS_NONE;
+}
+
+// Powtarzanie, dopóki przycisk trwa. Pokrętło panelu przy szybkim kręceniu
+// trzyma rezystancję „głośniej” / „ciszej” bez przerw (pomiar właściciela),
+// więc jedno wciśnięcie = jeden krok zgubiłoby resztę obrotu.
+struct RepeatState {
+  unsigned long at;       // ostatni krok
+  unsigned long waitMs;   // ile do następnego
+  bool          on;
+};
+
+inline void repeatInit(RepeatState &r) {
+  r.at = 0;
+  r.waitMs = 0;
+  r.on = false;
+}
+
+// Po PRESS_DOWN: pierwszy krok już poszedł, następny za delayMs (dłużej niż
+// jeden „ząbek” pokrętła, żeby pojedynczy nie liczył się podwójnie).
+inline void repeatStart(RepeatState &r, unsigned long now, unsigned long delayMs) {
+  r.at = now;
+  r.waitMs = delayMs;
+  r.on = true;
+}
+
+// `held`: ten sam przycisk nadal odczytany. true = wyślij kolejny krok.
+// Najwyżej jeden na wywołanie — zatrzymana pętla nie wysyła zaległych serią.
+inline bool repeatStep(RepeatState &r, bool held, bool released, unsigned long now,
+                       unsigned long everyMs) {
+  if (released) r.on = false;
+  if (!r.on || !held || (now - r.at) < r.waitMs) return false;
+  r.at = now;
+  r.waitMs = everyMs;
+  return true;
 }

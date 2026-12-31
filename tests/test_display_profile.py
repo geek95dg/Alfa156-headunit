@@ -576,7 +576,8 @@ class TestProMicroFeatures:
     def test_feat_line(self):
         lst, got = self._listener()
         lst.parse_line("FEAT: SWC PANEL STALK OSD(SWAP) LUX GAUGES")
-        assert got == [(kp.TOPIC_FEATURES, ["SWC", "PANEL", "STALK", "OSD", "LUX", "GAUGES"])]
+        assert got == [(kp.TOPIC_FEATURES, ["SWC", "PANEL", "STALK", "OSD", "OSD_SWAP",
+                                          "LUX", "GAUGES"])]
 
     @pytest.mark.parametrize("line", ["FEAT:", "FEAT: <script>", "FEAT: PANELX"])
     def test_bad_feat_line_publishes_nothing(self, line):

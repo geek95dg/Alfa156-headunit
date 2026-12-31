@@ -22,6 +22,7 @@ function makeEl(id) {
 const elements = {};
 const el = (id) => elements[id] || (elements[id] = makeEl(id));
 let dataListener = null;
+const keyListeners = [];
 
 const ctx = {
     console, setTimeout, clearTimeout, Promise, JSON, Math, Date,
@@ -48,8 +49,9 @@ const ctx = {
     NavBar: { render: () => "" },
 };
 ctx.document = {
+    addEventListener(type, fn) { if (type === "keydown") keyListeners.push(fn); },
     body: el("body"), hidden: false, activeElement: null,
-    getElementById: el, addEventListener() {}, querySelector: () => null,
+    getElementById: el, querySelector: () => null,
 };
 ctx.window = { addEventListener() {}, innerHeight: 600, BCMGestures: G, document: ctx.document };
 vm.createContext(ctx);
@@ -181,6 +183,19 @@ function push(state, info) {
     Phone._tab = "contacts";
     App.navigateTo("a8");
     assert.ok(el("app").innerHTML.includes('data-dial="1&#39;);alert(1);//"'));
+
+    // HOME (steering wheel / button panel): A1 from every screen, and on A1
+    // it stays there — the settings screen must not open for a moment.
+    assert.ok(keyListeners.length > 0);
+    const visited = [];
+    App.registerScreen("settings", { render() { visited.push("settings"); }, update() {} });
+    for (const from of ["a1", "a2", "a3", "a4", "a8", "settings"]) {
+        App.navigateTo(from);
+        visited.length = 0;
+        keyListeners.forEach((fn) => fn({ key: "Home", preventDefault() {} }));
+        assert.strictEqual(App.getCurrentScreen(), "a1", "HOME from " + from);
+        assert.deepStrictEqual(visited, [], "HOME from " + from + " opened settings");
+    }
 
     // Garbage never throws out of the data loop.
     dataListener({ bt_call_state: { x: 1 }, bt_call_info: "nope" });

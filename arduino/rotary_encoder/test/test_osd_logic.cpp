@@ -122,22 +122,29 @@ static void test_stop_releases_immediately() {
 }
 
 static void test_never_two_keys_at_once_and_test_sequence() {
-  Sim s;
-  CHECK(osdStartTest(s.q, s.t) == OSD_OK);
-  CHECK(osdRemaining(s.q) == 2);
-  s.run(OSD_PRESS_MS_DEFAULT * 2 + OSD_TEST_PAUSE_MS + OSD_GAP_MS_DEFAULT + 100);
-  CHECK(s.presses(OSD_KEY_DN) == 1);
-  CHECK(s.presses(OSD_KEY_UP) == 1);
-  // DN first, then UP, with the visible pause between
-  size_t firstDn = 0, firstUp = 0;
-  for (size_t i = 0; i < s.out.size(); i++) {
-    if (s.out[i] == OSD_KEY_DN && !firstDn) firstDn = i + 1;
-    if (s.out[i] == OSD_KEY_UP && !firstUp) firstUp = i + 1;
+  // Right/Down opens the panel's brightness menu, then darker, then brighter.
+  for (uint8_t menu : {OSD_KEY_UP, OSD_KEY_DN}) {
+    Sim s;
+    CHECK(osdStartTest(s.q, menu, s.t) == OSD_OK);
+    CHECK(osdRemaining(s.q) == 3);
+    s.run(OSD_PRESS_MS_DEFAULT * 3 + OSD_TEST_PAUSE_MS * 2 + OSD_GAP_MS_DEFAULT + 100);
+    std::vector<uint8_t> order;
+    uint8_t prev = OSD_KEY_NONE;
+    for (uint8_t k : s.out) {
+      if (k != OSD_KEY_NONE && prev == OSD_KEY_NONE) order.push_back(k);
+      prev = k;
+    }
+    CHECK((order == std::vector<uint8_t>{menu, OSD_KEY_DN, OSD_KEY_UP}));
+    CHECK(s.shortestGap() >= OSD_TEST_PAUSE_MS);   // each step visible
+    CHECK(!osdBusy(s.q));
+    CHECK(s.idleEvents == 1);
   }
-  CHECK(firstDn && firstUp && firstDn < firstUp);
-  CHECK(firstUp - firstDn >= OSD_PRESS_MS_DEFAULT + OSD_TEST_PAUSE_MS);
-  CHECK(!osdBusy(s.q));
-  CHECK(s.idleEvents == 1);
+  OsdQueue q;
+  osdInit(q);
+  CHECK(osdStartTest(q, OSD_KEY_POWER, 0) == OSD_ERR_KEY);
+  CHECK(osdStartTest(q, OSD_KEY_UP, 0) == OSD_OK);
+  CHECK(osdStop(q) == 3);
+  CHECK(osdStart(q, OSD_KEY_UP, 1, 0) == OSD_OK && osdRemaining(q) == 1);
 }
 
 static void test_timing_bounds_and_custom_timing() {
@@ -191,6 +198,34 @@ static void test_delayed_first_step_keeps_full_press() {
   CHECK(l.idleEvents == 1);
 }
 
+static void test_hold() {
+  Sim s;
+  CHECK(osdStartHold(s.q, OSD_KEY_POWER, 1000, s.t) == OSD_ERR_KEY);   // never Power
+  CHECK(osdStartHold(s.q, OSD_KEY_UP, OSD_HOLD_MS_MIN - 1, s.t) == OSD_ERR_RANGE);
+  CHECK(osdStartHold(s.q, OSD_KEY_UP, OSD_HOLD_MS_MAX + 1, s.t) == OSD_ERR_RANGE);
+  CHECK(!osdBusy(s.q));
+  CHECK(osdStartHold(s.q, OSD_KEY_UP, 3000, s.t) == OSD_OK);
+  CHECK(osdRemaining(s.q) == 1);
+  CHECK(!osdPressTimed(s.q));
+  CHECK(osdStart(s.q, OSD_KEY_DN, 1, s.t) == OSD_ERR_BUSY);
+  s.run(3000 + OSD_GAP_MS_DEFAULT + 50);
+  CHECK(s.presses(OSD_KEY_UP) == 1);
+  CHECK(s.longest(OSD_KEY_UP) == 3000);
+  CHECK(s.idleEvents == 1);
+  // the next ordinary press is short again
+  s.out.clear();
+  CHECK(osdStart(s.q, OSD_KEY_UP, 2, s.t) == OSD_OK);
+  CHECK(osdPressTimed(s.q));
+  s.run(600);
+  CHECK(s.longest(OSD_KEY_UP) == OSD_PRESS_MS_DEFAULT);
+  // STOP releases a hold at once and leaves nothing behind
+  CHECK(osdStartHold(s.q, OSD_KEY_DN, 20000, s.t) == OSD_OK);
+  s.run(1000);
+  osdStop(s.q);
+  CHECK(osdStep(s.q, s.t) == OSD_KEY_NONE);
+  CHECK(s.q.holdMs == 0);
+}
+
 static void test_millis_rollover() {
   Sim s(0xFFFFFFFFUL - 100);
   CHECK(osdStart(s.q, OSD_KEY_UP, 4, s.t) == OSD_OK);
@@ -210,6 +245,7 @@ int main() {
   test_timing_bounds_and_custom_timing();
   test_coarse_loop_still_bounded();
   test_delayed_first_step_keeps_full_press();
+  test_hold();
   test_millis_rollover();
   return finish("osd_logic");
 }

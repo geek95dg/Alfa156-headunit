@@ -252,12 +252,12 @@ class TestFailSafe:
     def test_first_press_starts_when_the_pin_goes_high(self, ino):
         code = _code(ino)
         cmd = code.split("static void osdCommand(", 1)[1].split("\n}\n", 1)[0]
-        for start in ("OSD_KEY_UP, c.a", "OSD_KEY_DN, c.a", "osdStartTest(osdQ, now)"):
+        for start in ("OSD_KEY_UP, c.a", "OSD_KEY_DN, c.a", "osdStartTest(osdQ, OSD_MENU_KEY, now)"):
             after = cmd.split(start, 1)[1]
             # reply first, then drive the pin at once
             assert after.index("osdKick();") < after.index("break;"), start
         lux = code.split("void luxService(uint32_t now) {", 1)[1]
-        assert lux.index("if (osdQ.phase == OSD_PRESS) return;") < lux.index("luxDetect(")
+        assert lux.index("if (osdPressTimed(osdQ)) return;") < lux.index("luxDetect(")
 
     def test_eeprom_magic_written_last_and_only_on_change(self, ino):
         code = _code(ino)

@@ -263,8 +263,7 @@ each line means are in the sketch header and in §5A (Polish).
 ### 5.5 Optional — SWC calibration
 
 Both ladders work out of the box from their measured-resistance tables
-(`SWC_R_OHM` for A0 is filled in; `PANEL_R_OHM` for A6 is still zeros
-until you measure the knob panel). To calibrate instead, type `CAL`
+(`SWC_R_OHM` for A0, `PANEL_R_OHM` for A6, both filled in). To calibrate instead, type `CAL`
 (ladder #1, A0) or `CAL2` (ladder #2, A6) in the Serial Monitor and press
 each button it asks for; values go to EEPROM and win over the table.
 `RESET` / `RESET2` wipe the calibration and go back to the table. Details
@@ -331,9 +330,8 @@ kompilacja przerwie się czytelnym `#error`).
 `#define`) — pływający pin to śmieci w odczytach. Masz już wszystko
 podłączone → nic nie zmieniasz.
 
-Panel z pokrętłem: dopóki nie zmierzysz rezystancji, tabela `PANEL_R_OHM`
-ma zera — firmware to zgłosi i panel zadziała dopiero po kalibracji `CAL2`
-(§5A.6). Po pomiarze wpisz liczby w tabelę i wgraj ponownie.
+Panel z pokrętłem: tabela `PANEL_R_OHM` ma pomiary z 29.12.2026, więc działa
+bez kalibracji. `CAL2` (§5A.6) tylko wtedy, gdy przyciski się mylą.
 
 ### 5A.4 Wgranie
 
@@ -379,7 +377,7 @@ Potem po kolei (wpisujesz polecenie i Enter; wielkość liter dowolna):
 |---|---|
 | `HELP` | lista poleceń |
 | *(naciśnij przyciski na kierownicy)* | `SWC: VOL+`, `SWC: NEXT`… — i klawisze idą do komputera |
-| *(pokrętło / przyciski panelu)* | `PANEL: VOL+`… (po `CAL2` albo wpisaniu `PANEL_R_OHM`) |
+| *(pokrętło / przyciski panelu)* | `PANEL: VOL+`… (progi z `PANEL_R_OHM`, korekta `CAL2`) |
 | *(przycisk manetki, krótko / 0,7 s)* | `STALK: Next view` / `STALK: Next screen` |
 | `VAL` / `VAL2` | progi ADC drabinki nr 1 / nr 2 (`brak` = przycisk bez progu) |
 | `ADC` / `ADC2` | przez 5 s odczyt A0 / A6; spoczynek > 1000, przycisk — liczba jak w `VAL` |
@@ -387,9 +385,11 @@ Potem po kolei (wpisujesz polecenie i Enter; wielkość liter dowolna):
 | `LUX?` | `LUXSENS:BH1750@0x23`, zakres, `raw`, `lx`; zasłoń czujnik → lx spada |
 | *(samo z siebie)* | `LUX:…` co 2 s, `GAUGE:F=…,T=…,V=…` co 2 s |
 | `GAUGE?` | ADC i ~mV na przewodach paliwa / temperatury / zasilania (zapłon ON: zasilanie ~12 000–14 500 mV, ADC ~609 przy 12,0 V i ~731 przy 14,4 V; `NASYCONY` = zły dzielnik) |
-| `OSD TEST` | ekran raz ciemnieje i po 1 s wraca; port: `OSD:ACK TEST 2`, potem `OSD:IDLE 0` |
-| `OSD UP 3` / `OSD DN 3` | 3 kroki jaśniej / ciemniej (gdy odwrotnie → `OSD_SWAP_KEYS`) |
-| `OSD DN 64` | jasność na minimum — podświetlenie ma być ciemne, **nie wyłączone** |
+| `OSD TEST` | otwiera się okienko jasności, po 1 s krok ciemniej, po 1 s z powrotem; port: `OSD:ACK TEST 3`, potem `OSD:IDLE 0` |
+| `OSD UP 1` | przy zamkniętym okienku jasności tylko je otwiera (znika po ok. 10 s) |
+| `OSD UP 3` / `OSD DN 3` | przy otwartym okienku 3 kroki jaśniej / ciemniej (gdy odwrotnie → `OSD_SWAP_KEYS`) |
+| `OSD HOLD UP 11600` | trzyma przycisk 11,6 s — jasność na maksimum |
+| `OSD DN 64`, potem `OSD DN 40` | jasność na minimum (100 kroków) — podświetlenie ma być ciemne, **nie wyłączone** |
 | `OSD STOP` | przerywa serię od razu (`OSD:STOP <n>`, `OSD:IDLE 0`) |
 | `OSD?` | `OSD:IDLE 0` albo `OSD:BUSY <ile zostało>` |
 

@@ -83,15 +83,19 @@ class TestSketch:
         acts = re.search(r"PANEL_ACTIONS\[PANEL_BUTTON_COUNT\] = \{(.*?)\};", code, re.S).group(1)
         names = re.findall(r'"([^"]+)"', names)
         acts = re.findall(r"ACT_\w+", acts)
-        assert names == ["VOL+", "VOL-", "PLAY", "NEXT", "PREV", "MUTE", "PICKUP", "HANGUP",
+        assert names == ["VOL+", "VOL-", "PLAY", "NEXT", "PREV", "HOME", "PICKUP", "HANGUP",
                          "VOICE"]
         assert [a.replace("ACT_", "") for a in acts] == [
-            "VOLUP", "VOLDN", "PLAY", "NEXT", "PREV", "MUTE", "PICKUP", "HANGUP", "VOICE"]
+            "VOLUP", "VOLDN", "PLAY", "NEXT", "PREV", "HOME", "PICKUP", "HANGUP", "VOICE"]
 
     def test_panel_thresholds_come_from_measured_ohms(self, ino):
         code = _code(ino)
         table = re.search(r"PANEL_R_OHM\[PANEL_BUTTON_COUNT\] = \{(.*?)\};", code, re.S).group(1)
-        assert len(re.findall(r"\d+", table)) == 9          # one entry per button
+        ohms = [int(v) for v in re.findall(r"^\s*(\d+),", table, re.M)]
+        assert ohms == [740, 190, 1870, 1240, 480, 4130, 340, 14670, 1]   # the owner's
+        # every pair at least ADC_TOLERANCE apart, HANGUP clear of idle
+        adc = sorted((1023 * r + (r + 1000) // 2) // (r + 1000) for r in ohms)
+        assert min(b - a for a, b in zip(adc, adc[1:])) >= 40 and adc[-1] <= 960
         assert "#define PANEL_PULLUP_OHM 1000UL" in code
         # not measured (0 Ω) → LADDER_ADC_UNSET → never matches (ladder_logic.h)
         lad = (SKETCH_DIR / "ladder_logic.h").read_text(encoding="utf-8")

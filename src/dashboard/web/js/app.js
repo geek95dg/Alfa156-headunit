@@ -293,6 +293,12 @@ const App = (() => {
                 navNext();
                 break;
             case "Home":
+                // HOME on the steering wheel / the button panel: always A1,
+                // from every screen. The same press also comes back from the
+                // backend ("home" below) — also A1, whichever is first.
+                e.preventDefault();
+                if (_currentScreen !== "a1") navigateTo("a1");
+                break;
             case "h":
             case "H":
                 e.preventDefault();

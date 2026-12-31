@@ -60,6 +60,7 @@
  *                         i co 2 s (FEATURE_REVERSE, reverse_logic.h)
  *   LIGHT:<0-1023>        LDR co 2 s (FEATURE_LIGHT)
  *   OSD:ACK UP|DN|TEST|PWR <n>   polecenie przyjęte
+ *   OSD:ACK HUP|HDN <ms>  przytrzymanie przyjęte (OSD HOLD)
  *   OSD:BUSY <zostało>    kolejka pracuje (odpowiedź na OSD? i ODMOWA
  *                         nowego OSD UP/DN/TEST/PWR/T w trakcie)
  *   OSD:IDLE 0            kolejka pusta (po ostatniej przerwie, OSD?, STOP)
@@ -109,9 +110,12 @@
  *   GAUGE?          wskaźniki: ADC i napięcie na przewodzie w aucie
  *   OSD UP [n]      n × „jaśniej” (1..64, bez n = 1)
  *   OSD DN [n]      n × „ciemniej” (1..64)
+ *   OSD HOLD UP|DN <ms>  trzymaj przycisk 500..20000 ms (płytka sama
+ *                   powtarza kroki) — szybki dojazd do końca zakresu
  *   OSD STOP        natychmiast puść przyciski, wyczyść kolejkę
  *   OSD?            stan kolejki (OSD:BUSY <n> / OSD:IDLE 0)
- *   OSD TEST        jedno „ciemniej”, 1 s pauzy, jedno „jaśniej”
+ *   OSD TEST        Right/Down (otwiera okienko jasności), 1 s, jedno
+ *                   „ciemniej”, 1 s, jedno „jaśniej”
  *   OSD T <p> <g>   czasy naciśnięcia / przerwy w ms (30..500 / 50..2000),
  *                   do resetu płytki (domyślnie 80 / 120)
  *   OSD PWR         jedno naciśnięcie Power (tylko FEATURE_OSD_POWER)
@@ -172,7 +176,7 @@
  * **1 kΩ do 5 V**, masa kostki wspólna z GND Pro Micro.
  * Przyciski panelu (FEATURE_PANEL; progi z tabeli PANEL_R_OHM — rezystancje
  * zmierzone multimetrem na stole; zapasowo kalibracja CAL2):
- *   VOL+ / VOL- (pokrętło), PLAY (wciśnięcie pokrętła), NEXT, PREV, MUTE,
+ *   VOL+ / VOL- (pokrętło), PLAY (wciśnięcie pokrętła), NEXT, PREV, HOME,
  *   PICKUP, HANGUP, VOICE (mikrofon).
  * PLAY: krótko → MEDIA_PLAY_PAUSE; trzymane ≥ PLAY_LONG_MS → F13
  *   (BCM: input.system_sleep → bcm-power-toggle.sh: stop BCM, S3).
@@ -307,9 +311,11 @@
 #ifdef OSD_SWAP_KEYS
 #define OSD_PIN_BRIGHTER OSD_PIN_LEFT
 #define OSD_PIN_DARKER   OSD_PIN_RIGHT
+#define OSD_MENU_KEY     OSD_KEY_DN
 #else
 #define OSD_PIN_BRIGHTER OSD_PIN_RIGHT
 #define OSD_PIN_DARKER   OSD_PIN_LEFT
+#define OSD_MENU_KEY     OSD_KEY_UP   // Right/Down opens the brightness menu (OSD TEST)
 #endif
 
 // Gauge taps (100k/33k + Zener 5V1 + 100 nF each — gauge_logic.h: why not 47k)
@@ -340,6 +346,14 @@
 // Kandydat musi być odczytany tak samo przez tyle czasu, zanim poleci HID.
 // 60 ms to kompromis: krócej łapie zakłócenia, dłużej daje wrażenie opóźnienia.
 #define SWC_CONFIRM_MS   60
+
+// --- Pokrętło panelu (VOL+ / VOL- na A6) ---
+// Szybkie kręcenie = ciągła wartość rezystancji, więc krok głośności powtarza
+// się, dopóki wartość trwa. Kręcisz i jest za wolno / za szybko: zmień EVERY.
+// Przyciski kierownicy (A0) działają bez zmian: jedno wciśnięcie = jeden krok.
+#define KNOB_CONFIRM_MS       30   // krótsze niż przy guzikach: ząbek to krótki impuls
+#define KNOB_REPEAT_DELAY_MS  300  // od pierwszego kroku do drugiego
+#define KNOB_REPEAT_EVERY_MS  150  // potem co tyle (150 ms = ok. 7 kroków na sekundę)
 
 // --- Długie naciśnięcie (PLAY na panelu) ---
 // 2 s: dość, żeby zwykłe „pauza” nigdy go nie wyzwoliło, i nie tak długo,
@@ -401,10 +415,10 @@ uint16_t swcValues[SWC_BUTTON_COUNT];       // wypełnia podFromOhms()
 // --- Pod 2: panel z pokrętłem (A6, KEY1 kostki odbiornika) — 9 przycisków ---
 #define PANEL_BUTTON_COUNT 9
 const char* const PANEL_NAMES[PANEL_BUTTON_COUNT] = {
-  "VOL+", "VOL-", "PLAY", "NEXT", "PREV", "MUTE", "PICKUP", "HANGUP", "VOICE"
+  "VOL+", "VOL-", "PLAY", "NEXT", "PREV", "HOME", "PICKUP", "HANGUP", "VOICE"
 };
 const Action PANEL_ACTIONS[PANEL_BUTTON_COUNT] = {
-  ACT_VOLUP, ACT_VOLDN, ACT_PLAY, ACT_NEXT, ACT_PREV, ACT_MUTE,
+  ACT_VOLUP, ACT_VOLDN, ACT_PLAY, ACT_NEXT, ACT_PREV, ACT_HOME,
   ACT_PICKUP, ACT_HANGUP, ACT_VOICE,
 };
 // ZMIERZONE NA STOLE rezystancje kostki (Ω) — biały KEY1 ↔ czarny GND przy
@@ -414,19 +428,21 @@ const Action PANEL_ACTIONS[PANEL_BUTTON_COUNT] = {
 //   ADC = 1023 * R / (R + PANEL_PULLUP_OHM)
 // Mierzysz napięcie zamiast rezystancji? Z odczytu `ADC2` (albo z U na A6
 // przy 5 V: ADC = U / 5 V * 1023) rezystancja to R = 1000 * ADC / (1023 − ADC).
-// DOPÓKI TABELA MA ZERA: zrób kalibrację CAL2 (zapis w EEPROM) — ma ona
-// pierwszeństwo przed tą tabelą; RESET2 kasuje ją i wraca do wartości stąd.
+// Wartości z pomiarów właściciela (29.12.2026, zakres 20 kΩ, więc co 10 Ω).
+// Progi ADC: 435, 163, 667, 566, 332, 824, 260, 958, 1 — najbliższe dzieli 72.
+// Tylko korekta: CAL2 (zapis w EEPROM) ma pierwszeństwo przed tą tabelą;
+// RESET2 kasuje ją i wraca do wartości stąd.
 #define PANEL_PULLUP_OHM 1000UL     // rezystor z A6 do 5 V
 const uint32_t PANEL_R_OHM[PANEL_BUTTON_COUNT] = {
-  0,   // VOL+   (pokrętło w prawo)
-  0,   // VOL-   (pokrętło w lewo)
-  0,   // PLAY   (wciśnięcie pokrętła; trzymane 2 s = uśpienie)
-  0,   // NEXT
-  0,   // PREV
-  0,   // MUTE
-  0,   // PICKUP (odbierz)
-  0,   // HANGUP (odrzuć)
-  0,   // VOICE  (mikrofon)
+  740,     // VOL+   (pokrętło w prawo)
+  190,     // VOL-   (pokrętło w lewo)
+  1870,    // PLAY   (wciśnięcie pokrętła; trzymane 2 s = uśpienie)
+  1240,    // NEXT   (dalej)
+  480,     // PREV   (wstecz)
+  4130,    // HOME
+  340,     // PICKUP (odbierz)
+  14670,   // HANGUP (odrzuć)
+  1,       // VOICE  (mikrofon; zmierzone 1,3 Ω — zwiera prawie do masy)
 };
 uint16_t panelValues[PANEL_BUTTON_COUNT];   // wypełnia podFromOhms()
 
@@ -438,7 +454,7 @@ uint16_t panelValues[PANEL_BUTTON_COUNT];   // wypełnia podFromOhms()
 #define EEPROM_MAGIC_VALUE 0xBF   // wstępne nastawy z pomiarów (pull-up 1k)
 #define EEPROM_SWC_ADDR 1         // 10 x 2 bytes = 20 bytes (1..20)
 #define EEPROM_PANEL_MAGIC_ADDR 32
-#define EEPROM_PANEL_MAGIC_VALUE 0xC1
+#define EEPROM_PANEL_MAGIC_VALUE 0xC2   // 0xC1: stary układ (MUTE zamiast HOME)
 #define EEPROM_PANEL_ADDR 33      // 9 x 2 bytes = 18 bytes (33..50)
 
 // Opis jednego poda drabinki: pin, nazwy / akcje / progi ADC, tabela Ω,
@@ -457,6 +473,8 @@ struct LadderPod {
   const char*      tag;
   const char*      calCmd;     // nazwa polecenia kalibracji (komunikaty)
   PressState       st;
+  bool             knob;       // VOL+/VOL- to pokrętło: powtarzaj krok
+  RepeatState      rep;
 };
 
 #ifdef FEATURE_ENCODER
@@ -496,13 +514,13 @@ ReverseState reverseSt;
 LadderPod swcPod = {SWC_PIN1, SWC_BUTTON_COUNT, SWC_NAMES, SWC_ACTIONS, swcValues,
                     SWC_R_OHM, SWC_PULLUP_OHM,
                     EEPROM_MAGIC_ADDR, EEPROM_MAGIC_VALUE, EEPROM_SWC_ADDR,
-                    "SWC", "CAL", {-1, -1, 0, 0, false}};
+                    "SWC", "CAL", {-1, -1, 0, 0, false}, false, {0, 0, false}};
 #endif
 #ifdef FEATURE_PANEL
 LadderPod panelPod = {SWC_PIN2, PANEL_BUTTON_COUNT, PANEL_NAMES, PANEL_ACTIONS, panelValues,
                       PANEL_R_OHM, PANEL_PULLUP_OHM,
                       EEPROM_PANEL_MAGIC_ADDR, EEPROM_PANEL_MAGIC_VALUE, EEPROM_PANEL_ADDR,
-                      "PANEL", "CAL2", {-1, -1, 0, 0, false}};
+                      "PANEL", "CAL2", {-1, -1, 0, 0, false}, true, {0, 0, false}};
 #endif
 
 #ifdef FEATURE_LIGHT
@@ -796,6 +814,12 @@ static bool isHoldable(const LadderPod &p, int8_t b) {
   return b >= 0 && b < (int8_t)p.count && p.actions[b] == ACT_PLAY;
 }
 
+// Pokrętło: głośniej / ciszej na podzie, który je ma.
+static bool isKnob(const LadderPod &p, int8_t b) {
+  return p.knob && b >= 0 && b < (int8_t)p.count
+      && (p.actions[b] == ACT_VOLUP || p.actions[b] == ACT_VOLDN);
+}
+
 // Jeden pod, jeden przebieg: odczyt → press_logic.h → ewentualny HID.
 // Zasady potwierdzania (SWC_CONFIRM_MS, powrót do spoczynku między
 // przyciskami) i długie naciśnięcie są w press_logic.h. Każdy pod ma własny
@@ -803,8 +827,20 @@ static bool isHoldable(const LadderPod &p, int8_t b) {
 void handlePod(LadderPod &p, unsigned long now) {
   int8_t btn = readLadder(p);
   int8_t which;
-  PressEvent ev = pressStep(p.st, btn, now, SWC_CONFIRM_MS, PLAY_LONG_MS,
-                            [&p](int8_t b) { return isHoldable(p, b); }, which);
+  // Pokrętło: krótsze potwierdzenie (także puszczenia, żeby kolejne ząbki się
+  // nie zlewały) i dozwolona zmiana kierunku bez spoczynku.
+  bool turning = isKnob(p, p.st.reported);
+  bool knobNow = isKnob(p, btn) || (btn < 0 && turning);
+  PressEvent ev = pressStep(p.st, btn, now, knobNow ? KNOB_CONFIRM_MS : SWC_CONFIRM_MS,
+                            PLAY_LONG_MS, [&p](int8_t b) { return isHoldable(p, b); },
+                            which, turning && isKnob(p, btn));
+  if (ev == PRESS_DOWN && isKnob(p, which)) {
+    repeatStart(p.rep, now, KNOB_REPEAT_DELAY_MS);
+  } else if (repeatStep(p.rep, btn >= 0 && btn == p.st.reported, p.st.reported < 0, now,
+                        KNOB_REPEAT_EVERY_MS)) {
+    doAction(p.actions[btn]);        // dalszy ciąg obrotu (bez wydruku)
+    return;
+  }
   if (ev == PRESS_NONE || which < 0) return;
 
   // Diagnostyka tylko, gdy port ją przyjmie od razu — HID nie może czekać
@@ -1303,8 +1339,16 @@ static void osdCommand(const Command &c, uint32_t now) {
       osdReply(osdStart(osdQ, OSD_KEY_DN, c.a, now), F("DN"), c.a);
       osdKick();
       break;
+    case CMD_OSD_HOLD_UP:
+      osdReply(osdStartHold(osdQ, OSD_KEY_UP, c.a, now), F("HUP"), c.a);
+      osdKick();
+      break;
+    case CMD_OSD_HOLD_DN:
+      osdReply(osdStartHold(osdQ, OSD_KEY_DN, c.a, now), F("HDN"), c.a);
+      osdKick();
+      break;
     case CMD_OSD_TEST:
-      osdReply(osdStartTest(osdQ, now), F("TEST"), 2);
+      osdReply(osdStartTest(osdQ, OSD_MENU_KEY, now), F("TEST"), 3);
       osdKick();
       break;
     case CMD_OSD_PWR:
@@ -1464,7 +1508,8 @@ void luxService(uint32_t now) {
   // przy wykrywaniu) wydłużyłaby naciśnięcie i mogła włączyć auto-repeat
   // płytki. W przerwie między naciśnięciami wolno — dłuższa przerwa niczego
   // nie psuje, a LUX: nie zamiera na całą serię (64 kroki = 12,8 s).
-  if (osdQ.phase == OSD_PRESS) return;
+  // Przytrzymanie (OSD HOLD) trwa sekundy i jest „do oporu” — tu I2C wolno.
+  if (osdPressTimed(osdQ)) return;
 #endif
   if (luxChip == LUX_NONE) {
     if ((int32_t)(now - luxNextDetectAt) >= 0) luxDetect(now, false);
@@ -1741,6 +1786,7 @@ void printVersion() {
 #ifdef OSD_SWAP_KEYS
   Serial.print(F("(SWAP)"));
 #endif
+  Serial.print(F(" OSD_HOLD"));      // host: wolno wysłać OSD HOLD
 #endif
 #ifdef FEATURE_OSD_POWER
   Serial.print(F(" OSD_POWER"));
@@ -1779,7 +1825,8 @@ void printHelp() {
   Serial.println(F("  LUX?            czujnik swiatla (typ, zakres, lx)"));
   Serial.println(F("  GAUGE?          wskazniki paliwa / temperatury / zasilania"));
   Serial.println(F("  OSD UP [n]      n x jasniej (1..64);  OSD DN [n]  n x ciemniej"));
-  Serial.println(F("  OSD TEST        ciemniej, 1 s, jasniej;  OSD STOP;  OSD?"));
+  Serial.println(F("  OSD HOLD UP|DN <ms>  trzymaj przycisk (500..20000)"));
+  Serial.println(F("  OSD TEST        menu, ciemniej, jasniej;  OSD STOP;  OSD?"));
   Serial.println(F("  OSD T <p> <g>   czas nacisniecia / przerwy ms (30..500 / 50..2000)"));
   Serial.println(F("  OSD PWR         przycisk Power (tylko FEATURE_OSD_POWER)"));
 }
