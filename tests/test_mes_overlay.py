@@ -237,7 +237,7 @@ def test_shipped_codes_give_what_mes_showed(file, topic, raw, shown, margin):
     config = yaml.safe_load((REPO / "config" / file).read_text(encoding="utf-8"))
     assert config["obd"]["use_real_hardware"] is False      # switched on in local.yaml
     pids = {p.event_topic: p for p in load_live_pids(config["obd"]["pids"])}
-    assert len(pids) == len(config["obd"]["pids"]) == 16
+    assert len(pids) == len(config["obd"]["pids"]) == 14
     assert pids[topic].decode(bytes.fromhex(raw)) == pytest.approx(shown, abs=margin)
 
 

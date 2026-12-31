@@ -63,6 +63,7 @@ from src.assistant import assistant as _assistant
 from src.vehicle import seat_climate as _seat_climate
 from src.vehicle import driver_hints as _driver_hints
 from src.vehicle import service_plan as _service_plan
+from src.obd import engine_watch as _engine_watch
 from src.network._proc import clean_error
 from src.audio import voice_announce as _voice
 from src.audio import tts as _tts
@@ -2635,6 +2636,8 @@ _READONLY_DENIED_ENDPOINTS = frozenset({
     # the crash SMS recipients are personal data (phone numbers): kiosk only
     # in every mode (the view also refuses non-loopback clients itself)
     "api_crash_recipients_get",
+    # which engine warnings are on: chosen on the kiosk, no use elsewhere
+    "api_engine_warnings",
     # the pilot: its own token check (_PILOT_ENDPOINTS); the PIN is kiosk only
     "pilot_page", "pilot_asset", "api_pilot_check", "ws_pilot_handler",
     "api_pilot_kiosk",
@@ -7192,6 +7195,26 @@ class WebViewer:
             if result.get("ok"):
                 return jsonify({"ok": True})
             return jsonify(result), 503 if result.get("error") == "write_failed" else 400
+
+        @app.route("/api/engine/warnings", methods=["GET", "POST"])
+        def api_engine_warnings():
+            """Which engine warnings are on (src/obd/engine_watch.py). POST
+            ``{key, muted}`` switches one off or on. Both answer with the
+            whole list. Kiosk only; the same POST twice changes nothing."""
+            refused = _crash_kiosk_only("choosing engine warnings")
+            if refused is not None:
+                return refused
+            watch = _engine_watch.get_engine_watch(viewer._event_bus)
+            if watch is None:
+                return jsonify({"ok": False, "error": "not_running"}), 409
+            if request.method == "POST":
+                data, err = _fuel_body()
+                if err is not None:
+                    return err
+                result = watch.set_muted(data.get("key"), data.get("muted"))
+                if not result.get("ok"):
+                    return jsonify(result), 503 if result.get("error") == "write_failed" else 400
+            return jsonify({"ok": True, "warnings": watch.warnings()})
 
         @app.route("/api/fuel/refuel/<int:refuel_id>", methods=["DELETE"])
         def api_fuel_refuel_delete(refuel_id):

@@ -6,7 +6,8 @@ import pytest
 
 from src.audio.announce_api import validate_request
 from src.core.event_bus import EventBus
-from src.dashboard.web_viewer import _engine_alerts_json
+from src.dashboard.web_viewer import WebViewer, _engine_alerts_json
+from src.obd import engine_watch as ew
 from src.obd.engine_watch import EngineWatch
 
 
@@ -29,7 +30,7 @@ class Car:
     def run(self, seconds, rpm=2500, **values):
         good = {"speed": 90.0, "coolant_temp": 88.0, "battery_voltage": 14.0,
                 "boost_wanted": 0.8, "boost": 0.8, "rail_wanted": 600.0, "rail_pressure": 600.0,
-                "air_wanted": 500.0, "air_mass": 500.0, **values}
+                **values}
         for _ in range(seconds):
             self.now += 1
             self.bus.publish("obd.rpm", rpm)
@@ -67,7 +68,6 @@ def test_a_healthy_engine_says_nothing(car):
     ({"boost": 1.2}, "boost_high", "high"),
     ({"rail_pressure": 420.0}, "rail", "normal"),
     ({"rail_pressure": 800.0}, "rail", "normal"),
-    ({"air_mass": 300.0}, "air_low", "normal"),
 ])
 def test_a_lasting_fault_is_shown_and_spoken_once(car, values, key, priority):
     car.run(200)
@@ -80,7 +80,7 @@ def test_a_lasting_fault_is_shown_and_spoken_once(car, values, key, priority):
 
 @pytest.mark.parametrize("values, seconds", [
     ({"boost": 0.1}, 3), ({"boost": 1.5}, 3), ({"coolant_temp": 108.0}, 4),
-    ({"battery_voltage": 12.0}, 50), ({"rail_pressure": 300.0}, 4), ({"air_mass": 100.0}, 4)])
+    ({"battery_voltage": 12.0}, 50), ({"rail_pressure": 300.0}, 4)])
 def test_a_moment_is_not_a_fault(car, values, seconds):
     car.run(200)
     for _ in range(5):
@@ -89,9 +89,91 @@ def test_a_moment_is_not_a_fault(car, values, seconds):
     assert car.said == []
 
 
-def test_more_air_than_asked_is_what_a_blocked_egr_does(car):
-    car.run(300, air_mass=900.0)
+def test_air_mass_is_not_compared(car):
+    """The owner's car, healthy: the two readings are in different units."""
+    car.run(300, air_wanted=280.0, air_mass=51.5)
+    assert car.said == [] and car.alerts == []
+
+
+def test_boost_left_after_lifting_off_is_not_overboost(car):
+    car.run(200)
+    car.run(60, boost_wanted=-0.02, boost=0.45)
     assert car.said == []
+    car.run(10, boost_wanted=0.9, boost=1.4)
+    assert car.alerts == ["boost_high"]
+    assert car.bus.get_last("engine.alerts")[0][0]["title"].endswith("1,4 zamiast 0,9 bar")
+
+
+def test_a_warning_switched_off_stays_off_after_a_restart(car, tmp_path):
+    car.codes("P0380")
+    car.run(200)
+    car.run(10, boost=1.4)
+    assert car.bus.get_last("system.notifications")[0][-1]["mute_key"] == "boost_high"
+    assert car.watch.set_muted("boost_high", True) == {"ok": True}
+    assert car.alerts == []
+    car.run(900, boost=1.4)
+    assert car.alerts == [] and len(car.said) == 1
+    later = Car(tmp_path / "watch.json")
+    later.codes("P0380", "P0299")                   # the codes are still known
+    assert later.alerts == ["dtc:P0299"]
+    later.run(900, boost=1.4, rail_pressure=300.0)  # the others still work
+    assert later.alerts == ["dtc:P0299", "rail"]
+    later.watch.set_muted("boost_high", False)
+    later.run(10, boost=1.4)
+    assert "boost_high" in later.alerts
+
+
+def test_switching_off_before_the_first_read_of_codes(car, tmp_path):
+    car.watch.set_muted("rail", True)
+    later = Car(tmp_path / "watch.json")
+    later.codes("P0299")                            # still the first read ever
+    assert later.said == []
+    assert [w["key"] for w in later.watch.warnings() if w["muted"]] == ["rail"]
+
+
+def test_a_code_can_be_switched_off_too(car):
+    car.codes()
+    car.codes("P0299")
+    assert car.watch.warnings()[-1] == {"key": "dtc:P0299", "title": "Błąd silnika P0299",
+                                        "active": True, "muted": False, "can_mute": True}
+    car.watch.set_muted("dtc:P0299", True)
+    car.codes()
+    car.codes("P0299")
+    assert car.alerts == [] and len(car.said) == 1
+
+
+@pytest.mark.parametrize("key, muted", [("coolant_hot", True), ("x", True), ("dtc:<b>", True),
+                                        (None, True), (["rail"], True), ("rail", 1)])
+def test_what_cannot_be_switched_off(car, key, muted):
+    assert car.watch.set_muted(key, muted) == {"ok": False, "error": "bad_request"}
+    car.run(10, coolant_temp=110.0)
+    assert car.alerts == ["coolant_hot"]
+    assert "mute_key" not in car.bus.get_last("system.notifications")[0][-1]
+
+
+def test_failed_write_leaves_the_warning_on(car, monkeypatch):
+    def full(*a, **k):
+        raise OSError("disk full")
+    monkeypatch.setattr(ew, "atomic_write_json", full)
+    assert car.watch.set_muted("rail", True)["error"] == "write_failed"
+    assert not any(w["muted"] for w in car.watch.warnings())
+
+
+def test_api_is_for_the_kiosk_only(car):
+    client = WebViewer(event_bus=car.bus)._build_app().test_client()
+    url, local = "/api/engine/warnings", {"base_url": "http://127.0.0.1:5002"}
+    assert client.get(url, **local).status_code == 409                      # not running
+    car.bus.publish(ew.INTERNALS_TOPIC, {"watch": car.watch})
+    listed = client.get(url, **local).get_json()["warnings"]
+    assert [w["key"] for w in listed] == list(ew.TEXTS)
+    out = client.post(url, json={"key": "rail", "muted": True}, **local).get_json()
+    assert [w["key"] for w in out["warnings"] if w["muted"]] == ["rail"]
+    assert client.post(url, json={"key": "coolant_hot", "muted": True}, **local).status_code == 400
+    assert client.post(url, data="x", **local).status_code == 400
+    for call in (client.get, client.post):
+        away = call(url, json={"key": "rail", "muted": False},
+                    environ_base={"REMOTE_ADDR": "10.0.0.7"}, **local)
+        assert away.status_code == 403
 
 
 def test_low_voltage_right_after_the_start_and_with_the_engine_off(car):

@@ -144,7 +144,8 @@ assert.strictEqual(el("a5c-alert-val").textContent, "LT 1,5 bar");
 assert.strictEqual(el("a5c-engine-val").textContent, "90");
 // Only fixed handlers in the markup.
 const handlers = host.innerHTML.match(/\son[a-z]+="[^"]*"/g) || [];
-same(handlers, [' onclick="ServiceForm.open()"', ' onclick="A5Car.readCodes()"']);
+same(handlers, [' onclick="ServiceForm.open()"', ' onclick="A5Car.readCodes()"',
+                ' onclick="EngineWarnings.open()"']);
 
 // ── service.js dispatch ──────────────────────────────────────────────────
 const A5 = screens.a5;
