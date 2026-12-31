@@ -153,7 +153,7 @@ przy starcie. Wynik nie zawiera współrzędnych, chyba że dodasz
    | „moduł GPS odpowiada, szuka satelitów” | działa, potrzebuje nieba nad anteną |
    | „jest pozycja” | gotowe |
 
-Moduł ma pierwszeństwo, a telefon daje pozycję tylko wtedy, gdy moduł jej nie ma.
+Moduł jest jedynym źródłem pozycji: telefonu w aucie już nie ma (31.12.2026).
 BCM szuka po nazwie USB (CP2102 albo u-blox), więc nie rusza kabla K-Line (FTDI).
 Pomija też port ustawiony dla innego włączonego modułu.
 
@@ -190,7 +190,7 @@ hardware:
 
 ## 7. Co nadal wymaga telefonu
 
-Moduł zastępuje telefon tylko jako źródło pozycji w headunicie (trasy, pogoda,
-korki, wykrywanie stłuczki). Telefon w aucie wciąż daje internet,
-wysyła pozycje do Traccara, także na postoju, i SMS-y po stłuczce. To zmieni
-dopiero modem LTE i osobne prace w kodzie.
+Razem z modemem LTE moduł zastępuje telefon w aucie: z jego pozycji korzystają
+trasy, pogoda, korki, wykrywanie stłuczki, SMS-y po stłuczce i Traccar
+([opis](URUCHAMIANIE_MODULOW_2026-12-27.md), §14, §16 i §17). Telefonu wymagałyby
+już tylko alarm na postoju i zdjęcia kabiny, bo działają przy wyłączonym BCM.

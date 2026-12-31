@@ -31,8 +31,8 @@ Speed-based decisions (the 25 km/h gate, the GPS-only path, the
 NMEA from 127.0.0.0/8 out of ``hardware.gps.udp.allowed_sources`` and the
 GPS forward on a privileged local port (see ``car_phone``).
 
-Accelerometer path (``source: accel``, the only one that may lead to an SMS)
----------------------------------------------------------------------------
+Accelerometer path (``source: accel``)
+---------------------------------------
 An event needs ALL of:
 
 * the highest GPS speed of the last 10 s >= ``min_speed_kmh`` (25) — below
@@ -69,8 +69,8 @@ one, the third sample over the threshold falls into the next). A
 ``vertical`` or ``free_fall`` rejection consumes the messages it judged, so
 the same bump cannot fire a moment later from what is left of them.
 
-GPS-only path (``source: gps``; NEVER an SMS)
----------------------------------------------
+GPS-only path (``source: gps``; an SMS only with ``sms.allow_gps``)
+-----------------------------------------------------------------
 Used only while there is no valid phone data (module off, no stream, low
 rate, not calibrated). GPS speed comes once a second and is filtered by the
 phone, so a single pair of samples says nothing; the drop is measured over
@@ -80,13 +80,18 @@ of >= 0.6 g with a drop of >= ``dv_threshold_kmh``, confirmed by the next
 sample (no rebound, which a one-sample GPS glitch would show). Because of
 the 2 s floor it sees impacts from roughly 45 km/h up (45 km/h in 2 s is
 0.64 g). Emergency braking to a standstill looks the same to GPS — that is
-why this path only logs, keeps a record and protects the DVR recording.
+why by default this path only logs, keeps a record and protects the DVR
+recording. ``crash_detection.sms.allow_gps: true`` (a car without the phone's
+accelerometer) makes its events SMS-eligible too: the countdown window with
+ANULUJ, and the automatic cancel when the car drives on, then stand between
+an emergency stop and a false alarm.
 
 After an event (both paths)
 ---------------------------
 * ``crash.detected`` ``{event_id (uuid4 hex), ts, source: accel|gps,
   sms_eligible, lat, lon, fix_age_s, sats, speed_before_kmh, dv_kmh,
-  peak_g, heading}`` — ``sms_eligible`` is True only for ``accel``;
+  peak_g, heading}`` — ``sms_eligible``: ``accel`` with a GPS speed, or
+  ``gps`` with ``sms.allow_gps``;
   ``lat``/``lon`` are the LAST KNOWN position (``fix_age_s`` says how old;
   GPS is often lost right after an impact), None when there never was one;
   ``speed_before_kmh`` is the newest speed sample published before the
@@ -275,6 +280,12 @@ def load_crash_config(config: Any, logger: Any = None) -> CrashConfig:
     return CrashConfig(**values)
 
 
+def gps_sms_allowed(config: Any) -> bool:
+    """``crash_detection.sms.allow_gps``: may a GPS-only event lead to the
+    crash SMS? Only an explicit true (a typo stays "never")."""
+    return _cfg_get(config, "crash_detection.sms.allow_gps", False) is True
+
+
 def legacy_keys_present(config: Any) -> list[str]:
     """Keys of the old detector still in the config (they are ignored)."""
     section = _cfg_get(config, "crash_detection", {})
@@ -376,6 +387,7 @@ class CrashDetector:
             from src.core.notifications import publish_notification as notify
         self._notify = notify
         self.cfg = load_crash_config(config)
+        self._gps_sms = gps_sms_allowed(config)
         legacy = legacy_keys_present(config)
         if legacy:
             log.info("crash_detection.%s: no longer read — the detector now uses "
@@ -666,13 +678,14 @@ class CrashDetector:
             end_at, end_speed, start_speed, drop, decel_g = cand
             if now - end_at <= GPS_CONFIRM_MAX_GAP_S and \
                     speed <= end_speed + GPS_CONFIRM_TOL_KMH:
-                if self._cooling_down_locked(now, False):
+                sms = self._gps_sms
+                if self._cooling_down_locked(now, sms):
                     return []
                 details = {"start_kmh": round(start_speed, 1), "end_kmh": round(end_speed, 1),
                            "decel_g": round(decel_g, 2)}
                 return self._event_locked(now, "gps", dv_kmh=drop, peak_g=None,
                                           details=details, speed_before=start_speed,
-                                          sms_eligible=False)
+                                          sms_eligible=sms)
         # Is THIS sample the end of a qualifying drop? The start is the
         # sample 2-4 s back that gives the steepest average deceleration.
         c = self.cfg
@@ -750,7 +763,7 @@ class CrashDetector:
             "event_id": self._new_id(),
             "ts": self._wall(),
             "source": source,
-            "sms_eligible": bool(sms_eligible and source == "accel"),
+            "sms_eligible": bool(sms_eligible),
             "lat": pos["lat"] if pos else None,
             "lon": pos["lon"] if pos else None,
             "fix_age_s": fix_age,
@@ -810,7 +823,8 @@ class CrashDetector:
                     log.critical("CRASH DETECTED (accelerometer): %s %s", event, item["details"])
                 else:
                     log.warning("Possible crash from GPS speed only (logged, DVR protected, "
-                                "never an SMS): %s %s", event, item["details"])
+                                "SMS allowed: %s): %s %s", event["sms_eligible"], event,
+                                item["details"])
                 self._publish(TOPIC_DVR, True)
                 self._publish(TOPIC_DETECTED, dict(event))
                 self._announce(event)

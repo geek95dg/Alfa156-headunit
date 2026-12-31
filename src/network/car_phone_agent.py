@@ -1134,16 +1134,7 @@ class CarPhoneAgent:
         self._bus = event_bus
         self._clock = clock
         self._wall = wall_clock
-        key = parse_secret(_cfg_get(config, SECRET_PATH))
-        self._client: Optional[AgentClient] = None
-        if key is None:
-            # The value itself is never logged — not even its length.
-            log.warning("Car phone agent: %s is missing or not >= 64 hex characters — the "
-                        "agent stays idle. Generate one: python3 -c 'import secrets;"
-                        "print(secrets.token_hex(32))' and put it into /etc/bcm/bcm.env",
-                        SECRET_ENV)
-        else:
-            self._client = AgentClient(key, state_path, wall_clock, connect, clock)
+        self._client: Optional[AgentClient] = self._make_client(state_path, connect)
         self._stop = threading.Event()
         self._wake = threading.Event()
         self._thread: Optional[threading.Thread] = None
@@ -1174,6 +1165,18 @@ class CarPhoneAgent:
         self._payload: Optional[dict[str, Any]] = None
         self._published_ok_ts: Optional[float] = None
         self._since = 0.0
+
+    def _make_client(self, state_path: str, connect: Callable[[int, float], Any]) -> Any:
+        """The transport to the agent, None without a valid secret."""
+        key = parse_secret(_cfg_get(self._config, SECRET_PATH))
+        if key is None:
+            # The value itself is never logged — not even its length.
+            log.warning("Car phone agent: %s is missing or not >= 64 hex characters — the "
+                        "agent stays idle. Generate one: python3 -c 'import secrets;"
+                        "print(secrets.token_hex(32))' and put it into /etc/bcm/bcm.env",
+                        SECRET_ENV)
+            return None
+        return AgentClient(key, state_path, self._wall, connect, self._clock)
 
     # ── lifecycle ─────────────────────────────────────────────────────────
 
@@ -1508,7 +1511,7 @@ class CarPhoneAgent:
         :data:`POLL_OK_S`."""
         if self._client is None:
             return ""
-        desired = desired_config(self._config, self._warn_once)
+        desired = self._desired()
         want = config_hash(desired)
         if isinstance(agent_hash, str) and agent_hash == want:
             self._push_failed = None
@@ -1553,6 +1556,14 @@ class CarPhoneAgent:
             return reason
         self._log_push(f"config push failed (HTTP {status}: {detail}) — the next poll retries")
         return "config_pending"
+
+    def _desired(self) -> dict:
+        """The config the agent should hold (modem_agent narrows it)."""
+        return desired_config(self._config, self._warn_once)
+
+    def _extra_payload(self) -> dict[str, Any]:
+        """Additional published fields (modem_agent: the modem's state)."""
+        return {}
 
     def _refused_reason(self, desired: dict) -> str:
         """``agent_outdated`` when the refusal is explained by an agent
@@ -1870,6 +1881,7 @@ class CarPhoneAgent:
                     "needs_confirm": bool(state not in ("ok", "disabled", "no_secret")
                                           and self._client is not None
                                           and self._client.proven)}
+                payload.update(self._extra_payload())
                 old = self._payload
                 if old is not None:
                     same = {k: v for k, v in old.items() if k != "last_ok_ts"} == \
@@ -1907,12 +1919,24 @@ def get_agent() -> Optional[CarPhoneAgent]:
         return _INSTANCE
 
 
-def start_car_phone_agent(config, event_bus, hal=None, **kwargs) -> CarPhoneAgent:
+def register_agent(agent: "CarPhoneAgent") -> None:
+    """Make ``agent`` the one :func:`get_agent` returns (modem_agent)."""
+    global _INSTANCE
+    with _INSTANCE_LOCK:
+        _INSTANCE = agent
+
+
+def start_car_phone_agent(config, event_bus, hal=None, **kwargs) -> Optional[CarPhoneAgent]:
     """Module entry point (``modules.car_phone_agent``): builds the object,
     registers it for :func:`get_agent` and starts its one daemon thread;
     every request happens there (or on the caller's worker thread for the
     API)."""
     global _INSTANCE
+    if _module_on(config, "modem_agent"):
+        # One agent only — two would send every crash SMS twice.
+        log.warning("Car phone agent: not started — modules.modem_agent is on and does its "
+                    "job through the LTE modem")
+        return None
     agent = CarPhoneAgent(config, event_bus, state_path=STATE_FILE)
     with _INSTANCE_LOCK:
         _INSTANCE = agent

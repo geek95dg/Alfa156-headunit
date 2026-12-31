@@ -521,7 +521,7 @@ class TestRoutes:
 
 def test_catalog_entries():
     from src.core.modules_catalog import MODULES
-    assert MODULES["traccar"]["requires"] == ("car_phone_agent",)
+    assert MODULES["traccar"]["requires_any"] == (("modem_agent", "car_phone_agent"),)
     assert MODULES["traccar"]["default"] is False
     assert MODULES["last_park"]["requires"] == ("location",)
     assert MODULES["last_park"]["default"] is False

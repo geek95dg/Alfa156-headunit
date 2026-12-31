@@ -50,8 +50,9 @@ def _raw(path=FINAL):
 ON = {
     "dashboard", "multimedia", "input", "audio", "bluetooth", "phonebook", "phone_status",
     "wifi_ap", "net_diag", "weather", "weather_alerts", "route_planner", "traffic_alerts",
-    "voice_announce", "location", "tracking", "trip_gps", "fuel_log", "car_phone",
-    "car_phone_hotspot", "phone_sensors", "car_phone_agent", "traccar", "auto_brightness",
+    "voice_announce", "location", "tracking", "trip_gps", "fuel_log",
+    # 31.12: the phone left the car; the LTE modem sends SMS and Traccar.
+    "modem_agent", "traccar", "auto_brightness",
     "blinker_monitor", "performance", "last_park",
     # Pro Micro gauge tap (firmware v8.7): fuel points + coolant calibration.
     "fuel_sender", "coolant_gauge",
@@ -288,6 +289,11 @@ CAR_LOCAL = {
     "swc": {"mapping": {"mute": ["SWC_VOICE", "SWC2_MUTE"]}},
 }
 
+#: Off in the final base since the phone left the car: an old hand-set ``true``
+#: survives the migration (harmless: modem_agent wins over car_phone_agent).
+PHONE_TOGGLES = {"car_phone": True, "car_phone_agent": True, "car_phone_hotspot": True,
+                 "phone_sensors": True}
+
 
 def _write_car_local(path):
     """The car's local.yaml as BCM wrote it under bcm_config_test.yaml."""
@@ -428,9 +434,11 @@ class TestMigrateTestToFinal:
         assert local.read_bytes() == before
         assert sorted(p.name for p in tmp_path.iterdir()) == listing
         assert "overlay for base bcm_config_test.yaml" in text
-        assert "WRITE (1)" in text and "multimedia.last_bt_device" in text
+        # The phone's four toggles are written too: they were set by hand and
+        # the base has them off since the phone left the car.
+        assert "WRITE (5)" in text and "multimedia.last_bt_device" in text
         assert "SKIPPED (1)" in text and "modules.phone_tether" in text
-        assert "IN BASE (15)" in text and "audio.sink" in text and "swc.mapping.mute" in text
+        assert "IN BASE (11)" in text and "audio.sink" in text and "swc.mapping.mute" in text
         assert "Dry run" in text and "local.yaml.bcm_config_test.bak" in text
 
     def test_write_gives_the_minimal_diff_with_the_new_header(self, tmp_path, capsys):
@@ -442,7 +450,8 @@ class TestMigrateTestToFinal:
         assert code == 0
         text = local.read_text(encoding="utf-8")
         assert text.startswith(LOCAL_HEADER + "# base: bcm_config.yaml\n")
-        assert yaml.safe_load(text) == {"multimedia": {"last_bt_device": FAKE_MAC}}
+        assert yaml.safe_load(text) == {"modules": PHONE_TOGGLES,
+                                        "multimedia": {"last_bt_device": FAKE_MAC}}
         assert (local.stat().st_mode & 0o777) == 0o600
         backup = tmp_path / "local.yaml.bcm_config_test.bak"
         assert backup.read_bytes() == before and (backup.stat().st_mode & 0o777) == 0o600
@@ -467,7 +476,8 @@ class TestMigrateTestToFinal:
         code, _ = _run(capsys, "--source", local, "--base", final, "--write",
                        "--keep-source", "modules.phone_tether")
         assert code == 0
-        assert yaml.safe_load(local.read_text())["modules"] == {"phone_tether": True}
+        assert yaml.safe_load(local.read_text())["modules"] == {**PHONE_TOGGLES,
+                                                                 "phone_tether": True}
 
     def test_values_the_user_never_set_follow_the_new_base(self, tmp_path, capsys):
         # crash_detect is on in the test base and off in the final one; an

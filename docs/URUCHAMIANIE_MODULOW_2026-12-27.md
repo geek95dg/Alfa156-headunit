@@ -13,6 +13,10 @@ i przejdź do „Sprawdzenie”.
 błędy (§11). Po aktualizacji dochodzą spalanie i dystans ze sterownika oraz
 kasowanie błędów: co jeszcze sprawdzić, jest w §11.3.
 
+**Nowe 31.12:** telefon w aucie nie jest już potrzebny. Internet, SMS-y po
+stłuczce i Traccar idą przez modem LTE (§14), pozycja z modułu GPS (§10),
+jasność z czujnika światła (§5). Czego bez telefonu nie będzie: koniec §17.
+
 ## Spis treści
 
 - [1. Stan w skrócie](#1-stan-w-skrócie)
@@ -54,7 +58,7 @@ kasowanie błędów: co jeszcze sprawdzić, jest w §11.3.
 | Kontakty, bateria i zasięg telefonu | `phonebook`, `phone_status` |
 | Pogoda, ostrzeżenia, korki, trasy, głos | `weather`, `weather_alerts`, `traffic_alerts`, `route_planner`, `voice_announce` (potrzebują kluczy, §15) |
 | Pozycja, trasy, komputer podróży, tankowania, ostatni postój | `location`, `tracking`, `trip_gps`, `fuel_log`, `last_park` |
-| Telefon w aucie: internet, GPS, czujniki, agent | `car_phone`, `car_phone_hotspot`, `phone_sensors`, `car_phone_agent` |
+| SMS-y i Traccar przez modem LTE, gdy modem jest podłączony (§14) | `modem_agent` |
 | Stoper 0–100, z prędkości ze sterownika, a bez niego z GPS | `performance` |
 | **Silnik na żywo przez K-Line** (sprawdzone w aucie 27.12): temperatura, napięcie, odczyt błędów | `obd`, włączony u Ciebie w Ustawieniach, §11 |
 
@@ -76,8 +80,8 @@ kasowanie błędów: co jeszcze sprawdzić, jest w §11.3.
 | Wzmacniacz TDA7850 | zasilanie, głośniki, przełączenie trybu | do sprawdzenia | §12 |
 | Ekran 10,1" | podłączyć, raz puścić skrypt | jest | §13 |
 | Modem LTE | włożyć kartę Orange (bez PIN-u), uruchomić jeden skrypt | modem jest (E3372h-153) | §14 |
-| Traccar | serwer i dwa wpisy | — | §16 |
-| Stłuczka, SMS, 112, alarm | świadome włączenie i testy | telefon w aucie | §17 |
+| Traccar | modem LTE, serwer i dwa wpisy | — | §16 |
+| Stłuczka i SMS do bliskich | modem LTE i GPS, odbiorcy, testowy SMS, świadome włączenie | są | §17 |
 | Ekranik 2" | ESP32-S3, panel, 10 wejść | **do kupienia** | §18 |
 
 „Części: są” = odhaczone przez Ciebie na liście zakupów z 9 grudnia.
@@ -104,7 +108,7 @@ Bufor zasilania, otwieranie po BLE z bagażnikiem, grzanie i wentylacja foteli (
    gdy obudowa i tak jest otwarta.
 5. **§9**: wskaźnik paliwa. Najwięcej lutowania, a kalibracja trwa kilka dni.
    Temperaturę silnika masz już z K-Line.
-6. **§10**: GPS na CP2102.
+6. **§10 i §14**: GPS na CP2102 i modem LTE. Razem zastępują telefon w aucie.
 7. Reszta, gdy będą części.
 
 Po każdym punkcie sprawdź działanie, zanim zaczniesz następny.
@@ -1329,10 +1333,11 @@ Obudowa: `cad/headunit_mount/SKLADANIE.md` i `cad/headunit_mount/FORNIR.md`.
 
 *Opis z 31 grudnia 2026, dla Twojego modemu **Huawei E3372h-153**.*
 
-**Co da:** internet w BCM bez telefonu, łączony sam po każdym starcie auta.
+**Co da:** internet w BCM bez telefonu, łączony sam po każdym starcie auta,
+a do tego SMS-y po stłuczce (§17) i pozycje do Traccara (§16).
 
-> **Modem nie zastąpi telefonu we wszystkim.** Traccar, SMS po stłuczce i alarm
-> na postoju wysyła dziś telefon. Przeniesienie ich na modem to osobny kod.
+> **Działa tylko, gdy BCM ma prąd.** Na postoju z wyłączonym BCM modem niczego
+> nie wyśle, więc alarmu na postoju nie zastąpi.
 
 Twój modem pracuje w trybie „stick”: nie ma strony WWW ani adresu
 `192.168.8.1`. Zaraz po wpięciu udaje pendrive (`12d1:14fe`), a po chwili
@@ -1376,6 +1381,32 @@ przełącza się w modem (`12d1:1506`). Tak ma być. Simlocka nie ma (sprawdzone
 | `nie dostał adresu` | zły APN: uruchom skrypt z właściwym `--operator` |
 
 Log łączenia: `sudo journalctl -t bcm-lte -b`.
+
+### SMS-y przez modem
+
+Moduł `modem_agent` jest włączony w konfiguracji auta. Ustawienia → wiersz
+**„SMS przez modem”** ma pokazać `działa` i zasięg.
+
+1. Ustawienia → Moduły: włącz `crash_detect` i `crash_sms`, zrestartuj BCM.
+   Nic groźnego: po stłuczce obowiązuje tryb próbny (§17).
+2. Ustawienia → „SMS po stłuczce”: wpisz odbiorców.
+3. **Wyślij testowy SMS** i sprawdź, czy doszedł (ten jest prawdziwy). Karta musi
+   pozwalać na SMS-y, a karty tylko do internetu często ich nie wysyłają.
+4. Nie doszedł: `sudo journalctl -u bcm-headunit -b | grep -i modem_agent`.
+   Ręczna próba z pominięciem BCM (wstaw swój numer):
+
+   ```bash
+   sudo mmcli -m any --messaging-create-sms='number="+48XXXXXXXXX",text="test"'
+   sudo mmcli -m any --messaging-list-sms      # numer SMS-a na końcu ścieżki
+   sudo mmcli -s NUMER --send
+   ```
+
+Na Twoim modemie nie było to jeszcze sprawdzane. Dopóki testowy SMS nie
+przejdzie, BCM i tak trzyma SMS-y po stłuczce w trybie próbnym.
+
+**Masz stare wpisy telefonu?** Jeśli w `config/local.yaml` (§3.2), w bloku
+`modules`, jest `car_phone`, `car_phone_hotspot`, `phone_sensors` albo
+`car_phone_agent` z `true`, usuń je. To samo z `modem_agent: false`.
 
 ### Co ma pierwszeństwo
 
@@ -1508,7 +1539,9 @@ Instaluje go skrypt z „Włączenia”, a osobno:
 
 ## 16. Traccar: pozycja auta na serwerze
 
-Moduł jest włączony, ale nic nie robi bez dwóch wpisów. Pozycje wysyła telefon.
+Moduł jest włączony, ale nic nie robi bez dwóch wpisów. Pozycje z modułu GPS
+(§10) wysyła BCM przez modem LTE (§14): co 30 s, gdy BCM działa. Po wyłączeniu
+BCM na mapie zostaje ostatni punkt.
 
 1. Postaw serwer i dodaj urządzenie: [`TRACCAR_SERWER.md`](TRACCAR_SERWER.md) §2–§6.
 2. W `/etc/bcm/bcm.env`: `BCM_TRACCAR_DEVICE_ID=…` (identyfikator z Traccara).
@@ -1519,29 +1552,54 @@ Moduł jest włączony, ale nic nie robi bez dwóch wpisów. Pozycje wysyła tel
      url: https://DOMENA/traccar-gps/
    ```
 
-4. Agent w telefonie co najmniej 1.6.0, restart BCM.
+4. Restart BCM.
 5. Ustawienia → „Traccar” → **Wyślij pozycję teraz**.
 
 ---
 
 ## 17. Stłuczka, SMS, 112, alarm na postoju
 
-Kod jest gotowy, ale wszystko jest wyłączone, a wykrywanie stłuczki wyłączyłeś
-sam. Każda funkcja potrzebuje sparowanego telefonu w aucie. Włączaj po kolei:
+*Opis z 31 grudnia 2026: bez telefonu w aucie.*
 
-| Krok | Moduł | Co zrobić |
+Kod jest gotowy, ale wszystko jest wyłączone, a wykrywanie stłuczki wyłączyłeś
+sam. Najpierw muszą działać GPS (§10) i internet z modemu (§14). Potem po kolei:
+
+| Krok | Co | Jak |
 |---|---|---|
-| 1 | `crash_detect` | telefon w sztywnym uchwycie; „Czujniki telefonu” → Test → „wszystko działa” |
-| 2 | `crash_sms` | wpisz odbiorców, „Wyślij testowy SMS”. W trybie próbnym po stłuczce nic nie wychodzi |
-| 3 | `call112` | wpisz **numer zaufanej osoby** jako testowy; root dla Termuxa |
-| 4 | `parking_guard` | w Termuxie `python ~/bcm_agent/bcm_agent.py --park-setup` |
-| 5 | `cabin_watch` | dopiero, gdy krok 4 działa |
+| 1 | `crash_detect` i `crash_sms` | Ustawienia → Moduły, restart BCM |
+| 2 | testowy SMS | wpisz odbiorców, „Wyślij testowy SMS” (§14) |
+| 3 | jazda próbna przez kilka dni | tryb próbny jest domyślny: okno się pokaże, SMS nie wyjdzie |
+| 4 | prawdziwe SMS-y | w `config/local.yaml` (§3.2) `dry_run: false`, blok niżej, i restart |
+| 5 | `call112`, nieobowiązkowo | dzwoni Twój główny telefon przez Bluetooth; wpisz **numer zaufanej osoby** jako testowy |
+
+```yaml
+crash_detection:
+  sms:
+    dry_run: false
+```
+
+Prawdziwy SMS po stłuczce wychodzi tylko wtedy, gdy testowy doszedł w ostatnich
+30 dniach.
+
+**Co zobaczysz:** okno „MOŻLIWY WYPADEK” na cały ekran główny, także na Android
+Auto. Odlicza, a dużym przyciskiem **ANULUJ** albo **Wyślij teraz** sterujesz
+dotykiem. Bez reakcji SMS z pozycją wychodzi sam.
+
+**Co się zmieniło bez telefonu:**
+
+- Stłuczkę widać tylko po GPS, mniej więcej od 45 km/h. Słabszych uderzeń BCM
+  nie zauważy.
+- Ostre hamowanie do zera wygląda dla GPS tak samo, więc okno czasem pokaże się
+  bez powodu. Wtedy ANULUJ. Gdy po prostu pojedziesz dalej, odwoła się samo.
+  Jeśli wolisz same zapisy, bez SMS-ów: `crash_detection.sms.allow_gps: false`.
+- SMS wysyła BCM. Jeśli uderzenie odetnie mu prąd, SMS nie wyjdzie.
+
+**Czego bez telefonu nie będzie:** alarmu na postoju (`parking_guard`), zdjęć
+kabiny (`cabin_watch`) i budzenia auta z telefonu w kabinie. Potrzebują własnej
+baterii, czujników i kamery. Zostaw je wyłączone.
 
 > **Nigdy nie testuj prawdziwym 112.** Tryb testowy jest domyślny i ma zostać,
 > dopóki nie przejdą wszystkie próby.
-
-Kroki w telefonie: [`PRZYGOTOWANIE_TELEFONU.md`](PRZYGOTOWANIE_TELEFONU.md)
-§10–§13.
 
 ---
 

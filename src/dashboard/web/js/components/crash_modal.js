@@ -88,7 +88,7 @@ const CrashModal = (() => {
     const RESULT_CLOSE_MS = 60000;
     const TAP_GUARD_MS = 1500;
     const FORCED = {
-        agent_not_ready: ["crash_forced_agent", "agent w telefonie nie jest gotowy"],
+        agent_not_ready: ["crash_forced_agent", "wysyłanie SMS-ów nie jest gotowe"],
         no_verified_test: ["crash_forced_no_test", "brak potwierdzonego testowego SMS-a"],
         test_too_old: ["crash_forced_old_test", "testowy SMS starszy niż 30 dni"],
         sensors_not_streaming: ["crash_forced_sensors", "brak danych z czujników telefonu"],
@@ -258,7 +258,7 @@ const CrashModal = (() => {
         } else if (v.state === "armed" && !v.phoneOk) {
             out.phone = t("crash_phone_connecting", "Łączenie z telefonem…");
         } else if (v.phoneOk) {
-            out.phone = t("crash_phone_ok", "Telefon w aucie trzyma termin – wyśle SMS sam, nawet bez BCM");
+            out.phone = t("crash_phone_ok", "SMS wyjdzie sam po odliczaniu, jeśli go nie anulujesz");
         } else {
             out.phone = t("crash_phone_lost", "Brak połączenia z telefonem – telefon wyśle SMS o czasie");
         }
@@ -297,9 +297,9 @@ const CrashModal = (() => {
         } else if (v.state === "failed" && v.error === "no_recipients") {
             result = t("crash_err_no_recipients", "Brak odbiorców – SMS NIE zostanie wysłany (Ustawienia → SMS po stłuczce)");
         } else if (v.state === "failed" && v.error === "crash_sms_off") {
-            result = t("crash_err_off", "W telefonie wyłączony SMS po stłuczce – SMS NIE zostanie wysłany");
+            result = t("crash_err_off", "SMS po stłuczce wyłączony – SMS NIE zostanie wysłany");
         } else if (v.state === "failed" && v.error === "rate_limited") {
-            result = t("crash_err_phone_limit", "Telefon odmówił (limit SMS-ów) – SMS NIE zostanie wysłany");
+            result = t("crash_err_phone_limit", "Limit SMS-ów – SMS NIE zostanie wysłany");
         }
         out.result = result.replace("{ok}", () => ok).replace("{n}", () => n);
         out.resultDry = v.dry && (v.state === "sent" || v.state === "partial")

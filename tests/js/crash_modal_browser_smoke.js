@@ -1,6 +1,6 @@
 // Headless-Chromium check of the crash SMS window (#crash-modal,
 // components/crash_modal.js + app.js _syncCrashState) on the real dashboard
-// at the car's 1024x600 panel, for tests/test_frontend_gestures.py. Needs the
+// at the car's panel (1024x600, and 1540x720 / 1520x720 = the 10.1" one), for tests/test_frontend_gestures.py. Needs the
 // `playwright` package and its Chromium; without either it prints
 // "SKIP: <reason>" and exits 0 so the pytest wrapper can skip.
 //
@@ -46,8 +46,8 @@ try {
 const WEB = path.resolve(__dirname, "..", "..", "src", "dashboard", "web");
 const ORIGIN = "http://localhost:5002";        // the kiosk's own address
 const REMOTE_ORIGIN = "http://bcm.invalid";    // a network client
-const W = 1024;
-const H = 600;
+// Panel size: CRASH_PANEL="1540x720" (the 10.1" screen), else the 7" one.
+const [W, H] = (process.env.CRASH_PANEL || "1024x600").split("x").map(Number);
 const EID = "0123456789abcdef".repeat(2);   // no 32-hex literal in the repo
 const EID2 = "fedcba9876543210".repeat(2);
 const MIME = {

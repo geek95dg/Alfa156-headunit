@@ -147,6 +147,13 @@ MODULES: dict[str, dict] = {
                     "hardware": "Redmi: Termux, Termux:API, Termux:Boot i bcm_agent.py "
                                 "(tools/car_phone/termux); sekret BCM_CAR_PHONE_AGENT_SECRET "
                                 "w /etc/bcm/bcm.env"},
+    # The phone left the car: the same agent (bcm_agent.py) runs inside BCM and
+    # sends through the LTE modem (ModemManager). Wins over car_phone_agent.
+    "modem_agent": {"part": 13, "description": "SMS i Traccar przez modem LTE (bez telefonu w aucie)",
+                    "entry": ("src.network.modem_agent", "start_modem_agent"),
+                    "default": False,
+                    "hardware": "modem LTE z kartą SIM (config/scripts/bcm-lte-setup.sh); "
+                                "pozycja z modułu GPS (location)"},
     "weather":     {"part": 14, "description": "Weather Data (OpenWeatherMap)",
                     "entry": ("src.weather.weather", "start_weather"), "default": False},
     # Partia 12: warnings from the OWM data the weather module already
@@ -188,8 +195,12 @@ MODULES: dict[str, dict] = {
     "crash_sms":   {"part": 20, "description": "SMS do bliskich po wykryciu stłuczki (z odliczaniem i anulowaniem)",
                     "entry": ("src.safety.crash_sms", "start_crash_sms"), "default": False,
                     "group": "bezpieczenstwo",
-                    "requires": ("crash_detect", "phone_sensors", "car_phone_agent"),
-                    "hardware": "Redmi z kartą SIM, sztywny uchwyt; odbiorcy w Ustawieniach"},
+                    "requires": ("crash_detect",),
+                    # The modem, or the phone — which then needs its sensors.
+                    "requires_any": (("modem_agent", "car_phone_agent"),
+                                     ("modem_agent", "phone_sensors")),
+                    "hardware": "modem LTE z kartą SIM (modem_agent) albo Redmi z kartą SIM "
+                                "w sztywnym uchwycie; odbiorcy w Ustawieniach"},
     # Plan H: the 112 button in the crash window (src/safety/call112.py) —
     # ALWAYS manual (held 2 s, loopback-only route). Two paths, chosen at
     # the press: the main phone over HFP (only with a microphone, oFono and
@@ -240,11 +251,12 @@ MODULES: dict[str, dict] = {
     # (traccar.url + BCM_TRACCAR_DEVICE_ID from bcm.env), the Settings row
     # and "Wyślij pozycję teraz". Off in code (default False;
     # config/bcm_config.yaml decides).
-    "traccar":      {"part": 22, "description": "Pozycja auta na Twoim serwerze Traccar (wysyła telefon w aucie)",
+    "traccar":      {"part": 22, "description": "Pozycja auta na Twoim serwerze Traccar",
                      "entry": ("src.network.traccar", "start_traccar"),
-                     "default": False, "group": "telefon_w_aucie",
-                     "requires": ("car_phone_agent",),
-                     "hardware": "własny serwer Traccar (docs/TRACCAR_SERWER.md), "
+                     "default": False,
+                     "requires_any": (("modem_agent", "car_phone_agent"),),
+                     "hardware": "modem LTE (modem_agent) albo telefon w aucie; "
+                                 "własny serwer Traccar (docs/TRACCAR_SERWER.md), "
                                  "traccar.url w local.yaml, BCM_TRACCAR_DEVICE_ID w "
                                  "/etc/bcm/bcm.env, agent ≥ 1.6.0"},
     # Partia 12: where the car last stood (src/location/last_park.py) — from

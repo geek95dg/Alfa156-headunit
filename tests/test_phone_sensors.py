@@ -1018,7 +1018,7 @@ class TestRegistration:
         assert info["requires"] == ("car_phone",) and info["default"] is False
         assert not info.get("planned")
 
-    @pytest.mark.parametrize("cfg_name, on", [("bcm_config.yaml", True),
+    @pytest.mark.parametrize("cfg_name, on", [("bcm_config.yaml", False),
                                               ("bcm_config_test.yaml", False)])
     def test_started_only_where_switched_on(self, cfg_name, on, monkeypatch):
         # Every entry point is a recorder: nothing real is started.

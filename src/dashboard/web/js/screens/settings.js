@@ -648,6 +648,42 @@ const Settings = {
         return document.activeElement === input || (typeof input.value === "string" && input.value !== "");
     },
 
+    /** The same slot when BCM itself sends through the LTE modem
+     *  (src/network/modem_agent.py): "SMS przez modem: działa · zasięg 60%".
+     *  Nothing to pair; for a modem problem — the command that names it. */
+    modemAgentRowHtml(ag, t) {
+        const esc = Settings._esc;
+        const labels = {
+            unknown: t("modem_agent_unknown", "sprawdzam modem"),
+            ok: t("car_phone_agent_ok", "działa"),
+            searching: t("modem_agent_searching", "szuka sieci"),
+            no_modem: t("modem_agent_no_modem", "nie widać modemu"),
+            no_sim: t("modem_agent_no_sim", "brak karty SIM"),
+            pin: t("modem_agent_pin", "karta czeka na PIN"),
+            denied: t("modem_agent_denied", "sieć odrzuca kartę"),
+            error: t("modem_agent_error", "błąd modemu"),
+            no_mmcli: t("modem_agent_no_mmcli", "brak ModemManagera"),
+        };
+        const known = Object.prototype.hasOwnProperty.call(labels, ag.modem_state);
+        // The sending module itself in trouble wins over a healthy modem.
+        const state = ag.state === "error" ? "error" : (known ? ag.modem_state : "unknown");
+        const color = state === "ok" ? "#22c55e"
+            : (state === "unknown" || state === "searching" ? "#d97706" : "#dc2626");
+        const signal = state === "ok" && typeof ag.signal === "number" && isFinite(ag.signal)
+            ? ` <span style="color:var(--text-mid)">${esc(t("modem_agent_signal", "zasięg"))} ${Math.round(ag.signal)}%</span>` : "";
+        const refused = ag.reason === "config_refused"
+            ? t("car_phone_agent_hint_config_refused", "agent odrzucił konfigurację — sprawdź crash_detection.sms") : "";
+        const hintText = refused || (color === "#dc2626"
+            ? t("modem_agent_hint", "sprawdź: sudo bash /opt/bcm/config/scripts/bcm-lte-setup.sh --check") : "");
+        const hint = hintText
+            ? `<span data-car-phone-agent-hint style="color:var(--text-mid);flex-basis:100%;padding-left:24px">${esc(hintText)}</span>` : "";
+        return `<div data-modem-agent-state="${esc(state)}" style="display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;padding:8px 12px;border-radius:12px;background:var(--card-bg);border:1px solid var(--card-border);font-size:11px;line-height:1.3">
+            <span class="material-symbols-outlined" style="font-size:16px;color:${color}">sms</span>
+            <span style="color:var(--text-dim);font-weight:700">${esc(t("modem_agent_title", "SMS przez modem"))}:</span>
+            <span style="color:${color};font-weight:700">${esc(labels[state])}</span>${signal}${hint}
+        </div>`;
+    },
+
     /** One info row "Agent w telefonie: <stan> · v1.0.0 · SIM · kontakt 14:03"
      *  plus, for a known problem, what to do (never the raw error text) and
      *  "Sparuj" only while the agent is unpaired. '' without a payload.
@@ -656,6 +692,7 @@ const Settings = {
     carPhoneAgentRowHtml(ag, t) {
         t = t || ((k, d) => d);
         if (!ag || typeof ag !== "object") return "";
+        if (ag.transport === "modem") return Settings.modemAgentRowHtml(ag, t);
         const esc = Settings._esc;
         const state = typeof ag.state === "string" ? ag.state : "unknown";
         const labels = {
@@ -893,13 +930,13 @@ const Settings = {
             try { out = await res.json(); } catch (e) { /* not JSON */ }
             const errors = {
                 no_recipients: t("crash_test_no_recipients", "najpierw zapisz odbiorców"),
-                not_running: t("crash_test_no_agent", "agent w telefonie nie działa"),
+                not_running: t("crash_test_no_agent", "wysyłanie SMS-ów nie działa"),
                 busy: t("crash_test_busy", "test już w drodze"),
-                config_pending: t("crash_test_config_pending", "telefon nie ma jeszcze nowych odbiorców — spróbuj za chwilę"),
+                config_pending: t("crash_test_config_pending", "nowi odbiorcy jeszcze niezapisani — spróbuj za chwilę"),
                 "too many requests": t("crash_wait", "Chwilę — spróbuj za kilka sekund"),
             };
             const key = out && typeof out.error === "string" ? out.error : "";
-            if (res.ok) c.testMsg = t("crash_test_queued", "przekazano do telefonu");
+            if (res.ok) c.testMsg = t("crash_test_queued", "przekazano do wysłania");
             else if (res.status === 403) c.testMsg = t("crash_kiosk_only", "Tylko z ekranu w aucie");
             else c.testMsg = Object.prototype.hasOwnProperty.call(errors, key)
                 ? errors[key] : t("crash_test_failed", "nie udało się");
@@ -1174,10 +1211,10 @@ const Settings = {
         else { state = "ok"; color = "#16a34a"; }
         const labels = {
             not_configured: t("traccar_not_configured", "nie skonfigurowany"),
-            no_agent: t("traccar_no_agent", "brak agenta w telefonie"),
+            no_agent: t("traccar_no_agent", "wysyłanie nie działa"),
             agent_outdated: t("traccar_outdated", "agent za stary"),
-            unknown: t("traccar_unknown", "brak danych z telefonu"),
-            pending: t("traccar_pending", "czeka na konfigurację w telefonie"),
+            unknown: t("traccar_unknown", "brak danych"),
+            pending: t("traccar_pending", "czeka na konfigurację"),
             error: t("traccar_error", "błąd wysyłki"),
             ok: t("traccar_ok", "działa"),
         };
@@ -1201,23 +1238,23 @@ const Settings = {
             http_4xx: t("traccar_e_4xx", "serwer odrzuca zapytanie (4xx)"),
             http_5xx: t("traccar_e_5xx", "błąd serwera (5xx) — Traccar nie działa?"),
             unknown_device: t("traccar_e_unknown", "Traccar nie zna identyfikatora — dodaj urządzenie"),
-            no_position: t("traccar_e_no_position", "telefon nie ma pozycji"),
-            storage: t("traccar_e_storage", "telefon nie zapisał kolejki"),
+            no_position: t("traccar_e_no_position", "brak pozycji z GPS"),
+            storage: t("traccar_e_storage", "nie zapisano kolejki"),
             network: t("traccar_e_network", "błąd sieci"),
         };
         if (state === "error" && has(errLabels, ag.last_error)) hints.push(errLabels[ag.last_error]);
         if (!tr.url_ok) hints.push(t("traccar_hint_url", "ustaw traccar.url (https://…) w config/local.yaml"));
         if (!tr.id_set) hints.push(t("traccar_hint_id", "wpisz BCM_TRACCAR_DEVICE_ID do /etc/bcm/bcm.env"));
         if (state === "agent_outdated") hints.push(t("traccar_hint_outdated", "skopiuj nowy tools/car_phone/termux/bcm_agent.py (≥ 1.6.0)"));
-        if (state === "no_agent") hints.push(t("traccar_hint_no_agent", "patrz wiersz „Agent w telefonie”"));
-        if (ag && tr.id_fp && ag.id_fp && ag.id_fp !== tr.id_fp) hints.push(t("traccar_hint_fp", "telefon ma inny identyfikator — czeka na synchronizację"));
+        if (state === "no_agent") hints.push(t("traccar_hint_no_agent", "włącz moduł modem_agent (SMS i Traccar przez modem LTE)"));
+        if (ag && tr.id_fp && ag.id_fp && ag.id_fp !== tr.id_fp) hints.push(t("traccar_hint_fp", "inny identyfikator niż w ustawieniach — czeka na synchronizację"));
         const cmd = tr.cmd && typeof tr.cmd === "object" ? tr.cmd : null;
         let msg = Settings._traccar.msg;
         if (!msg && cmd) {
             const cmdLabels = {
-                pending: t("traccar_cmd_pending", "wysyłam do telefonu…"),
-                sent: t("traccar_cmd_sent", "telefon przyjął — punkt w kolejce"),
-                failed: t("traccar_cmd_failed", "telefon odmówił"),
+                pending: t("traccar_cmd_pending", "wysyłam…"),
+                sent: t("traccar_cmd_sent", "przyjęte — punkt w kolejce"),
+                failed: t("traccar_cmd_failed", "wysyłka odmówiona"),
             };
             if (has(cmdLabels, cmd.state)) msg = cmdLabels[cmd.state] + (cmd.state === "failed" && cmd.error ? " (" + cmd.error + ")" : "");
         }
@@ -1261,7 +1298,7 @@ const Settings = {
                 busy: t("traccar_err_busy", "poprzednia prośba jeszcze trwa"),
                 "too many requests": t("traccar_err_wait", "chwilę — spróbuj za kilkanaście sekund"),
             };
-            if (res.ok) Settings._traccarSay(t("traccar_cmd_pending", "wysyłam do telefonu…"));
+            if (res.ok) Settings._traccarSay(t("traccar_cmd_pending", "wysyłam…"));
             else if (res.status === 403) Settings._traccarSay(t("crash_kiosk_only", "Tylko z ekranu w aucie"));
             else Settings._traccarSay(Object.prototype.hasOwnProperty.call(errors, key) ? errors[key] : t("traccar_err", "nie udało się"));
         } catch (e) {
@@ -2424,7 +2461,7 @@ const Settings = {
         const n = Number.isInteger(cs.recipients_n) && cs.recipients_n >= 0 && cs.recipients_n <= 3
             ? cs.recipients_n : 0;
         const reasons = {
-            agent_not_ready: t("crash_forced_agent", "agent w telefonie nie jest gotowy"),
+            agent_not_ready: t("crash_forced_agent", "wysyłanie SMS-ów nie jest gotowe"),
             no_verified_test: t("crash_forced_no_test", "brak potwierdzonego testowego SMS-a"),
             test_too_old: t("crash_forced_old_test", "testowy SMS starszy niż 30 dni"),
             sensors_not_streaming: t("crash_forced_sensors", "brak danych z czujników telefonu"),
@@ -2442,7 +2479,7 @@ const Settings = {
         if (test.request === "sending" || test.request === "queued") {
             testText = t("crash_test_sending", "wysyłam…");
         } else if (test.state === "pending") {
-            testText = t("crash_test_pending", "test w toku — telefon sprawdza wysłane");
+            testText = t("crash_test_pending", "test w toku — sprawdzam, czy wyszedł");
         } else if (verifiedAt) {
             testText = t("crash_test_verified", "ostatni potwierdzony test: {when}").replace("{when}", () => verifiedAt);
         } else if (test.state === "failed" || test.state === "partial") {

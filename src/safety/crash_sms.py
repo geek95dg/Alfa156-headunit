@@ -14,8 +14,9 @@ cancel it sends the SMS on time even if BCM died. BCM only shows the window
 decision and reports what the phone did. The SMS text is built on the phone
 from fixed GSM-7 templates; BCM sends validated numbers only.
 
-Enabled by ``modules.crash_sms`` only (requires ``crash_detect``,
-``phone_sensors`` and ``car_phone_agent``; off in code and in both shipped
+Enabled by ``modules.crash_sms`` only (requires ``crash_detect`` and either
+``modem_agent`` — BCM itself sends through the LTE modem, then "the phone"
+below is that module — or ``car_phone_agent`` with ``phone_sensors``; off in code and in both shipped
 configs). There is no ``enabled`` key in ``crash_detection.sms``.
 
 States (``crash.sms_state`` → ``state``)
@@ -155,6 +156,7 @@ from src.core.fsutil import atomic_write_json
 from src.core.logger import get_logger
 from src.network import car_phone_agent as _cpa
 from src.network._proc import _cfg_get, _number, clean_error
+from src.safety.crash_detect import gps_sms_allowed, load_crash_config
 
 log = get_logger("safety.crash_sms")
 
@@ -349,15 +351,17 @@ def _finite(value: Any, lo: float, hi: float) -> Optional[float]:
     return value if math.isfinite(value) and lo <= value <= hi else None
 
 
-def parse_detected(value: Any) -> Optional[dict[str, Any]]:
+def parse_detected(value: Any, allow_gps: bool = False) -> Optional[dict[str, Any]]:
     """A ``crash.detected`` payload that may lead to an SMS, else None.
 
-    Only ``source: accel`` with ``sms_eligible: true`` (the GPS-only path
-    never sends an SMS — plan F). The informational numbers are passed on
+    ``sms_eligible: true`` from ``source: accel`` — or from the GPS-only
+    path when ``allow_gps`` (``crash_detection.sms.allow_gps``, a car
+    without the phone's accelerometer). The informational numbers are passed on
     as None when missing or implausible (``arm_crash`` validates again)."""
     if not isinstance(value, dict):
         return None
-    if value.get("sms_eligible") is not True or value.get("source") != "accel":
+    if value.get("sms_eligible") is not True \
+            or value.get("source") not in (("accel", "gps") if allow_gps else ("accel",)):
         return None
     eid = value.get("event_id")
     if not isinstance(eid, str) or not EVENT_ID_RE.fullmatch(eid):
@@ -475,7 +479,6 @@ class CrashSms:
 
     def _load_min_rate(self) -> float:
         try:
-            from src.safety.crash_detect import load_crash_config
             return float(load_crash_config(self._config).min_rate_hz)
         except Exception:
             log.debug("crash_detection.min_rate_hz unreadable — 80 Hz", exc_info=True)
@@ -574,7 +577,7 @@ class CrashSms:
     # ── bus callbacks (dispatcher thread: validate + enqueue only) ─────────
 
     def _on_detected(self, topic: str, value: Any, timestamp: float) -> None:
-        parsed = parse_detected(value)
+        parsed = parse_detected(value, gps_sms_allowed(self._config))
         if parsed is None:
             if isinstance(value, dict) and value.get("source") == "gps":
                 log.info("Crash SMS: GPS-only event %s — logged by crash_detect, never an SMS",
@@ -1422,7 +1425,12 @@ class CrashSms:
         ``phone.g_force`` (its ``rate_hz`` / ``calib_ok`` are current, and
         its ``mono`` tells whether the stream still runs) — not from
         ``phone_sensors.state``, whose ``rate_hz`` is republished only on a
-        10 % move and so may lag behind the real rate."""
+        10 % move and so may lag behind the real rate.
+
+        With ``sms.allow_gps`` they are not needed: GPS alone may start the
+        countdown."""
+        if gps_sms_allowed(self._config):
+            return ""
         try:
             st = self._bus.get_last(SENSORS_TOPIC)
             g = self._bus.get_last(G_TOPIC)
