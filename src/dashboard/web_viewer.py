@@ -39,6 +39,7 @@ from src.network.car_phone_agent import PAIR_CODE_RE as _AGENT_PAIR_CODE_RE
 from src.network.car_phone_agent import REASONS as _AGENT_REASONS
 from src.network.car_phone_agent import STATES as _AGENT_STATES
 from src.network.car_phone_agent import TOPIC as _AGENT_TOPIC
+from src.network.modem_agent import MODEM_STATES as _MODEM_STATES
 from src.network.phone_tether import HINTS as _TETHER_HINTS
 from src.network.phone_tether import RETRY_TOPIC as _TETHER_RETRY_TOPIC
 from src.network.phone_tether import STATES as _TETHER_STATES
@@ -1644,7 +1645,15 @@ def _car_phone_agent_summary(value: Any, call112_on: bool = False) -> Optional[d
     version = value.get("version")
     reason = value.get("reason")
     error = value.get("error")
+    modem = {}
+    if value.get("transport") == "modem":        # src/network/modem_agent.py
+        modem_state, signal = value.get("modem_state"), value.get("signal")
+        modem = {"transport": "modem",
+                 "modem_state": modem_state if modem_state in _MODEM_STATES else "unknown",
+                 "signal": signal if isinstance(signal, int) and not isinstance(signal, bool)
+                 and 0 <= signal <= 100 else None}
     return {
+        **modem,
         "state": state if isinstance(state, str) and state in _AGENT_STATES else "unknown",
         "paired": flag("paired"),
         "pairing": flag("pairing"),

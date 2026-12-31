@@ -138,29 +138,28 @@ modules:
                            # wiersz w Ustawieniach i link na /trips; działa
                            # bez internetu i bez Traccara; wymaga location
 
-  # --- telefon w aucie (Redmi na USB) ---
-  car_phone: true          # Redmi przez adb: tethering USB (internet), GPS
-                           # (adb forward), bateria i temperatura, czas
-                           # z telefonu; blok network.car_phone niżej.
-                           # autoapp BEZ USB: sudo BCM_AA_USB=0 bash
-                           # config/scripts/install-openauto.sh --force
-  car_phone_hotspot: true  # stan hotspotu Wi-Fi Redmi w Ustawieniach (tylko
-                           # odczyt); wymaga car_phone
-  phone_sensors: true      # czujniki Redmi (akcelerometr, światło) z aplikacji
-                           # SensorServer przez adb forward; wymaga car_phone;
+  # --- SMS i pozycja bez telefonu w aucie (decyzja 31.12: Redmi wypadł) ---
+  modem_agent: true        # SMS-y (po stłuczce, testowy) i Traccar przez modem
+                           # LTE; pozycja z modułu GPS (location). Modem
+                           # przygotowuje config/scripts/bcm-lte-setup.sh.
+                           # Włączony wygrywa z car_phone_agent
+
+  # --- telefon w aucie (Redmi na USB) — wyłączony, zastąpiły go modem LTE,
+  # moduł GPS i czujnik światła ---
+  car_phone: false         # Redmi przez adb: internet po USB, GPS, bateria
+                           # i czas z telefonu; blok network.car_phone niżej
+  car_phone_hotspot: false # stan hotspotu Wi-Fi Redmi; wymaga car_phone
+  phone_sensors: false     # akcelerometr i światło z Redmi; wymaga car_phone;
                            # blok sensors.phone niżej
-  car_phone_agent: true    # agent Termux w Redmi (tools/car_phone/termux/
+  car_phone_agent: false   # agent Termux w Redmi (tools/car_phone/termux/
                            # bcm_agent.py); wymaga car_phone i sekretu
-                           # BCM_CAR_PHONE_AGENT_SECRET w /etc/bcm/bcm.env.
-                           # Parowanie: Ustawienia → „Agent w telefonie”
-  traccar: true            # pozycja auta na Twoim serwerze Traccar — wysyła
-                           # TELEFON (agent ≥ 1.6.0), także na postoju;
-                           # wymaga car_phone_agent. Włączony, ale NIC NIE
+                           # BCM_CAR_PHONE_AGENT_SECRET w /etc/bcm/bcm.env
+  traccar: true            # pozycja auta na Twoim serwerze Traccar, tylko gdy
+                           # BCM ma zasilanie; wymaga modem_agent (albo
+                           # car_phone_agent). Włączony, ale NIC NIE
                            # ROBI, dopóki nie ma OBU: traccar.url w
                            # config/local.yaml i BCM_TRACCAR_DEVICE_ID
-                           # w /etc/bcm/bcm.env (docs/TRACCAR_SERWER.md §8);
-                           # do tego czasu nie wysyła też nic do agenta
-                           # (starszy agent < 1.6.0 dalej przyjmuje config)
+                           # w /etc/bcm/bcm.env (docs/TRACCAR_SERWER.md §8)
   auto_brightness: true    # jasność ekranu z czujnika światła: BH1750 na
                            # Nano #2 albo Pro Micro (input) > telefon
                            # (phone_sensors) > LDR; blok display.auto_brightness niżej
@@ -169,11 +168,12 @@ modules:
   crash_detect: false      # wykrywanie stłuczki (blok crash_detection niżej);
                            # wyłączone przez właściciela (local.yaml) —
                            # bez niego crash_sms i call112 też nie ruszą
-  crash_sms: false         # SMS po stłuczce; wymaga crash_detect,
-                           # phone_sensors i car_phone_agent
+  crash_sms: false         # SMS po stłuczce; wymaga crash_detect
+                           # i modem_agent
   call112: false           # „Zadzwoń 112” w oknie wypadku (ręcznie,
                            # przytrzymanie 2 s); wymaga crash_detect
-  parking_guard: false     # alarm na postoju w TELEFONIE (agent ≥ 1.2.0,
+  parking_guard: false     # niemożliwy bez telefonu w aucie (BCM na postoju
+                           # nie ma prądu): alarm na postoju w TELEFONIE (agent ≥ 1.2.0,
                            # sekret TOTP: bcm_agent.py --park-setup);
                            # wymaga car_phone_agent; blok parking_guard niżej
   cabin_watch: false       # czuwanie kabiny kamerą Redmi; wymaga
@@ -462,7 +462,7 @@ hardware:
     # Skąd brać NMEA: auto | demo | serial | udp | tcp albo lista — wszystkie
     # wejścia z listy działają naraz i karmią jeden parser. auto = stare
     # zachowanie (x86 → trasa demo po Mediolanie). Odbiornik GPS na UART:
-    # docs/GPS_MODUL.md; dopóki go nie ma, pozycję daje telefon. W aucie: Redmi na USB (car_phone) —
+    # docs/GPS_MODUL.md. Z telefonem na USB (car_phone, dziś wyłączony) —
     # tcp z host: auto bierze adb forward (port 950 niżej). Bluetooth PAN
     # (phone_tether) jest tu wyłączony, więc ścieżki po PAN niżej działają
     # dopiero po jego włączeniu (zapas, gdy Redmi wypadnie z auta):
@@ -482,16 +482,17 @@ hardware:
     # ustawiamy z NMEA (UDP da się podrobić) — od tego jest bcm-timesync.
     # Podgląd: wiersz „GPS” w Ustawieniach (źródło, stan, nadawca),
     # sudo tcpdump -ni any udp port 10110; dane gps_* i gps_state w /api/data.
-    # serial = moduł GPS na przejściówce CP2102: wystarczy go wpiąć. Dopóki
-    # nie ma pozycji, dane daje telefon (tcp, udp).
-    source: [serial, tcp, udp]
+    # serial = moduł GPS na przejściówce CP2102: wystarczy go wpiąć. Telefonu
+    # w aucie już nie ma; awaryjnie z telefonu: source i priority
+    # [serial, tcp, udp].
+    source: [serial]
     # Kolejność ważności wejść (najlepsze pierwsze). Gdy pozycję dają dwa
     # telefony naraz (telefon w aucie po USB/TCP i główny po PAN/UDP), dane
     # z gorszego wejścia są brane dopiero wtedy, gdy każde lepsze nie ma
     # ważnej pozycji od priority_hold_sec sekund — bez tego pozycje i
     # prędkości przeplatałyby się. Wejście, które nigdy nie miało pozycji, nie
     # blokuje innych, więc przy jednym działającym źródle nic się nie zmienia.
-    priority: [serial, tcp, udp]
+    priority: [serial]
     priority_hold_sec: 3
     # auto = szuka po nazwie USB (CP2102 albo u-blox) i sam sprawdza prędkość.
     # Kabla K-Line (FTDI) i portów innych włączonych modułów nie rusza.
@@ -1428,9 +1429,10 @@ crash_detection:
   confirm_stop_kmh: 5
   # SMS po stłuczce (modules.crash_sms, src/safety/crash_sms.py; włącznikiem
   # jest TYLKO ten przełącznik — tu nie ma klucza „enabled”). Po uderzeniu
-  # BCM od razu uzbraja agenta w telefonie i pokazuje okno z odliczaniem
-  # (ANULUJ – nic się nie stało / Wyślij teraz); od tej chwili termin
-  # trzyma TELEFON — wyśle SMS także wtedy, gdy BCM padnie. Część ustawień
+  # BCM pokazuje na głównym ekranie okno z odliczaniem (ANULUJ – nic się nie
+  # stało / Wyślij teraz), a po nim wysyła SMS przez modem LTE
+  # (modules.modem_agent). Gdy uderzenie odetnie BCM od prądu, SMS nie wyjdzie.
+  # Ze starym agentem w telefonie termin trzyma TELEFON. Część ustawień
   # BCM przy każdej zmianie wysyła do agenta (modules.car_phone_agent).
   # Odbiorców NIE wpisuj tutaj: Ustawienia → „SMS po stłuczce” (zapis do
   # config/local.yaml), numery E.164 (np. '+48601234567'), najwyżej 3.
@@ -1443,11 +1445,17 @@ crash_detection:
   # Prawdziwe alarmy dopiero po sprawdzeniach na stole
   # (docs/WDROZENIE_TESTOWE.md §5.9).
   # countdown_sec: odliczanie w oknie (15–120 s). cooldown_min / max_per_day:
-  # limit BCM (telefon ma też własny: 1 na 10 min, 3 na dobę).
+  # limit BCM (agent ma też własny: 1 na 10 min, 3 na dobę).
   # vehicle_label: nazwa auta na początku SMS-a (A-Z a-z 0-9 spacja . -,
   # najwyżej 20 znaków, bez polskich liter). follow_up_cancel: po „Jestem OK”
   # jeden SMS odwołujący do tych, którzy dostali alarm (w ciągu 15 min).
+  # allow_gps: true = bez telefonu nie ma akcelerometru, więc okno
+  # z odliczaniem otwiera samo gwałtowne wyhamowanie według GPS (≥ 0,6 g przez
+  # 2 s, od ok. 45 km/h). Tak samo wygląda awaryjne hamowanie do zera: wtedy
+  # ANULUJ na ekranie. Samo odwołuje tylko jazda dalej BEZ zatrzymania
+  # (> 25 km/h przez 10 s); po zatrzymaniu ruszenie nie odwołuje SMS-a.
   sms:
+    allow_gps: true
     # ZOSTAJE true (tryb próbny, jak w teście). Uzbrojenie: po sprawdzeniach
     # z §5.9 wpisz w config/local.yaml
     #   crash_detection: {sms: {dry_run: false}}

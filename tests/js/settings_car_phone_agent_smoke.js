@@ -68,6 +68,18 @@ assert.ok(!html.includes("data-car-phone-agent-hint"), "no hint while fine: " + 
 assert.ok(!/class="[^"]*\b(flex|gap-|px-|py-|text-\[)/.test(html.replace(/material-symbols-outlined/g, "")),
           "only inline styles in the new row: " + html);
 
+// The LTE modem in place of the phone (src/network/modem_agent.py).
+const MODEM = Object.assign({}, OK, { transport: "modem", modem_state: "ok", signal: 60 });
+html = Settings.carPhoneAgentRowHtml(MODEM, t);
+assert.ok(html.includes("SMS przez modem") && html.includes("działa") && html.includes("zasięg 60%"), html);
+assert.ok(!html.includes("telefon") && !html.includes("data-car-phone-agent-hint"), html);
+for (const state of ["no_modem", "no_sim", "pin", "denied", "error", "no_mmcli"]) {
+    html = Settings.carPhoneAgentRowHtml(Object.assign({}, MODEM, { modem_state: state }), t);
+    assert.ok(html.includes("bcm-lte-setup.sh --check") && !html.includes("zasięg"), state + html);
+}
+html = Settings.carPhoneAgentRowHtml({ state: "unpaired", transport: "modem", modem_state: "<b>" }, t);
+assert.ok(html.includes("sprawdzam modem") && !html.includes("<b>") && !html.includes("data-car-phone-agent-code"), html);
+
 // Every state has a label; the pairing form ONLY while unpaired (or an
 // answering agent that does not know our secret — below).
 const LABELS = {

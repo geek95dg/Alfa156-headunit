@@ -337,7 +337,13 @@ curl -s -o /dev/null -w "%{http_code}\n" "https://DOMENA/traccar-gps/?id=ID_AUTA
 
 ## 8. Po stronie BCM i telefonu
 
-Pozycję wysyła **telefon w aucie** (agent BCM w Termuxie, wersja ≥ 1.6.0),
+> **Od 31.12.2026 bez telefonu w aucie:** pozycję z modułu GPS wysyła sam BCM
+> przez modem LTE (moduł `modem_agent`, włączony w konfiguracji auta), z tą samą
+> kolejką na czas braku zasięgu. Punkty 8.1 i 8.2 są bez zmian, 8.3 pomiń. Gdy
+> BCM jest wyłączony, nic nie wychodzi: opisy postoju i baterii niżej dotyczą
+> wersji z telefonem.
+
+Bez modemu pozycję wysyła **telefon w aucie** (agent BCM w Termuxie, wersja ≥ 1.6.0),
 bo BCM na postoju jest wyłączony. BCM tylko przekazuje agentowi adres
 serwera i identyfikator (podpisana synchronizacja konfiguracji przez
 `adb forward`) i pokazuje stan w Ustawieniach.
@@ -364,7 +370,7 @@ przeglądarki — Ustawienia pokazują tylko 8 znaków jego skrótu SHA-256
 
 ```yaml
 modules:
-  traccar: true            # wymaga car_phone_agent (i car_phone)
+  traccar: true            # wymaga modem_agent (albo car_phone_agent)
 traccar:
   url: https://DOMENA/traccar-gps/
   drive_interval_s: 30     # w jeździe co tyle sekund (10–600)

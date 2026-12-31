@@ -1597,11 +1597,11 @@ class TestRegistration:
         names = list(modules_catalog.MODULES)
         assert names.index("car_phone") == names.index("phone_tether") + 1
 
-    @pytest.mark.parametrize("cfg_name, on", [("bcm_config.yaml", True),
+    @pytest.mark.parametrize("cfg_name, on", [("bcm_config.yaml", False),
                                               ("bcm_config_test.yaml", False)])
-    def test_on_in_final_off_in_bench_config(self, cfg_name, on):
-        # The Redmi is permanently in the car (23.11): the final config runs
-        # it; the bench config keeps the toggles from the test period.
+    def test_off_in_both_shipped_configs(self, cfg_name, on):
+        # The Redmi left the car (31.12); the LTE modem and the GPS receiver
+        # replaced it.
         cfg = BCMConfig(config_path=str(REPO / "config" / cfg_name), platform_override="x86",
                         local_path=None, env={})
         assert modules_catalog.is_enabled(cfg, "car_phone") is on

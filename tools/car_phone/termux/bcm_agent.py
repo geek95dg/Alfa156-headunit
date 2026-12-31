@@ -2156,6 +2156,9 @@ class Agent:
         mktime: odwrotność ``localtime`` (czas SMS-a z ``termux-sms-list``).
         pillow: czuwanie kabiny — ``"auto"`` (import PIL, jeśli jest), None
             (bez Pillow) albo obiekt z :func:`load_pillow` (testy).
+        phone: gotowy :class:`Phone` zamiast Termux:API — tak BCM uruchamia
+            tego samego agenta u siebie, z modemem LTE zamiast telefonu
+            (src/network/modem_agent.py).
     """
 
     def __init__(self, state_dir: str = DEFAULT_STATE_DIR, runner: Runner = default_runner,
@@ -2165,12 +2168,13 @@ class Agent:
                  spawn: Optional[Spawner] = None,
                  mktime: Callable[[time.struct_time], float] = time.mktime,
                  pillow: Any = "auto", traccar_get: Optional[TraccarGet] = None,
-                 sleep: Callable[[float], None] = time.sleep) -> None:
+                 sleep: Callable[[float], None] = time.sleep,
+                 phone: Optional["Phone"] = None) -> None:
         self.dir = state_dir
         self._clock = clock
         self._wall = wall
         self._localtime = localtime
-        self.phone = Phone(runner, clock)
+        self.phone = phone if phone is not None else Phone(runner, clock)
         self._lock = threading.Lock()
         self.wake = threading.Event()
         self._started = clock()
@@ -2572,41 +2576,57 @@ class Agent:
                 raise ValueError("GET with a body")
         except (ValueError, UnicodeDecodeError, RecursionError) as e:
             return self._reply(400, {"error": "bad_json", "detail": _clean(e, 80)}, nonce)
-        if name == "health":
-            status, out = 200, self.health()
-        elif name == "config":
-            status, out = self.put_config(obj)
-        elif name == "arm":
-            status, out = self.arm(obj)
-        elif name == "test":
-            status, out = self.test(obj)
-        elif name == "get":
-            status, out = self.get_event(event_id)
-        elif name == "cancel":
-            status, out = self.cancel(event_id)
-        elif name == "call112":
-            status, out = self.call112(obj)
-        elif name == "call112_get":
-            status, out = self.call112_view()
-        elif name == "call112_hangup":
-            status, out = self.call112_hangup(obj)
-        elif name == "call112_mark":
-            status, out = self.call112_mark(obj)
-        elif name == "park_get":
-            status, out = 200, self.park.view()
-        elif name == "park_arm":
-            status, out = self.park.http_arm(obj)
-        elif name == "park_disarm":
-            status, out = self.park.http_disarm(obj)
-        elif name == "park_event":
-            status, out = self.park.http_event(obj)
-        elif name == "cabin_get":
-            status, out = 200, self.park.cabin.view()
-        elif name == "traccar_send":
-            status, out = self.traccar_send(obj)
-        else:
-            status, out = self.send_now(event_id)
+        status, out = self._dispatch(name, event_id, obj)
         return self._reply(status, out, nonce)
+
+    def _dispatch(self, name: str, event_id: Optional[str], obj: dict) -> tuple[int, dict]:
+        """Wykonanie żądania, które przeszło uwierzytelnienie."""
+        if name == "health":
+            return 200, self.health()
+        elif name == "config":
+            return self.put_config(obj)
+        elif name == "arm":
+            return self.arm(obj)
+        elif name == "test":
+            return self.test(obj)
+        elif name == "get":
+            return self.get_event(event_id)
+        elif name == "cancel":
+            return self.cancel(event_id)
+        elif name == "call112":
+            return self.call112(obj)
+        elif name == "call112_get":
+            return self.call112_view()
+        elif name == "call112_hangup":
+            return self.call112_hangup(obj)
+        elif name == "call112_mark":
+            return self.call112_mark(obj)
+        elif name == "park_get":
+            return 200, self.park.view()
+        elif name == "park_arm":
+            return self.park.http_arm(obj)
+        elif name == "park_disarm":
+            return self.park.http_disarm(obj)
+        elif name == "park_event":
+            return self.park.http_event(obj)
+        elif name == "cabin_get":
+            return 200, self.park.cabin.view()
+        elif name == "traccar_send":
+            return self.traccar_send(obj)
+        else:
+            return self.send_now(event_id)
+
+    def call_local(self, method: str, path: str, obj: Optional[dict] = None) -> tuple[int, dict]:
+        """To samo żądanie co po HTTP, ale z TEGO SAMEGO procesu (agent
+        w BCM, src/network/modem_agent.py): nie ma gniazda, więc nie ma też
+        podpisu, nonce ani parowania. Nigdy niewystawiane na zewnątrz."""
+        name, event_id, method_ok = self._route(method, path)
+        if name is None or name == "pair":
+            return 404, {"error": "not_found"}
+        if not method_ok:
+            return 405, {"error": "method_not_allowed"}
+        self.park.note_contact()
+        return self._dispatch(name, event_id, dict(obj or {}))
 
     def _authenticate(self, method: str, path: str, headers: Mapping[str, str],
                       body: bytes) -> tuple[Optional[int], str]:

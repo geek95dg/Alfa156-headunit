@@ -91,8 +91,8 @@ def _core_cfg(**toggles):
 FINAL_RUNS = sorted([
     "dashboard", "multimedia", "input", "audio", "bluetooth", "phonebook", "phone_status",
     "wifi_ap", "net_diag", "weather", "weather_alerts", "route_planner", "traffic_alerts",
-    "voice_announce", "location", "tracking", "trip_gps", "fuel_log", "car_phone",
-    "car_phone_hotspot", "phone_sensors", "car_phone_agent", "traccar", "auto_brightness",
+    "voice_announce", "location", "tracking", "trip_gps", "fuel_log",
+    "modem_agent", "traccar", "auto_brightness",
     "blinker_monitor", "performance", "last_park", "fuel_sender", "coolant_gauge",
     "service_plan", "engine_watch", "driver_hints",
 ])
@@ -151,9 +151,9 @@ class TestShippedCatalog:
 
     @pytest.mark.parametrize("name", NEW_TOGGLES)
     def test_new_toggles_in_the_final_config(self, name):
-        # The car phone chain runs in the car; every safety module that can
-        # send an SMS or dial (crash_sms, call112, parking_guard, cabin_watch)
-        # and the buffered-power remote_session stay off.
+        # The LTE modem replaced the car phone chain (31.12); every safety module
+        # that can send an SMS or dial (crash_sms, call112, parking_guard,
+        # cabin_watch) and the buffered-power remote_session stay off.
         cfg = _cfg()
         on = name in FINAL_RUNS
         assert mc.is_enabled(cfg, name) is on
@@ -184,8 +184,10 @@ class TestShippedCatalog:
         assert groups["parking_guard"] == (("car_phone_agent",),)
         # plan I: a layer on top of the parking guard (same arming, same SMS)
         assert groups["cabin_watch"] == (("car_phone_agent",), ("parking_guard",))
-        assert set(groups["crash_sms"]) == {("crash_detect",), ("phone_sensors",),
-                                            ("car_phone_agent",)}
+        # The LTE modem alone, or the phone's agent WITH its sensors.
+        assert set(groups["crash_sms"]) == {("crash_detect",),
+                                            ("modem_agent", "car_phone_agent"),
+                                            ("modem_agent", "phone_sensors")}
         assert ("car_phone_agent", "bluetooth") in groups["call112"]
         assert ("phone_sensors", "input") in groups["auto_brightness"]
         # plan E: WAKE:/LEASE: come through arduino_serial, which input starts
@@ -284,7 +286,7 @@ class TestEnablePlan:
         assert mc.enable_plan(mc.MODULES, mc.enabled_map(cfg), "phone_status") == ["bluetooth"]
         # crash_sms has code: everything it needs, dependencies first
         assert mc.enable_plan(mc.MODULES, mc.enabled_map(cfg), "crash_sms") == [
-            "location", "crash_detect", "car_phone", "phone_sensors", "car_phone_agent"]
+            "location", "crash_detect", "modem_agent"]
         # call112 has code: crash_detect (with location) and ONE of the
         # alternatives — bluetooth is off here, so the car phone's agent
         assert mc.enable_plan(mc.MODULES, mc.enabled_map(cfg), "call112") == [
@@ -505,10 +507,14 @@ class TestMainStartPath:
             states = _start(_cfg("bcm_config_test.yaml", crash_sms=True,
                                  **dict(deps, **{missing: False})))
             assert "crash_sms" not in spies
-            assert states["crash_sms"].blocked_by == ((missing,),)
+            assert states["crash_sms"].blocked_by == (("modem_agent", missing),)
         spies.clear()
         _start(_cfg("bcm_config_test.yaml", crash_sms=True, **deps))
         assert "crash_sms" in spies
+        # ... or the LTE modem alone, without any phone module
+        spies.clear()
+        _start(_cfg("bcm_config_test.yaml", crash_sms=True, modem_agent=True))
+        assert "crash_sms" in spies and "car_phone_agent" not in spies
 
     def test_cli_modules_decide_registry_modules(self, spies):
         cfg = _cfg("bcm_config_test.yaml")
@@ -581,8 +587,9 @@ class TestModulesApi:
         assert mods["crash_detect"]["requires"] == ["location"]
         # crash_detect runs in the test config (GPS-only path, plan F)
         assert mods["crash_detect"]["runs"] is True
-        assert mods["crash_sms"]["blocked_by"] == [["phone_sensors"], ["car_phone_agent"]]
-        assert mods["crash_sms"]["needs"] == ["car_phone", "phone_sensors", "car_phone_agent"]
+        assert mods["crash_sms"]["blocked_by"] == [["modem_agent", "car_phone_agent"],
+                                                    ["modem_agent", "phone_sensors"]]
+        assert mods["crash_sms"]["needs"] == ["modem_agent"]
         assert mods["crash_sms"]["available"] is True and mods["crash_sms"]["kind"] == "module"
         c112 = mods["call112"]
         assert c112["available"] is True and c112["kind"] == "module"

@@ -1128,13 +1128,14 @@ class TestSecretConfig:
         assert "#BCM_CAR_PHONE_AGENT_SECRET=" in text
         assert "secrets.token_hex(32)" in text
 
-    def test_final_config_starts_it_secret_from_env_only(self):
-        # The car's final config runs the agent (23.11); its HMAC secret is
-        # never in the YAML — only BCM_CAR_PHONE_AGENT_SECRET in bcm.env.
+    def test_final_config_uses_the_modem_and_holds_no_secret(self):
+        # The phone left the car (31.12): the LTE modem's agent runs instead.
+        # The phone agent's HMAC secret is never in the YAML — only
+        # BCM_CAR_PHONE_AGENT_SECRET in bcm.env.
         cfg = BCMConfig(config_path=str(REPO / "config" / "bcm_config.yaml"),
                         platform_override="x86", local_path=None, env={})
-        assert mc.is_enabled(cfg, "car_phone_agent") is True
-        assert mc.module_states(cfg)["car_phone_agent"].runs is True
+        assert mc.is_enabled(cfg, "car_phone_agent") is False
+        assert mc.module_states(cfg)["modem_agent"].runs is True
         assert not cfg.get("network.car_phone.agent.secret")
 
 

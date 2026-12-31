@@ -679,9 +679,11 @@ def test_modules_card_in_chromium(tmp_path):
 
 
 @pytest.mark.timeout(150)
-def test_crash_modal_in_chromium():
-    """The crash window at 1024x600 in headless Chromium (see the harness)."""
+@pytest.mark.parametrize("panel", ["1024x600", "1540x720", "1520x720"])
+def test_crash_modal_in_chromium(panel):
+    """The crash window on both panels in headless Chromium (see the harness)."""
     res = subprocess.run([NODE, str(JS / "crash_modal_browser_smoke.js")],
+                         env={**os.environ, "CRASH_PANEL": panel},
                          capture_output=True, text=True, timeout=120)
     out = res.stdout.strip()
     if res.returncode == 0 and out.startswith("SKIP:"):

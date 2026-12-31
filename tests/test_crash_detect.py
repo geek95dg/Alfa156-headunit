@@ -449,6 +449,15 @@ class TestGpsOnly:
         assert ("dvr.protect_segment", True) in w.seen
         no_alarm_topics(w)
 
+    @pytest.mark.parametrize("allow", [True, "true", False])
+    def test_sms_only_with_an_explicit_allow_gps(self, world, allow):
+        # The car without a phone (LTE modem): crash_detection.sms.allow_gps.
+        w = world(config={"crash_detection": {"sms": {"allow_gps": allow}}}, with_sensors=False)
+        drive_at(w, 60.0, seconds=4)
+        for v in (55.0, 10.0, 0.0, 0.0):
+            drive_at(w, v, seconds=1)
+        assert [(e["source"], e["sms_eligible"]) for e in w.events()] == [("gps", allow is True)]
+
     def test_one_sample_glitch_is_not_an_event(self, world):
         w = world(with_sensors=False)
         drive_at(w, 60.0, seconds=4)
@@ -729,8 +738,8 @@ class TestRegistration:
                         platform_override="x86", local_path=None, env={})
         main.start_modules(main.registry_to_start(main.plan_modules(cfg)), cfg, EventBus(), None)
         assert called and ("crash_detect" in called) is started
-        # The final config runs the car phone's sensors (crash_detect stays off).
-        assert ("phone_sensors" in called) is (cfg_name == "bcm_config.yaml")
+        # No phone in the car any more: neither config runs its sensors.
+        assert "phone_sensors" not in called
 
     def test_without_location_it_is_not_started(self):
         cfg = BCMConfig(config_path=str(REPO / "config" / "bcm_config_test.yaml"),

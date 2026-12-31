@@ -78,14 +78,14 @@ html = row({ url_ok: false, url_host: "", id_set: false, id_fp: "" });
 assert.ok(html.includes('data-traccar-state="not_configured"') && !html.includes("data-traccar-send"), html);
 assert.ok(html.includes("traccar.url") && html.includes("BCM_TRACCAR_DEVICE_ID"), html);
 // agent states
-assert.ok(row({ error: "no_agent", agent: null }).includes("brak agenta w telefonie"));
+assert.ok(row({ error: "no_agent", agent: null }).includes("wysyłanie nie działa"));
 assert.ok(row({ error: "agent_outdated", agent: null }).includes("≥ 1.6.0"));
-assert.ok(row({ agent: null }).includes("brak danych z telefonu"));
+assert.ok(row({ agent: null }).includes("brak danych"));
 assert.ok(row({}, { configured: false }).includes("czeka na konfigurację"));
 assert.ok(row({}, { id_fp: "ffffffff" }).includes("inny identyfikator"));
 // command outcome
-assert.ok(row({ cmd: { state: "sent", error: "", ts: TS } }).includes("telefon przyjął"));
-assert.ok(row({ cmd: { state: "failed", error: "rate_limited", ts: TS } }).includes("telefon odmówił (rate_limited)"));
+assert.ok(row({ cmd: { state: "sent", error: "", ts: TS } }).includes("przyjęte"));
+assert.ok(row({ cmd: { state: "failed", error: "rate_limited", ts: TS } }).includes("wysyłka odmówiona (rate_limited)"));
 // escaping: hostile strings from a broken payload never become markup
 html = row({ url_host: "<img src=x onerror=alert(1)>", cmd: { state: "failed", error: "<b>x</b>" } },
            { last_error: "<script>" });
