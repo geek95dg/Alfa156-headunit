@@ -1,0 +1,28 @@
+# BCM — modem LTE Huawei E3372: stałe nazwy portów i spokój dla reszty USB
+#
+# Instaluje:  sudo bash config/scripts/bcm-lte-setup.sh   (albo setup-x86.sh)
+#     ls -l /dev/ttyBCM_LTE*        # np. ttyBCM_LTE00, ttyBCM_LTE01
+#
+# Po co: modem w trybie "stick" (12d1:1506) dokłada dwa porty ttyUSB i potrafi
+# zająć /dev/ttyUSB0, pod którym wcześniej był kabel K-Line. Kto otwiera port
+# "po numerze", trafi wtedy w modem. Dlatego w ustawieniach używaj tylko nazw
+# stałych: /dev/ttyUSB_kline (99-bcm-kline.rules), a GPS zostaw na "auto"
+# (szuka CP210x po nazwie w /dev/serial/by-id).
+
+# 1. Porty modemu: końcówka to numer interfejsu USB, więc nie zależy od
+#    kolejności wykrycia. ID_USB_INTERFACE_NUM ustawia 60-serial.rules.
+SUBSYSTEM=="tty", ATTRS{idVendor}=="12d1", ENV{ID_USB_INTERFACE_NUM}=="?*", SYMLINK+="ttyBCM_LTE$env{ID_USB_INTERFACE_NUM}", GROUP="dialout", MODE="0660"
+
+# 2. ModemManager ma nie dotykać adapterów szeregowych BCM. Bez tego może je
+#    odpytywać komendami AT: K-Line i GPS dostają śmieci, a otwarcie portu
+#    resetuje Nano (DTR).
+#    FTDI (kabel K-Line)
+ATTRS{idVendor}=="0403", ENV{ID_MM_DEVICE_IGNORE}="1"
+#    Silicon Labs CP210x (GPS)
+ATTRS{idVendor}=="10c4", ENV{ID_MM_DEVICE_IGNORE}="1"
+#    CH340 (Nano)
+ATTRS{idVendor}=="1a86", ENV{ID_MM_DEVICE_IGNORE}="1"
+#    Arduino / Pro Micro
+ATTRS{idVendor}=="2341", ENV{ID_MM_DEVICE_IGNORE}="1"
+#    Espressif (ekranik ESP32)
+ATTRS{idVendor}=="303a", ENV{ID_MM_DEVICE_IGNORE}="1"

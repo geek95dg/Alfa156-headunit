@@ -55,7 +55,8 @@ owns (K-Line adapter, GPS receiver, central-lock Nano). Ports configured for
 ENABLED modules (central_lock, location, obd, esp32_display) are therefore
 skipped by their real path (udev symlinks resolved), at start-up and again
 before every reconnect (re-plugging renumbers ttyUSB*, and an owner's udev
-symlink may now point at the probed node). The GPS port counts only when
+symlink may now point at the probed node); so are the ports of a Huawei LTE
+stick (:func:`is_modem_port`). The GPS port counts only when
 ``hardware.gps.source`` really opens it (``serial``, or ``auto`` on a non-x86
 platform — the rule of src/location/gps.py). Ports of disabled modules are
 still probed — that keeps the production config's behaviour unchanged.
@@ -318,6 +319,31 @@ def _realpaths(paths: Optional[Iterable[str]]) -> set[str]:
     return out
 
 
+#: Huawei: an LTE stick adds two ttyUSB nodes and may well be ttyUSB0.
+MODEM_USB_VENDORS = frozenset({"12d1"})
+TTY_SYSFS_ROOT = "/sys/class/tty"
+
+
+def is_modem_port(port: str, sysfs_root: str = TTY_SYSFS_ROOT) -> bool:
+    """Does ``port`` belong to an LTE modem (by USB vendor id in sysfs)?
+
+    Nothing is opened. Unknown (no sysfs, not a USB port) = False.
+    """
+    try:
+        node = os.path.realpath(
+            os.path.join(sysfs_root, os.path.basename(os.path.realpath(port)), "device"))
+        # ttyUSBn → interface → USB device: idVendor is at most a few levels up.
+        for _ in range(4):
+            path = os.path.join(node, "idVendor")
+            if os.path.isfile(path):
+                with open(path, encoding="ascii", errors="replace") as f:
+                    return f.read(16).strip().lower() in MODEM_USB_VENDORS
+            node = os.path.dirname(node)
+    except (OSError, ValueError):
+        pass
+    return False
+
+
 def find_arduino_serial(exclude: Optional[Iterable[str]] = None,
                         serial_factory: Optional[Callable[..., Any]] = None
                         ) -> Optional[str]:
@@ -340,6 +366,9 @@ def find_arduino_serial(exclude: Optional[Iterable[str]] = None,
     for port in ARDUINO_SERIAL_PORTS:
         if skip and os.path.realpath(port) in skip:
             log.debug("Arduino probe: %s belongs to another module — skipped", port)
+            continue
+        if is_modem_port(port):
+            log.debug("Arduino probe: %s is the LTE modem — skipped", port)
             continue
         try:
             s = serial_factory(port, BAUD_RATE, timeout=0.5)
@@ -595,8 +624,10 @@ class ArduinoSerialListener:
         bytes to this parser. A configured port is the operator's explicit
         choice and is used as-is, as at start-up.
         """
-        if self._port_source == "probe" and self._exclude:
-            if os.path.realpath(self._port) in _realpaths(self._exclude):
+        if self._port_source == "probe":
+            if is_modem_port(self._port):
+                raise OSError(f"{self._port} now belongs to the LTE modem")
+            if self._exclude and os.path.realpath(self._port) in _realpaths(self._exclude):
                 raise OSError(f"{self._port} now belongs to another module")
         factory = self._serial_factory
         if factory is None:

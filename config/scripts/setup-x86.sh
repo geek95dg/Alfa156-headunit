@@ -108,7 +108,7 @@ echo ""
 # (profile bcm-car-phone, see bcm-net-auto.sh), so with BCM stopped it may
 # need `sudo bash config/scripts/bcm-tether-up.sh` first.
 
-APT_PKGS=(python3 python3-venv python3-full python3-dev python3-serial python3-dbus python3-gi git curl wget xserver-xorg xinit x11-xserver-utils xinput xdotool xvfb matchbox-window-manager unclutter-xfixes chromium intel-media-va-driver vainfo libva-drm2 pipewire pipewire-pulse wireplumber alsa-utils mpv gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav firmware-mediatek bluez bluez-tools rfkill network-manager modemmanager hostapd dnsmasq iw wireless-tools wpasupplicant iptables ffmpeg v4l-utils acpid zram-tools fonts-dejavu-core)
+APT_PKGS=(python3 python3-venv python3-full python3-dev python3-serial python3-dbus python3-gi git curl wget xserver-xorg xinit x11-xserver-utils xinput xdotool xvfb matchbox-window-manager unclutter-xfixes chromium intel-media-va-driver vainfo libva-drm2 pipewire pipewire-pulse wireplumber alsa-utils mpv gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav firmware-mediatek bluez bluez-tools rfkill network-manager modemmanager usb-modeswitch usb-modeswitch-data hostapd dnsmasq iw wireless-tools wpasupplicant iptables ffmpeg v4l-utils acpid zram-tools fonts-dejavu-core)
 
 # True when apt and PyPI answer (DNS + HTTPS), within a few seconds.
 net_ok() {
@@ -862,6 +862,10 @@ if [ ! -f /etc/bcm/lte.conf ]; then
 fi
 install -m 0755 "$BCM_DIR/config/scripts/bcm-lte-up.sh" /usr/local/bin/
 install -m 0644 "$BCM_DIR/config/systemd/bcm-lte.service" /etc/systemd/system/
+# Stable names for the modem's ports; keeps ModemManager off K-Line/GPS/Nano.
+install -m 0644 "$BCM_DIR/config/udev/99-bcm-lte.rules" /etc/udev/rules.d/
+udevadm control --reload-rules 2>/dev/null || true
+udevadm trigger --action=change --subsystem-match=usb --subsystem-match=tty 2>/dev/null || true
 
 # LTE goes through NetworkManager + ModemManager — both must be active
 # and NM must be allowed to manage the wwan ethernet (wwx*) that MM
@@ -895,13 +899,16 @@ if [ -n "$LTE_IFACE" ] || mmcli -L 2>/dev/null | grep -q Modem; then
     /usr/local/bin/bcm-lte-up.sh 2>&1 | sed 's/^/  /' || true
 
     sleep 3
-    LTE_IFACE=$(ls /sys/class/net/ | grep -m1 '^ww' || true)
+    LTE_IFACE=""
+    for iface in /sys/class/net/ww*; do
+        [ -e "$iface" ] && LTE_IFACE=$(basename "$iface") && break
+    done
     if [ -n "$LTE_IFACE" ] && ip addr show "$LTE_IFACE" 2>/dev/null | grep -q "inet "; then
         LTE_IP=$(ip -4 addr show "$LTE_IFACE" | grep -oP 'inet \K[\d.]+')
         echo -e "  ${GREEN}LTE online: $LTE_IFACE = $LTE_IP${NC}"
     else
-        warn "LTE not online yet — check 'journalctl -u bcm-lte' and 'nmcli con show bcm-lte'"
-        warn "APN defaults are Orange PL; edit /etc/bcm/lte.conf for other carriers"
+        warn "LTE not online yet — check: sudo bash $BCM_DIR/config/scripts/bcm-lte-setup.sh --check"
+        warn "APN defaults are Orange PL; other carriers: bcm-lte-setup.sh --operator NAME"
     fi
     ok
 else
