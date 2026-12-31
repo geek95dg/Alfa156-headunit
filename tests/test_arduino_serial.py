@@ -540,6 +540,30 @@ class TestProbe:
         assert port == "/dev/ttyUSB1"
         assert "/dev/ttyUSB0" not in opened
 
+    def test_probe_skips_the_lte_modem(self, monkeypatch, tmp_path):
+        # sysfs as the kernel lays it out: tty/ttyUSBn/device → interface → device.
+        for node, vendor in (("ttyUSB0", "12d1"), ("ttyUSB1", "1a86")):
+            port_dir = tmp_path / "usb" / vendor / "if0" / node
+            port_dir.mkdir(parents=True)
+            (tmp_path / "usb" / vendor / "idVendor").write_text(vendor + "\n")
+            (tmp_path / "tty" / node).mkdir(parents=True)
+            (tmp_path / "tty" / node / "device").symlink_to(port_dir)
+        real = arduino_serial.is_modem_port
+        monkeypatch.setattr(arduino_serial, "is_modem_port",
+                            lambda port: real(port, str(tmp_path / "tty")))
+        opened: list[str] = []
+        port = arduino_serial.find_arduino_serial(
+            serial_factory=self._factory(opened, fail={"/dev/ttyACM0", "/dev/ttyACM1"}))
+        assert port == "/dev/ttyUSB1"
+        assert "/dev/ttyUSB0" not in opened
+
+        # Re-plugged: the probed number now belongs to the modem.
+        listener = ArduinoSerialListener(EventBus(), serial_factory=self._factory(opened),
+                                         port="/dev/ttyUSB0")
+        listener._port_source = "probe"
+        with pytest.raises(OSError, match="LTE modem"):
+            listener._open()
+
     def test_probe_returns_none_when_nothing_opens(self):
         opened: list[str] = []
         port = arduino_serial.find_arduino_serial(

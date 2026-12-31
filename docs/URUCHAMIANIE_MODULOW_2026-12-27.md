@@ -75,7 +75,7 @@ kasowanie błędów: co jeszcze sprawdzić, jest w §11.3.
 | K-Line: tempomat na ekraniku | ekranik 2" | **do kupienia** | §18 |
 | Wzmacniacz TDA7850 | zasilanie, głośniki, przełączenie trybu | do sprawdzenia | §12 |
 | Ekran 10,1" | podłączyć, raz puścić skrypt | jest | §13 |
-| Modem LTE | modem i karta SIM | **do kupienia** | §14 |
+| Modem LTE | karta SIM bez PIN-u, jeden skrypt | modem jest (E3372h-153) | §14 |
 | Traccar | serwer i dwa wpisy | — | §16 |
 | Stłuczka, SMS, 112, alarm | świadome włączenie i testy | telefon w aucie | §17 |
 | Ekranik 2" | ESP32-S3, panel, 10 wejść | **do kupienia** | §18 |
@@ -1327,47 +1327,69 @@ Obudowa: `cad/headunit_mount/SKLADANIE.md` i `cad/headunit_mount/FORNIR.md`.
 
 ## 14. Modem LTE
 
-**Co da:** internet w BCM bez telefonu. Kod zna **Huawei E3372**.
+*Opis z 31 grudnia 2026, dla Twojego modemu **Huawei E3372h-153**.*
+
+**Co da:** internet w BCM bez telefonu, łączony sam po każdym starcie auta.
 
 > **Modem nie zastąpi telefonu we wszystkim.** Traccar, SMS po stłuczce i alarm
 > na postoju wysyła dziś telefon. Przeniesienie ich na modem to osobny kod.
 
-1. Wyłącz PIN karty SIM (w zwykłym telefonie), włóż modem i sprawdź:
+Twój modem pracuje w trybie „stick”: nie ma strony WWW ani adresu
+`192.168.8.1`. Zaraz po wpięciu udaje pendrive (`12d1:14fe`), a po chwili
+przełącza się w modem (`12d1:1506`). Tak ma być. Simlocka nie ma (sprawdzone
+31 grudnia: `^CARDLOCK: 2`), więc karta może być z dowolnej sieci.
+
+### Uruchomienie
+
+1. Włóż kartę SIM do zwykłego telefonu i **wyłącz jej PIN**. Sprawdź tam też,
+   czy działa internet.
+2. Karta do modemu, modem do M910q. Na czas instalacji BCM musi mieć internet
+   (Wi-Fi albo telefon).
+3. Zaktualizuj BCM (§3.1) i uruchom skrypt ze swoją siecią: `orange`, `play`,
+   `plus` albo `t-mobile`:
 
    ```bash
-   lsusb | grep -i 12d1
+   sudo bash /opt/bcm/config/scripts/bcm-lte-setup.sh --operator t-mobile
    ```
+
+   Inny operator: `--apn NAZWA`, a gdy wymaga, także `--user` i `--pass`.
+4. Skrypt na końcu sam sprawdza całość. Ma być `internet działa`.
+5. Zrestartuj M910q, odczekaj dwie minuty i sprawdź jeszcze raz:
 
    ```bash
-   nmcli device
+   sudo bash /opt/bcm/config/scripts/bcm-lte-setup.sh --check
    ```
 
-   Ma być urządzenie typu `gsm`. Jest tylko nowe `ethernet`? Modem działa jak
-   router (HiLink) i internet jest bez dalszych kroków.
-2. Dane operatora (`APN`, `LTE_USER`, `LTE_PASS`), domyślnie Orange:
+### Gdy nie działa
 
-   ```bash
-   sudo nano /etc/bcm/lte.conf
-   ```
+`--check` nazywa przyczynę:
 
-3. Uruchom i odczekaj minutę:
+| Napis | Co zrobić |
+|---|---|
+| `udaje pendrive` | wyjmij modem i wepnij ponownie, najlepiej wprost do M910q, nie przez hub |
+| `ModemManager nie widzi modemu` | odczekaj minutę i powtórz |
+| `SIMLOCK` | dotyczy innego modemu, Twój blokady nie ma |
+| `brak karty SIM` | wyjmij modem, włóż kartę do oporu właściwą stroną, wepnij modem ponownie |
+| `włączony PIN` | wyłącz PIN w telefonie |
+| `sieć odrzuca tę kartę` | karta nieaktywna albo bez pakietu danych |
+| `nie dostał adresu` | zły APN: uruchom skrypt z właściwym `--operator` |
 
-   ```bash
-   sudo systemctl enable --now bcm-lte.service
-   ```
+Log łączenia: `sudo journalctl -t bcm-lte -b`.
 
-   ```bash
-   sudo journalctl -t bcm-lte -b
-   ```
+### Co ma pierwszeństwo
 
-   ```bash
-   ip route get 1.1.1.1
-   ```
+Wi-Fi, potem telefon po USB, potem **modem**, potem telefon po Bluetooth,
+na końcu Ethernet. Żeby Ethernet i łącza bez internetu nie blokowały modemu,
+musi być raz uruchomiony `config/scripts/bcm-net-auto.sh`.
 
-4. Stan w ustawieniach: moduł `network`, restart BCM.
-5. Telefon po USB ma pierwszeństwo przed LTE, więc do próby go odłącz.
+### Porty: K-Line i GPS
 
-Modem dodaje porty `/dev/ttyUSB*`. Dlatego GPS i K-Line muszą mieć stałe nazwy (§3.4).
+Modem dokłada dwa porty i może zająć `/dev/ttyUSB0`, pod którym w aucie był
+K-Line. Skrypt daje modemowi nazwy `/dev/ttyBCM_LTE…`, dokłada brakującą regułę
+`/dev/ttyUSB_kline` i pilnuje, by ModemManager nie ruszał K-Line, GPS i Arduino.
+
+Jeśli `--check` wypisze, że `config/local.yaml` używa `/dev/ttyUSB0`, popraw to
+(§3.2): K-Line na `/dev/ttyUSB_kline`, GPS na `auto`.
 
 ---
 

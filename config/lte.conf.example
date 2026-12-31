@@ -10,7 +10,12 @@
 #
 # AUTH: 0=none, 1=PAP, 2=CHAP
 # CID:  PDP context id; leave 1 unless your carrier requires another.
-# PIN:  unset = no PIN; set only if the SIM is locked.
+#
+# SIM PIN: turn it off in a phone first. It is deliberately not supported
+# here: the profile retries forever, so a wrong PIN would lock the card (PUK).
+#
+# Easiest way to change the operator:
+#   sudo bash /opt/bcm/config/scripts/bcm-lte-setup.sh --operator t-mobile
 
 APN=internet
 LTE_USER=internet

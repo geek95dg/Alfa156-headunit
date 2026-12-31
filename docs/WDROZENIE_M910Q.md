@@ -2094,7 +2094,7 @@ zawsze pierwszeństwo.
 | `wifi_hotspot` | osobny dongiel USB WiFi (§13.1) |
 | `weather` | klucz API OpenWeatherMap |
 | `route_planner` | klucze OpenRouteService / TomTom |
-| `network` | na x86 **tylko raportuje** stan łącza — połączenie robi NetworkManager; `config/lte.conf` dotyczy wariantu ARM |
+| `network` | na x86 **tylko raportuje** stan łącza — połączenie robi NetworkManager, a przygotowuje je `config/scripts/bcm-lte-setup.sh` |
 | `battery` | sensor hub z `SENSOR_HUB_FEATURES=BATT_ADC` albo `BATT_INA226` (dzielnik na A6 / INA226) — §19.3 |
 
 ---

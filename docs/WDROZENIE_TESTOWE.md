@@ -75,8 +75,9 @@ jakości, nie warunek uruchomienia.
 
 **Modem LTE nie wymaga konfiguracji w BCM.** `src/network/lte.py` na x86
 tylko **raportuje** stan łącza (`lte.connected`, `lte.signal`, `lte.ip`);
-samo połączenie robi NetworkManager. Huawei E3372 w trybie HiLink zgłasza się
-jako karta sieciowa i działa od podłączenia.
+samo połączenie robi NetworkManager. Posiadany E3372h-153 pracuje w trybie
+„stick” (`12d1:1506`), a nie HiLink: raz uruchom `config/scripts/bcm-lte-setup.sh`
+([opis](URUCHAMIANIE_MODULOW_2026-12-27.md#14-modem-lte)).
 
 **Moduł `power` nie usypia maszyny — nawet gdy go włączysz.**
 `PowerManager` (`src/power/power_manager.py`) na `hal.ignition = false`
@@ -95,7 +96,7 @@ przechodzi do STANDBY, co oznacza wygaszenie podświetlenia i
 | Ekran 7" | 1024×600, HDMI + dotyk USB |
 | Karta WiFi MediaTek MT7921 | **AA wireless po P2P-GO już działa** |
 | Pody SWC + dekoder | rezystorowa drabinka → wejście analogowe |
-| Modem LTE Huawei E3372 | HiLink, USB |
+| Modem LTE Huawei E3372h-153 | tryb „stick” (`12d1:1506`), USB |
 | Akumulatory CSB HR1221W × 8 | AGM 12 V / 5,1 Ah — do banku idzie **7** (§3.4) |
 | XL6019 | step-up — **zastąpiony** (realnie ok. 45 W); zostaje na półce, M910q zasila przetwornica 20 V / 200 W (§3.1) |
 | **XH-M609** | LVD, ochrona banku przed rozładowaniem |
