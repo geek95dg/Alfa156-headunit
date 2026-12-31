@@ -346,8 +346,8 @@ obd:
     - {topic: obd.boost_wanted,    id: 0x3D, bytes: 2, scale: 0.001, offset: -1.0}
     - {topic: obd.rail_wanted,     id: 0x37, bytes: 2, scale: 0.1}
     - {topic: obd.rail_pressure,   id: 0x38, bytes: 2, scale: 0.1}
-    - {topic: obd.air_wanted,      id: 0x3A, bytes: 2, scale: 0.1}
-    - {topic: obd.air_mass,        id: 0x3B, bytes: 2, scale: 0.1}
+    # Bez masy powietrza (0x3A zadana, 0x3B zmierzona): sterownik podaje je
+    # w różnych jednostkach (na biegu jałowym 280 i 51,5), nie da się porównać
 hardware:
   gps:
     enabled: true

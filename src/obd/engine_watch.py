@@ -11,14 +11,22 @@ value is wrong for long enough to be a fault and not a moment of driving:
 ``charging_low``   below 13 V with the engine running
 ``charging_high``  above 15 V
 ``boost_low``      0.3 bar less boost than the ECU asks for, under load
-``boost_high``     0.3 bar more than it asks for
+``boost_high``     0.3 bar more than it asks for, under load. With the foot
+                   off the gas the ECU asks for nothing and what is left in
+                   the pipes is not a fault
 ``rail``           fuel pressure away from the one the ECU asks for
-``air_low``        much less air than the ECU asks for. More air is not a
-                   fault here: a blocked EGR valve does just that
 ``dtc``            a trouble code that was not there before
 =================  =========================================================
 
 The limits are common sense for the 1.9 JTD, not Bosch's own numbers.
+
+Air mass is not compared: at a healthy warm idle this ECU reports 280 asked
+(21 3A) against 51.5 measured (21 3B), and MES shows the same two numbers, so
+they are not in the same unit.
+
+The driver can switch a warning off (``set_muted``, from the toast or the
+Service screen): it is then neither shown nor spoken until switched on again.
+The choice is kept in ``state_path``. ``coolant_hot`` cannot be switched off.
 
 Trouble codes are read shortly after the link comes up and then every
 :data:`DTC_EVERY_S`. The codes found by the very first read, those left right
@@ -33,6 +41,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import threading
 import time
 from typing import Any, Callable, Iterable, Optional
@@ -45,6 +54,7 @@ from src.core.notifications import publish_notification
 log = get_logger("obd.watch")
 
 TOPIC = "engine.alerts"
+INTERNALS_TOPIC = "engine_watch._internals"
 #: Readings older than this are not compared with a new one.
 FRESH_S = 5.0
 RAIL_FRESH_S = 10.0         # both are slow values, read one after the other
@@ -62,7 +72,6 @@ CHARGE_LOW_V, CHARGE_HIGH_V = 13.0, 15.0
 COLD_BELOW_C, COLD_AFTER_S, COLD_KMH = 70.0, 1200.0, 40.0
 BOOST_OFF_BAR, BOOST_ASKED_BAR = 0.3, 0.5
 RAIL_OFF, RAIL_OFF_BAR = 0.25, 80.0
-AIR_SHARE = 0.65
 #: Slow values: this many wrong readings in a row.
 HITS = 5
 DTC_FIRST_S, DTC_EVERY_S = 20.0, 900.0
@@ -94,10 +103,15 @@ TEXTS: dict[str, tuple[str, str, str, str, str]] = {
     "rail": ("warning", "local_gas_station", "Ciśnienie paliwa poza normą",
              "Różni się od zadanego. Sprawdź filtr paliwa i regulator ciśnienia.",
              "Ciśnienie paliwa poza normą. Sprawdź filtr paliwa."),
-    "air_low": ("warning", "air", "Za mało powietrza w dolocie",
-                "Sprawdź filtr powietrza, przepływomierz i szczelność dolotu.",
-                "Za mało powietrza w dolocie. Sprawdź filtr powietrza i przepływomierz."),
 }
+#: Ignoring this one costs the engine.
+ALWAYS_ON = frozenset({"coolant_hot"})
+_DTC_KEY_RE = re.compile(r"dtc:[PCBU][0-9A-F]{4}")
+
+
+def can_mute(key: Any) -> bool:
+    return isinstance(key, str) and key not in ALWAYS_ON \
+        and (key in TEXTS or _DTC_KEY_RE.fullmatch(key) is not None)
 
 
 def _finite(value: Any) -> Optional[float]:
@@ -134,7 +148,9 @@ class EngineWatch:
         self._last: dict[str, tuple[float, float]] = {}     # topic → value, time
         self._said: dict[str, float] = {}                   # key → time of the last message
         self._active: dict[str, dict] = {}
-        self._known: Optional[set] = self._load()           # None = never read
+        #: Codes seen before (None = never read) and the warnings switched off
+        self._known: Optional[set]
+        self._known, self._muted = self._load()
         self._baseline = False      # the next codes are what is left after clearing
         self._new_session(None)
 
@@ -148,20 +164,64 @@ class EngineWatch:
         self._rpm_at = now
         self._next_dtc = None if now is None else now + DTC_FIRST_S
 
-    def _load(self) -> Optional[set]:
+    def _load(self) -> tuple[Optional[set], set]:
         try:
             with open(self.state_path, encoding="utf-8") as f:
-                codes = json.load(f)["codes"]
-            return {str(c) for c in codes} if isinstance(codes, list) else None
+                state = json.load(f)
+            codes, muted = state.get("codes"), state.get("muted")
         except FileNotFoundError:
-            return None
-        except (OSError, ValueError, KeyError, TypeError) as e:
+            return None, set()
+        except (OSError, ValueError, AttributeError) as e:
             log.warning("Lista znanych kodów nieczytelna (%s) — zaczynam od nowa", e)
-            return None
+            return None, set()
+        return ({str(c) for c in codes} if isinstance(codes, list) else None,
+                {k for k in muted if can_mute(k)} if isinstance(muted, list) else set())
+
+    def _save(self) -> bool:
+        """Call with the lock held: two writers must not mix their halves."""
+        state = {"codes": None if self._known is None else sorted(self._known),
+                 "muted": sorted(self._muted)}
+        try:
+            atomic_write_json(self.state_path, state, mode=0o600)
+        except OSError as e:
+            log.warning("Stan ostrzeżeń silnika niezapisany: %s", e)
+            return False
+        return True
 
     def _fresh(self, topic: str, now: float, age: float = FRESH_S) -> Optional[float]:
         value = self._last.get(topic)
         return value[0] if value is not None and now - value[1] <= age else None
+
+    # ── switching warnings off ───────────────────────────────────────────
+
+    def warnings(self) -> list[dict]:
+        """Every warning there is, for the list on the Service screen: the
+        fixed ones, then the trouble codes that are active or switched off."""
+        with self._lock:
+            codes = sorted(k for k in {*self._active, *self._muted} if k.startswith("dtc:"))
+            return [{"key": key,
+                     "title": TEXTS[key][2] if key in TEXTS else f"Błąd silnika {key[4:]}",
+                     "active": key in self._active, "muted": key in self._muted,
+                     "can_mute": can_mute(key)} for key in [*TEXTS, *codes]]
+
+    def set_muted(self, key: Any, muted: Any) -> dict:
+        """Switch one warning off or on again. Kept over restarts."""
+        if not can_mute(key) or not isinstance(muted, bool):
+            return {"ok": False, "error": "bad_request"}
+        with self._lock:
+            before = set(self._muted)
+            (self._muted.add if muted else self._muted.discard)(key)
+            if self._muted != before and not self._save():
+                self._muted = before
+                return {"ok": False, "error": "write_failed"}
+            gone = muted and self._active.pop(key, None) is not None
+            if not muted:
+                self._said.pop(key, None)       # switched on: say it at once if it is wrong
+            alerts = list(self._active.values())
+        log.info("Ostrzeżenie %s: %s", key, "wyłączone" if muted else "włączone")
+        if gone:
+            self.bus.publish(TOPIC, alerts)
+        return {"ok": True}
 
     # ── rules ────────────────────────────────────────────────────────────
 
@@ -191,6 +251,8 @@ class EngineWatch:
 
     def _raise(self, out: list, key: str, severity: str, icon: str, title: str, desc: str,
                spoken: str, now: float) -> None:
+        if key in self._muted:
+            return
         entry = {"key": key, "severity": severity, "title": title, "desc": desc}
         new = key not in self._active
         self._active[key] = entry
@@ -223,19 +285,18 @@ class EngineWatch:
             asked = self._fresh("obd.boost_wanted", now)
             if asked is None:
                 return
-            self._judge(out, "boost_low", rpm >= 2000 and asked >= BOOST_ASKED_BAR
-                        and value < asked - BOOST_OFF_BAR, now, hold=4, gap=3, latch=True)
-            self._judge(out, "boost_high", rpm >= 1500 and value > asked + BOOST_OFF_BAR, now,
-                        hold=4, gap=3, latch=True)
+            load = asked >= BOOST_ASKED_BAR
+            # Both numbers in the message: they tell a real fault from a false alarm
+            shown = f"{value:.1f} zamiast {asked:.1f} bar".replace(".", ",")
+            self._judge(out, "boost_low", rpm >= 2000 and load and value < asked - BOOST_OFF_BAR,
+                        now, hold=4, gap=3, latch=True, value=shown)
+            self._judge(out, "boost_high", rpm >= 1500 and load and value > asked + BOOST_OFF_BAR,
+                        now, hold=4, gap=3, latch=True, value=shown)
         elif topic == "obd.rail_pressure" and running:
             asked = self._fresh("obd.rail_wanted", now, RAIL_FRESH_S)
             if asked:
                 self._judge(out, "rail", abs(value - asked) > max(RAIL_OFF * asked, RAIL_OFF_BAR),
                             now, hits=HITS, latch=True)
-        elif topic == "obd.air_mass" and rpm >= 1800:
-            asked = self._fresh("obd.air_wanted", now, RAIL_FRESH_S)
-            if asked:
-                self._judge(out, "air_low", value < AIR_SHARE * asked, now, hits=HITS, latch=True)
 
     # ── events ───────────────────────────────────────────────────────────
 
@@ -304,11 +365,8 @@ class EngineWatch:
                             f"Nowy błąd silnika {code}", name,
                             f"Nowy błąd silnika. {name}. Szczegóły na ekranie Serwis.", now)
             alerts = list(self._active.values())
-        if changed:
-            try:
-                atomic_write_json(self.state_path, {"codes": sorted(found)}, mode=0o600)
-            except OSError as e:
-                log.warning("Lista znanych kodów niezapisana: %s", e)
+            if changed:
+                self._save()
         self._tell(out, alerts)
 
     def _tell(self, out: Iterable[Optional[dict]], alerts: list) -> None:
@@ -320,7 +378,8 @@ class EngineWatch:
         for a in filter(None, out):
             log.warning("Ostrzeżenie: %s (%s)", a["title"], a["desc"])
             publish_notification(self.bus, a["title"], a["desc"], severity=a["severity"],
-                                 icon=a["icon"], ttl=10, key=f"engine_{a['key']}")
+                                 icon=a["icon"], ttl=10, key=f"engine_{a['key']}",
+                                 mute_key=a["key"] if can_mute(a["key"]) else None)
             announce_api.request_announcement(
                 self.bus, "system", a["spoken"], key=f"engine_{a['key']}",
                 priority="high" if a["severity"] == "danger" else "normal", ttl_s=60)
@@ -329,8 +388,7 @@ class EngineWatch:
 
     def _topics(self) -> dict[str, Callable]:
         values = ("obd.rpm", "obd.speed", "obd.coolant_temp", "obd.battery_voltage",
-                  "obd.boost", "obd.boost_wanted", "obd.rail_pressure", "obd.rail_wanted",
-                  "obd.air_mass", "obd.air_wanted")
+                  "obd.boost", "obd.boost_wanted", "obd.rail_pressure", "obd.rail_wanted")
         return {**{t: self._on_value for t in values}, "obd.fuel_rate": self._on_fuel_rate,
                 "obd.dtc.codes": self._on_codes, "obd.dtc.cleared": self._on_cleared}
 
@@ -344,7 +402,13 @@ class EngineWatch:
             self.bus.unsubscribe(topic, handler)
 
 
+def get_engine_watch(event_bus: Any) -> Optional[EngineWatch]:
+    last = event_bus.get_last(INTERNALS_TOPIC) if event_bus is not None else None
+    return last[0].get("watch") if last and isinstance(last[0], dict) else None
+
+
 def start_engine_watch(config=None, event_bus=None, hal=None, **kwargs):
     watch = EngineWatch(event_bus, config)
     watch.start()
+    event_bus.publish(INTERNALS_TOPIC, {"watch": watch})
     return watch

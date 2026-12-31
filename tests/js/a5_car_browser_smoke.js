@@ -11,6 +11,8 @@
 //  - a tyre under 1,6 bar: its wheel is shown red (opacity 1), the other
 //    visible wheel is not, the alert chip names it; all OK → no red wheel,
 //    no chip;
+//  - engine warnings (one theme): "Nie pokazuj więcej" on the toast and the
+//    list behind "Ostrzeżenia" send the right key, the list fits the panel;
 //  - no page errors.
 // Screenshots go to $A5_SHOT_DIR (if set).
 "use strict";
@@ -164,6 +166,56 @@ async function run(browser, theme, W, H, scale, shotDir) {
     await ctx.close();
 }
 
+/** Toast button and the on / off list, against a small stand-in for the BCM. */
+async function warnings(browser, shotDir) {
+    const errors = [], posts = [];
+    const { ctx, page } = await open(browser, "corsa", errors, 1024, 600, 1, "main");
+    const list = [["coolant_hot", "Silnik się przegrzewa", false], ["coolant_warm", "Wysoka temperatura silnika", true],
+                  ["coolant_cold", "Silnik się nie dogrzewa", true], ["charging_low", "Słabe ładowanie", true],
+                  ["charging_high", "Za wysokie napięcie ładowania", true], ["boost_low", "Za niskie doładowanie", true],
+                  ["boost_high", "Za wysokie doładowanie", true], ["rail", "Ciśnienie paliwa poza normą", true]]
+        .map(([key, title, can_mute]) => ({ key, title, can_mute, muted: false, active: key === "boost_high" }));
+    await ctx.route("**/api/engine/warnings", async (route) => {
+        if (route.request().method() === "POST") {
+            const body = route.request().postDataJSON();
+            posts.push(body);
+            list.find((w) => w.key === body.key).muted = body.muted;
+        }
+        return route.fulfill({ status: 200, contentType: "application/json",
+                               body: JSON.stringify({ ok: true, warnings: list }) });
+    });
+    await page.evaluate(() => App.navigateTo("a5"));
+    await page.waitForSelector("#a5c-stage");
+    const alert = { severity: "danger", title: "Za wysokie doładowanie: 1,4 zamiast 0,9 bar", desc: "Odpuść gaz. Sprawdź sterowanie turbiną." };
+    await push(page, { ...LIVE([2.3, 2.3, 2.2, 2.3]), engine_alerts: [alert, alert],
+                       notifications: [{ ...alert, id: "1-1", icon: "speed", ttl: 10, mute_key: "boost_high" },
+                                       { ...alert, id: "1-2", icon: "speed", ttl: 10, title: "Silnik się przegrzewa" }] });
+    await page.waitForSelector("#bcm-toast-host button");
+    await page.waitForTimeout(150);
+    const r = await check(page);
+    if (shotDir) await page.screenshot({ path: path.join(shotDir, "ostrzezenie_popup.png") });
+    if (r.errs.length) fail(`warnings: ${r.errs.join("; ")}`);
+    if (await page.locator("#bcm-toast-host button").count() !== 1) fail("only the toast with mute_key has the button");
+    await page.click("#bcm-toast-host button");
+    await page.waitForFunction(() => !document.querySelector("#bcm-toast-host button"));
+    await page.click("#a5c-warnings");
+    await page.waitForSelector('[data-ew-key="boost_high"][aria-checked="false"]');
+    await page.click('[data-ew-key="rail"]');
+    await page.waitForSelector('[data-ew-key="rail"][aria-checked="false"]');
+    if (await page.locator('[data-ew-key="coolant_hot"]').count()) fail("coolant_hot has a switch");
+    const box = await page.locator("#engine-warnings > div").boundingBox();
+    if (box.y < 0 || box.y + box.height > 600) fail(`the list is off the panel: ${JSON.stringify(box)}`);
+    if (shotDir) await page.screenshot({ path: path.join(shotDir, "ostrzezenia_lista.png") });
+    await page.click('[data-ew-key="boost_high"]');
+    await page.waitForSelector('[data-ew-key="boost_high"][aria-checked="true"]');
+    await page.click("[data-ew-close]");
+    if (await page.locator("#engine-warnings").count()) fail("the list did not close");
+    const want = [{ key: "boost_high", muted: true }, { key: "rail", muted: true }, { key: "boost_high", muted: false }];
+    if (JSON.stringify(posts) !== JSON.stringify(want)) fail(`posts ${JSON.stringify(posts)}`);
+    if (errors.length) fail(`warnings: page errors: ${errors.join("; ")}`);
+    await ctx.close();
+}
+
 (async () => {
     let browser;
     try {
@@ -175,6 +227,7 @@ async function run(browser, theme, W, H, scale, shotDir) {
     const shotDir = process.env.A5_SHOT_DIR || "";
     if (shotDir) fs.mkdirSync(shotDir, { recursive: true });
     try {
+        await warnings(browser, shotDir);
         for (const theme of Object.keys(PAINT)) {
             for (const [W, H, scale] of [[1024, 600, 1], [1540, 720, 1], [1540, 720, 1.4]]) {
                 await run(browser, theme, W, H, scale, shotDir);

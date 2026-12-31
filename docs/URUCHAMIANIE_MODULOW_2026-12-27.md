@@ -985,14 +985,19 @@ i potwierdzone w aucie.
    | wysoka temperatura / przegrzanie | ponad 100 °C przez 30 s / ponad 105 °C |
    | silnik się nie dogrzewa | poniżej 70 °C po 20 min jazdy od 40 km/h (termostat) |
    | słabe ładowanie / za wysokie napięcie | poniżej 13 V przez minutę / ponad 15 V |
-   | za niskie / za wysokie doładowanie | 0,3 bar różnicy od zadanego przez 4 s |
+   | za niskie / za wysokie doładowanie | 0,3 bar różnicy od zadanego przez 4 s, tylko pod obciążeniem (zadane od 0,5 bar) |
    | ciśnienie paliwa poza normą | ponad 25% (i 80 bar) różnicy od zadanego, 5 odczytów z rzędu |
-   | za mało powietrza w dolocie | poniżej 65% zadanego, 5 odczytów z rzędu |
    | nowy błąd silnika | kod, którego wcześniej nie było |
 
    Kody, które auto ma przy pierwszym odczycie, i kody EGR (P0400–P0404) nie
    wywołują ostrzeżeń. Listę zmienisz w `config/local.yaml`
    (`engine_watch: ignore_codes:`), progi temperatury w `a1_gauges: coolant:`.
+   **Wyłączenie jednego ostrzeżenia:** „Nie pokazuj więcej” na popupie albo ekran
+   **Serwis** → **Ostrzeżenia**, tam też włączysz je z powrotem. BCM pamięta wybór
+   po wyłączeniu auta. Przegrzania silnika nie da się wyłączyć.
+   Ostrzeżenia „za mało powietrza w dolocie” już nie ma (od 31.12.2026): sterownik
+   podaje masę zadaną i zmierzoną w różnych jednostkach (na biegu jałowym 280
+   i 51,5), więc odzywało się na zdrowym silniku.
    To progi zdroworozsądkowe, nie dane Boscha: gdyby któreś ostrzeżenie
    odzywało się bez powodu, spisz jego treść i sytuację.
    Głos wyłącza przełącznik „komunikaty systemowe” w Ustawieniach.

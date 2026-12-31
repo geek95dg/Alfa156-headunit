@@ -186,8 +186,8 @@ class FuelMeter:
         return {FUEL_RATE_TOPIC: None} if known else {}
 LIVE_TOPICS = {pid.event_topic for pid in PIDS} | SWITCH_TOPICS \
     | {"obd.boost", "obd.odometer", "obd.oil_pressure", "vehicle.cruise_set_speed"} \
-    | {"obd.boost_wanted", "obd.rail_pressure", "obd.rail_wanted", "obd.air_mass",
-       "obd.air_wanted"}        # for src/obd/engine_watch.py
+    | {"obd.boost_wanted", "obd.rail_pressure", "obd.rail_wanted"} \
+    | {"obd.air_mass", "obd.air_wanted"}    # nothing reads these; still allowed in obd.pids
 
 
 def _live_pid(entry: Any) -> PID:

@@ -155,6 +155,26 @@ const Notifications = (() => {
         return host;
     }
 
+    /** "Nie pokazuj więcej" on an engine warning. The toast then says how it went. */
+    function _muteButton(doc, key, title, box) {
+        const t = (k, d) => (typeof App !== "undefined" && App.t ? App.t(k, d) : d);
+        const b = doc.createElement("button");
+        b.type = "button";
+        // The host lets touches through to the screen below; this one must not
+        b.style.cssText = "pointer-events:auto;flex:none;min-height:48px;padding:0 14px;border-radius:10px;"
+            + "border:1px solid #71717a;background:#27272a;color:#fff;font-size:15px;font-weight:700;cursor:pointer;";
+        b.textContent = t("ew_mute", "Nie pokazuj więcej");
+        b.addEventListener("click", async () => {
+            b.disabled = true;
+            const ok = await EngineWarnings.mute(key);
+            title.textContent = ok ? t("ew_muted", "Wyłączone. Włączysz na ekranie Serwis → Ostrzeżenia")
+                : t("fuel_err_other", "Nie udało się zapisać");
+            if (ok) box.removeChild(b);
+            else b.disabled = false;
+        });
+        return b;
+    }
+
     function _showToast(doc, n) {
         const host = _toastHost(doc);
         while (host.children.length >= TOAST_MAX_VISIBLE) host.removeChild(host.firstChild);
@@ -181,6 +201,9 @@ const Notifications = (() => {
         }
         box.appendChild(icon);
         box.appendChild(text);
+        if (typeof n.mute_key === "string" && n.mute_key && typeof EngineWarnings !== "undefined") {
+            box.appendChild(_muteButton(doc, n.mute_key, title, box));
+        }
         host.appendChild(box);
         const ttl = Number(n.ttl) > 0 ? Number(n.ttl) * 1000 : 6000;
         setTimeout(() => { if (box.parentNode) box.parentNode.removeChild(box); },

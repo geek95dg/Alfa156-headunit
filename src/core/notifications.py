@@ -9,7 +9,9 @@ the kiosk shows as toasts (web/js/components/notifications.js).
 Entry: ``{id, key, severity, icon, title, desc, ts, ttl}``. ``id`` is unique
 across BCM restarts (the kiosk page may outlive one) so the UI can show each
 entry exactly once; ``key`` deduplicates (a repeated message replaces the old
-entry instead of filling the list). Text is sanitised here because the UI
+entry instead of filling the list). ``mute_key`` (only when given) puts
+"Nie pokazuj więcej" on the toast: the engine warning it switches off
+(src/obd/engine_watch.py). Text is sanitised here because the UI
 must never have to trust it — and it renders it with textContent anyway.
 """
 
@@ -66,6 +68,7 @@ def active_notifications(value: Any, now: Optional[float] = None) -> list[dict]:
 def publish_notification(event_bus: Any, title: str, desc: str = "", *,
                          severity: str = "warning", icon: str = "info",
                          ttl: float = DEFAULT_TTL_S, key: Optional[str] = None,
+                         mute_key: Optional[str] = None,
                          now: Optional[float] = None) -> Optional[dict]:
     """Announce one notification; returns the entry (None without a bus).
 
@@ -90,6 +93,8 @@ def publish_notification(event_bus: Any, title: str, desc: str = "", *,
         "ts": now,
         "ttl": ttl,
     }
+    if mute_key:
+        entry["mute_key"] = clean_text(mute_key, _MAX_KEY)
     with _lock:
         last = event_bus.get_last(TOPIC)
         current = active_notifications(last[0] if last else [], now)

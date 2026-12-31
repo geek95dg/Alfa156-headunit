@@ -12,7 +12,8 @@
  * without a trustworthy reading shows "—" / "brak danych"; never a
  * placeholder. "Do serwisu" shows what is due first in data.service_plan and
  * opens the form (screens/service_form.js); data.engine_alerts (readings out
- * of the ordinary) take the alert chip before a soft tyre. Fault codes are read on demand (/api/dtc/read, the same
+ * of the ordinary) take the alert chip before a soft tyre; "Ostrzeżenia"
+ * opens the list where each can be switched off (components/engine_warnings.js). Fault codes are read on demand (/api/dtc/read, the same
  * endpoint as before); the result is written with textContent only.
  *
  * Geometry: every render has the same pose and size (1376x768), so the
@@ -205,6 +206,7 @@ const A5Car = (() => {
             <div class="a5c-foot">
                 <div id="a5c-alert" class="a5c-alert" hidden><span id="a5c-alert-icon" class="material-symbols-outlined">tire_repair</span><b id="a5c-alert-val"></b><span id="a5c-alert-note"></span></div>
                 <button type="button" id="a5c-read" class="a5c-act" onclick="A5Car.readCodes()"><span class="material-symbols-outlined">search</span>${_esc(_t("a5c_read", "Odczytaj kody"))}</button>
+                <button type="button" id="a5c-warnings" class="a5c-act" onclick="EngineWarnings.open()"><span class="material-symbols-outlined">warning</span>${_esc(_t("a5c_warnings", "Ostrzeżenia"))}</button>
             </div>
         </div>`;
     }
@@ -232,6 +234,7 @@ const A5Car = (() => {
     function unmount() {
         _closeCodes();
         if (typeof ServiceForm !== "undefined") ServiceForm.close();
+        if (typeof EngineWarnings !== "undefined") EngineWarnings.close();
         if (_onResize && typeof window !== "undefined" && window.removeEventListener) {
             window.removeEventListener("resize", _onResize);
         }
