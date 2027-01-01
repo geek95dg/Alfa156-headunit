@@ -344,8 +344,6 @@ const App = (() => {
         let overlay = document.getElementById("reverse-overlay");
         if (overlay) { overlay.remove(); }
 
-        const data = DataStore.getAll();
-        const distances = data.parking_distances || [];
         const lang = App.getLang();
         // Sensor labels: EN = LL, CL, CR, RR / PL = LL, CL, CP, PP
         const labels = lang === "pl"
@@ -359,23 +357,21 @@ const App = (() => {
         overlay.id = "reverse-overlay";
         overlay.className = "absolute inset-0 z-[200] flex flex-col bg-black";
 
-        // Sensor bar: each sensor at 1/4 width, aligned spatially
-        const sensorBar = labels.map((lbl, i) => {
-            const dist = distances[i] || 0;
-            const pct = dist > 0 ? Math.min(100, (dist / 2.0) * 100) : 0;
-            const color = dist <= 0 ? "bg-zinc-800" : dist < 0.3 ? "bg-red-500" : dist < 0.5 ? "bg-orange-500" : dist < 1.0 ? "bg-yellow-500" : "bg-green-500";
-            const textColor = dist <= 0 ? "text-zinc-600" : dist < 0.3 ? "text-red-400" : dist < 0.5 ? "text-orange-400" : dist < 1.0 ? "text-yellow-400" : "text-green-400";
-            return `<div class="flex-1 flex flex-col items-center gap-1">
+        // Sensor bar: each sensor at 1/4 width, aligned spatially. The values
+        // are filled in by _updateReverseSensors().
+        const sensorBar = labels.map((lbl) => `<div data-pdc-sensor class="flex-1 flex flex-col items-center gap-1">
                 <span class="text-[10px] font-bold text-zinc-500">${lbl}</span>
                 <div class="w-8 h-14 bg-zinc-900 rounded relative overflow-hidden">
-                    <div class="${color} absolute bottom-0 w-full rounded transition-all duration-300" style="height:${pct}%"></div>
+                    <div data-pdc-fill class="absolute bottom-0 w-full rounded transition-all duration-300"></div>
                 </div>
-                <span class="text-xs font-bold ${textColor}">${dist > 0 ? dist.toFixed(1) + 'm' : '--'}</span>
-            </div>`;
-        }).join("");
+                <span data-pdc-value class="text-xs font-bold"></span>
+            </div>`).join("");
+        // The same four zones on the rear picture, left to right.
+        const cameraZones = isRear ? `
+                <div id="reverse-zones" class="absolute bottom-0 left-0 w-full flex items-end pointer-events-none z-[3]" style="height:40%">
+                    ${labels.map(() => '<div data-pdc-zone class="flex-1 transition-all duration-300" style="height:0"></div>').join("")}
+                </div>` : "";
 
-        const closestDist = distances.filter(d => d > 0);
-        const closestVal = closestDist.length > 0 ? Math.min(...closestDist).toFixed(1) : '--';
         const badge = { rear: "R", left: "L", right: "P" }[feed] || "R";
         const badgeColor = { rear: "bg-red-600", left: "bg-amber-500", right: "bg-emerald-500" }[feed] || "bg-red-600";
         // Side-camera insets (rear/reverse view only) so the driver also sees
@@ -409,6 +405,7 @@ const App = (() => {
                 <div class="absolute bottom-0 left-1/2 -translate-x-1/2 w-[55%] h-[65%] border-l-2 border-r-2 border-b-2 border-green-500/40 rounded-b-xl z-[2]"></div>
                 <div class="absolute bottom-[18%] left-1/2 -translate-x-1/2 w-[45%] border-t-2 border-dashed border-red-500/40 z-[2]"></div>
                 <div class="absolute bottom-[36%] left-1/2 -translate-x-1/2 w-[35%] border-t-2 border-dashed border-yellow-500/40 z-[2]"></div>
+                ${cameraZones}
             </div>
             <!-- Parking sensors: 4 sensors aligned to 1/4 screen width each + closest readout -->
             <div class="h-[110px] bg-zinc-950 border-t border-zinc-800 flex items-center px-4 shrink-0">
@@ -417,7 +414,8 @@ const App = (() => {
                 </div>
                 <div class="w-[140px] flex flex-col items-center shrink-0 pl-4 border-l border-zinc-800">
                     <span class="text-[9px] font-bold text-zinc-500 uppercase">${closestLabel}</span>
-                    <span class="text-3xl font-black text-white">${closestVal}<span class="text-sm text-zinc-500 ml-1">m</span></span>
+                    <span class="text-3xl font-black text-white"><span id="reverse-closest">--</span><span class="text-sm text-zinc-500 ml-1">m</span></span>
+                    <span id="reverse-pdc-note" class="text-[9px] font-bold text-amber-400 text-center"></span>
                 </div>
             </div>
             <div class="text-center py-1 bg-zinc-950 text-zinc-600 text-[9px] font-bold uppercase tracking-widest shrink-0">${exitText}</div>
@@ -425,6 +423,7 @@ const App = (() => {
         _appEl.appendChild(overlay);
 
         // Start updating sensor values + proximity beep
+        _updateReverseSensors();
         _reverseUpdateInterval = setInterval(_updateReverseSensors, 200);
         if (isRear) _startReverseBeep();
     }
@@ -470,26 +469,55 @@ const App = (() => {
 
     let _reverseUpdateInterval = null;
 
+    // One sensor for the screen. A distance of 0 / null is "not known" and is
+    // never drawn as free space (src/parking/sensors.py).
+    function _sensorView(dist, state, pl) {
+        if (!(dist > 0)) {
+            const fault = state === "fault";
+            return { text: fault ? (pl ? "B\u0141\u0104D" : "FAULT") : "--",
+                     color: fault ? "#f59e0b" : "#52525b", pct: 0, zone: 0 };
+        }
+        const color = dist <= 0.3 ? "#ef4444" : dist <= 0.5 ? "#f97316" : dist <= 1.0 ? "#eab308" : "#22c55e";
+        return {
+            text: state === "clear" ? (pl ? "wolne" : "clear") : `${dist.toFixed(1)}m`,
+            color, pct: Math.min(100, (dist / 2.0) * 100),
+            zone: dist <= 0.3 ? 100 : dist <= 0.5 ? 65 : dist <= 1.0 ? 35 : 0, // % of the strip
+        };
+    }
+
     function _updateReverseSensors() {
-        const data = DataStore.getAll();
-        const distances = data.parking_distances || [];
         const overlay = document.getElementById("reverse-overlay");
         if (!overlay) return;
+        const data = DataStore.getAll();
+        const distances = data.parking_distances || [];
+        const pdc = data.parking_state || {};
+        const pl = App.getLang() === "pl";
+        const views = [0, 1, 2, 3].map(i => _sensorView(distances[i], (pdc.sensors || [])[i], pl));
 
-        const bars = overlay.querySelectorAll('.flex-1 .flex-1');
-        bars.forEach((bar, i) => {
-            const dist = distances[i] || 0;
-            const pct = dist > 0 ? Math.min(100, (dist / 2.0) * 100) : 0;
-            const fill = bar.querySelector('[class*="absolute bottom-0"]');
-            const label = bar.querySelector('.text-xs');
-            if (fill) {
-                fill.style.height = `${pct}%`;
-                fill.className = fill.className.replace(/bg-\S+/, '');
-                const color = dist <= 0 ? "bg-zinc-800" : dist < 0.3 ? "bg-red-500" : dist < 0.5 ? "bg-orange-500" : dist < 1.0 ? "bg-yellow-500" : "bg-green-500";
-                fill.classList.add(color, "absolute", "bottom-0", "w-full", "rounded", "transition-all", "duration-300");
-            }
-            if (label) label.textContent = dist > 0 ? dist.toFixed(1) + 'm' : '--';
+        overlay.querySelectorAll("[data-pdc-sensor]").forEach((el, i) => {
+            const v = views[i];
+            const fill = el.querySelector("[data-pdc-fill]");
+            const value = el.querySelector("[data-pdc-value]");
+            fill.style.height = `${v.pct}%`;
+            fill.style.background = v.color;
+            value.textContent = v.text;
+            value.style.color = v.color;
         });
+        overlay.querySelectorAll("[data-pdc-zone]").forEach((el, i) => {
+            el.style.height = `${views[i].zone}%`;
+            el.style.background = `linear-gradient(to top, ${views[i].color}cc, ${views[i].color}33)`;
+        });
+        const known = distances.filter(d => d > 0);
+        const closest = known.length ? Math.min(...known) : 0;
+        document.getElementById("reverse-closest").textContent =
+            closest > 0 ? (closest >= 2 ? ">2" : closest.toFixed(1)) : "--";
+        const note = {
+            simulation: pl ? "SYMULACJA" : "SIMULATION",
+            uncalibrated: pl ? "CZUJNIKI BEZ NASTAW" : "SENSORS NOT SET UP",
+            offline: pl ? "BRAK CZUJNIK\u00d3W" : "NO SENSORS",
+            connecting: pl ? "BRAK CZUJNIK\u00d3W" : "NO SENSORS",
+        }[pdc.status] || "";
+        document.getElementById("reverse-pdc-note").textContent = note;
     }
 
     function _hideReverseOverlay() {

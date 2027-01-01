@@ -172,6 +172,7 @@ _OWNED_PORT_KEYS = (
     ("obd", "serial.kline.port_opi"),
     ("esp32_display", "esp32_display.port"),
     ("seat_climate", "seat_climate.port"),
+    ("parking", "parking.port"),
 )
 
 

@@ -1,10 +1,11 @@
-"""x86 parking sensor simulator — simulates approach/retreat to obstacles.
+"""Parking simulator and the HC-SR04 (GPIO) parking system.
 
 Provides two simulation modes:
     1. Auto demo: random-walk distances simulating a car reversing toward a wall
     2. Keyboard override: arrow keys adjust distances manually
 
-Also serves as the module entry point (start_parking) called from main.py.
+The module entry point is src/parking/sensors.py; the simulator runs only with
+``parking.source: simulator``.
 """
 
 import math
@@ -98,10 +99,10 @@ class ParkingSimulator:
 
 class ParkingSystem:
     """Complete parking sensor system — ties together sensors, distance processing,
-    buzzer, dashboard overlay, and simulator (on x86).
+    buzzer, dashboard overlay, and the optional simulator.
     """
 
-    def __init__(self, config: Any, event_bus: EventBus, hal: Any):
+    def __init__(self, config: Any, event_bus: EventBus, hal: Any, simulate: bool = False):
         self._config = config
         self._event_bus = event_bus
         self._active = False
@@ -115,9 +116,9 @@ class ParkingSystem:
         # Buzzer controller
         self._buzzer = BuzzerController(hal, config, event_bus)
 
-        # Simulator (x86 only)
+        # Made-up distances: only when asked for (parking.source: simulator)
         self._simulator: Optional[ParkingSimulator] = None
-        if config.platform == "x86":
+        if simulate:
             self._simulator = ParkingSimulator(self._sensor_array)
 
         # Subscribe to reverse gear event to activate/deactivate
@@ -133,7 +134,7 @@ class ParkingSystem:
         self._active = True
         log.info("Parking system ACTIVATED")
 
-        # Start simulator on x86
+        # Start simulator
         if self._simulator:
             self._simulator.start()
 
@@ -180,23 +181,3 @@ class ParkingSystem:
             self.activate()
         else:
             self.deactivate()
-
-
-def start_parking(config: Any, event_bus: EventBus, hal: Any = None, **kwargs) -> None:
-    """Entry point called from main.py to start the parking module.
-
-    On x86: creates the system in standby (activated by reverse gear event).
-            Also auto-activates for demo purposes.
-    On OPi: waits for reverse gear signal.
-    """
-    system = ParkingSystem(config, event_bus, hal)
-
-    # On x86, auto-activate for demo/testing
-    if config.platform == "x86":
-        log.info("x86 mode: auto-activating parking system for demo")
-        system.activate()
-
-    # Store reference for cleanup
-    event_bus.publish("parking._internals", {
-        "system": system,
-    })

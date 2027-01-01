@@ -12,7 +12,7 @@
 #
 # Użycie:
 #   make            # kompiluje wszystkie sketche
-#   make rotary_encoder | sensor_hub | output_controller | seat_controller | esp32_display | esp32_cluster
+#   make rotary_encoder | sensor_hub | output_controller | seat_controller | parking_sensors | esp32_display | esp32_cluster
 #   make rotary_encoder-upload PORT=/dev/ttyACM0
 #   make sensor_hub-upload PORT=/dev/ttyUSB0
 #   make sensor_hub-upload PORT=/dev/ttyUSB0 SENSOR_HUB_FEATURES=BATT_ADC
@@ -36,6 +36,7 @@
 #   make output_controller-test # testy hosta Nano #1: szyby, parser HM-10,
 #                             # walidacja MAC/RSSI, przepełnienie millis() (g++)
 #   make seat_controller-test # testy hosta foteli: zabezpieczenia grzania (g++)
+#   make parking_sensors-test # testy hosta czujników parkowania: echo, polecenia (g++)
 #   make test                 # wszystkie powyższe
 #   make sensor_hub-variants  # sensor_hub z każdą opcjonalną funkcją osobno
 #                             # i z zestawami (WAKE_* razem z BATT_*)
@@ -45,7 +46,7 @@
 # stanu bibliotek.
 
 ARDUINO_CLI ?= arduino-cli
-AVR_SKETCHES := rotary_encoder sensor_hub output_controller seat_controller
+AVR_SKETCHES := rotary_encoder sensor_hub output_controller seat_controller parking_sensors
 SKETCHES := $(AVR_SKETCHES) esp32_display esp32_cluster
 PORT ?=
 
@@ -135,6 +136,7 @@ OUTPUT_TEST_BIN := $(VARIANTS_BUILD_DIR)/output_controller-test/test_output_logi
 SEAT_VCC_MV ?=
 SEAT_FLAGS = $(if $(strip $(SEAT_VCC_MV)),--build-property \
                "compiler.cpp.extra_flags=-DSEAT_VCC_MV=$(strip $(SEAT_VCC_MV))")
+PARKING_TEST_BIN := $(VARIANTS_BUILD_DIR)/parking_sensors-test/test_parking_logic
 SEAT_TEST_BIN := $(VARIANTS_BUILD_DIR)/seat_controller-test/test_seat_logic
 ROTARY_PRESS_TEST_BIN := $(VARIANTS_BUILD_DIR)/rotary_encoder-test/test_press_logic
 # Testy hosta Pro Micro: rotary_encoder/test/test_<nazwa>.cpp
@@ -142,11 +144,11 @@ ROTARY_HOST_TESTS := press_logic ladder_logic osd_logic cmd_parse lux_logic gaug
 
 .PHONY: all $(SKETCHES) $(addsuffix -upload,$(SKETCHES)) esp32_display-test \
         esp32_cluster-test esp32_cluster-preview test clean \
-        sensor_hub-variants sensor_hub-test rotary_encoder-test output_controller-test seat_controller-test
+        sensor_hub-variants sensor_hub-test rotary_encoder-test output_controller-test seat_controller-test parking_sensors-test
 
 all: $(SKETCHES)
 
-test: esp32_display-test esp32_cluster-test sensor_hub-test rotary_encoder-test output_controller-test seat_controller-test
+test: esp32_display-test esp32_cluster-test sensor_hub-test rotary_encoder-test output_controller-test seat_controller-test parking_sensors-test
 
 $(filter-out sensor_hub seat_controller,$(AVR_SKETCHES)):
 	$(ARDUINO_CLI) compile --profile default --warnings default $(CURDIR)/$@
@@ -258,6 +260,13 @@ seat_controller-test:
 	$(CXX) $(HOST_CXXFLAGS) -o $(SEAT_TEST_BIN) \
 		$(CURDIR)/seat_controller/test/test_seat_logic.cpp
 	$(SEAT_TEST_BIN)
+
+# Czujniki parkowania — parking_logic.h: echo, dzwonienie, brak odpowiedzi.
+parking_sensors-test:
+	@mkdir -p $(dir $(PARKING_TEST_BIN))
+	$(CXX) $(HOST_CXXFLAGS) -o $(PARKING_TEST_BIN) \
+		$(CURDIR)/parking_sensors/test/test_parking_logic.cpp
+	$(PARKING_TEST_BIN)
 
 # Pro Micro — czysty C++ z nagłówków sketcha, test na hoście (g++):
 #   press_logic.h  potwierdzanie odczytu drabinki i długie naciśnięcie PLAY

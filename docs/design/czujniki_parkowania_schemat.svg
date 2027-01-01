@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 700" font-family="DejaVu Sans, Arial, sans-serif" font-size="18">
+<rect width="1200" height="700" fill="#fff"/>
+<text x="40" y="42" font-size="26" font-weight="bold">Jeden czujnik i Nano (test na stole, kanał 1)</text>
+<g fill="none" stroke="#111" stroke-width="2.5">
+<!-- zasilanie -->
+<rect x="40" y="90" width="170" height="90" fill="#eef4ff"/>
+<path d="M210 115H290M370 115H1000"/><rect x="290" y="101" width="80" height="28" fill="#fff"/>
+<path d="M850 115V150M830 150H870M830 162H870M850 162V200"/>
+<!-- czujnik -->
+<rect x="1000" y="90" width="160" height="270" fill="#fff6e5"/>
+<!-- pull-up i linia sygnału -->
+<path d="M640 115V150M640 220V250M640 250H720M800 250H1000"/>
+<rect x="626" y="150" width="28" height="70" fill="#fff"/><rect x="720" y="236" width="80" height="28" fill="#fff"/>
+<!-- masa czujnika -->
+<path d="M1000 335H940V370"/>
+<!-- Nano -->
+<rect x="40" y="290" width="170" height="330" fill="#e9f8ef"/>
+<!-- T1 strzał -->
+<path d="M210 360H290M370 360H440M440 330V390M440 348L500 318V250H640M440 372L500 402V430"/>
+<rect x="290" y="346" width="80" height="28" fill="#fff"/>
+<!-- T2 nasłuch -->
+<path d="M640 250V520M640 520H600M520 520H450M450 490V550M450 508L390 478V460H210M450 532L390 562V590M560 520"/>
+<rect x="520" y="506" width="80" height="28" fill="#fff"/>
+<path d="M480 520V545M480 615V640"/><rect x="466" y="545" width="28" height="70" fill="#fff"/>
+<path d="M210 590H250V620"/><path d="M125 180V215"/>
+</g>
+<path d="M489 397L500 402L494 391ZM379 557L390 562L384 551Z" stroke="#111" stroke-width="5" fill="#111"/>
+<g fill="#111"><circle cx="640" cy="115" r="5"/><circle cx="850" cy="115" r="5"/><circle cx="640" cy="250" r="5"/><circle cx="480" cy="520" r="5"/></g>
+<g stroke="#111" stroke-width="2.5">
+<path d="M832 200H868M840 207H860M846 214H854M922 370H958M930 377H950M936 384H944M482 430H518M490 437H510M496 444H504M372 590H408M380 597H400M386 604H394M462 640H498M470 647H490M476 654H484M232 620H268M240 627H260M246 634H254M107 215H143M115 222H135M121 229H129"/>
+</g>
+<text x="58" y="122" font-weight="bold">LM2596</text><text x="58" y="148">wyjście 8,0 V</text><text x="58" y="170" font-size="14">masa wspólna</text>
+<text x="294" y="92">100 Ω / 1 W</text>
+<text x="880" y="163">47 µF / 25 V</text>
+<text x="664" y="192">4,7 kΩ</text><text x="728" y="226">100 Ω</text>
+<text x="1020" y="122">zasilanie</text><text x="1020" y="257">sygnał</text><text x="1020" y="342">masa</text><text x="1040" y="190" font-weight="bold">CZUJNIK</text><text x="1020" y="212" font-size="14">styki ustal w §2</text>
+<text x="58" y="325" font-weight="bold">Arduino Nano</text><text x="172" y="366">D2</text><text x="172" y="466">D6</text><text x="160" y="596">GND</text>
+<text x="300" y="336">1 kΩ</text><text x="524" y="494">22 kΩ</text><text x="504" y="588">10 kΩ</text>
+<text x="520" y="346" font-weight="bold">T1 BC547</text><text x="520" y="368" font-size="14">strzał</text>
+<text x="290" y="510" font-weight="bold">T2 BC547</text><text x="290" y="532" font-size="14">nasłuch</text>
+<text x="700" y="470" font-size="17"><tspan x="700">T1: baza od D2, kolektor do linii sygnału, emiter do masy.</tspan><tspan x="700" dy="26">T2: baza od linii sygnału, kolektor do D6, emiter do masy.</tspan><tspan x="700" dy="26">Linii sygnału NIE łącz wprost z Nano: ma ok. 8 V.</tspan><tspan x="700" dy="26">Kropka = połączenie.</tspan></text>
+<text x="700" y="610" font-size="17"><tspan x="700">Kanał 2: D3 i D7, kanał 3: D4 i D8, kanał 4: D5 i D9.</tspan><tspan x="700" dy="26">Zasilanie i masa są wspólne dla czterech czujników.</tspan></text>
+</svg>
