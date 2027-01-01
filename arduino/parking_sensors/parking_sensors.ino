@@ -42,12 +42,15 @@ static const uint8_t SENSE_PIN[PDC_CHANNELS] = {6, 7, 8, 9};
 // Sąsiedzi nie strzelają po sobie.
 static const uint8_t ORDER[PDC_CHANNELS] = {0, 2, 1, 3};
 
-// Impulsy próbowane w SCAN: {długość, liczba, przerwa} w µs.
+// Impulsy próbowane w SCAN: {długość, liczba, przerwa} w µs. Podobny czujnik
+// Bosch (3 styki, 8,5 V) rusza po parze impulsów w rytmie 9600 bodów, stąd
+// pary 104 µs z przerwą o wielokrotności 104 µs.
 static const uint16_t SCAN_SHOTS[][3] PROGMEM = {
   {50, 1, 0}, {100, 1, 0}, {200, 1, 0}, {300, 1, 0}, {500, 1, 0},
   {1000, 1, 0}, {2000, 1, 0},
-  {50, 2, 50}, {100, 2, 100}, {200, 2, 200}, {300, 2, 300}, {500, 2, 500},
-  {100, 2, 300}, {300, 2, 100}, {100, 2, 1000}
+  {104, 2, 104}, {104, 2, 208}, {104, 2, 312}, {104, 2, 416}, {104, 2, 520},
+  {104, 2, 624}, {104, 2, 728}, {104, 2, 832},
+  {208, 2, 208}, {312, 2, 312}, {500, 2, 500}
 };
 #define SCAN_SHOT_COUNT (sizeof(SCAN_SHOTS) / sizeof(SCAN_SHOTS[0]))
 

@@ -16,6 +16,9 @@ zła odległość jest gorsza niż żadna.
 > Układ niżej zakłada typowy czujnik z 3 stykami: zasilanie, masa i jeden
 > przewód, którym idzie impuls i echo. Opisu tego czujnika nie znalazłem. Jeśli
 > w dokumentacji Alfy jest coś innego, **ważniejsza jest dokumentacja**.
+> Wzorem jest [opis podobnego czujnika Bosch](https://www.instructables.com/Hacking-Automotive-Ultrasonic-Sensors/)
+> z aut GM i Chryslera: 8,5 V, 20–25 mA, przewód w spoczynku ma 8 V, a sterownik
+> i czujnik na zmianę ściągają go do masy.
 
 ## 1. Części
 
@@ -24,8 +27,9 @@ zła odległość jest gorsza niż żadna.
 | Arduino Nano | 1 (może być to z czujnikiem światła i temperatury) | 1 osobne |
 | LM2596 (masz) i zasilacz 12 V | 1 | 1, w aucie z instalacji 12 V |
 | BC547 (NPN) | 2 | 8 |
-| rezystor 100 Ω / 1 W | 1 | 4 |
-| rezystor 100 Ω | 1 | 4 |
+| R1: rezystor 100 Ω / 1 W, tylko do pierwszego włączenia | 1 | 1 |
+| R1: rezystor 10 Ω / 1 W | 1 | 4 |
+| rezystor 100 Ω w linii sygnału | 1 | 4 |
 | rezystory 1 kΩ, 4,7 kΩ, 10 kΩ, 22 kΩ | po 1 | po 4 |
 | kondensator 47 µF / 25 V | 1 | 4 |
 
@@ -50,8 +54,8 @@ miernik na test diody, między dwoma wspólnymi stykami:
 | nic w obie strony albo coś w obie | nie wiadomo, **nie podłączaj**, czekaj na dokumentację |
 
 Sprawdź tak wszystkie cztery czujniki. Wynik ma być taki sam. Test diody to
-wskazówka, nie dowód. Przed złą polaryzacją chroni częściowo rezystor 100 Ω / 1 W,
-więc go nie pomijaj.
+wskazówka, nie dowód. Przy pierwszym włączeniu prąd ogranicza R1 = 100 Ω, więc go
+nie pomijaj.
 
 Zapisz: zasilanie ______, sygnał ______, masa ______.
 
@@ -59,9 +63,9 @@ Zapisz: zasilanie ______, sygnał ______, masa ______.
 
 ![Schemat jednego czujnika](design/czujniki_parkowania_schemat.svg)
 
-1. **Najpierw LM2596 bez niczego na wyjściu:** ustaw **8,0 V** miernikiem. Jeśli
+1. **Najpierw LM2596 bez niczego na wyjściu:** ustaw **8,5 V** miernikiem. Jeśli
    dokumentacja podaje inne napięcie, ustaw tamto, ale **nie więcej niż 12 V**.
-2. Złóż układ ze schematu, na razie **bez czujnika**.
+2. Złóż układ ze schematu, na razie **bez czujnika**. R1 na początek to **100 Ω**.
 3. Nóżki BC547, płaską stroną do siebie: kolektor, baza, emiter. Sprawdź
    w karcie swojej sztuki, bo zdarzają się inne.
 4. Masy LM2596 i Nano muszą być połączone.
@@ -82,12 +86,12 @@ przylutowane. Po teście wgraj na tamto Nano z powrotem `sensor_hub`.
    Nano → Upload. Bibliotek nie trzeba. Kłopot z wgraniem: tak jak w
    [poradniku modułów](URUCHAMIANIE_MODULOW_2026-12-27.md) §9A.
 2. Serial Monitor: **115200**, koniec linii **Newline**. Ma być `READY:PDC,1`.
-3. Włącz 8 V i wyślij `SCAN:1`.
+3. Włącz 8,5 V i wyślij `SCAN:1`.
 
 | Wynik | Co znaczy |
 |---|---|
 | `SCAN cisza: start=gora bez zmian`, dalej to samo | układ działa |
-| `start=masa` | brak 8 V, brak 4,7 kΩ albo źle wpięty tranzystor |
+| `start=masa` | brak 8,5 V, brak 4,7 kΩ albo źle wpięty tranzystor |
 
 4. Połącz linię sygnału z masą (jest za 100 Ω, więc to bezpieczne) i powtórz
    `SCAN:1`. Teraz ma być `SCAN cisza: start=masa`. Rozłącz.
@@ -96,13 +100,22 @@ przylutowane. Po teście wgraj na tamto Nano z powrotem `sensor_hub`.
 
 ## 5. Test czujnika
 
-1. Wyłącz 8 V, podłącz czujnik, włącz. Rezystor 100 Ω / 1 W albo czujnik robi się
-   gorący? **Od razu odłącz**, styki są źle ustalone.
-2. Ustaw czujnik przodem do ściany, dokładnie **100 cm**, nic po bokach.
+1. **Pierwsze włączenie, R1 = 100 Ω.** Wyłącz 8,5 V, podłącz czujnik, włącz i od
+   razu zmierz napięcie **na R1** (sondy na jego końcach):
+
+   | Na R1 | Co znaczy |
+   |---|---|
+   | ok. 0,5–3 V | prąd 5–30 mA, tak ma być |
+   | powyżej 4 V | **od razu odłącz**: styki źle ustalone albo zwarcie |
+   | 0 V | czujnik nie ma zasilania lub masy |
+
+2. Dobrze? Wyłącz zasilanie i zmień R1 na **10 Ω**. Przy 100 Ω czujnik dostaje
+   za niskie napięcie do pracy.
+3. Ustaw czujnik przodem do ściany, dokładnie **100 cm**, nic po bokach.
    Wyślij `SCAN:1` i skopiuj całość.
-3. To samo z **50 cm**.
-4. To samo bez przeszkody, na przykład w stronę otwartych drzwi.
-5. **Wklej mi wszystkie trzy wyniki.** Dobiorę z nich nastawy.
+4. To samo z **50 cm**.
+5. To samo bez przeszkody, na przykład w stronę otwartych drzwi.
+6. **Wklej mi wszystkie trzy wyniki.** Dobiorę z nich nastawy.
 
 Możesz też odczytać je sam. `v` to ściągnięcie przewodu do masy, `^` puszczenie,
 liczba to mikrosekundy. Szukasz linii, w której jedno `v` przesuwa się razem ze ścianą:
@@ -128,7 +141,7 @@ napięcia. Nie podnoś napięcia na próbę, przyślij wynik.
 
 Dopiero gdy §5 pokazuje dobre odległości na wszystkich czterech czujnikach.
 
-1. Dołóż kanały 2–4 (§3). Każdy czujnik ma swój rezystor 100 Ω / 1 W i kondensator.
+1. Dołóż kanały 2–4 (§3). Każdy czujnik ma swój R1 = 10 Ω i kondensator.
 2. LM2596 zasil z 12 V po zapłonie, przez bezpiecznik 1 A. Przy silniku na
    obrotach sprawdź, że na wyjściu dalej jest to samo napięcie.
 3. Nano podłącz do USB M910q. Masa LM2596 do tej samej masy co BCM.

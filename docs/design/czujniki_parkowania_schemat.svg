@@ -29,8 +29,8 @@
 <g stroke="#111" stroke-width="2.5">
 <path d="M832 200H868M840 207H860M846 214H854M922 370H958M930 377H950M936 384H944M482 430H518M490 437H510M496 444H504M372 590H408M380 597H400M386 604H394M462 640H498M470 647H490M476 654H484M232 620H268M240 627H260M246 634H254M107 215H143M115 222H135M121 229H129"/>
 </g>
-<text x="58" y="122" font-weight="bold">LM2596</text><text x="58" y="148">wyjście 8,0 V</text><text x="58" y="170" font-size="14">masa wspólna</text>
-<text x="294" y="92">100 Ω / 1 W</text>
+<text x="58" y="122" font-weight="bold">LM2596</text><text x="58" y="148">wyjście 8,5 V</text><text x="58" y="170" font-size="14">masa wspólna</text>
+<text x="294" y="92">R1: 100 Ω, potem 10 Ω</text>
 <text x="880" y="163">47 µF / 25 V</text>
 <text x="664" y="192">4,7 kΩ</text><text x="728" y="226">100 Ω</text>
 <text x="1020" y="122">zasilanie</text><text x="1020" y="257">sygnał</text><text x="1020" y="342">masa</text><text x="1040" y="190" font-weight="bold">CZUJNIK</text><text x="1020" y="212" font-size="14">styki ustal w §2</text>
