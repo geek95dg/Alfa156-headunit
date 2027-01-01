@@ -12,7 +12,7 @@
 #
 # Użycie:
 #   make            # kompiluje wszystkie sketche
-#   make rotary_encoder | sensor_hub | output_controller | seat_controller | parking_sensors | esp32_display | esp32_cluster
+#   make rotary_encoder | sensor_hub | output_controller | seat_controller | parking_sensors | esp32_display | esp32_cluster | rear_module
 #   make rotary_encoder-upload PORT=/dev/ttyACM0
 #   make sensor_hub-upload PORT=/dev/ttyUSB0
 #   make sensor_hub-upload PORT=/dev/ttyUSB0 SENSOR_HUB_FEATURES=BATT_ADC
@@ -37,6 +37,7 @@
 #                             # walidacja MAC/RSSI, przepełnienie millis() (g++)
 #   make seat_controller-test # testy hosta foteli: zabezpieczenia grzania (g++)
 #   make parking_sensors-test # testy hosta czujników parkowania: echo, polecenia (g++)
+#   make rear_module-test     # testy hosta ESP32 z tyłu: bagażnik, usypianie (g++)
 #   make test                 # wszystkie powyższe
 #   make sensor_hub-variants  # sensor_hub z każdą opcjonalną funkcją osobno
 #                             # i z zestawami (WAKE_* razem z BATT_*)
@@ -47,7 +48,7 @@
 
 ARDUINO_CLI ?= arduino-cli
 AVR_SKETCHES := rotary_encoder sensor_hub output_controller seat_controller parking_sensors
-SKETCHES := $(AVR_SKETCHES) esp32_display esp32_cluster
+SKETCHES := $(AVR_SKETCHES) esp32_display esp32_cluster rear_module
 PORT ?=
 
 # Konfiguracja panelu dla TFT_eSPI. Biblioteka domyślnie czyta ją z własnego
@@ -144,11 +145,11 @@ ROTARY_HOST_TESTS := press_logic ladder_logic osd_logic cmd_parse lux_logic gaug
 
 .PHONY: all $(SKETCHES) $(addsuffix -upload,$(SKETCHES)) esp32_display-test \
         esp32_cluster-test esp32_cluster-preview test clean \
-        sensor_hub-variants sensor_hub-test rotary_encoder-test output_controller-test seat_controller-test parking_sensors-test
+        sensor_hub-variants sensor_hub-test rotary_encoder-test output_controller-test seat_controller-test parking_sensors-test rear_module-test
 
 all: $(SKETCHES)
 
-test: esp32_display-test esp32_cluster-test sensor_hub-test rotary_encoder-test output_controller-test seat_controller-test parking_sensors-test
+test: esp32_display-test esp32_cluster-test sensor_hub-test rotary_encoder-test output_controller-test seat_controller-test parking_sensors-test rear_module-test
 
 $(filter-out sensor_hub seat_controller,$(AVR_SKETCHES)):
 	$(ARDUINO_CLI) compile --profile default --warnings default $(CURDIR)/$@
@@ -178,6 +179,10 @@ esp32_display:
 # Ekranik 2": bez bibliotek zewnętrznych, piny i panel są w szkicu.
 esp32_cluster:
 	$(ARDUINO_CLI) compile --profile default --warnings default $(CURDIR)/esp32_cluster
+
+# ESP32-S3 z tyłu auta: czujniki parkowania i bagażnik przez Bluetooth.
+rear_module:
+	$(ARDUINO_CLI) compile --profile default --warnings default $(CURDIR)/rear_module
 
 # Budżet RAM wariantów. Nano (ATmega328P) ma 2048 B RAM; arduino-cli przy
 # zbyt dużym programie przerywa kompilację (flash pilnuje sam), ale przy RAM
@@ -283,6 +288,12 @@ rotary_encoder-test:
 			$(CURDIR)/rotary_encoder/test/test_$$t.cpp; \
 		$(dir $(ROTARY_PRESS_TEST_BIN))test_$$t; \
 	done
+
+rear_module-test:
+	@mkdir -p $(VARIANTS_BUILD_DIR)/rear_module-test
+	$(CXX) $(HOST_CXXFLAGS) -o $(VARIANTS_BUILD_DIR)/rear_module-test/test_rear_logic \
+		$(CURDIR)/rear_module/test/test_rear_logic.cpp
+	$(VARIANTS_BUILD_DIR)/rear_module-test/test_rear_logic
 
 # Statyczna reguła wzorcowa, nie zwykłe „%-upload: %”: cele *-upload są w
 # .PHONY, a dla celów .PHONY make w ogóle nie szuka reguł wzorcowych — zwykły
