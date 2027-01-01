@@ -75,6 +75,7 @@ jasność z czujnika światła (§5). Czego bez telefonu nie będzie: koniec §1
 | Moduł GPS z kamerki | połączyć trzy żyły z Twoim CP2102 | są | §10 |
 | Kamerka cofania | przejściówka AHD na USB, żyła wstecznego przez PC817, firmware | przejściówka: **do kupienia** | §10A |
 | Czujniki parkowania | test jednego czujnika na stole, potem nastawy i montaż | LM2596 jest; BC547 i rezystory | [`CZUJNIKI_PARKOWANIA.md`](CZUJNIKI_PARKOWANIA.md) |
+| Bagażnik telefonem i znaczkiem, z czujnikami na jednej płytce | ESP32-S3 z tyłu auta, przekaźnik, przycisk z 159 | **do kupienia** | [`TYL_AUTA_ESP32.md`](TYL_AUTA_ESP32.md) |
 | Asystent głosowy „Hej Alfa” | włączyć moduł, sprawdzić mikrofon w aucie; Bielik osobno | są | §15A |
 | K-Line: spalanie, dystans, kasowanie błędów | zaktualizować BCM (§3.1), sprawdzić w aucie | są | §11.3 |
 | K-Line: tempomat na ekraniku | ekranik 2" | **do kupienia** | §18 |

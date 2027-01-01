@@ -1344,7 +1344,8 @@ seat_climate:
   heat_timeout_min: 30     # grzanie gaśnie tyle minut po ostatnim dotknięciu (5–60)
   vent_percent: [40, 70, 100]   # moc wentylatorów na stopniach 1–3 (20–100 %)
 parking:
-  # Czujniki parkowania (modules.parking, arduino/parking_sensors).
+  # Czujniki parkowania (modules.parking, arduino/parking_sensors albo ESP32-S3
+  # z arduino/rear_module: ten sam protokół, port z 99-bcm-rear-module.rules).
   # Skąd: auto = na M910q Nano z portu niżej, na Orange Pi HC-SR04 na GPIO;
   # simulator = ZMYŚLONE odległości, tylko do prób na biurku.
   source: auto             # auto | serial | gpio | simulator

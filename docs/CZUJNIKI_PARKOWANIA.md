@@ -1,7 +1,9 @@
 # Czujniki parkowania: oryginalne czujniki Alfy i BCM
 
 **Stan na 1 stycznia 2027.** Masz 4 czujniki `602 376 02` z oryginalną wiązką,
-bez sterownika. Zastępuje go osobne Arduino Nano, a odległości pokazuje BCM.
+bez sterownika. Na stole zastępuje go Arduino Nano, a odległości pokazuje BCM.
+W aucie tę samą pracę razem z otwieraniem bagażnika może przejąć jedno ESP32-S3:
+[`TYL_AUTA_ESP32.md`](TYL_AUTA_ESP32.md). Nastawy z testu są wspólne.
 
 | Etap | Stan |
 |---|---|

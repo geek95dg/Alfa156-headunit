@@ -210,8 +210,9 @@ def test_registry_and_shipped_config():
     assert cfg["parking"]["pulse"]["width_us"] == 0       # no guessed timing
 
 
-def test_udev_template_is_inert():
-    text = (ROOT / "config/udev/99-bcm-parking.rules").read_text(encoding="utf-8")
+@pytest.mark.parametrize("name", ["99-bcm-parking.rules", "99-bcm-rear-module.rules"])
+def test_udev_template_is_inert(name):
+    text = (ROOT / "config/udev" / name).read_text(encoding="utf-8")
     rules = [ln for ln in text.splitlines() if ln and not ln.startswith("#")]
     assert len(rules) == 1 and "UZUPELNIJ" in rules[0]
 
@@ -226,9 +227,31 @@ def test_firmware_limits_match_bcm():
         assert hello in ino
 
 
+def test_rear_module_speaks_the_same_protocol():
+    """ESP32-S3 replaces the Nano without BCM noticing. The Arduino IDE cannot
+    include from another sketch's folder, so the logic header is a copy."""
+    nano, rear = ROOT / "arduino/parking_sensors", ROOT / "arduino/rear_module"
+    assert (rear / "parking_logic.h").read_bytes() == (nano / "parking_logic.h").read_bytes()
+    a = (nano / "parking_sensors.ino").read_text(encoding="utf-8")
+    b = (rear / "rear_module.ino").read_text(encoding="utf-8")
+    for hello in ps.HELLO:
+        assert hello in b
+    shots = [re.sub(r"\s", "", re.search(r"SCAN_SHOTS\[\]\[3\][^=]*= \{(.*?)\};", t, re.S).group(1))
+             for t in (a, b)]
+    assert shots[0] == shots[1]
+
+
+def test_rear_module_never_opens_by_address_alone():
+    ino = (ROOT / "arduino/rear_module/rear_module.ino").read_text(encoding="utf-8")
+    assert "WRITE_ENC" in ino and "WRITE_AUTHEN" in ino
+    assert ino.count("digitalWrite(PIN_RELAY, HIGH)") == 1    # only behind trunkDecide
+    assert "setSecurityPasskey" not in ino                    # a fixed code is no code
+
+
 @pytest.mark.skipif(not (shutil.which("g++") and shutil.which("make")), reason="needs g++ and make")
-def test_parking_logic_host_harness(tmp_path):
-    res = subprocess.run(["make", "-C", str(ROOT / "arduino"), "parking_sensors-test",
+@pytest.mark.parametrize("target", ["parking_sensors-test", "rear_module-test"])
+def test_logic_host_harness(tmp_path, target):
+    res = subprocess.run(["make", "-C", str(ROOT / "arduino"), target,
                           f"VARIANTS_BUILD_DIR={tmp_path}"], capture_output=True, text=True)
     assert res.returncode == 0, res.stdout + res.stderr
 
