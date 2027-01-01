@@ -291,6 +291,34 @@ static void test_drawing()
     }
 }
 
+// Okienko w zegarach zasłania brzeg obrazu: może tam być tylko tło i kreski
+// biegnące przez całą szerokość.
+static void test_window()
+{
+    std::vector<uint16_t> px(SCREEN_W * SCREEN_H);
+    for (const char *theme : {"0", "1", "2"}) {
+        for (const Scene &s : SCENES) {
+            draw_scene(&s, theme, px.data());
+            int hidden = 0;
+            for (int y = 0; y < SCREEN_H; y++) {
+                const uint16_t *row = px.data() + y * SCREEN_W;
+                const bool covered = y < SAFE_Y || y >= SCREEN_H - SAFE_Y;
+                for (int x = 0; x < SCREEN_W; x++) {
+                    if (covered) {
+                        hidden += row[x] != px[y < SAFE_Y ? 0 : px.size() - 1];
+                    } else if (x < SAFE_X || x >= SCREEN_W - SAFE_X) {
+                        hidden += row[x] != row[0];
+                    }
+                }
+            }
+            if (hidden != 0) {
+                std::printf("zasłonięte przez okienko: %s, motyw %s\n", s.name, theme);
+            }
+            CHECK(hidden == 0);
+        }
+    }
+}
+
 int main()
 {
     test_numbers();
@@ -303,6 +331,7 @@ int main()
     test_button_and_cards();
     test_banners();
     test_drawing();
+    test_window();
     std::printf(g_failed == 0 ? "esp32_cluster: OK\n" : "esp32_cluster: %d błędów\n", g_failed);
     return g_failed == 0 ? 0 : 1;
 }

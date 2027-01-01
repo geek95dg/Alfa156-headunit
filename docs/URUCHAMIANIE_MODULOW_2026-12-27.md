@@ -1619,10 +1619,10 @@ płytki: `make -C arduino esp32_cluster-preview` zapisuje je jako PNG
 w `arduino/build/esp32_cluster-test/`.
 
 **Części:** ESP32-S3 **N16R8** (z 8 MB PSRAM, bez niej ekran zostanie ciemny),
-panel 2,0" IPS **ST7789 240×320 SPI**, przetwornica 5 V, do 10 × PC817 z 4,7 kΩ.
+przetwornica 5 V, do 10 × PC817 z 4,7 kΩ oraz panel i drobiazgi z listy
+„Panel w oryginalnej obudowie” niżej.
 
-1. Panel do ESP32: SCK → 12, SDA (MOSI) → 11, CS → 10, DC → 13, RST → 14,
-   BLK → 21, VCC → 3V3, GND → GND.
+1. Zamontuj panel i połącz go z ESP32 według „Panel w oryginalnej obudowie”.
 2. Kabel w **natywne** gniazdo USB-C płytki (podpisane „USB”, nie „COM”), potem reguła:
 
    ```bash
@@ -1664,13 +1664,77 @@ Kreska zamiast liczby = nikt tego teraz nie mierzy.
 |---|---|
 | Barwy jak na negatywie | w `esp32_cluster.ino` zmień `PANEL_INVERT` na 0 i wgraj |
 | Czerwony i niebieski zamienione | `PANEL_BGR` na 1 |
-| Ekran ciemny | `make` buduje z PSRAM; w Arduino IDE ustaw „PSRAM: OPI PSRAM” |
+| Obraz do góry nogami | `PANEL_FLIP` na 1 |
+| Śnieżenie, przekłamane linie | skróć przewody panelu (do 10 cm) albo zmień `SPI_HZ` na 20000000 |
+| Ekran ciemny | sprawdź tranzystor podświetlenia; `make` buduje z PSRAM, w Arduino IDE ustaw „PSRAM: OPI PSRAM” |
 | Ciągle „Czekam na radio” | czy jest `/dev/ttyACM_display` i włączony moduł `esp32_display` |
 
 Własne 5 V dla płytki? Przetnij żyłę + w kablu USB.
 
 Masz panel 1,8" ST7735? Starszy program `esp32_display` nadal działa, ma tylko
 muzykę, tempomat i drzwi.
+
+### Panel w oryginalnej obudowie
+
+Oryginalna obudowa z zegarów zostaje. W środku ma 51 × 35 mm i przewężenie
+pośrodku, a okienko ma 30 × 39 mm. Zwykły moduł 2" z płytką (58 × 35 mm) nie
+wejdzie, wejdzie sam panel: 34,6 × 47,8 × 2 mm.
+
+**Kup:**
+
+| Część | Na co uważać |
+|---|---|
+| Panel **ER-TFT020-3** (buydisplay.com), bez dotyku | ER-TFT020-2 ma taśmę lutowaną; wersja z dotykiem jest za szeroka |
+| Przejściówka FPC **14 pin, 0,5 mm** na DIP 2,54 mm | z wlutowanym gniazdem |
+| MOSFET N sterowany z 3,3 V, np. AO3400 na płytce | nie IRFZ44N, ten potrzebuje 10 V |
+| Rezystory 47 Ω 0,25 W i 10 kΩ | |
+| Kondensatory 100 nF i 10 µF | |
+
+**Dopasuj obudowę, zanim włożysz szkło:**
+
+1. Wyjmij z obudowy wszystko, co się da, i wytnij z tektury 35 × 48 mm.
+2. Szlifuj przewężenie po trochu z obu stron, papierem 120, potem 240, i co
+   chwilę przymierzaj tekturę. Ma wejść do okienka bez wyginania.
+3. Nie ruszaj ścianki z okienkiem ani miejsc, w których siedzą blaszki
+   mocujące: one trzymają obudowę w desce.
+4. Wydmuchaj pył. Panel ma wejść lekko; jeśli trzeba go wciskać, szlifuj dalej.
+
+**Połącz na stole.** Numery to piny taśmy panelu:
+
+| Pin taśmy | Nazwa | Dokąd |
+|---|---|---|
+| 1, 14 | NC | nigdzie |
+| 2, 5, 13 | GND | GND |
+| 3 | LED− | dren (D) MOSFET-a |
+| 4 | LED+ | przez 47 Ω do **5 V** |
+| 6 | RESET | GPIO 14 |
+| 7 | RS (DC) | GPIO 13 |
+| 8 | SDA (MOSI) | GPIO 11 |
+| 9 | SCK | GPIO 12 |
+| 10, 11 | VDD, IOVDD | **3V3**, nigdy 5 V |
+| 12 | CS | GPIO 10 |
+
+MOSFET: bramka (G) do GPIO 21 i przez 10 kΩ do GND, źródło (S) do GND.
+Kondensatory 100 nF i 10 µF między 3V3 a GND, tuż przy przejściówce.
+
+> **Zanim podasz prąd:** zależnie od strony, którą wejdzie taśma, numery na
+> przejściówce mogą iść od końca. Wepnij taśmę i zmierz przejście między
+> dziurkami przejściówki. Zwarte **2, 5 i 13**: numery się zgadzają. Zwarte
+> **2, 10 i 13**: numeracja jest odwrócona, pin 1 to 14, 2 to 13 i tak dalej.
+> Inny wynik: nie podłączaj zasilania.
+
+**Włóż do obudowy:**
+
+1. Wgraj program i sprawdź na stole, czy świeci „Czekam na radio”.
+2. Wsuń panel taśmą w dół, szkłem do okienka. Górę i dół ustaw na włączonym
+   obrazie: nagłówek i dolny pasek mają mieć równy margines. W pionie jest
+   około 3 mm luzu.
+3. Złap panel od tyłu cienką pianką. Nie klej szkła i nie zginaj ostro taśmy.
+4. Za panelem daj kawałek izolacji, dopiero potem przejściówkę i ESP32.
+
+Okienko zasłania po około 0,3 mm obrazu z boków i 0,9 mm u góry i dołu.
+Widoki są pod to ułożone. Producent podaje, że panel nie jest przeznaczony do
+czytania w pełnym słońcu.
 
 ### Podpowiedzi: bieg, prędkość, przerwa, kompas
 
