@@ -10,13 +10,13 @@ Zacznij od **15_rama** i przymierz ją do radiatora.
 - [x] **15_rama** · 2 h · 16 g · warstwa 0,2, brim 8 mm<br>
   <img src="15_rama.png" width="600" alt="15_rama">
 
-- [] **16_plyta** · 1 h · 12 g · warstwa 0,2, brim 5 mm<br>
+- [x] **16_plyta** · 1 h · 12 g · warstwa 0,2, brim 5 mm<br>
   <img src="16_plyta.png" width="600" alt="16_plyta">
 
 - [x] **17_pokrywa** (dachem w dół) · 5 h · 51 g · warstwa 0,25, brim 8 mm<br>
   <img src="17_pokrywa.png" width="600" alt="17_pokrywa">
 
-- [z] **18_maskownica** · 1 h 50 min · 19 g · warstwa 0,2, brim 5 mm<br>
+- [x] **18_maskownica** · 1 h 50 min · 19 g · warstwa 0,2, brim 5 mm<br>
   <img src="18_maskownica.png" width="600" alt="18_maskownica">
 
 Składanie, śruby i podłączenie wentylatora: [README](../../README.md).
