@@ -18,6 +18,8 @@
  *
  * --- Piny (jak w ekraniku 1,8": docs/SCHEMATY_POLACZEN.md) ---
  *   Panel SPI:  SCK=12  MOSI=11  CS=10  DC=13  RST=14  BL=21 (PWM)
+ *     Sam panel (bez płytki) nie ma tranzystora podświetlenia: BL idzie na
+ *     bramkę MOSFET-a N, nigdy wprost na diody (biorą do 60 mA).
  *   Wejścia z PC817, INPUT_PULLUP, stan aktywny LOW:
  *     ABS=4  hamulec=5  poduszka=6  immobilizer=7
  *     maska=1  drzwi FL=15  FR=16  RL=17  RR=18  bagażnik=2
@@ -25,6 +27,7 @@
  *
  * Panel ma odwrócone barwy (negatyw)? Zmień PANEL_INVERT na 0. Moduły
  * IPS potrzebują 1, starsze TN 0; czerwony i niebieski zamienia PANEL_BGR.
+ * Obraz do góry nogami? PANEL_FLIP na 1.
  */
 #if !defined(ARDUINO_ARCH_ESP32)
 #error "Ten szkic jest pod ESP32-S3 (fqbn esp32:esp32:esp32s3)."
@@ -44,6 +47,9 @@
 #endif
 #ifndef PANEL_BGR
 #define PANEL_BGR 0
+#endif
+#ifndef PANEL_FLIP
+#define PANEL_FLIP 0
 #endif
 
 enum {
@@ -96,7 +102,7 @@ static void panelInit(void)
     SPI.beginTransaction(SPISettings(SPI_HZ, MSBFIRST, SPI_MODE0));
     digitalWrite(PIN_CS, LOW);
 
-    const uint8_t madctl = PANEL_BGR ? 0x08 : 0x00;
+    const uint8_t madctl = (PANEL_BGR ? 0x08 : 0x00) | (PANEL_FLIP ? 0xC0 : 0x00);
     const uint8_t colmod = 0x55;                      // 16 bitów na piksel
     panelCommand(0x11);                               // SLPOUT
     delay(120);

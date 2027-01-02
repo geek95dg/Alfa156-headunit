@@ -9,6 +9,10 @@
  *   y  28..271  widok
  *   y 272..319  dolny pasek: kontrolki | podpowiadany bieg | tempomat
  *
+ * Okienko oryginalnej obudowy w zegarach (30 x 39 mm) jest mniejsze niż obraz
+ * (30,6 x 40,8 mm) i zasłania jego brzeg: SAFE_X kolumn i SAFE_Y wierszy
+ * z każdej strony. Nic, co się czyta, nie może tam leżeć (test_window).
+ *
  * CZYSTY C++: test/render_views.cpp zapisuje te same klatki do plików.
  */
 #pragma once
@@ -22,10 +26,12 @@
 #include "protocol.h"
 #include "ui_state.h"
 
+enum { SAFE_X = 3, SAFE_Y = 7 };
+
 struct Theme {
     Color bg, card, line, text, mid, dim, accent, arrow, road;
     bool  italic;       // pochylone liczby i strzałki
-    bool  stripe;       // kolorowy pasek nad nagłówkiem
+    bool  stripe;       // kolorowa kreska pod nagłówkiem
 };
 
 // Kolejność jak THEME w src/dashboard/esp32_telemetry.py.
@@ -210,9 +216,10 @@ inline void draw_header(const Frame *f)
     Canvas *c = f->c;
     const Theme *t = f->t;
     if (t->stripe) {
-        fill_rect(c, 0, 0, SCREEN_W, 3, t->accent);
+        fill_rect(c, 0, 26, SCREEN_W, 2, t->accent);
+    } else {
+        fill_rect(c, 0, 27, SCREEN_W, 1, t->line);
     }
-    fill_rect(c, 0, 27, SCREEN_W, 1, t->line);
     const int base = 19;
     int x = 8;
     if (f->d->call == 3) {
@@ -227,8 +234,8 @@ inline void draw_header(const Frame *f)
         // Przekroczony próg kierowcy: znak ograniczenia zamiast kropek
         Text limit = whole({true, f->ui->over});
         const int w = text_width(&F_LABEL, limit.s) + 12;
-        box(c, x + 8, 4, w, 20, 10, 2, RED, rgb(0xffffff));
-        draw_text(c, &F_LABEL, x + 14, 18, limit.s, BLACK);
+        box(c, x + 8, 8, w, 17, 8, 2, RED, rgb(0xffffff));
+        draw_text(c, &F_LABEL, x + 14, 20, limit.s, BLACK);
     } else if (f->d->call != 3) {
         x += 7;
         for (int i = 0; i < VIEW_COUNT; i++) {
@@ -615,7 +622,7 @@ inline void card_doors(const Frame *f)
 {
     Canvas *c = f->c;
     const Theme *t = f->t;
-    card_frame(f, 6, 262, RED);
+    card_frame(f, 9, 259, RED);
     const int x = (SCREEN_W - CAR_W) / 2;
     const int y = 12;
     draw_mask(c, &CAR_BODY, x, y, t->card);
