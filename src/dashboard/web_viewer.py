@@ -3625,6 +3625,7 @@ class WebViewer:
             # Parking
             "parking_distances": _val("parking.distances", []),
             "parking_active": _val("parking.active", False),
+            "parking_state": _val("parking.state"),
             # SWC navigation (edge-triggered — see reset below)
             "navigate_aa": _val("input.navigate_aa", False),
             "home": _val("input.home", False),

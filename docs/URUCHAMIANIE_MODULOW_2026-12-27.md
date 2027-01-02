@@ -74,6 +74,8 @@ jasność z czujnika światła (§5). Czego bez telefonu nie będzie: koniec §1
 | Temperatura na zewnątrz | wgrać Nano z oboma czujnikami, przewód do zderzaka | Nano jest | §9A |
 | Moduł GPS z kamerki | połączyć trzy żyły z Twoim CP2102 | są | §10 |
 | Kamerka cofania | przejściówka AHD na USB, żyła wstecznego przez PC817, firmware | przejściówka: **do kupienia** | §10A |
+| Czujniki parkowania | test jednego czujnika na stole, potem nastawy i montaż | LM2596 jest; BC547 i rezystory | [`CZUJNIKI_PARKOWANIA.md`](CZUJNIKI_PARKOWANIA.md) |
+| Bagażnik telefonem i znaczkiem, z czujnikami na jednej płytce | ESP32-S3 z tyłu auta, przekaźnik, przycisk z 159 | **do kupienia** | [`TYL_AUTA_ESP32.md`](TYL_AUTA_ESP32.md) |
 | Asystent głosowy „Hej Alfa” | włączyć moduł, sprawdzić mikrofon w aucie; Bielik osobno | są | §15A |
 | K-Line: spalanie, dystans, kasowanie błędów | zaktualizować BCM (§3.1), sprawdzić w aucie | są | §11.3 |
 | K-Line: tempomat na ekraniku | ekranik 2" | **do kupienia** | §18 |
@@ -88,7 +90,7 @@ jasność z czujnika światła (§5). Czego bez telefonu nie będzie: koniec §1
 
 ### Czeka na kod ode mnie, nie podłączaj na zapas
 
-Kamery boczne i widok 360°, czujniki parkowania, kierunkowskazy, czujnik deszczu,
+Kamery boczne i widok 360°, kierunkowskazy, czujnik deszczu,
 drzwi i ręczny na dużym ekranie, syrena alarmu. Szczegóły: §19.
 
 ### Odłożone przez Ciebie
@@ -864,7 +866,8 @@ Przejściówkę wepnij **prosto w M910q**, nie przez hub.
    ekranie masz być **po lewej**. Jeśli jesteś po prawej, ustaw `rear_flip: "h"`.
 
 Kolorowe linie na obrazie są orientacyjne, nie są dopasowane do Twojego auta.
-Pasek czujników pod obrazem pokazuje `--`, bo czujników parkowania nie ma.
+Pasek czujników pod obrazem pokazuje `--`, dopóki nie uruchomisz czujników parkowania
+([`CZUJNIKI_PARKOWANIA.md`](CZUJNIKI_PARKOWANIA.md)).
 
 | Objaw | Przyczyna |
 |---|---|
@@ -1711,8 +1714,7 @@ z tych rzeczy, a dorobię resztę.
 
 | Co | Co jest teraz |
 |---|---|
-| **Moduł `parking`** | na M910q pokazuje **zmyślone** odległości. Nie włączaj go w aucie |
-| Czujniki parkowania na Nano #2 | Nano #2 je wysyła, ale BCM nic z nimi nie robi |
+| Czujniki parkowania HC-SR04 na Nano #2 | Nano #2 je wysyła, ale BCM nic z nimi nie robi. Twoje oryginalne czujniki idą na osobne Nano: [`CZUJNIKI_PARKOWANIA.md`](CZUJNIKI_PARKOWANIA.md) |
 | Drzwi, maska, ręczny, deszcz na Nano #2 | BCM je odbiera, ale żaden ekran ich nie pokazuje. Wyjątek: §18 |
 | Kamery boczne, widok 360° | działa tylko jedna kamera, cofania (§10A) |
 | Kierunkowskazy, wycieraczki od deszczu | kod czyta piny, których M910q nie ma. Włączony `blinker_monitor` nic nie robi i nie szkodzi |

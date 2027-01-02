@@ -145,7 +145,8 @@ class ParkingOverlay:
 
     def __init__(self) -> None:
         # Distances in meters for 4 rear sensors (left to right)
-        self.distances: list[float] = [2.0, 2.0, 2.0, 2.0]
+        # None = not known (never drawn as free space)
+        self.distances: list[float | None] = [2.0, 2.0, 2.0, 2.0]
         self.active: bool = False
         self.camera = CameraCapture()
         self._camera_started = False
@@ -350,10 +351,13 @@ class ParkingOverlay:
 
             # Fill bar (inversely proportional to distance)
             max_dist = 2.0
-            clamped = max(0.05, min(max_dist, dist))
-            fill_frac = 1.0 - (clamped / max_dist)
-            fill_h = int(fill_frac * bar_max_h)
-            color = _distance_color(dist, theme)
+            if dist is None:
+                fill_h, color, dist_str = 0, theme.text_secondary, "--"
+            else:
+                clamped = max(0.05, min(max_dist, dist))
+                fill_h = int((1.0 - clamped / max_dist) * bar_max_h)
+                color = _distance_color(dist, theme)
+                dist_str = f"{dist:.1f}m" if dist < 2.0 else ">2m"
 
             if fill_h > 0:
                 pygame.draw.rect(surface, color,
@@ -367,15 +371,16 @@ class ParkingOverlay:
             surface.blit(lbl_surf, lbl_rect)
 
             # Distance value below label
-            dist_str = f"{dist:.1f}m" if dist < 2.0 else ">2m"
             dist_surf = font_dist.render(dist_str, True, color)
             dist_rect = dist_surf.get_rect(center=(bx + bar_width // 2,
                                                     by + bar_max_h + 28))
             surface.blit(dist_surf, dist_rect)
 
         # Closest distance warning (right side)
-        closest = min(self.distances)
-        closest_color = _distance_color(closest, theme)
+        known = [d for d in self.distances if d is not None]
+        closest = min(known) if known else None
+        closest_color = (_distance_color(closest, theme) if closest is not None
+                         else theme.text_secondary)
 
         warn_x = w - 130
         warn_cy = bar_area_top + bar_area_h // 2
@@ -383,7 +388,7 @@ class ParkingOverlay:
         font_big = _get_font(theme.font_name, 36)
         font_lbl = _get_font(theme.font_name, 11)
 
-        closest_str = f"{closest:.1f}m" if closest < 2.0 else ">2m"
+        closest_str = "--" if closest is None else f"{closest:.1f}m" if closest < 2.0 else ">2m"
         big_surf = font_big.render(closest_str, True, closest_color)
         lbl_surf = font_lbl.render(t("reverse_closest", lang), True, theme.text_secondary)
 
@@ -391,7 +396,7 @@ class ParkingOverlay:
         surface.blit(big_surf, big_surf.get_rect(center=(warn_x + 50, warn_cy + 10)))
 
         # Flash red border when very close
-        if closest < 0.3:
+        if closest is not None and closest < 0.3:
             pulse = int(abs(time.time() % 1.0 - 0.5) * 2 * 255)
             flash_color = (255, 0, 0, pulse)
             flash_surf = pygame.Surface((w, 4), pygame.SRCALPHA)

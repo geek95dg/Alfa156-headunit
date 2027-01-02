@@ -1,0 +1,25 @@
+# BCM — stała nazwa portu czujników parkowania (parking_sensors, CH340) — SZABLON
+#
+# Ten plik NIE jest instalowany przez żaden skrypt i celowo do niczego nie
+# pasuje, dopóki nie wpiszesz w nim ścieżki USB swojego gniazda.
+#
+# Po co: wszystkie Nano mają ten sam mostek CH340 (1a86:7523), zwykle bez
+# numeru seryjnego, a numeracja /dev/ttyUSB* zależy od kolejności wykrycia.
+# Rozróżnia je tylko gniazdo USB (ID_PATH).
+#
+#  1. Ustal, który ttyUSB to czujniki (otwarcie portu resetuje Nano, więc po
+#     chwili się przedstawi):
+#         stty -F /dev/ttyUSB0 115200 raw -echo; timeout 5 cat /dev/ttyUSB0
+#     Szukasz linii: READY:PDC,1
+#  2. Odczytaj ścieżkę gniazda:
+#         udevadm info -q property -n /dev/ttyUSB0 | grep '^ID_PATH='
+#  3. Wpisz ją niżej w ENV{ID_PATH} i zainstaluj:
+#         sudo cp config/udev/99-bcm-parking.rules /etc/udev/rules.d/
+#         sudo udevadm control --reload-rules && sudo udevadm trigger
+#         ls -l /dev/ttyBCM_PARKING
+#  4. config/local.yaml:
+#         parking: {port: /dev/ttyBCM_PARKING}
+#
+# Przełożenie kabla do innego gniazda wymaga nowej ścieżki.
+
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", ENV{ID_PATH}=="UZUPELNIJ-ID_PATH-z-udevadm-info", SYMLINK+="ttyBCM_PARKING", GROUP="dialout", MODE="0660"

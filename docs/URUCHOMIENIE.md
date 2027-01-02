@@ -238,7 +238,7 @@ co obowiązuje, gdyby klucz usunąć z YAML-a.
 |-------|------|-------------------|---------------------|
 | `dashboard` | Renderer pulpitu (frontend web / Pygame) | `true` | włączony |
 | `obd` | Komunikacja OBD-II / K-Line z ECU | `true` | wyłączony |
-| `parking` | Czujniki parkowania (HC-SR04) | `true` | wyłączony |
+| `parking` | Czujniki parkowania na osobnym Nano | `true` | wyłączony |
 | `environment` | Temperatura zewnętrzna z DS18B20 (Nano #2) | `false` | wyłączony |
 | `audio` | System audio + PipeWire (głośność, EQ) | `true` | wyłączony |
 | `input` | Kontrolery wejścia (pilot BT itd.) | `true` | wyłączony |

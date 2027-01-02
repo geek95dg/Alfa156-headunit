@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 1000" font-family="DejaVu Sans, Arial, sans-serif" font-size="17">
+<defs><g id="gnd" stroke="#111" stroke-width="2.5"><path d="M-18 0H18M-10 7H10M-4 14H4"/></g></defs>
+<rect width="1400" height="1000" fill="#fff"/>
+<text x="40" y="42" font-size="26" font-weight="bold">Płytka z tyłu auta: ESP32-S3, czujniki i bagażnik</text>
+<g fill="none" stroke="#111" stroke-width="2.5">
+<!-- ESP32 -->
+<rect x="600" y="100" width="200" height="840" fill="#e9f8ef"/>
+<!-- zasilanie stałe -->
+<path d="M40 130H70M130 130H200M330 130H600"/><rect x="70" y="116" width="60" height="28" fill="#fff"/><rect x="200" y="100" width="130" height="80" fill="#eef4ff"/>
+<path d="M265 180V205"/>
+<!-- dzielnik akumulatora -->
+<path d="M160 130V250H200M280 250H600M360 250V275M360 335V360M440 250V290M420 290H460M420 302H460M440 302V330"/><rect x="200" y="236" width="80" height="28" fill="#fff"/><rect x="346" y="275" width="28" height="60" fill="#fff"/>
+<!-- zapłon -->
+<path d="M40 430H70M130 430H170M250 430H320M320 500H290V530M420 430H600M420 500H450V530M560 430V400M560 340V320"/><rect x="70" y="416" width="60" height="28" fill="#fff"/><rect x="170" y="416" width="80" height="28" fill="#fff"/><rect x="320" y="405" width="100" height="120" fill="#fff6e5"/><rect x="546" y="340" width="28" height="60" fill="#fff"/>
+<!-- znaczek -->
+<path d="M310 640H360M440 640H600M310 700H335V730M480 640V615M480 555V535M540 640V675M520 675H560M520 687H560M540 687V730"/><rect x="175" y="610" width="135" height="120" fill="#fff6e5"/><rect x="360" y="626" width="80" height="28" fill="#fff"/><rect x="466" y="555" width="28" height="60" fill="#fff"/>
+<!-- LM2596 -->
+<path d="M150 430V850H200M330 850H420"/><rect x="200" y="810" width="130" height="80" fill="#eef4ff"/><path d="M265 890V910"/>
+<!-- przekaźnik -->
+<path d="M800 200H850M930 200H980M980 170V230M980 188L1020 165V140H1090M980 212L1020 235V265M950 200V225M950 285V300"/><rect x="850" y="186" width="80" height="28" fill="#fff"/><rect x="936" y="225" width="28" height="60" fill="#fff"/>
+<rect x="1090" y="100" width="150" height="190" fill="#eef4ff"/>
+<path d="M1240 140H1360M1240 200H1280V320H1360M1240 260H1260V390H1290M1350 390H1375"/><rect x="1290" y="376" width="60" height="28" fill="#fff"/>
+<!-- czujniki -->
+<path d="M800 560H960M800 650H960M1160 605H1220"/><rect x="960" y="530" width="200" height="150" fill="#fff"/><rect x="1220" y="530" width="140" height="150" fill="#fff6e5"/>
+<!-- usb -->
+<path d="M800 830H960"/><rect x="960" y="800" width="200" height="60" fill="#fff"/>
+<path d="M800 910H840V925"/>
+</g>
+<path d="M1009 231L1020 235L1014 225Z" stroke="#111" stroke-width="5" fill="#111"/>
+<g fill="#111"><circle cx="160" cy="130" r="5"/><circle cx="360" cy="250" r="5"/><circle cx="440" cy="250" r="5"/><circle cx="150" cy="430" r="5"/><circle cx="560" cy="430" r="5"/><circle cx="480" cy="640" r="5"/><circle cx="540" cy="640" r="5"/><circle cx="950" cy="200" r="5"/></g>
+<use href="#gnd" x="265" y="205"/><use href="#gnd" x="360" y="360"/><use href="#gnd" x="440" y="330"/><use href="#gnd" x="290" y="530"/><use href="#gnd" x="450" y="530"/><use href="#gnd" x="335" y="730"/><use href="#gnd" x="540" y="730"/><use href="#gnd" x="265" y="910"/><use href="#gnd" x="1020" y="265"/><use href="#gnd" x="950" y="300"/><use href="#gnd" x="840" y="925"/>
+<text x="40" y="92">12 V stałe</text><text x="76" y="166" font-size="14">F1 1 A</text><text x="220" y="135" font-weight="bold">MP1584</text><text x="220" y="160">na 5,0 V</text>
+<text x="206" y="284">100 kΩ</text><text x="280" y="312">22 kΩ</text><text x="468" y="302">100 nF</text>
+<text x="40" y="400">12 V po zapłonie</text><text x="76" y="466" font-size="14">F2 1 A</text><text x="180" y="466">2,2 kΩ</text><text x="340" y="470" font-weight="bold">PC817</text>
+<text x="328" y="436" font-size="13">1</text><text x="328" y="506" font-size="13">2</text><text x="404" y="436" font-size="13">4</text><text x="404" y="506" font-size="13">3</text>
+<text x="492" y="376" font-size="15">10 kΩ</text><text x="542" y="312">3,3 V</text>
+<text x="185" y="640" font-weight="bold">Znaczek 159</text><text x="185" y="664" font-size="14">sam styk,</text><text x="185" y="684" font-size="14">bez 12 V</text><text x="370" y="616">1 kΩ</text><text x="504" y="592">10 kΩ</text><text x="490" y="548">3,3 V</text><text x="440" y="690">100 nF</text>
+<text x="220" y="845" font-weight="bold">LM2596</text><text x="220" y="870">na 8,5 V</text><text x="430" y="846">8,5 V</text><text x="430" y="868" font-size="14">do czujników</text>
+<text x="630" y="82" font-size="20" font-weight="bold">ESP32-S3</text>
+<text x="612" y="136">5V</text><text x="612" y="256">GPIO1</text><text x="612" y="436">GPIO12</text><text x="612" y="646">GPIO13</text>
+<text x="788" y="206" text-anchor="end">GPIO10</text><text x="788" y="566" text-anchor="end">GPIO4–7</text><text x="788" y="656" text-anchor="end">GPIO15–18</text><text x="788" y="836" text-anchor="end">gniazdo „USB”</text><text x="788" y="916" text-anchor="end">GND</text>
+<text x="862" y="176">1 kΩ</text><text x="880" y="262">10 kΩ</text><text x="1034" y="215">BC547</text>
+<text x="1102" y="125" font-weight="bold">Przekaźnik</text><text x="1102" y="146">IN</text><text x="1228" y="146" text-anchor="end">COM</text><text x="1228" y="206" text-anchor="end">NC</text><text x="1228" y="266" text-anchor="end">NO</text><text x="1102" y="190" font-size="13">VCC: 5 V</text><text x="1102" y="210" font-size="13">GND: masa</text><text x="1102" y="230" font-size="13">zworka: L</text>
+<text x="1262" y="130" font-size="15">do zamka klapy</text><text x="1288" y="310" font-size="15">przewód auta</text><text x="1272" y="368" font-size="15">F3, 12 V stałe</text>
+<text x="976" y="560" font-weight="bold">Kanał czujnika × 4</text><text x="976" y="586" font-size="14">T1 i T2 ze schematu</text><text x="976" y="606" font-size="14">jednego czujnika:</text><text x="976" y="632" font-size="14">„D2” to GPIO4–7</text><text x="976" y="652" font-size="14">„D6” to GPIO15–18</text>
+<text x="1238" y="600" font-weight="bold">4 czujniki</text><text x="1238" y="624" font-size="14">602 376 02</text>
+<text x="976" y="826" font-weight="bold">USB do M910q</text><text x="976" y="848" font-size="14">czerwona żyła przecięta</text>
+<text x="860" y="470" font-size="15"><tspan x="860">Przekaźnik w tym układzie tylko wtedy, gdy pomiar w §6</tspan><tspan x="860" dy="21">wyjdzie jak w pierwszym wierszu tabeli.</tspan></text>
+<text x="900" y="760" font-size="15">Wszystkie masy razem. Kropka = połączenie.</text>
+</svg>

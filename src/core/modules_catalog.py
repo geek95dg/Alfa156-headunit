@@ -62,7 +62,9 @@ MODULES: dict[str, dict] = {
                     "entry": ("src.obd.engine_watch", "start_engine_watch"), "default": False,
                     "hardware": "kabel K-Line w gnieździe OBD (moduł obd)"},
     "parking":     {"part": 4,  "description": "Parking Sensors System",
-                    "entry": ("src.parking.simulator", "start_parking"), "default": False},
+                    "entry": ("src.parking.sensors", "start_parking"), "default": False,
+                    "hardware": "osobne Arduino Nano (parking_sensors) z czterema "
+                                "czujnikami i parking.port w config/local.yaml"},
     "environment": {"part": 5,  "description": "Temperatura zewnętrzna z czujnika DS18B20",
                     "entry": ("src.environment.simulator", "start_environment"), "default": False,
                     "requires": ("input",),

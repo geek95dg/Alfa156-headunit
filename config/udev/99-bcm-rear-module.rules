@@ -1,0 +1,22 @@
+# BCM — stała nazwa portu płytki z tyłu (arduino/rear_module, ESP32-S3) — SZABLON
+#
+# Ten plik NIE jest instalowany przez żaden skrypt i celowo do niczego nie
+# pasuje, dopóki nie wpiszesz w nim numeru swojej płytki.
+#
+# Po co: każde ESP32-S3 ma to samo 303a:1001, także ekranik w zegarach.
+# Rozróżnia je numer seryjny. Nazwa ttyACM_display jest tu odbierana, bo
+# reguła ekraniku (99-bcm-esp32-display.rules) łapie obie płytki; ten plik
+# musi zostać przy swojej nazwie, żeby wczytał się po niej.
+#
+#  1. Podłącz tylko płytkę z tyłu i odczytaj numer:
+#         udevadm info -a -n /dev/ttyACM0 | grep -m1 'ATTRS{serial}'
+#     (przy Pro Micro w USB może to być ttyACM1; numer ESP32 wygląda jak
+#     AA:BB:CC:DD:EE:FF)
+#  2. Wpisz go niżej i zainstaluj:
+#         sudo cp config/udev/99-bcm-rear-module.rules /etc/udev/rules.d/
+#         sudo udevadm control --reload-rules && sudo udevadm trigger
+#         ls -l /dev/ttyBCM_REAR
+#  3. config/local.yaml:
+#         parking: {port: /dev/ttyBCM_REAR}
+
+SUBSYSTEM=="tty", ATTRS{idVendor}=="303a", ATTRS{idProduct}=="1001", ATTRS{serial}=="UZUPELNIJ-NUMER-z-udevadm-info", SYMLINK-="ttyACM_display", SYMLINK+="ttyBCM_REAR", GROUP="dialout", MODE="0660"
